@@ -1,0 +1,86 @@
+{
+  "name": "@animus-ui/core",
+  "version": "0.1.1",
+  "description": "Animus core — framework-neutral design system builder: tokens, prop groups, the cascade chain, class resolution",
+  "keywords": [
+    "css",
+    "css-in-js",
+    "design-system",
+    "theming",
+    "tokens",
+    "typescript",
+    "variants",
+    "zero-runtime"
+  ],
+  "homepage": "https://github.com/codecaaron/animus/tree/main/packages/core#readme",
+  "license": "MIT",
+  "author": "codecaaron <airrobb@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codecaaron/animus",
+    "directory": "packages/core"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./groups": {
+      "types": "./dist/groups/index.d.ts",
+      "import": "./dist/groups/index.js"
+    },
+    "./bootstrap": {
+      "types": "./dist/bootstrap/index.d.ts",
+      "import": "./dist/bootstrap/index.js"
+    },
+    "./appearance": {
+      "types": "./dist/appearance/index.d.ts",
+      "import": "./dist/appearance/index.js"
+    },
+    "./appearance/controller": {
+      "types": "./dist/appearance/controller.d.ts",
+      "import": "./dist/appearance/controller.js"
+    },
+    "./appearance/svelte": {
+      "types": "./dist/appearance/svelte.d.ts",
+      "import": "./dist/appearance/svelte.js"
+    },
+    "./class-resolver": {
+      "types": "./dist/class-resolver.d.ts",
+      "import": "./dist/class-resolver.js",
+      "default": "./dist/class-resolver.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime-entry.d.ts",
+      "import": "./dist/runtime-entry.js",
+      "default": "./dist/runtime-entry.js"
+    },
+    "./binding": {
+      "types": "./dist/binding.d.ts",
+      "import": "./dist/binding.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "bun run build:ts",
+    "build:ts": "tsdown",
+    "compile": "bun check"
+  },
+  "dependencies": {
+    "@animus-ui/properties": "workspace:*",
+    "csstype": "^3.2.3"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

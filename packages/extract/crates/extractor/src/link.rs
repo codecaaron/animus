@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use animus_system_loader::module_table::{
-    ExportLookup, Import, ImportName, ModuleIndex, ModuleRecord, ModuleTable, Request, RequestId, Terminal,
+    ExportLookup, Import, ImportName, ModuleIndex, ModuleRecord, ModuleTable, Names, Opening, Request, RequestId,
+    Terminal,
 };
 use oxc::ast::ast::{Program, Statement};
 use oxc::syntax::module_record::{
@@ -120,13 +121,7 @@ pub(crate) fn copy_module_record(
         indirect_exports: Vec::new(),
         namespace_exports: Vec::new(),
         star_exports: Vec::new(),
-        default_cells: bindings
-            .bindings
-            .iter()
-            .enumerate()
-            .filter(|(_, binding)| binding.kind == BindingKind::DefaultCell)
-            .map(|(index, _)| LocalId(u32::try_from(index).expect("fewer than 2^32 bindings in one module")))
-            .collect(),
+        default_cells: bindings.default_cells().collect(),
     };
     for entry in parsed.import_entries.iter().filter(|entry| !entry.is_type) {
         let Some(local) = bindings.module_binding(entry.local_name.name.as_str()) else { continue };
@@ -591,8 +586,8 @@ fn host_reads_opaque(path: &str, specifier: &str, inputs: &CssInputs) -> bool {
 /// Every analysed module's record, linked: modules in path order, each
 /// request resolved as the analysis resolves specifiers.
 pub struct ProjectLinks {
-    pub table: ModuleTable<LocalId>,
-    pub paths: Vec<String>,
+    table: ModuleTable<LocalId>,
+    paths: Vec<String>,
     index: BTreeMap<String, ModuleIndex>,
 }
 
@@ -628,9 +623,49 @@ impl ProjectLinks {
         self.index.get(path).copied()
     }
 
+    /// Every analysed module, in path order.
+    pub fn modules(&self) -> std::ops::Range<ModuleIndex> {
+        0..self.paths.len()
+    }
+
+    pub fn path(&self, module: ModuleIndex) -> &str {
+        &self.paths[module]
+    }
+
     /// ResolveExport for export `name` of the module at `path`.
     pub fn resolve_export(&self, path: &str, name: &str) -> Option<ExportLookup<LocalId>> {
-        Some(self.table.resolve_export(self.module(path)?, name))
+        Some(self.resolve_export_at(self.module(path)?, name))
+    }
+
+    /// ResolveExport for export `name` of `module`.
+    pub fn resolve_export_at(&self, module: ModuleIndex, name: &str) -> ExportLookup<LocalId> {
+        self.table.resolve_export(module, name)
+    }
+
+    // The table's own answers for `module`, as `ModuleTable` documents them.
+
+    pub fn record(&self, module: ModuleIndex) -> &ModuleRecord<LocalId> {
+        self.table.record(module)
+    }
+
+    pub fn reexported_modules(&self, module: ModuleIndex) -> impl Iterator<Item = ModuleIndex> + '_ {
+        self.table.reexported_modules(module)
+    }
+
+    pub fn resolve_export_spelled(&self, module: ModuleIndex, name: &str) -> (ExportLookup<LocalId>, Vec<(ModuleIndex, String)>) {
+        self.table.resolve_export_spelled(module, name)
+    }
+
+    pub fn resolve_request(&self, module: ModuleIndex, request: RequestId, name: &ImportName) -> ExportLookup<LocalId> {
+        self.table.resolve_request(module, request, name)
+    }
+
+    pub fn exported_names(&self, module: ModuleIndex) -> Names {
+        self.table.exported_names(module)
+    }
+
+    pub fn namespace_members(&self, module: ModuleIndex) -> (Vec<(String, Terminal<LocalId>)>, Vec<Opening>) {
+        self.table.namespace_members(module)
     }
 
     /// The declaring module and binding export `name` of the module at

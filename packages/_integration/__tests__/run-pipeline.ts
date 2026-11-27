@@ -11,7 +11,7 @@ import type {
   ProjectManifest,
   ExtractorEngine,
 } from '@animus-ui/extract/pipeline';
-import type { KeyframeFrameMap } from '@animus-ui/system';
+import type { KeyframeFrameMap } from '@animus-ui/react';
 
 export interface KeyframesCollectionEntry {
   name: string;

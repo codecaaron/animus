@@ -445,7 +445,7 @@ export default function Home() {
               border={1}
               borderColor="border"
             >
-              bun add @animus-ui/system
+              bun add @animus-ui/react
             </Mono>
           </Reveal>
           <Reveal delay="1">

@@ -13,7 +13,7 @@ use crate::chain_walk::{self, ChainDescriptor};
 use crate::eval;
 use crate::flow::Known;
 use crate::static_value::StaticValue;
-use crate::jsx_scan::{scan_compose_calls, ComposeFamilyInfo};
+use crate::jsx_scan::{scan_compose_calls, scan_kit_calls, ComposeFamilyInfo, KitFamilyInfo};
 use crate::owned_ast::OwnedAst;
 use crate::transforms::{CallbackBinding, CallbackDefinition, TransformReferences};
 use crate::usage_facts::{collect_import_facts, ImportFact, UsageFact};
@@ -440,6 +440,11 @@ pub struct FileFacts {
     /// (`serialize_proven`).
     #[serde(rename = "proven", serialize_with = "crate::usage_facts::serialize_proven", skip_serializing_if = "Option::is_none")]
     pub(crate) usage_enriched: Option<Vec<UsageFact>>,
+    /// Effect UI fluent call-chain usage facts (`Heading(h).size('lg')…`),
+    /// read only when fluent-call mode is enabled so React manifests stay
+    /// byte-identical.
+    #[serde(skip)]
+    pub(crate) fluent_usage: Vec<UsageFact>,
     /// Each attribute whose value is a parameter a literal-union type
     /// annotation declares: what would close its slot were annotations
     /// trusted, which slot provenance names and nothing else reads.
@@ -454,6 +459,9 @@ pub struct FileFacts {
     pub module_record: Arc<crate::link::OwnedModuleRecord>,
     /// compose() families found in this file.
     pub compose: Vec<ComposeFamilyInfo>,
+    /// composeKit() headless slot families found in this file.
+    #[serde(skip)]
+    pub kit_families: Vec<KitFamilyInfo>,
     /// Sources of `export * from '…'`.
     #[serde(skip)]
     pub star_exports: Vec<String>,
@@ -469,7 +477,7 @@ pub struct FileFacts {
     /// any reference lies outside the spans it replaces.
     #[serde(skip)]
     pub builder_import_references: Vec<crate::usage_facts::BuilderImportReferences>,
-    /// The span of each use of `@animus-ui/system`'s `firstThatWorks` whose
+    /// The span of each use of `@animus-ui/react`'s `firstThatWorks` whose
     /// value a call site may write (`first_that_works_uses`): one inside a
     /// JSX value is read only by the runtime, which applies the preferred
     /// member alone.
@@ -891,7 +899,7 @@ fn call_built(program: &Program<'_>) -> BTreeMap<String, String> {
 /// In MDX's TSX view, each reference to the Animus builder: only MDX is
 /// read for usage alone; elsewhere the builder is the point.
 fn builder_references(ast: &OwnedAst) -> Vec<crate::usage_facts::BuilderReference> {
-    if !ast.path.ends_with(".mdx.tsx") {
+    if !ast.is_mdx_view() {
         return Vec::new();
     }
     crate::usage_facts::builder_references(ast.program())
@@ -1501,6 +1509,7 @@ pub(crate) struct ObjectFacts {
     props_forwarding: BTreeMap<String, crate::usage_facts::PropsForwarding>,
     const_initializers: ConstInitializerFacts,
     compose: Vec<ComposeFamilyInfo>,
+    kit_families: Vec<KitFamilyInfo>,
     uses: crate::usage_facts::ObjectUses,
 }
 
@@ -1510,6 +1519,7 @@ pub(crate) fn object_facts(program: &Program<'_>, lowered: &crate::link::Lowered
     let props_forwarding = crate::usage_facts::collect_props_forwarding(program, scoping);
     let const_initializers = collect_const_initializers(program, &props_forwarding);
     let compose = scan_compose_calls(program, scoping);
+    let kit_families = scan_kit_calls(program, scoping);
     // The module's own bindings that can hold a family or facade, flagged
     // when a facade, whose top-level member writes its entries record.
     let object_consts: BTreeMap<&str, bool> = const_initializers
@@ -1517,6 +1527,7 @@ pub(crate) fn object_facts(program: &Program<'_>, lowered: &crate::link::Lowered
         .keys()
         .map(|name| (name.as_str(), false))
         .chain(compose.iter().filter_map(|family| Some((family.family_binding.as_deref()?, false))))
+        .chain(kit_families.iter().filter_map(|family| Some((family.family_binding.as_deref()?, false))))
         .chain(const_initializers.facades.keys().map(|name| (name.as_str(), true)))
         .collect();
     // Assigned facades' targets (`Root`, `Fam.Root`): a write to one after
@@ -1525,7 +1536,7 @@ pub(crate) fn object_facts(program: &Program<'_>, lowered: &crate::link::Lowered
     // The components the module's `.asComponent()` terminals take.
     let wrapped = chain_walk::wrapped_components(program);
     let uses = crate::usage_facts::object_uses(program, scoping, &object_consts, &assigned_targets, wrapped, &lowered.identity_records, lowered.direct_eval);
-    ObjectFacts { props_forwarding, const_initializers, compose, uses }
+    ObjectFacts { props_forwarding, const_initializers, compose, kit_families, uses }
 }
 
 /// The facts a module's parse and semantic build give alone, before any
@@ -1535,7 +1546,7 @@ pub(crate) fn object_facts(program: &Program<'_>, lowered: &crate::link::Lowered
 /// only the member tables' change relation may read them.
 pub(crate) fn structural_facts(ast: &OwnedAst, lowered: &crate::link::Lowered, objects: ObjectFacts) -> FileFacts {
     let source = ast.source();
-    let ObjectFacts { props_forwarding, const_initializers, compose, uses } = objects;
+    let ObjectFacts { props_forwarding, const_initializers, compose, kit_families, uses } = objects;
     let crate::usage_facts::ObjectUses {
         context_consts,
         unsafe_object_uses,
@@ -1561,10 +1572,12 @@ pub(crate) fn structural_facts(ast: &OwnedAst, lowered: &crate::link::Lowered, o
         statics: BTreeMap::new(),
         usage: Vec::new(),
         usage_enriched: Some(Vec::new()),
+        fluent_usage: Vec::new(),
         declared_hints: Vec::new(),
         bindings: Arc::clone(&lowered.bindings),
         module_record: Arc::clone(&lowered.record),
         compose,
+        kit_families,
         star_exports: crate::usage_facts::collect_star_exports(ast.module_record()),
         namespace_exports: crate::usage_facts::collect_namespace_exports(ast.module_record()),
         default_export_binding,
@@ -2030,6 +2043,7 @@ pub(crate) fn collect_file_usage(
         &descriptors,
         &structural.exports,
         &structural.compose,
+        &structural.kit_families,
         &structural.facades,
         &structural.assigned_target_calls,
         lowered.direct_eval,
@@ -2367,6 +2381,7 @@ pub(crate) fn extract_file_facts_from_static_maps(
         crate::transforms::extract_transforms(program, source, &ast.path, &create_transform_locals);
     let crate::usage_facts::EnrichedUsage {
         usage: usage_enriched,
+        fluent_usage,
         declared_hints,
         confined: confined_components,
         escapes: value_escapes,
@@ -2413,6 +2428,7 @@ pub(crate) fn extract_file_facts_from_static_maps(
             .collect(),
         usage,
         usage_enriched: Some(usage_enriched),
+        fluent_usage,
         declared_hints,
         builder_import_references,
         first_that_works_uses,
@@ -2515,9 +2531,9 @@ mod tests {
             ("ds.styles?.({});", vec!["styles"]),
             ("ds.styles`x`;", vec!["styles"]),
             ("const el = <div>{ds.variant({})}</div>;", vec!["variant"]),
-            ("import { createSystem as makeSystem } from '@animus-ui/system';", vec!["import from @animus-ui/system"]),
-            ("import * as animus from '@animus-ui/system';\nanimus.createGlobalStyles({});", vec!["import from @animus-ui/system"]),
-            ("import animus from '@animus-ui/system/groups';", vec!["import from @animus-ui/system/groups"]),
+            ("import { createSystem as makeSystem } from '@animus-ui/react';", vec!["import from @animus-ui/react"]),
+            ("import * as animus from '@animus-ui/react';\nanimus.createGlobalStyles({});", vec!["import from @animus-ui/react"]),
+            ("import animus from '@animus-ui/core/groups';", vec!["import from @animus-ui/core/groups"]),
             ("const { styles: s } = ds;\ns({});", vec!["styles"]),
             ("const { styles } = ds;", vec!["styles"]),
             ("let s;\n({ styles: s } = ds);", vec!["styles"]),
@@ -2549,7 +2565,7 @@ mod tests {
         assert_eq!(calls(r"export const ds = create\u0053ystem().build();"), vec![(1, 19)]);
         // A comment or string spelling it is no call, and an alias is bound.
         assert!(calls(
-            "import { createSystem as makeSystem } from '@animus-ui/system';\n\
+            "import { createSystem as makeSystem } from '@animus-ui/react';\n\
              // createSystem()\nconst s = 'createSystem()';\n\
              export const ds = makeSystem().build();"
         )
@@ -2558,7 +2574,7 @@ mod tests {
         assert!(calls("function build(createSystem) { return createSystem().build(); }").is_empty());
         assert!(calls("function createSystem() {}\nexport const ds = createSystem();").is_empty());
         assert!(calls(
-            "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem();"
+            "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem();"
         )
         .is_empty());
     }
@@ -2662,7 +2678,7 @@ mod tests {
     fn serialized_statics_carry_no_asset_function() {
         let facts = facts_for(
             r#"
-            import { asset } from '@animus-ui/system';
+            import { asset } from '@animus-ui/react';
             const GAP = 16;
             export const Box = ds.styles({ gap: GAP }).asElement('div');
             "#,
@@ -2936,7 +2952,7 @@ mod tests {
     fn local_transform_references_keep_their_authored_reference() {
         let facts = facts_for(
             r#"
-            import { createTransform as ct } from '@animus-ui/system';
+            import { createTransform as ct } from '@animus-ui/react';
             const double = (v) => v * 2;
             function half(v) { return v / 2; }
             const twice = double;

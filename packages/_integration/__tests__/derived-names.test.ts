@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 
-import { resolveConfig } from '../../system/src/runtime/resolveClasses';
+import { resolveConfig } from '../../core/src/runtime/resolveClasses';
 import { inlineTables, runPipeline } from './run-pipeline';
 
-import type { ClassResolverConfig } from '../../system/src/runtime/resolveClasses';
+import type { ClassResolverConfig } from '../../core/src/runtime/resolveClasses';
 
 // Contract: a slot class and variable the runtime builds from a config's
 // scope, and a compound class it builds from the compound's position, equal

@@ -1,4 +1,4 @@
-import { createSystem, createTransform } from '@animus-ui/system';
+import { createSystem, createTransform } from '@animus-ui/react';
 import { beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -20,14 +20,14 @@ const configured = createSystem()
 // Analyzed beside the components, so their Animus origin is proven.
 const SYSTEM = {
   path: 'fixtures/local-references-system.ts',
-  source: `import { createSystem } from '@animus-ui/system';
+  source: `import { createSystem } from '@animus-ui/react';
 export const ds = createSystem().build().seal();
 `,
 };
 
 const FILE = {
   path: 'fixtures/local-references.tsx',
-  source: `import { createTransform as ct } from '@animus-ui/system';
+  source: `import { createTransform as ct } from '@animus-ui/react';
 import { ds } from './local-references-system';
 
 const double = (value) => \`\${Number(value) * 2}px\`;
@@ -132,7 +132,7 @@ describe('module-local transform references in .props()', () => {
 // A `.ts` module, so angle-bracket assertions parse.
 const DECLARATIONS = {
   path: 'fixtures/local-reference-declarations.ts',
-  source: `import { createTransform as ct } from '@animus-ui/system';
+  source: `import { createTransform as ct } from '@animus-ui/react';
 import { createTransform as foreignCt } from 'other-lib';
 import { ds } from './local-references-system';
 

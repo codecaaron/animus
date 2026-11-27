@@ -1,3 +1,5 @@
+import { createSystem, createTheme } from '../../packages/core/src/index';
+import { resolveClasses } from '../../packages/core/src/runtime/resolveClasses';
 /**
  * Runtime CSS-wide keywords through real output: a small project analyzed by
  * the built extraction engine, resolved by the runtime resolver, and rendered
@@ -9,8 +11,6 @@ import {
   applyUnitFallback,
   buildDynamicPropConfig,
 } from '../../packages/extract/pipeline/index';
-import { createSystem, createTheme } from '../../packages/system/src/index';
-import { resolveClasses } from '../../packages/system/src/runtime/resolveClasses';
 import { analyzeFixture } from './analyze';
 
 import type { FixtureCase, Probe } from './cases';

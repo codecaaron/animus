@@ -1,4 +1,4 @@
-import { createSystem, createTheme } from '@animus-ui/system';
+import { createSystem, createTheme } from '@animus-ui/core';
 
 export const theme = /* @__PURE__ */ (() =>
   createTheme()

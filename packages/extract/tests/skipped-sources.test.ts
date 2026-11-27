@@ -1,5 +1,5 @@
-import { createSystem, createTheme } from '@animus-ui/system';
-import { space } from '@animus-ui/system/groups';
+import { space } from '@animus-ui/core/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
 import {
   mkdirSync,
   mkdtempSync,
@@ -30,7 +30,7 @@ const FAILING = {
 };
 
 /** The native engine, with the system served in-process: a temp project
- *  cannot resolve `@animus-ui/system` for the engine's own system loader.
+ *  cannot resolve `@animus-ui/react` for the engine's own system loader.
  *  `failing` adds the `w` prop, whose transform fails. */
 function nativeApiServing(failing = false): () => EngineApi {
   let engine: ExtractorEngine | null = null;

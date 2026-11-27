@@ -49,7 +49,7 @@ test("a package a kit's sources import is judged foreign", async () => {
   );
   write(
     'node_modules/bridge/package.json',
-    '{"name":"bridge","type":"module","exports":"./index.js","dependencies":{"@animus-ui/system":"*"}}'
+    '{"name":"bridge","type":"module","exports":"./index.js","dependencies":{"@animus-ui/react":"*"}}'
   );
   write(
     'node_modules/bridge/index.js',

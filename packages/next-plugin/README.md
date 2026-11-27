@@ -5,7 +5,7 @@ Static CSS extraction for Next.js (15 and 16). Wraps `next.config` to integrate 
 ## Install
 
 ```bash
-npm install @animus-ui/next-plugin @animus-ui/system
+npm install @animus-ui/next-plugin @animus-ui/react
 ```
 
 ## Setup
@@ -126,7 +126,7 @@ it in a server-only module and inline it as the first child of `<head>`.
 
 ```tsx
 // appearance-bootstrap.ts — server-only; never import from a client component
-import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';
+import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 
 import { theme } from './src/ds';
 
@@ -236,7 +236,7 @@ as rendered. Markdown and code examples render nothing.
 
 MDX renders components; it declares no styles. Animus reports any reference
 to its builder in an `.mdx` file as `SOURCE_MDX_STYLE_DECLARATION`, and a
-strict build fails on it. That covers any import from `@animus-ui/system`,
+strict build fails on it. That covers any import from `@animus-ui/react`,
 and any member named like a builder method (`styles`, `variant`,
 `compound`, `states`, `system`, `props`, `extend`, `asElement`,
 `asComponent`, `asClass`), read, called or destructured. So `{Box.styles}`
@@ -244,7 +244,7 @@ is reported too. Declare components in `.ts` or `.tsx` files and import them.
 
 ## What It Does
 
-- Transforms `@animus-ui/system` builder chains into static CSS (webpack loader or Turbopack loader rule)
+- Transforms `@animus-ui/react` builder chains into static CSS (webpack loader or Turbopack loader rule)
 - Emits extracted CSS as a separate asset with `@layer` ordering
 - Post-processes the emitted sheet with Lightning CSS — autoprefixed for your `targets` (browserslist query; defaults to the project config), minified in production (`minify` overrides). Targets without `:dir()` lower it to `:lang()`, which an element that sets only `dir` does not match; the build warns, and `keepDirSelector: true` keeps it as written, adding `dir-selector` to `experimental.lightningCssFeatures.exclude` so Next's own Lightning CSS pass keeps it too
 - Works with both App Router and Pages Router

@@ -37,7 +37,7 @@ async function buildIncluding(
   }
   const system = join(app, 'src', 'system.ts');
   const source =
-    "import { createSystem } from '@animus-ui/system';\n" +
+    "import { createSystem } from '@animus-ui/react';\n" +
     "import kit from '../../kits/ui/src/index.ts';\n" +
     includes
       .map(

@@ -1117,11 +1117,17 @@ pub(crate) fn plain(value: &StaticValue) -> Value {
         StaticValue::SystemFunction(SystemFunction::FirstThatWorks) => {
             serde_json::json!({ FIRST_THAT_WORKS_FUNCTION: true })
         }
+        StaticValue::SystemFunction(SystemFunction::DefineVars) => {
+            serde_json::json!({ DEFINE_VARS_FUNCTION: true })
+        }
     }
 }
 
+/// How JSON spells the `defineVars` function from `@animus-ui/effect-ui`.
+const DEFINE_VARS_FUNCTION: &str = "$animus.defineVarsFunction";
+
 /// How JSON spells the `firstThatWorks` function, a local bound to
-/// `@animus-ui/system`'s `firstThatWorks`.
+/// `@animus-ui/react`'s `firstThatWorks`.
 const FIRST_THAT_WORKS_FUNCTION: &str = "$animus.firstThatWorksFunction";
 
 /// How a style value spells a `firstThatWorks(…)` call: the one key of an
@@ -1129,7 +1135,7 @@ const FIRST_THAT_WORKS_FUNCTION: &str = "$animus.firstThatWorksFunction";
 pub(crate) const FIRST_THAT_WORKS: &str = "$animus.firstThatWorks";
 
 /// How JSON spells the `asset` function, a local bound to
-/// `@animus-ui/system`'s `asset`, by its scope: in a project file the host
+/// `@animus-ui/react`'s `asset`, by its scope: in a project file the host
 /// resolves a relative specifier as every relative `asset()` is resolved,
 /// from the project root; in a package file that would be the wrong origin.
 const ASSET_FUNCTION: &str = "$animus.asset";
@@ -1144,14 +1150,33 @@ fn is_relative_specifier(specifier: &str) -> bool {
     specifier.starts_with("./") || specifier.starts_with("../")
 }
 
-/// A call through a local bound to a system function, as that function
-/// evaluates it; `None` for any other call.
+/// A call through a local bound to a system function, or `.fallback(...)` on a
+/// static CSS custom property descriptor from `kitVars` / `defineVars`; `None`
+/// for any other call.
 fn eval_system_call(
     call: &oxc::ast::ast::CallExpression<'_>,
     skips: &mut Vec<SkippedProperty>,
     static_values: Option<Statics<'_>>,
     keyframes_eligible: bool,
 ) -> Option<Result<StaticValue, BailError>> {
+    if let Expression::StaticMemberExpression(member) = &call.callee {
+        if member.property.name.as_str() == "fallback" {
+            if let Some(StaticValue::String(var_name)) = static_values
+                .and_then(|sv| static_path_value(&member.object, sv))
+                .and_then(|descriptor| descriptor.get("name"))
+            {
+                if var_name.starts_with("--") {
+                    return Some(eval_var_fallback_call(
+                        call,
+                        var_name,
+                        skips,
+                        static_values,
+                        keyframes_eligible,
+                    ));
+                }
+            }
+        }
+    }
     let Expression::Identifier(callee) = &call.callee else {
         return None;
     };
@@ -1162,7 +1187,191 @@ fn eval_system_call(
     Some(match function {
         SystemFunction::Asset { in_project } => eval_asset_call(call, in_project),
         SystemFunction::FirstThatWorks => eval_first_that_works_call(call, skips, static_values, keyframes_eligible),
+        SystemFunction::DefineVars => eval_define_vars_call(call, skips, static_values, keyframes_eligible),
     })
+}
+
+fn eval_var_fallback_call(
+    call: &oxc::ast::ast::CallExpression<'_>,
+    var_name: &str,
+    skips: &mut Vec<SkippedProperty>,
+    static_values: Option<Statics<'_>>,
+    keyframes_eligible: bool,
+) -> Result<StaticValue, BailError> {
+    let [arg] = call.arguments.as_slice() else {
+        return Err(BailError::new(UnevaluatedKind::Call, "var.fallback() requires a single fallback argument (non-static)"));
+    };
+    let Some(expr) = arg.as_expression() else {
+        return Err(BailError::new(UnevaluatedKind::Call, "var.fallback() of a spread argument (non-static)"));
+    };
+    match eval_expression_scoped(expr, skips, static_values, keyframes_eligible)? {
+        StaticValue::String(text) => Ok(StaticValue::String(format!("var({var_name}, {text})"))),
+        StaticValue::Number(StaticNumber(num)) => Ok(StaticValue::String(format!("var({var_name}, {num})"))),
+        _ => Err(BailError::new(UnevaluatedKind::Call, "var.fallback() argument must be a static string or number (non-static)")),
+    }
+}
+
+fn to_kebab_case(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_ascii_uppercase() {
+            out.push('-');
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn var_descriptor_value(
+    name: &str,
+    syntax: &str,
+    inherits: bool,
+    external: bool,
+    initial_value: Option<&str>,
+) -> StaticValue {
+    let mut entries = vec![
+        ("name".to_string(), StaticValue::String(name.to_string())),
+        ("ref".to_string(), StaticValue::String(format!("var({name})"))),
+        ("syntax".to_string(), StaticValue::String(syntax.to_string())),
+        ("inherits".to_string(), StaticValue::Bool(inherits)),
+        ("external".to_string(), StaticValue::Bool(external)),
+    ];
+    if let Some(init) = initial_value {
+        entries.push(("initialValue".to_string(), StaticValue::String(init.to_string())));
+    }
+    StaticValue::Object(entries)
+}
+
+fn eval_define_vars_call(
+    call: &oxc::ast::ast::CallExpression<'_>,
+    skips: &mut Vec<SkippedProperty>,
+    static_values: Option<Statics<'_>>,
+    keyframes_eligible: bool,
+) -> Result<StaticValue, BailError> {
+    let [scope_arg, defs_arg] = call.arguments.as_slice() else {
+        return Err(BailError::new(UnevaluatedKind::Call, "defineVars() requires (scope, defs) arguments (non-static)"));
+    };
+    let (Some(scope_expr), Some(defs_expr)) = (scope_arg.as_expression(), defs_arg.as_expression()) else {
+        return Err(BailError::new(UnevaluatedKind::Call, "defineVars() of a spread argument (non-static)"));
+    };
+    let StaticValue::String(scope) = eval_expression_scoped(scope_expr, skips, static_values, keyframes_eligible)? else {
+        return Err(BailError::new(UnevaluatedKind::Call, "defineVars() scope must be a static string (non-static)"));
+    };
+    let StaticValue::Object(defs_entries) = eval_expression_scoped(defs_expr, skips, static_values, keyframes_eligible)? else {
+        return Err(BailError::new(UnevaluatedKind::Call, "defineVars() definitions must be a static object (non-static)"));
+    };
+    let mut entries = Vec::with_capacity(defs_entries.len() + 1);
+    for (key, def_val) in defs_entries {
+        let css_name = format!("--{scope}-{}", to_kebab_case(&key));
+        let syntax = def_val.get("syntax").and_then(StaticValue::as_str).unwrap_or("*");
+        let inherits = matches!(def_val.get("inherits"), Some(StaticValue::Bool(true)));
+        let initial_value = def_val.get("initialValue").and_then(StaticValue::as_str);
+        entries.push((key, var_descriptor_value(&css_name, syntax, inherits, false, initial_value)));
+    }
+    entries.push(("$scope".to_string(), StaticValue::String(scope)));
+    Ok(StaticValue::Object(entries))
+}
+
+fn kit_vars_static_value() -> StaticValue {
+    let kv = |name: &str, syntax: &str, inherits: bool, initial: Option<&str>| {
+        var_descriptor_value(name, syntax, inherits, true, initial)
+    };
+    let obj = |entries: Vec<(&str, StaticValue)>| {
+        StaticValue::Object(entries.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    };
+    obj(vec![
+        ("accordion", obj(vec![
+            ("panel", obj(vec![
+                ("height", kv("--accordion-panel-height", "<length>", true, None)),
+                ("width", kv("--accordion-panel-width", "<length>", true, None)),
+            ])),
+        ])),
+        ("collapsible", obj(vec![
+            ("panel", obj(vec![
+                ("height", kv("--collapsible-panel-height", "<length>", true, None)),
+                ("width", kv("--collapsible-panel-width", "<length>", true, None)),
+            ])),
+        ])),
+        ("dialog", obj(vec![
+            ("popup", obj(vec![
+                ("nestedDialogs", kv("--nested-dialogs", "<number>", true, Some("0"))),
+            ])),
+        ])),
+        ("drawer", obj(vec![
+            ("popup", obj(vec![
+                ("nestedDrawers", kv("--nested-drawers", "<number>", true, Some("0"))),
+                ("height", kv("--drawer-height", "<length>", true, None)),
+                ("frontmostHeight", kv("--drawer-frontmost-height", "<length>", true, None)),
+                ("keyboardInset", kv("--drawer-keyboard-inset", "<length>", true, Some("0px"))),
+                ("snapPointOffset", kv("--drawer-snap-point-offset", "<length>", true, None)),
+                ("swipeMovementX", kv("--drawer-swipe-movement-x", "<length>", true, None)),
+                ("swipeMovementY", kv("--drawer-swipe-movement-y", "<length>", true, None)),
+                ("swipeProgress", kv("--drawer-swipe-progress", "<number>", true, Some("0"))),
+                ("swipeStrength", kv("--drawer-swipe-strength", "<number>", true, Some("0"))),
+            ])),
+        ])),
+        ("positioner", obj(vec![
+            ("anchorWidth", kv("--anchor-width", "<length>", true, None)),
+            ("anchorHeight", kv("--anchor-height", "<length>", true, None)),
+            ("availableWidth", kv("--available-width", "<length>", true, None)),
+            ("availableHeight", kv("--available-height", "<length>", true, None)),
+            ("transformOrigin", kv("--transform-origin", "*", true, None)),
+            ("width", kv("--positioner-width", "<length>", true, None)),
+            ("height", kv("--positioner-height", "<length>", true, None)),
+            ("popupWidth", kv("--popup-width", "<length>", true, None)),
+            ("popupHeight", kv("--popup-height", "<length>", true, None)),
+            ("arrowX", kv("--ui-kit-arrow-x", "<length>", true, None)),
+            ("arrowY", kv("--ui-kit-arrow-y", "<length>", true, None)),
+        ])),
+        ("scrollArea", obj(vec![
+            ("root", obj(vec![
+                ("cornerWidth", kv("--scroll-area-corner-width", "<length>", true, None)),
+                ("cornerHeight", kv("--scroll-area-corner-height", "<length>", true, None)),
+            ])),
+            ("viewport", obj(vec![
+                ("overflowXStart", kv("--scroll-area-overflow-x-start", "<length>", false, Some("0px"))),
+                ("overflowXEnd", kv("--scroll-area-overflow-x-end", "<length>", false, Some("0px"))),
+                ("overflowYStart", kv("--scroll-area-overflow-y-start", "<length>", false, Some("0px"))),
+                ("overflowYEnd", kv("--scroll-area-overflow-y-end", "<length>", false, Some("0px"))),
+            ])),
+            ("scrollbar", obj(vec![
+                ("thumbWidth", kv("--scroll-area-thumb-width", "<length>", true, None)),
+                ("thumbHeight", kv("--scroll-area-thumb-height", "<length>", true, None)),
+            ])),
+        ])),
+        ("slider", obj(vec![
+            ("thumb", obj(vec![
+                ("position", kv("--slider-thumb-position", "<percentage>", true, None)),
+            ])),
+            ("indicator", obj(vec![
+                ("start", kv("--slider-indicator-start", "<percentage>", true, None)),
+                ("size", kv("--slider-indicator-size", "<percentage>", true, None)),
+            ])),
+        ])),
+        ("tabs", obj(vec![
+            ("indicator", obj(vec![
+                ("left", kv("--active-tab-left", "<length>", true, None)),
+                ("right", kv("--active-tab-right", "<length>", true, None)),
+                ("top", kv("--active-tab-top", "<length>", true, None)),
+                ("bottom", kv("--active-tab-bottom", "<length>", true, None)),
+                ("width", kv("--active-tab-width", "<length>", true, None)),
+                ("height", kv("--active-tab-height", "<length>", true, None)),
+            ])),
+        ])),
+        ("toast", obj(vec![
+            ("root", obj(vec![
+                ("height", kv("--toast-height", "<length>", true, None)),
+                ("frontmostHeight", kv("--toast-frontmost-height", "<length>", true, None)),
+                ("index", kv("--toast-index", "<integer>", true, Some("0"))),
+                ("offsetY", kv("--toast-offset-y", "<length>", true, Some("0px"))),
+            ])),
+        ])),
+        ("virtualKeyboard", obj(vec![
+            ("inset", kv("--keyboard-inset", "<length>", true, Some("0px"))),
+        ])),
+    ])
 }
 
 /// `asset('literal')`, as the placeholder it returns.
@@ -1280,7 +1489,7 @@ pub(crate) fn carries_relative_asset(value: &StaticValue) -> bool {
 }
 
 /// The module's locals imported as `asset` or `firstThatWorks` from
-/// `@animus-ui/system`, bound to those functions; `asset` for a project or a
+/// `@animus-ui/react`, bound to those functions; `asset` for a project or a
 /// package file.
 fn system_function_bindings(program: &Program<'_>, in_package: bool) -> FxHashMap<String, StaticValue> {
     let mut bindings = FxHashMap::default();
@@ -1293,12 +1502,14 @@ fn system_function_bindings(program: &Program<'_>, in_package: bool) -> FxHashMa
         }
         for specifier in import.specifiers.iter().flatten() {
             if let oxc::ast::ast::ImportDeclarationSpecifier::ImportSpecifier(named) = specifier {
-                let function = match named.imported.name().as_str() {
-                    "asset" => SystemFunction::Asset { in_project: !in_package },
-                    "firstThatWorks" => SystemFunction::FirstThatWorks,
+                let value = match named.imported.name().as_str() {
+                    "asset" => StaticValue::SystemFunction(SystemFunction::Asset { in_project: !in_package }),
+                    "firstThatWorks" => StaticValue::SystemFunction(SystemFunction::FirstThatWorks),
+                    "defineVars" => StaticValue::SystemFunction(SystemFunction::DefineVars),
+                    "kitVars" => kit_vars_static_value(),
                     _ => continue,
                 };
-                bindings.insert(named.local.name.to_string(), StaticValue::SystemFunction(function));
+                bindings.insert(named.local.name.to_string(), value);
             }
         }
     }

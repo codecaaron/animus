@@ -28,7 +28,8 @@
     "compile": "bun check"
   },
   "dependencies": {
-    "@animus-ui/system": "workspace:*"
+    "@animus-ui/core": "workspace:*",
+    "@animus-ui/react": "workspace:*"
   },
   "peerDependencies": {
     "react": ">=18"

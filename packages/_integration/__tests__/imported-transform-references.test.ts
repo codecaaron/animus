@@ -15,7 +15,7 @@ const file = (path: string, source: string) => ({
 
 const SYSTEM = file(
   'system.ts',
-  `import { createSystem } from '@animus-ui/system';
+  `import { createSystem } from '@animus-ui/react';
 export const ds = createSystem().build().seal();
 `
 );
@@ -25,7 +25,7 @@ export const ds = createSystem().build().seal();
 // and `quintupled` is reached only through a consumer's alias.
 const SCALES = file(
   'scales.ts',
-  `import { createTransform } from '@animus-ui/system';
+  `import { createTransform } from '@animus-ui/react';
 
 const factor = 2;
 export const double = (value) => \`\${Number(value) * factor}px\`;
@@ -56,12 +56,12 @@ export { double as otherDouble } from './other';
 // createTransform reached through a local re-export of the system package.
 const KIT = file(
   'kit.ts',
-  "export { createTransform } from '@animus-ui/system';\n"
+  "export { createTransform } from '@animus-ui/react';\n"
 );
 // A system export that is not createTransform makes no transform.
 const FAKE_KIT = file(
   'fake-kit.ts',
-  "export { createSystem as make } from '@animus-ui/system';\n"
+  "export { createSystem as make } from '@animus-ui/react';\n"
 );
 const MADE = file(
   'made.ts',

@@ -44,7 +44,7 @@ function createProject(systemImport: string): string {
   const root = realpathSync(makeTempRoot('animus-conditions-'));
   mkdirSync(join(root, 'src'), { recursive: true });
   mkdirSync(join(root, 'node_modules', '@animus-ui'), { recursive: true });
-  for (const name of ['system', 'properties']) {
+  for (const name of ['core', 'react', 'properties']) {
     symlinkSync(
       join(REPO_ROOT, 'packages', name),
       join(root, 'node_modules', '@animus-ui', name)
@@ -71,8 +71,8 @@ function createProject(systemImport: string): string {
     })
   );
   const kitSystem = (group: string) =>
-    `import { createSystem } from '@animus-ui/system';
-import { ${group} } from '@animus-ui/system/groups';
+    `import { createSystem } from '@animus-ui/react';
+import { ${group} } from '@animus-ui/core/groups';
 
 export const ds = createSystem().addGroup('${group}', ${group}).build().seal();
 `;
@@ -96,8 +96,8 @@ export const ds = createSystem().addGroup('${group}', ${group}).build().seal();
   }
   writeFileSync(
     join(root, 'src', 'system.ts'),
-    `import { createSystem, createTheme } from '@animus-ui/system';
-import { layout } from '@animus-ui/system/groups';
+    `import { createSystem, createTheme } from '@animus-ui/react';
+import { layout } from '@animus-ui/core/groups';
 import { ds as kit, brand } from '${systemImport}';
 
 export const tokens = createTheme().addColors({ brand: { 500: brand } }).build();

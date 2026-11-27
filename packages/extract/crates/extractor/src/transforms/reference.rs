@@ -568,8 +568,8 @@ mod tests {
     #[test]
     fn resolves_supported_bindings_and_names_each_unsupported_reason() {
         let source = r#"
-            import { size } from '@animus-ui/system';
-            import { createTransform as ct } from '@animus-ui/system';
+            import { size } from '@animus-ui/react';
+            import { createTransform as ct } from '@animus-ui/react';
             import { make } from './factory';
             import * as ns from './factory';
             const double = (v) => v * 2;
@@ -615,7 +615,7 @@ mod tests {
                 assert_eq!(local.resolve("test.tsx", name), Ok(expected), "{name}");
             }
             for (name, reason) in [
-                ("size", "'size' is imported from '@animus-ui/system', which is not an analyzed"),
+                ("size", "'size' is imported from '@animus-ui/react', which is not an analyzed"),
                 ("make", "'make' is imported from './factory', which is not an analyzed"),
                 ("ns", "'ns' is a namespace import"),
                 ("shift", "'shift' is a mutable `let` binding"),

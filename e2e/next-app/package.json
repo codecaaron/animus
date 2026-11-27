@@ -15,8 +15,9 @@
     "verify:prefixed": "bash ../../scripts/verify/build-consumer.sh build:prefixed prefixed-variant && bun scripts/assert-prefixed.ts"
   },
   "dependencies": {
+    "@animus-ui/core": "workspace:*",
     "@animus-ui/next-plugin": "workspace:*",
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "@animus-ui/test-ds": "workspace:*",
     "next": "^15.5.28",
     "react": "^18.2.0",

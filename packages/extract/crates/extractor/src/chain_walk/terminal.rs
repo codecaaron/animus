@@ -57,7 +57,7 @@ pub(super) fn extract_forward(call: &CallExpression<'_>) -> Result<Option<Forwar
 
 pub(super) fn extract_terminal_arg(call: &CallExpression<'_>, terminal: &TerminalKind) -> TerminalArg {
     match terminal {
-        TerminalKind::AsClass => TerminalArg::Resolved(String::new()),
+        TerminalKind::AsClass | TerminalKind::AsPart => TerminalArg::Resolved(String::new()),
         TerminalKind::AsElement => {
             match call
                 .arguments

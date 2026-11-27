@@ -1,0 +1,24 @@
+{
+  "name": "@animus-ui/effect-ui-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && ANIMUS_SSR=true vite build",
+    "verify:build": "bash ../../scripts/verify/build-consumer.sh",
+    "verify:tsc": "bash ../../scripts/verify/tsc-consumer.sh e2e/effect-ui-app",
+    "verify:assert": "bash ../../scripts/verify/assert-consumer.sh e2e/effect-ui-app/dist e2e/effect-ui-app/scripts/assert-build.ts",
+    "verify": "vp run @animus-ui/effect-ui-app#verify:build && vp run @animus-ui/effect-ui-app#verify:tsc && vp run @animus-ui/effect-ui-app#verify:assert"
+  },
+  "dependencies": {
+    "@animus-ui/effect-ui": "workspace:*",
+    "@animus-ui/vite-plugin": "workspace:*",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@7cb5f87",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@7cb5f87",
+    "effect": "^4.1.4"
+  },
+  "devDependencies": {
+    "@animus-ui/assertions": "workspace:*",
+    "vite": "8.3.5"
+  }
+}

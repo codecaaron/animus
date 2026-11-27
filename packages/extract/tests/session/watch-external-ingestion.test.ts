@@ -101,7 +101,7 @@ describe('external membership in the watch pass', () => {
    *  project's node_modules exclusion drops. */
   test('a kit installed under the project root is watched as the kit', async () => {
     const { app } =
-      createKitWorkspace(`import { createSystem } from '@animus-ui/system';
+      createKitWorkspace(`import { createSystem } from '@animus-ui/react';
 import kit from '../node_modules/@kits/ui/src/index.ts';
 export const system = createSystem({}).extend(kit);
 `);
@@ -151,7 +151,7 @@ export const system = createSystem({}).extend(kit);
     exclude?: (app: string) => string[]
   ) => {
     const { app } =
-      createKitWorkspace(`import { createSystem } from '@animus-ui/system';
+      createKitWorkspace(`import { createSystem } from '@animus-ui/react';
 import kit from '../node_modules/@kits/ui/src/index.ts';
 export const system = createSystem({}).extend(kit);
 `);
@@ -320,7 +320,7 @@ export const system = createSystem({}).extend(kit);
 
   test('duplicate specifiers on one canonical root share set-valued ownership', async () => {
     const { app, kit } = createKitWorkspace(
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import kitA from '../../kits/ui/src/index.ts';
 import kitB from '../../kits/ui/src/Button.tsx';
 export const system = createSystem({}).extend(kitA).extend(kitB);
@@ -537,7 +537,7 @@ describe('external keyframes discovery', () => {
   test('a directory event on a dist-only root keeps its widened-extension files', async () => {
     // A dist-only kit is collected with a widened extension set; the rewalk
     // must reuse it, or the kit reconciles as deleted and `.mjs` edits die.
-    const systemSource = `import { createSystem } from '@animus-ui/system';
+    const systemSource = `import { createSystem } from '@animus-ui/react';
 import kit from '../../kits/compiled/dist/index.mjs';
 export const system = createSystem({}).extend(kit);
 `;

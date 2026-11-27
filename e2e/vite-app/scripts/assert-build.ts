@@ -26,7 +26,7 @@ import {
   systemSchemeVariableSpans,
   writeLaneReceipt,
 } from '@animus-ui/assertions';
-import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';
+import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

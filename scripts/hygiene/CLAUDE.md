@@ -57,7 +57,7 @@ Independently of convergence, a **risky whole-file deletion** forces exit non-ze
   "iter": 2,
   "layer": "C",
   "verb": "delete",
-  "target": "packages/system/src/util.ts:42",
+  "target": "packages/core/src/util.ts:42",
   "kind": "const-decl",
   "extras": { "code": "no-unused-vars" }
 }

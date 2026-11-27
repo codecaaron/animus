@@ -8,11 +8,14 @@ For the import-prohibition rule (`packages/*` and `e2e/*` MUST NOT import from `
 
 | Path | Former published name | Status |
 |---|---|---|
-| `legacy/core/` | `@animus-ui/core` | Old emotion-runtime CSS-in-JS foundation. Superseded by `@animus-ui/system`. |
-| `legacy/theming/` | `@animus-ui/theming` | Theme utilities built on `core`. `createTheme` / `ThemeBuilder` re-exported by `@animus-ui/system`. |
-| `legacy/ui/` | `@animus-ui/components` | Legacy component library built on `core` + `theming`. No replacement in active graph. |
+| `legacy/theming/` | `@animus-ui/theming` | Theme utilities built on the removed Emotion-era core. `createTheme` / `ThemeBuilder` now ship from `@animus-ui/core`. |
+| `legacy/ui/` | `@animus-ui/components` | Legacy component library built on the removed Emotion-era core and `theming`. No replacement in active graph. |
 | `legacy/_docs/` | `@animus-ui/docs` | Old documentation app. Superseded by `@animus-ui/showcase`. |
 | `legacy/runtime/` | `@animus-ui/runtime` | Runtime shim stub. Orphan — imported by nothing. |
+
+## The Emotion-era core
+
+The original `@animus-ui/core` (an Emotion-runtime CSS-in-JS foundation, never published past beta) was archived here as `legacy/core/` and has been removed: the name now belongs to the framework-neutral package in `packages/core`. `git log -- legacy/core` holds its source.
 
 ## No Manifests
 

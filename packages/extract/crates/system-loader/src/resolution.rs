@@ -177,16 +177,14 @@ pub fn case_mismatch_reason(subject: &str, candidate: &str, actual: &str, remedy
 pub fn see_within(base: &Path, candidate: &str) -> Seen {
     // A pass sees each candidate from each base once: a closure's modules
     // import the same file from one directory many times.
-    let seen = PASS.with(|pass| {
-        pass.borrow().as_ref().and_then(|pass| pass.seen.get(base)?.get(candidate).cloned())
-    });
+    let seen = PASS.with(|pass| pass.borrow().as_ref().and_then(|pass| pass.recall(base, candidate)));
     if let Some(seen) = seen {
         return seen;
     }
     let seen = see_on_disk(base, candidate);
     PASS.with(|pass| {
         if let Some(pass) = pass.borrow_mut().as_mut() {
-            pass.seen.entry(base.to_path_buf()).or_default().insert(candidate.to_string(), seen.clone());
+            pass.remember(base, candidate, &seen);
         }
     });
     seen
@@ -255,6 +253,24 @@ struct Directory {
 type Listing = FxHashMap<OsString, bool>;
 
 impl Pass {
+    /// What this pass saw at `candidate` from `base`, where it has looked.
+    fn recall(&self, base: &Path, candidate: &str) -> Option<Seen> {
+        self.seen.get(base)?.get(candidate).cloned()
+    }
+
+    /// Keeps what the filesystem holds at `candidate` from `base` for the
+    /// rest of this pass.
+    fn remember(&mut self, base: &Path, candidate: &str, seen: &Seen) {
+        self.seen.entry(base.to_path_buf()).or_default().insert(candidate.to_string(), seen.clone());
+    }
+
+    /// Records that a file whose real path the pass joined was a link when
+    /// read, so [`Pass::real_paths_hold`] fails.
+    #[cfg(unix)]
+    fn found_link(&mut self) {
+        self.relinked = true;
+    }
+
     /// `directory` as this pass has read it, listed on the first check.
     fn directory(&mut self, directory: &Path) -> &Directory {
         if !self.directories.contains_key(directory) {
@@ -389,7 +405,7 @@ pub fn read_source(path: &str) -> std::io::Result<String> {
                 return Ok(source);
             }
             Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
-                PASS.with(|pass| pass.borrow_mut().as_mut().map(|pass| pass.relinked = true));
+                PASS.with(|pass| pass.borrow_mut().as_mut().map(Pass::found_link));
             }
             Err(error) => return Err(error),
         }

@@ -53,14 +53,14 @@ function kit(
     exports: {
       '.': { animus: './src/index.ts', import: './dist/index.js' },
     },
-    dependencies: { '@animus-ui/system': '1' },
+    dependencies: { '@animus-ui/react': '1' },
   };
   if (files !== null) manifest.files = files;
   write(
     'src/index.ts',
     [
       "import type { Theme } from 'types-only';",
-      "import { createSystem } from '@animus-ui/system';",
+      "import { createSystem } from '@animus-ui/react';",
       `import { palette } from '${palette}';`,
       "export * from './parts';",
       'export const system = createSystem().build().seal();',

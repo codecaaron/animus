@@ -2,7 +2,7 @@
 //! read from the engine's own parse rather than the file's spelling.
 //!
 //! A root is a call of Animus's `createSystem`. A binding counts once its
-//! identity is followed to `createSystem` of `@animus-ui/system`: a named
+//! identity is followed to `createSystem` of `@animus-ui/react`: a named
 //! import, through local and package re-exports; a namespace import's
 //! member; or a property destructured from a namespace import, `require` or
 //! `import()` of a module. A binding named `createSystem` shown to be

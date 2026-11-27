@@ -96,7 +96,7 @@ test('an installed kit leaves the dependency optimizer and SSR externals, and it
   write(
     join(app, 'src', 'ds.ts'),
     [
-      `import { createSystem } from '@animus-ui/system';`,
+      `import { createSystem } from '@animus-ui/react';`,
       `import { system as kit } from 'compiled-kit/definition';`,
       `export const ds = createSystem().extend(kit).build();`,
     ].join('\n')

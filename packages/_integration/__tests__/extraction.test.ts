@@ -1,10 +1,10 @@
+import { layout } from '@animus-ui/core/groups';
 import {
   applyUnitFallback,
   buildSystemPropsModule,
   surfaceManifestDiagnostics,
 } from '@animus-ui/extract/pipeline';
-import { createSystem, createTransform } from '@animus-ui/system';
-import { layout } from '@animus-ui/system/groups';
+import { createSystem, createTransform } from '@animus-ui/react';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 

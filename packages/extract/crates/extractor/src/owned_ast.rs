@@ -107,6 +107,16 @@ impl OwnedAst {
         &self.cell.borrow_dependent().module_record
     }
 
+    /// Whether the parser reported anything.
+    pub fn has_diagnostics(&self) -> bool {
+        !self.diagnostics.is_empty()
+    }
+
+    /// Whether this is MDX's TSX view.
+    pub fn is_mdx_view(&self) -> bool {
+        self.path.ends_with(".mdx.tsx")
+    }
+
     pub fn source(&self) -> &str {
         &self.cell.borrow_owner().source
     }

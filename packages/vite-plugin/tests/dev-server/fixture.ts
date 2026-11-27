@@ -12,12 +12,12 @@ import { dirname, join } from 'path';
 import { REPO_ROOT } from '../../../extract/tests/engine-prerequisites';
 
 /**
- * The dev-server fixture app. `@animus-ui/system` is symlinked in rather than
+ * The dev-server fixture app. `@animus-ui/react` is symlinked in rather than
  * installed: the system loader resolves it from the system file's directory.
  */
 
 export function themeSource(brandHex: string): string {
-  return `import { createTheme } from '@animus-ui/system';
+  return `import { createTheme } from '@animus-ui/react';
 
 export const tokens = createTheme()
   .addColors({ brand: { 500: '${brandHex}' } })
@@ -43,7 +43,7 @@ export function paletteSource(brandHex: string): string {
  * hops from the system entry.
  */
 export function themeViaPaletteSource(): string {
-  return `import { createTheme } from '@animus-ui/system';
+  return `import { createTheme } from '@animus-ui/react';
 import { BRAND_500 } from './palette';
 
 export const tokens = createTheme()
@@ -61,7 +61,7 @@ export const tokens = createTheme()
 }
 
 export function brokenThemeSource(): string {
-  return `import { createTheme } from '@animus-ui/system';
+  return `import { createTheme } from '@animus-ui/react';
 
 export const tokens = createTheme(
 `;
@@ -79,8 +79,8 @@ export function systemSource(
   const added = extraGroups
     .map((group) => `\n  .addGroup('${group}', ${group})`)
     .join('');
-  return `import { createSystem } from '@animus-ui/system';
-import { ${groups} } from '@animus-ui/system/groups';
+  return `import { createSystem } from '@animus-ui/react';
+import { ${groups} } from '@animus-ui/core/groups';
 
 export { tokens } from './theme';
 
@@ -193,11 +193,13 @@ export function createDevFixture(): DevFixture {
   };
 
   mkdirSync(join(root, 'node_modules/@animus-ui'), { recursive: true });
-  symlinkSync(
-    join(REPO_ROOT, 'packages/system'),
-    join(root, 'node_modules/@animus-ui/system'),
-    'dir'
-  );
+  for (const name of ['core', 'react']) {
+    symlinkSync(
+      join(REPO_ROOT, 'packages', name),
+      join(root, 'node_modules/@animus-ui', name),
+      'dir'
+    );
+  }
 
   write(
     'package.json',

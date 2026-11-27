@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { analyzeProject } from './run-pipeline';
 
 import type { KeyframesBlocks } from './run-pipeline';
-import type { KeyframeFrameMap } from '@animus-ui/system';
+import type { KeyframeFrameMap } from '@animus-ui/react';
 
 /**
  * The `globalStyleBlocksJson` payload narrowed to the one selector form these

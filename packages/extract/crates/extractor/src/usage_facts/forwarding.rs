@@ -165,9 +165,14 @@ impl Names {
         id
     }
 
+    /// The name `id` stands for.
+    fn text(&self, id: Name) -> &str {
+        &self.texts[id as usize]
+    }
+
     /// The names of `ids`, in name order.
     fn texts(&self, ids: &BTreeSet<Name>) -> BTreeSet<String> {
-        ids.iter().map(|id| self.texts[*id as usize].clone()).collect()
+        ids.iter().map(|id| self.text(*id).to_string()).collect()
     }
 }
 
@@ -1088,7 +1093,7 @@ impl<'s> Module<'s> {
             imports.sort_unstable();
             imports
         };
-        let inputs = |held: &Held| held.inputs.map(|name| names.texts[*name as usize].clone());
+        let inputs = |held: &Held| held.inputs.map(|name| names.text(*name).to_string());
         let record = |Reached { top, held }: Reached| {
             let forwards_from = if held.inputs.any() { top.to_vec() } else { Vec::new() };
             (names.texts(&held.tags), imported(&held), forwards_from, inputs(&held))
@@ -1109,7 +1114,7 @@ impl<'s> Module<'s> {
             .map(|(at, Receiver { tag, origin, also, polymorphic, site, exposed, reached, props })| {
                 let key = |key: WalkProp| match key {
                     WalkProp::Children => PropKey::Children,
-                    WalkProp::Named(name) => PropKey::Named(names.texts[name as usize].clone()),
+                    WalkProp::Named(name) => PropKey::Named(names.text(name).to_string()),
                     WalkProp::Spread => PropKey::Spread,
                 };
                 let (tags, imported_args, forwards_from, whole) = record(reached);

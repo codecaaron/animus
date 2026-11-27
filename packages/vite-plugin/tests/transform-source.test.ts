@@ -250,7 +250,7 @@ describe('transform: dependencies resolved outside the root are not new files', 
     const result = await transformSource(
       probe.ctx,
       'export const dist = 1;',
-      join('/tmp', 'animus-workspace', 'packages/system/dist/index.js')
+      join('/tmp', 'animus-workspace', 'packages/core/dist/index.js')
     );
 
     expect(result).toBeNull();

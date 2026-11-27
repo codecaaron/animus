@@ -1,4 +1,3 @@
-import { createSystem, createTheme } from '@animus-ui/system';
 import {
   background,
   border,
@@ -12,7 +11,8 @@ import {
   space,
   transitions,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
 
 export const tokens = createTheme()
   .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })
@@ -105,7 +105,7 @@ export const tokens = createTheme()
 
 type TestTheme = typeof tokens;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends TestTheme {}
 }
 

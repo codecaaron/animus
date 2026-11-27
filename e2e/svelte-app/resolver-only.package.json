@@ -4,6 +4,6 @@
   "type": "module",
   "dependencies": {
     "@animus-ui/properties": "file:./tarballs/animus-ui-properties.tgz",
-    "@animus-ui/system": "file:./tarballs/animus-ui-system.tgz"
+    "@animus-ui/core": "file:./tarballs/animus-ui-core.tgz"
   }
 }

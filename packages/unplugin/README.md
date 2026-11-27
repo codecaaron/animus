@@ -2,7 +2,7 @@
 
 Animus transform host for non-plugin bundlers — rollup, esbuild, rspack,
 and webpack entry points over the one extraction session. Transforms
-`@animus-ui/system` builder chains into static CSS at build time, delivers
+`@animus-ui/react` builder chains into static CSS at build time, delivers
 the stylesheet as a real emitted asset (`animus.css`), and supplies the
 `__ANIMUS_DEV__` define.
 
@@ -15,7 +15,7 @@ four subpath entries below.
 
 ```bash
 npm install --save-dev @animus-ui/unplugin
-npm install @animus-ui/system
+npm install @animus-ui/react
 ```
 
 Requires Node `>=22.12.0`. Native engine binaries ship for darwin-arm64,

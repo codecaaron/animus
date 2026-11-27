@@ -41,9 +41,7 @@ const PRE_CHANGE_LAYER_TAG: HtmlTagDescriptor = {
 };
 
 function isSystemSpecifier(value: string): boolean {
-  return (
-    value === '@animus-ui/system' || value.startsWith('@animus-ui/system/')
-  );
+  return /^@animus-ui\/(?:core|react)(?:\/|$)/.test(value);
 }
 
 function isStringLiteral(node: Node): node is StringLiteral {
@@ -183,10 +181,10 @@ describe('Vite injection option: opt-in injection', () => {
  * A text search for the subpath is tripped by option JSDoc that names it, so
  * isolation is asserted on parsed module specifiers instead.
  */
-describe('G3: the plugin never depends on or imports @animus-ui/system', () => {
+describe('G3: the plugin never depends on or imports @animus-ui/react', () => {
   const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-  test('no @animus-ui/system entry in any package.json dependency field', () => {
+  test('no @animus-ui/react entry in any package.json dependency field', () => {
     const manifest: JsonValue = JSON.parse(
       readFileSync(join(packageDir, 'package.json'), 'utf-8')
     );
@@ -208,15 +206,13 @@ describe('G3: the plugin never depends on or imports @animus-ui/system', () => {
       }
       const names = Object.keys(dependencies ?? {});
       expect(
-        names.filter(
-          (n) => n === '@animus-ui/system' || n.startsWith('@animus-ui/system/')
-        ),
-        `${field} must not name @animus-ui/system`
+        names.filter(isSystemSpecifier),
+        `${field} must not name @animus-ui/core or @animus-ui/react`
       ).toEqual([]);
     }
   });
 
-  test('no src/ file has an import/export/require targeting @animus-ui/system', () => {
+  test('no src/ file has an import/export/require targeting @animus-ui/react', () => {
     const srcDir = join(packageDir, 'src');
     const files = readdirSync(srcDir, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile() && /\.[cm]?tsx?$/.test(e.name))
@@ -229,51 +225,51 @@ describe('G3: the plugin never depends on or imports @animus-ui/system', () => {
       return hasSystemModuleReference(file, source);
     });
 
-    expect(offenders, 'these files import @animus-ui/system').toEqual([]);
+    expect(offenders, 'these files import @animus-ui/react').toEqual([]);
   });
 
   test('the witness catches real module references without matching prose', () => {
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        "import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';"
+        "import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';"
       )
     ).toBe(true);
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        'export type { X } from "@animus-ui/system";'
+        'export type { X } from "@animus-ui/react";'
       )
     ).toBe(true);
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        "import {\n  createAppearanceBootstrap\n} from '@animus-ui/system/bootstrap';"
+        "import {\n  createAppearanceBootstrap\n} from '@animus-ui/core/bootstrap';"
       )
     ).toBe(true);
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        "export {\n  createAppearanceBootstrap\n} from '@animus-ui/system/bootstrap';"
+        "export {\n  createAppearanceBootstrap\n} from '@animus-ui/core/bootstrap';"
       )
     ).toBe(true);
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        "const runtime = require('@animus-ui/system/runtime');"
+        "const runtime = require('@animus-ui/react/runtime');"
       )
     ).toBe(true);
 
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        "/**\n * import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';\n */"
+        "/**\n * import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';\n */"
       )
     ).toBe(false);
     expect(
       hasSystemModuleReference(
         'fixture.ts',
-        "export interface Options {\n  /** @default '@animus-ui/system' */\n  runtimeImport?: string;\n}"
+        "export interface Options {\n  /** @default '@animus-ui/react' */\n  runtimeImport?: string;\n}"
       )
     ).toBe(false);
   });
@@ -286,7 +282,7 @@ describe('G3: the plugin never depends on or imports @animus-ui/system', () => {
 describe('Shape A: the inline artifact mirror tracks AppearanceBootstrapArtifact', () => {
   const generatorPath = join(
     dirname(fileURLToPath(import.meta.url)),
-    '../../system/src/bootstrap/createAppearanceBootstrap.ts'
+    '../../core/src/bootstrap/createAppearanceBootstrap.ts'
   );
 
   /** The members of the plugin's inline mirror, sorted. */
@@ -329,7 +325,7 @@ describe('Shape A: the inline artifact mirror tracks AppearanceBootstrapArtifact
 
     expect(
       members,
-      `AppearanceBootstrapArtifact changed shape. The inline mirror in packages/vite-plugin/src/index.ts (AnimusExtractOptions['appearanceBootstrap']: { code: string; cspHash: string }) and its twin in packages/system/__tests__/appearance-artifact-parity.test-d.ts must be updated to match — the plugin deliberately does not import the type (G3), so nothing else will catch this.`
+      `AppearanceBootstrapArtifact changed shape. The inline mirror in packages/vite-plugin/src/index.ts (AnimusExtractOptions['appearanceBootstrap']: { code: string; cspHash: string }) and its twin in packages/core/__tests__/appearance-artifact-parity.test-d.ts must be updated to match — the plugin deliberately does not import the type (G3), so nothing else will catch this.`
     ).toEqual(MIRROR_MEMBERS);
   });
 

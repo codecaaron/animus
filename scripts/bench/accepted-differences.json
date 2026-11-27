@@ -91,6 +91,13 @@
     "reason": "The 0.1.87 landing branch. The captured input moves, so the baseline does: its config gains the `_enabled` selector alias (014e6c10); the 68 sources, the evidence and the system modules it lists are unchanged. Against the 0.1.86 landing branch's engine (d3cdb3d5) on this same input, two changes. First, the system fingerprint no longer covers the built-in aliases (416655f3, the system fingerprint leaves out the built-in aliases), so every class name, the components' identity hashes and their scope ids move once; with each old name mapped to its new one, the CSS, the sheets and the component fragments are identical. Second, 30 attributes' fileFacts proven records lose a prop origin under the context-origin branch's every-use rule (a binding rooted at a prop names an origin only where every use reads it): 29 `derived` records and Callout's `forwarded` variant default, in ChainStep, ColorPalette, CopyButton, Heading, TabGroup, Drawer and others. No other fileFacts change. CSS (270,340 bytes), the 204 components and the 73 diagnostics are unchanged."
   },
   {
+    "row": "analysis:showcase",
+    "fixture": "showcase-analysis",
+    "baseline": "3c32261dc6f8467f60986fc67d3d3e46f5f9ee60c3b3b115a0089d243132d80a",
+    "candidate": "7be67dc8579e4e845da5d68c3e18527b48e8c2a787193ccba79da23fe4a85fcd",
+    "reason": "The package split. The captured input moves, so the baseline does: the 19 files that name an Animus package import from @animus-ui/react and @animus-ui/core where they imported from @animus-ui/system, two of them (src/ds.ts and ../test-ds/src/system.ts) with those imports in a new order; the config's runtimeImport is @animus-ui/react/runtime; and its systemModules list the two packages' dist files. The reference, from before the split, reads this input as it reads one that names @animus-ui/system: replayed on this capture with the new names written as @animus-ui/system, its manifest differs only in fileFacts, and there only in spans and specifier text. On both sides the components (204), CSS bytes (264,340 and 270,340) and diagnostic counts (101 and 73) are the previous pair's. The candidate's extraction output moves with the names alone: the parity oracles refreshed for the split (core-react-package-split-20261127) equal the committed ones once the new names are written as @animus-ui/system, apart from the refresh intent and the corpus digest."
+  },
+  {
     "row": "build:vite-app",
     "fixture": "vite-app",
     "baseline": "d03eaa3296e0d23e68d0388403ab97408dd8782cfb08f553e0de46033fa05ee1",
@@ -100,15 +107,15 @@
   {
     "row": "loader:large-closure",
     "fixture": "large-closure",
-    "baseline": "0c3c2f3b64c1be25af547750183a8477eca29d751e8b8b6b8a8e7f25682ce667",
-    "candidate": "fdb64e5e9941ef01451c566a8be078ddc1982f1fa6afad8b7d643afb9ce06213",
-    "reason": "Both sides read this checkout's packages/system/dist, so the baseline moves with it and an earlier pair for this row cannot recur; this entry replaces them. The path counts (14 and 15) and both dependency digests are those of the 0.1.86 landing branch's pair: the dist's chunk layout is 0.1.86's. Only both config digests move: the system's selector aliases gain `_enabled` (014e6c10, an _enabled selector alias for interactive and not disabled)."
+    "baseline": "0ad0c266747f4d0a68f78678b8a1397288d70e76e886edba06c2ee3c0703e153",
+    "candidate": "edec6be3b7d27c395c65b5d449bad03c5918b6a1a8bd77a071762fbf6d5d735b",
+    "reason": "The package split: packages/system is now packages/core, without the React binding. Both sides read this checkout's packages/core/dist through the fixture's @animus-ui/system link, so the baseline moves with it and an earlier pair for this row cannot recur; this entry replaces them. The path counts (14 and 15) are the previous pair's, the candidate's fifteenth being the repository's package.json. Both dependency digests move: every dist path is under packages/core, and the chunk names are new. The baseline's config digest is the previous pair's (993edb34…). The candidate's moves only because its links record names packages/core/dist/index.js: with packages/core/ written as packages/system/ it digests to the previous pair's (dcb9dda8…)."
   },
   {
     "row": "loader:showcase",
     "fixture": "showcase",
-    "baseline": "440494d46c35f1f66a7979e2ff8805bb33f28d6068f2402a76dc388c339128d8",
-    "candidate": "32a17cafef67ae7e520f4f8d69588f959ded404128277681c396b771bfa3905f",
-    "reason": "Both sides read this checkout's packages/system/dist, so the baseline moves with it and an earlier pair for this row cannot recur; this entry replaces them. The path counts (20 and 21) and both dependency digests are those of the 0.1.86 landing branch's pair: the dist's chunk layout is 0.1.86's. Only both config digests move: the system's selector aliases gain `_enabled` (014e6c10, an _enabled selector alias for interactive and not disabled)."
+    "baseline": "cd342177a6764ff61a4aaa5bdb3df6b841c60ed8ec09f734069726c206b36a2a",
+    "candidate": "10abb6b1d2ccfb19fba5b3ab6b93fc509de7cebd2c04012d585a38159e922b15",
+    "reason": "The package split. The reference is from before it and reads only @animus-ui/system as Animus, so it loads a copy of the showcase's and test-ds's sources that imports from that name (.bench/fixtures/showcase-pre-split), linked to this checkout's packages/core; the candidate loads the showcase in place. An earlier pair for this row cannot recur; this entry replaces them. The baseline reads 20 paths, the previous pair's count: the copy's nine, core's nine and properties' two. The candidate reads those under their own names and ten more (30): the repository's package.json, as before, and nine the split adds, which are packages/react's index.js, compose.js and createComposedFamily chunk, core's binding.js and runtime-entry.js, which those import, and four package.json files met resolving @animus-ui/react and its import of @animus-ui/core. The configs are the previous pair's. The candidate's without its links record digests to the previous baseline's config digest (e64cb8b2…), and so does the baseline's once the copy's path prefix is taken off the theme path that keys sourceThemeManifests, the one place its config names a path."
   }
 ]

@@ -1,4 +1,3 @@
-import { createSystem, createTheme } from '@animus-ui/system';
 import {
   border,
   color,
@@ -6,7 +5,8 @@ import {
   layout,
   space,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
 import { system as testDs } from '@animus-ui/test-ds/definition';
 
 // `tokens` is the deprecated fallback export name the loader still accepts;
@@ -66,7 +66,7 @@ export const tokens = createTheme()
 
 export type ReactRouterTheme = typeof tokens;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends ReactRouterTheme {}
 }
 

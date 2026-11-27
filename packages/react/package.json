@@ -1,0 +1,78 @@
+{
+  "name": "@animus-ui/react",
+  "version": "0.1.1",
+  "description": "Animus for React — styled components, slot composition and the component runtime over @animus-ui/core",
+  "keywords": [
+    "animus",
+    "css",
+    "css-in-js",
+    "design-system",
+    "react",
+    "styled",
+    "styled-components",
+    "typescript",
+    "variants",
+    "zero-runtime"
+  ],
+  "homepage": "https://github.com/codecaaron/animus/tree/main/packages/react#readme",
+  "license": "MIT",
+  "author": "codecaaron <airrobb@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codecaaron/animus",
+    "directory": "packages/react"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime-entry.d.ts",
+      "import": "./dist/runtime-entry.js",
+      "default": "./dist/runtime-entry.js"
+    },
+    "./compose": {
+      "types": "./dist/compose.d.ts",
+      "import": "./dist/compose.js"
+    },
+    "./compose-with-context": {
+      "types": "./dist/composeWithContext.d.ts",
+      "import": "./dist/composeWithContext.js"
+    },
+    "./appearance": {
+      "types": "./dist/appearance.d.ts",
+      "import": "./dist/appearance.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "bun run build:ts",
+    "build:ts": "tsdown",
+    "compile": "bun check"
+  },
+  "dependencies": {
+    "@animus-ui/core": "workspace:*"
+  },
+  "devDependencies": {
+    "react": "^19.3.0",
+    "react-18": "npm:react@18.3.1",
+    "react-dom-18": "npm:react-dom@18.3.1"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

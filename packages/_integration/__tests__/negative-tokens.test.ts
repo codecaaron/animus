@@ -2,7 +2,7 @@ import {
   applyUnitFallback,
   surfaceManifestDiagnostics,
 } from '@animus-ui/extract/pipeline';
-import { createSystem, createTheme, size } from '@animus-ui/system';
+import { createSystem, createTheme, size } from '@animus-ui/react';
 import { expect, test } from 'vitest';
 
 import { assertNoUnresolvedTokens } from './assert-no-unresolved-tokens';

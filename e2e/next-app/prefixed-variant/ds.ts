@@ -1,9 +1,9 @@
+import { color, layout, transitions } from '@animus-ui/core/groups';
 // A prefixed consumer: one registered and one unregistered contextual
 // variable, written under their declared names.
-import { createSystem, createTheme } from '@animus-ui/system';
-import { color, layout, transitions } from '@animus-ui/system/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
 
-import type { ConditionsOf } from '@animus-ui/system';
+import type { ConditionsOf } from '@animus-ui/react';
 
 export const theme = createTheme()
   .addBreakpoints({ sm: 768 })
@@ -21,7 +21,7 @@ export const theme = createTheme()
 
 export type PrefixedTheme = typeof theme;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends PrefixedTheme {}
 }
 
@@ -33,6 +33,6 @@ export const ds = createSystem()
   .build()
   .seal();
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Conditions extends Record<ConditionsOf<typeof ds>, true> {}
 }

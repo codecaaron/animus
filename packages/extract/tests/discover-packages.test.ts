@@ -47,7 +47,7 @@ const writeFixture = (contents: string): string => {
 describe('extractSystemFilePackages', () => {
   test('discovers package from constructor-arg includes with single identifier', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as testDs } from '@animus-ui/test-ds';
 
       export const { system: ds } = createSystem({
@@ -60,7 +60,7 @@ describe('extractSystemFilePackages', () => {
     try {
       const pkgs = await extractSystemFilePackages(path, ENGINE);
       expect(pkgs).toContain('@animus-ui/test-ds');
-      expect(pkgs).not.toContain('@animus-ui/system');
+      expect(pkgs).not.toContain('@animus-ui/react');
     } finally {
       rmSync(path, { force: true });
       rmSync(join(path, '..'), { recursive: true, force: true });
@@ -69,7 +69,7 @@ describe('extractSystemFilePackages', () => {
 
   test('discovers multiple packages from constructor-arg includes', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as a } from '@ds-a/core';
       import { ds as b } from '@ds-b/core';
 
@@ -92,7 +92,7 @@ describe('extractSystemFilePackages', () => {
 
   test('discovers package from legacy chain-method includes (migration fallback)', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as testDs } from '@animus-ui/test-ds';
 
       export const { system: ds } = createSystem()
@@ -112,7 +112,7 @@ describe('extractSystemFilePackages', () => {
 
   test('constructor-arg and chain-method forms produce equivalent discovery', async () => {
     const constructorForm = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as testDs } from '@animus-ui/test-ds';
       export const { system } = createSystem({ includes: [testDs] })
         .addGroup('x', {})
@@ -120,7 +120,7 @@ describe('extractSystemFilePackages', () => {
     `);
 
     const chainForm = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as testDs } from '@animus-ui/test-ds';
       export const { system } = createSystem()
         .addGroup('x', {})
@@ -147,7 +147,7 @@ describe('extractSystemFilePackages', () => {
 
   test('returns empty when no includes declared', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       export const { system: ds } = createSystem()
         .addGroup('space', {})
         .build();
@@ -164,7 +164,7 @@ describe('extractSystemFilePackages', () => {
 
   test('resolves relative-path imports in includes against the system file', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { local } from '../sibling/src/index';
 
       export const { system } = createSystem({ includes: [local] })
@@ -184,7 +184,7 @@ describe('extractSystemFilePackages', () => {
 
   test('bare specifiers are unchanged alongside a relative one', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as bare } from '@animus-ui/test-ds';
       import { local } from './local-system';
 
@@ -206,7 +206,7 @@ describe('extractSystemFilePackages', () => {
 
   test('supports renamed imports (import { ds as alias })', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as myDs } from '@scope/my-ds';
 
       export const { system } = createSystem({ includes: [myDs] })
@@ -225,7 +225,7 @@ describe('extractSystemFilePackages', () => {
 
   test('discovers package from a from() chain call', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as kitDs } from '@acme/ui-kit';
 
       export const { system: ds } = createSystem()
@@ -237,7 +237,7 @@ describe('extractSystemFilePackages', () => {
     try {
       const pkgs = await extractSystemFilePackages(path, ENGINE);
       expect(pkgs).toContain('@acme/ui-kit');
-      expect(pkgs).not.toContain('@animus-ui/system');
+      expect(pkgs).not.toContain('@animus-ui/react');
     } finally {
       rmSync(path, { force: true });
       rmSync(join(path, '..'), { recursive: true, force: true });
@@ -246,7 +246,7 @@ describe('extractSystemFilePackages', () => {
 
   test('discovers every source of repeated from() calls', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as a } from '@ds-a/core';
       import { ds as b } from '@ds-b/core';
 
@@ -269,7 +269,7 @@ describe('extractSystemFilePackages', () => {
 
   test('traces a library-bundle identifier (and its member form) to its import', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
       import { other } from '@acme/other-kit';
 
@@ -292,7 +292,7 @@ describe('extractSystemFilePackages', () => {
 
   test('createTheme().from() never contributes discovery membership', async () => {
     const path = writeFixture(`
-      import { createSystem, createTheme } from '@animus-ui/system';
+      import { createSystem, createTheme } from '@animus-ui/react';
       import { tokens as kitTokens } from '@acme/tokens-only';
       import { ds as kitDs } from '@acme/ui-kit';
 
@@ -319,7 +319,7 @@ describe('extractSystemFilePackages', () => {
 
   test('discovers package from an extend() chain call', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/kit';
 
       export const { system: ds } = createSystem()
@@ -331,7 +331,7 @@ describe('extractSystemFilePackages', () => {
     try {
       const pkgs = await extractSystemFilePackages(path, ENGINE);
       expect(pkgs).toContain('@acme/kit');
-      expect(pkgs).not.toContain('@animus-ui/system');
+      expect(pkgs).not.toContain('@animus-ui/react');
     } finally {
       rmSync(path, { force: true });
       rmSync(join(path, '..'), { recursive: true, force: true });
@@ -340,7 +340,7 @@ describe('extractSystemFilePackages', () => {
 
   test('discovers every source of a mixed extend()/from() chain', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as a } from '@ds-a/core';
       import { ds as b } from '@ds-b/core';
       import { ds as c } from '@ds-c/core';
@@ -366,7 +366,7 @@ describe('extractSystemFilePackages', () => {
 
   test('createTheme().extend() never contributes discovery membership', async () => {
     const path = writeFixture(`
-      import { createSystem, createTheme } from '@animus-ui/system';
+      import { createSystem, createTheme } from '@animus-ui/react';
       import { tokens as kitTokens } from '@acme/tokens-only';
       import { ds as kitDs } from '@acme/ui-kit';
 
@@ -393,7 +393,7 @@ describe('extractSystemFilePackages', () => {
 
   test('extend() and every legacy form feed one deduplicated set', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as legacyDs } from '@animus-ui/test-ds';
       import { kit } from '@acme/ui-kit';
       import { base } from '@acme/base';
@@ -420,7 +420,7 @@ describe('extractSystemFilePackages', () => {
 
   test('extend() sources survive a reformatted chain', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { ds as kitDs } from '@acme/ui-kit';
 
       export const { system: ds } = createSystem()
@@ -442,7 +442,7 @@ describe('extractSystemFilePackages', () => {
 
   test('extend() traces a library-bundle identifier (and its member form) to its import', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
       import { other } from '@acme/other-kit';
 
@@ -465,7 +465,7 @@ describe('extractSystemFilePackages', () => {
 
   test('preserves a package export subpath for host resolution', async () => {
     const path = writeFixture(`
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { system } from '@acme/ui-kit/definition';
 
       export const { system: ds } = createSystem().extend(system).build();
@@ -506,7 +506,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a system stored in an object property keeps its later links', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { system as kit } from 'plain-kit/definition';
 
       const holder = {};
@@ -520,7 +520,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('an includes nested in the argument, before its first closing brace', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { system as kit } from 'plain-kit/definition';
 
       export const ds = createSystem({ meta: { includes: [kit] } }).build().seal();
@@ -532,7 +532,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test("a namespace import's createSystem keeps its links", async () => {
     await expectDiscovered(
       `
-      import * as animus from '@animus-ui/system';
+      import * as animus from '@animus-ui/react';
       import { system as kit } from 'plain-kit/definition';
 
       export const ds = animus.createSystem().extend(kit).build().seal();
@@ -552,7 +552,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
       writeFileSync(
         join(dir, `barrel${n}.ts`),
         n === 40
-          ? `export { createSystem } from '@animus-ui/system';`
+          ? `export { createSystem } from '@animus-ui/react';`
           : `export { createSystem } from './barrel${n + 1}';`
       );
     }
@@ -572,7 +572,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a line comment between the call and the first link', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
 
       export const { system: ds } = createSystem({}) // base system
@@ -586,7 +586,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a block comment between the call and the first link', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
 
       export const { system: ds } = createSystem({}) /* base */
@@ -600,7 +600,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a comment between two links keeps the later kit', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
       import { other } from '@acme/other-kit';
 
@@ -616,7 +616,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a multiline argument with a trailing comma', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
 
       export const { system: ds } = createSystem()
@@ -632,7 +632,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a builder chain split across statements', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { kit } from '@acme/ui-kit';
 
       const base = createSystem({});
@@ -645,7 +645,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('transitively bound builder chains contribute every kit', async () => {
     await expectDiscovered(
       `
-      import { createSystem } from '@animus-ui/system';
+      import { createSystem } from '@animus-ui/react';
       import { a } from '@ds-a/core';
       import { b } from '@ds-b/core';
 
@@ -660,7 +660,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   test('a split statement never adopts a createTheme() chain', async () => {
     await expectDiscovered(
       `
-      import { createSystem, createTheme } from '@animus-ui/system';
+      import { createSystem, createTheme } from '@animus-ui/react';
       import { tokens } from '@acme/tokens-only';
       import { kit } from '@acme/ui-kit';
 
@@ -673,7 +673,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
       ['@acme/ui-kit']
     );
     const path = writeFixture(`
-      import { createSystem, createTheme } from '@animus-ui/system';
+      import { createSystem, createTheme } from '@animus-ui/react';
       import { tokens } from '@acme/tokens-only';
       import { kit } from '@acme/ui-kit';
 
@@ -725,9 +725,9 @@ describe('extractSystemFilePackages transitive membership', () => {
     }
     return null;
   };
-  const NESTED = `import { createSystem } from '@animus-ui/system';
+  const NESTED = `import { createSystem } from '@animus-ui/react';
 export const ds = createSystem().build().seal();`;
-  const KIT = `import { createSystem } from '@animus-ui/system';
+  const KIT = `import { createSystem } from '@animus-ui/react';
 import { ds as nested } from 'nested/definition';
 export const ds = createSystem().extend(nested).build().seal();`;
 
@@ -761,7 +761,7 @@ export const ds = createSystem().extend(nested).build().seal();`;
     kit(join(dir, 'node_modules'), 'kit', KIT);
     writeFileSync(
       path,
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import { ds as kit } from 'kit/definition';
 export const ds = createSystem().extend(kit).build().seal();`
     );
@@ -781,7 +781,7 @@ export const ds = createSystem().extend(kit).build().seal();`
     kit(join(dir, 'node_modules'), 'kit', KIT);
     writeFileSync(
       path,
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import { ds as kit } from 'kit/definition';
 export const ds = createSystem().extend(kit).build().seal();`
     );
@@ -815,7 +815,7 @@ export const ds = createSystem().extend(kit).build().seal();`
 
   test('a member re-exported through local modules is the package they reach', async () => {
     const { members, codes } = await read(
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import { ds as kit } from './barrel';
 export const ds = createSystem().extend(kit).build().seal();`,
       {
@@ -829,7 +829,7 @@ export const ds = createSystem().extend(kit).build().seal();`,
 
   test('a root held in an object literal keeps its links', async () => {
     const { members, codes } = await read(
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import { system as kit } from 'plain-kit/definition';
 const roots = { ds: createSystem() };
 export const ds = roots.ds.extend(kit).build().seal();`
@@ -840,7 +840,7 @@ export const ds = roots.ds.extend(kit).build().seal();`
 
   test('a builder membership cannot follow is a finding', async () => {
     const { members, codes } = await read(
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import { system as kit } from 'plain-kit/definition';
 const wrap = (system) => system;
 const base = wrap(createSystem());
@@ -877,10 +877,10 @@ export const ds = base.extend(kit).build().seal();`
   test("a namespace import's member is a member, in the system and in a kit", async () => {
     expect(
       await readWithKits(
-        `import { createSystem } from '@animus-ui/system';
+        `import { createSystem } from '@animus-ui/react';
 import * as nested from 'nested/definition';
 export const ds = createSystem().extend(nested.ds).build().seal();`,
-        `import { createSystem } from '@animus-ui/system';
+        `import { createSystem } from '@animus-ui/react';
 import * as kit from 'kit/definition';
 export const ds = createSystem().extend(kit.ds).build().seal();`
       )
@@ -890,10 +890,10 @@ export const ds = createSystem().extend(kit.ds).build().seal();`
   test("a kit whose system is its default export has that system's members", async () => {
     expect(
       await readWithKits(
-        `import { createSystem } from '@animus-ui/system';
+        `import { createSystem } from '@animus-ui/react';
 import { ds as nested } from 'nested/definition';
 export default createSystem().extend(nested).build().seal();`,
-        `import { createSystem } from '@animus-ui/system';
+        `import { createSystem } from '@animus-ui/react';
 import kit from 'kit/definition';
 export const ds = createSystem().extend(kit).build().seal();`
       )
@@ -919,7 +919,7 @@ const get = () => holder;
 export const ds = get().base.extend(kit).build().seal();`,
     ]) {
       const { members, codes } =
-        await read(`import { createSystem } from '@animus-ui/system';
+        await read(`import { createSystem } from '@animus-ui/react';
 import { system as kit } from 'plain-kit/definition';
 ${held}`);
       expect(members).toEqual([]);
@@ -934,7 +934,7 @@ describe('extractSystemFilePackages root bindings', () => {
   test('reads a binding as a root by its followed identity, keeping spelling when it cannot be followed, and reports an unimported call instead', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'discover-roots-'));
     const files = {
-      'animus.ts': `export { createSystem as makeSystem } from '@animus-ui/system';`,
+      'animus.ts': `export { createSystem as makeSystem } from '@animus-ui/react';`,
       'factory.ts': `export function createSystem() { return { extend: (k) => k }; }`,
       'ds.ts': [
         `import { makeSystem } from './animus';`,

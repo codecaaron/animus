@@ -66,7 +66,7 @@ afterEach(() => {
 /** A workspace whose system extends `@kits/ui` by its package name, which
  *  nothing installs: only a host that resolves it finds it. */
 function bareKitWorkspace() {
-  const systemSource = `import { createSystem } from '@animus-ui/system';
+  const systemSource = `import { createSystem } from '@animus-ui/react';
 import kit from '@kits/ui';
 export const system = createSystem({}).extend(kit);
 `;

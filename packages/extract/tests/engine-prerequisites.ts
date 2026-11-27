@@ -33,7 +33,7 @@ function hostNativeBinaryExists(): boolean {
 
 const REQUIRED_DISTS = [
   'packages/extract/dist/index.cjs',
-  'packages/system/dist/index.js',
+  'packages/core/dist/index.js',
   'packages/properties/dist/index.js',
 ] as const;
 

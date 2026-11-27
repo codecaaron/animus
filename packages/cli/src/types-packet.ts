@@ -624,7 +624,7 @@ function anchorAugmentations(
 /** tsc keeps no import for a module whose declarations an entry's inferred
  *  types inline, so an augmentation can fall out of an entry's program.
  *  Reported against the emitted imports, for every augmentation in the packet
- *  and every augmentation of `@animus-ui/system` an anchor reaches in a
+ *  and every augmentation of `@animus-ui/react` an anchor reaches in a
  *  dependency (a UI package's theme lives in its foundation's packet). */
 function augmentationGaps(
   graph: ImportGraph,

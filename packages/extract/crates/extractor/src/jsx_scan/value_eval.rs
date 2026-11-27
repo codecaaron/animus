@@ -37,7 +37,7 @@ pub(crate) fn eval_jsx_attribute_value(value: &Option<JSXAttributeValue>) -> Pro
     }
 }
 
-fn dynamic_expression(expr: &Expression<'_>) -> PropValueResult {
+pub(crate) fn dynamic_expression(expr: &Expression<'_>) -> PropValueResult {
     let expr = crate::chain_walk::unwrap_type_assertions(expr);
     let kind = match expr {
         Expression::Identifier(_) => DynamicExpressionKind::Identifier,

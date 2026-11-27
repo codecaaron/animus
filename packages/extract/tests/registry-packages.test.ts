@@ -104,7 +104,7 @@ test('a package is foreign to Animus until it or a package it names at any depth
   write('node_modules/emotion/package.json', { name: 'emotion' });
   write('node_modules/substrate/package.json', {
     name: 'substrate',
-    peerDependencies: { '@animus-ui/system': '^0.1.0' },
+    peerDependencies: { '@animus-ui/react': '^0.1.0' },
   });
   write('node_modules/@animus-ui/properties/package.json', {
     name: '@animus-ui/properties',
@@ -140,7 +140,7 @@ test('a package is foreign to Animus until it or a package it names at any depth
   // read.
   write('node_modules/chakra/node_modules/emotion/package.json', {
     name: 'emotion',
-    peerDependencies: { '@animus-ui/system': '^0.1.0' },
+    peerDependencies: { '@animus-ui/react': '^0.1.0' },
   });
   expect(foreign()).toEqual([]);
   rmSync(join(root, 'node_modules/chakra/node_modules'), { recursive: true });
@@ -149,7 +149,7 @@ test('a package is foreign to Animus until it or a package it names at any depth
   // A package is foreign only where every instance its importers reach is.
   write('packages/nested/node_modules/chakra/package.json', {
     name: 'chakra',
-    peerDependencies: { '@animus-ui/system': '^0.1.0' },
+    peerDependencies: { '@animus-ui/react': '^0.1.0' },
   });
   const instances = [
     realpathSync(join(root, 'node_modules/chakra')),
@@ -168,7 +168,7 @@ test('a package is foreign to Animus until it or a package it names at any depth
   write('linked/b/emotion/package.json', { name: 'emotion' });
   write('linked/b/emotion/node_modules/substrate-peer/package.json', {
     name: 'substrate-peer',
-    peerDependencies: { '@animus-ui/system': '^0.1.0' },
+    peerDependencies: { '@animus-ui/react': '^0.1.0' },
   });
   rmSync(join(root, 'node_modules/emotion'), { recursive: true });
   symlinkSync(
@@ -203,7 +203,7 @@ test('a package is foreign to Animus until it or a package it names at any depth
   write('hops/lifted/package.json', { name: 'lifted' });
   write('nested/lifted/package.json', {
     name: 'lifted',
-    peerDependencies: { '@animus-ui/system': '^0.1.0' },
+    peerDependencies: { '@animus-ui/react': '^0.1.0' },
   });
   mkdirSync(join(root, 'nested/one'));
   symlinkSync('../nested/one', join(root, 'hops/deep'), 'dir');

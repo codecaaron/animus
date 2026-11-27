@@ -1,6 +1,6 @@
 // The Root declares a default on the shared axis, so an omitted Root prop must
 // still reach the slots through a default-keyed inheritance rule.
-import { compose } from '@animus-ui/system/compose';
+import { compose } from '@animus-ui/react/compose';
 
 import { ds } from './test-system';
 

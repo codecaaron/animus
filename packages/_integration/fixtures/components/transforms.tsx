@@ -1,4 +1,4 @@
-import { createTransform } from '@animus-ui/system';
+import { createTransform } from '@animus-ui/react';
 
 import { ds } from '../setup';
 

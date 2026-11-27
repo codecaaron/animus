@@ -38,7 +38,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const THEME_SOURCE = `import { createTheme } from '@animus-ui/system';
+const THEME_SOURCE = `import { createTheme } from '@animus-ui/react';
 
 export const tokens = createTheme()
   .addColors({ brand: { 500: '#3b82f6' } })
@@ -49,8 +49,8 @@ export const tokens = createTheme()
   .build();
 `;
 
-const DS_SOURCE = `import { createSystem } from '@animus-ui/system';
-import { color } from '@animus-ui/system/groups';
+const DS_SOURCE = `import { createSystem } from '@animus-ui/react';
+import { color } from '@animus-ui/core/groups';
 
 export { tokens } from './theme';
 
@@ -101,10 +101,12 @@ describe.skipIf(!prereq.ok)(
       mkdirSync(join(project.root, 'node_modules/@animus-ui'), {
         recursive: true,
       });
-      symlinkSync(
-        join(REPO_ROOT, 'packages/system'),
-        join(project.root, 'node_modules/@animus-ui/system')
-      );
+      for (const name of ['core', 'react']) {
+        symlinkSync(
+          join(REPO_ROOT, 'packages', name),
+          join(project.root, 'node_modules/@animus-ui', name)
+        );
+      }
       symlinkSync(
         join(REPO_ROOT, 'packages/properties'),
         join(project.root, 'node_modules/@animus-ui/properties')

@@ -1,7 +1,7 @@
 //! Replacement assembly: per-component `createComponent` and
 //! `createClassResolver` call text built from facts.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rustc_hash::FxHashMap;
 
@@ -114,6 +114,22 @@ pub struct GeneratedNames {
     prop_name_lists: FxHashMap<String, GeneratedName>,
 }
 
+/// Which generated imports a module's replacements use.
+#[derive(Default)]
+pub(crate) struct ReplacementImportNeeds {
+    pub(crate) create_component: bool,
+    pub(crate) class_resolver: bool,
+    pub(crate) system_prop_map: bool,
+    pub(crate) system_prop_groups: bool,
+    pub(crate) typed_system_props: bool,
+    pub(crate) dynamic_prop_config: bool,
+    pub(crate) transforms: bool,
+    pub(crate) runtime_tables: bool,
+    pub(crate) superseded_by: bool,
+    /// The keys of the shared `systemPropNames` lists the configs reference.
+    pub(crate) prop_name_lists: BTreeSet<String>,
+}
+
 /// One generated import: the export it reads and the local name the module
 /// binds it to, which is what generated code writes.
 #[derive(Debug, Clone)]
@@ -180,6 +196,38 @@ impl GeneratedNames {
         }
     }
 
+    /// The specifiers `needs` asks of the system-props module: each fixed
+    /// export it uses, then each shared list.
+    pub(crate) fn system_props_specifiers(&self, needs: &ReplacementImportNeeds) -> Vec<String> {
+        let fixed = [
+            (needs.system_prop_map, &self.system_prop_map),
+            (needs.system_prop_groups, &self.system_prop_groups),
+            (needs.typed_system_props, &self.typed_system_props),
+            (needs.dynamic_prop_config, &self.dynamic_prop_config),
+            (needs.transforms, &self.transforms),
+            (needs.runtime_tables, &self.animus_tables),
+            (needs.superseded_by, &self.superseded_by),
+        ];
+        let lists = needs.prop_name_lists.iter().map(|key| self.prop_name_list(key).specifier());
+        needed_specifiers(&fixed).chain(lists).collect()
+    }
+
+    /// The specifiers `needs` asks of the runtime, `createComposedFamily`
+    /// among them where `composed_family`.
+    pub(crate) fn runtime_specifiers(&self, needs: &ReplacementImportNeeds, composed_family: bool) -> Vec<String> {
+        let fixed = [
+            (needs.create_component, &self.create_component),
+            (needs.class_resolver, &self.create_class_resolver),
+            (composed_family, &self.create_composed_family),
+        ];
+        needed_specifiers(&fixed).collect()
+    }
+
+    /// The specifier of the compose-with-context import.
+    pub(crate) fn compose_context_specifier(&self) -> String {
+        self.create_composed_family_with_context.specifier()
+    }
+
     /// The import of the shared list keyed `key`: the one `free_in` chose,
     /// or the export's own name.
     pub fn prop_name_list(&self, key: &str) -> GeneratedName {
@@ -188,6 +236,11 @@ impl GeneratedNames {
             GeneratedName { local: export.clone(), export }
         })
     }
+}
+
+/// The specifier of each import marked needed.
+fn needed_specifiers<'a>(imports: &'a [(bool, &'a GeneratedName)]) -> impl Iterator<Item = String> + 'a {
+    imports.iter().filter(|(needed, _)| *needed).map(|(_, name)| name.specifier())
 }
 
 /// `source` with each `\uXXXX` and `\u{X…}` escape replaced by the
@@ -287,10 +340,10 @@ pub fn generate_replacement(
     Ok(if d.terminal == TerminalKind::AsClass {
         format!("{mark}{}('{}', {}{})", names.create_class_resolver, class_name, config, maps)
     } else {
-        let tag = if d.terminal == TerminalKind::AsComponent {
-            d.tag.clone()
-        } else {
-            format!("'{}'", d.tag)
+        let tag = match d.terminal {
+            TerminalKind::AsComponent => d.tag.clone(),
+            TerminalKind::AsPart => "null".to_string(),
+            _ => format!("'{}'", d.tag),
         };
         format!("{mark}{}({}, '{}', {}{})", names.create_component, tag, class_name, config, maps)
     })

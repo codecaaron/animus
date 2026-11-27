@@ -1,11 +1,11 @@
 # @animus-ui/vite-plugin
 
-Static CSS extraction plugin for Vite. Transforms `@animus-ui/system` builder chains into static CSS at build time — zero runtime style injection.
+Static CSS extraction plugin for Vite. Transforms `@animus-ui/react` builder chains into static CSS at build time — zero runtime style injection.
 
 ## Install
 
 ```bash
-npm install @animus-ui/vite-plugin @animus-ui/system
+npm install @animus-ui/vite-plugin @animus-ui/react
 ```
 
 ## Setup
@@ -27,7 +27,7 @@ TypeScript apps get the plugin's virtual modules (`virtual:animus/styles.css`, `
 
 ## What It Does
 
-1. **Build time**: Analyzes all files importing from `@animus-ui/system`, extracts static styles into CSS with `@layer` ordering
+1. **Build time**: Analyzes all files importing from `@animus-ui/react`, extracts static styles into CSS with `@layer` ordering
 2. **Dev server**: Runs extraction on startup, holds results in memory, serves CSS via virtual module
 3. **Transforms**: Resolves `__TRANSFORM__` placeholders using your system's named transform functions
 4. **Global styles**: Emits global styles (reset, base) from your exported `createGlobalStyles()` configuration
@@ -48,7 +48,7 @@ under `src/` may import it:
 
 ```ts
 // vite.config.ts
-import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';
+import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { animusExtract } from '@animus-ui/vite-plugin';
 import { defineConfig } from 'vite';
 
@@ -219,7 +219,7 @@ as rendered. Markdown and code examples render nothing.
 
 MDX renders components; it declares no styles. Animus reports any reference
 to its builder in an `.mdx` file as `SOURCE_MDX_STYLE_DECLARATION`, and a
-strict build fails on it. That covers any import from `@animus-ui/system`,
+strict build fails on it. That covers any import from `@animus-ui/react`,
 and any member named like a builder method (`styles`, `variant`,
 `compound`, `states`, `system`, `props`, `extend`, `asElement`,
 `asComponent`, `asClass`), read, called or destructured. So `{Box.styles}`

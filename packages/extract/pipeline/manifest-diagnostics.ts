@@ -356,7 +356,7 @@ export const SELF_CHECK_FAILED = 'animus.verify.self-check-failed';
  *  whole. */
 export const REMOVAL_UNREADABLE = 'animus.bundle.removal-unreadable';
 
-/** A production client chunk ships `@animus-ui/system`'s builder. */
+/** A production client chunk ships `@animus-ui/react`'s builder. */
 export const SYSTEM_BUILDER_SHIPPED = 'animus.bundle.system-builder-shipped';
 
 /** A kit the system extends resolved, yet discovery found none of its files. */
@@ -535,7 +535,7 @@ export function unmatchedExcludeDiagnostics(
   );
 }
 
-/** The builders of `@animus-ui/system` a chunk renders, each with an import
+/** The builders of `@animus-ui/react` a chunk renders, each with an import
  *  chain from an entry to a module that holds it (empty where none is
  *  known). */
 export interface ShippedBuilders {
@@ -557,10 +557,10 @@ export function systemBuilderShippedDiagnostic(
   const { system, theme } = builders;
   const what =
     system && theme
-      ? "the system and theme builders (@animus-ui/system's createSystem and createTheme)"
+      ? "the system and theme builders (Animus's createSystem and createTheme)"
       : system
-        ? "the system builder (@animus-ui/system's createSystem)"
-        : "the theme builder (@animus-ui/system's createTheme)";
+        ? "the system builder (Animus's createSystem)"
+        : "the theme builder (Animus's createTheme)";
   // One clause per builder named that has a chain.
   const clauses = (
     [
@@ -810,7 +810,7 @@ export function vocabularyWitnessDiagnostics(
         file: 'system',
         component: 'vocabulary',
         kind: 'warn',
-        message: `unrecognized vocabulary witness entry ${JSON.stringify(entry)} — a newer @animus-ui/system may have recorded a witness kind this host predates`,
+        message: `unrecognized vocabulary witness entry ${JSON.stringify(entry)} — a newer @animus-ui/core may have recorded a witness kind this host predates`,
         code: entry.code,
         severity: severityFor(entry.code),
       });

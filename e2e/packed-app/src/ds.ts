@@ -1,4 +1,3 @@
-import { createSystem, createTheme } from '@animus-ui/system';
 import {
   border,
   color,
@@ -7,7 +6,8 @@ import {
   positioning,
   space,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
 
 export const theme = createTheme()
   .addBreakpoints({ sm: 640, md: 768, lg: 1024 })
@@ -62,7 +62,7 @@ export const theme = createTheme()
 
 export type PackedAppTheme = typeof theme;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends PackedAppTheme {}
 }
 

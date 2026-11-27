@@ -10,7 +10,7 @@ import {
 } from '../pipeline/asset-placeholders';
 import { UNSUBSTITUTED_ASSET_CODE } from '../pipeline/manifest-diagnostics';
 
-test('the scanner-side scheme matches the producer constant in @animus-ui/system', () => {
+test('the scanner-side scheme matches the producer constant in @animus-ui/react', () => {
   expect(ASSET_PLACEHOLDER_PREFIX).toBe('animus-asset:');
 });
 

@@ -1,14 +1,8 @@
 /**
- * Serializes the real @animus-ui/system prop config into the JSON the Rust
+ * Serializes the real @animus-ui/react prop config into the JSON the Rust
  * pipeline reads, so a group change needs no hand-maintained copy.
  */
 
-import {
-  borderShorthand,
-  gridItem,
-  gridItemRatio,
-  size,
-} from '@animus-ui/system';
 import {
   background,
   border,
@@ -21,9 +15,15 @@ import {
   space,
   transitions,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import {
+  borderShorthand,
+  gridItem,
+  gridItemRatio,
+  size,
+} from '@animus-ui/react';
 
-import type { Prop } from '@animus-ui/system';
+import type { Prop } from '@animus-ui/react';
 
 const TRANSFORM_MAP = new Map<Function, string>([
   [size, 'size'],

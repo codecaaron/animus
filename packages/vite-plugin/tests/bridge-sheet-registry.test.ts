@@ -40,7 +40,7 @@ describe('browser bridge sheet registry key', () => {
     ['minify', { minify: true }],
     ['extensions', { extensions: ['.ts'] }],
     ['exclude', { exclude: ['stories'] }],
-    ['runtimeImport', { runtimeImport: '@animus-ui/system/class-resolver' }],
+    ['runtimeImport', { runtimeImport: '@animus-ui/core/class-resolver' }],
     ['staticCss', { staticCss: { systemProps: { p: [4] } } }],
   ])('separates instances differing only in %s', (_name, override) => {
     const base: AnimusExtractOptions = { system: './src/ds.ts' };

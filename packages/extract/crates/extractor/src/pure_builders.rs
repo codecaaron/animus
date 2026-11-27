@@ -11,7 +11,7 @@
 //! behaviour, so every rule here refuses what it cannot prove.
 //!
 //! - The chain starts at a call of `createSystem()` or `createTheme()`
-//!   imported by name from `@animus-ui/system`, at a factory destructured
+//!   imported by name from `@animus-ui/react`, at a factory destructured
 //!   from a bundle, or at a top-level `const` such a chain initializes.
 //! - Each step is a method [`step`] lists for the receiver's kind: one that
 //!   copies its arguments into a fresh result and calls none of them.
@@ -156,7 +156,7 @@ pub(crate) fn prove(program: &Program<'_>, module: &ModuleRecord<'_>, scoping: &
         return None;
     }
     // Named imports, by local binding: another module's, which its own
-    // proof must keep, and Animus's data (`@animus-ui/system/groups`' prop
+    // proof must keep, and Animus's data (`@animus-ui/core/groups`' prop
     // groups, its transforms), plain values no module may write into.
     let mut imported: FxHashMap<SymbolId, usize> = FxHashMap::default();
     let mut imports: Vec<(String, String)> = Vec::new();
@@ -262,7 +262,7 @@ fn export_references(program: &Program<'_>) -> FxHashSet<ReferenceId> {
     found
 }
 
-/// The module's locals bound to `@animus-ui/system` exports a proof reads.
+/// The module's locals bound to `@animus-ui/react` exports a proof reads.
 struct Roots {
     system: FxHashSet<SymbolId>,
     theme: FxHashSet<SymbolId>,
@@ -744,7 +744,7 @@ pub(crate) fn resolve(files: &mut BTreeMap<String, FileFacts>, links: &ProjectLi
         }
         let target = resolve_import_source(path, specifier, files, inputs)?;
         let (module, local) = links.declared(&target, name)?;
-        let declaring = links.paths[module].clone();
+        let declaring = links.path(module).to_string();
         let binding = files.get(&declaring)?.bindings.binding(local).name.clone();
         Some((declaring, binding))
     };
@@ -784,7 +784,7 @@ pub(crate) fn resolve(files: &mut BTreeMap<String, FileFacts>, links: &ProjectLi
             if !seen.insert(module) {
                 continue;
             }
-            for request in &links.table.record(module).requests {
+            for request in &links.record(module).requests {
                 if let animus_system_loader::module_table::Request::Module(next) = request {
                     queue.push(*next);
                 }

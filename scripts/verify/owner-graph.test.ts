@@ -175,9 +175,10 @@ describe('workspace dependency closure', () => {
       [
         '@animus-ui/showcase',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
           '@animus-ui/vite-plugin',
         ],
@@ -185,29 +186,32 @@ describe('workspace dependency closure', () => {
       [
         '@animus-ui/next-app',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/next-plugin',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
         ],
       ],
       [
         '@animus-ui/next16-app',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/next-plugin',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
         ],
       ],
       [
         '@animus-ui/vite-app',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
           '@animus-ui/vite-plugin',
         ],
@@ -215,18 +219,29 @@ describe('workspace dependency closure', () => {
       [
         '@animus-ui/svelte-app',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/vite-plugin',
+        ],
+      ],
+      [
+        '@animus-ui/effect-ui-app',
+        [
+          '@animus-ui/core',
+          '@animus-ui/effect-ui',
+          '@animus-ui/extract',
+          '@animus-ui/properties',
           '@animus-ui/vite-plugin',
         ],
       ],
       [
         '@animus-ui/vinext-app',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
           '@animus-ui/vite-plugin',
         ],
@@ -234,9 +249,10 @@ describe('workspace dependency closure', () => {
       [
         '@animus-ui/react-router-app',
         [
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
           '@animus-ui/vite-plugin',
         ],
@@ -245,9 +261,10 @@ describe('workspace dependency closure', () => {
         '@animus-ui/rollup-app',
         [
           '@animus-ui/cli',
+          '@animus-ui/core',
           '@animus-ui/extract',
           '@animus-ui/properties',
-          '@animus-ui/system',
+          '@animus-ui/react',
           '@animus-ui/test-ds',
           '@animus-ui/unplugin',
         ],
@@ -501,6 +518,7 @@ fi
 
     const PREFIXED_OWNERS = ['@animus-ui/next-app', '@animus-ui/vite-app'];
     expect(owners.map((owner) => owner.manifest.name).sort()).toEqual([
+      '@animus-ui/effect-ui-app',
       '@animus-ui/next-app',
       '@animus-ui/next16-app',
       '@animus-ui/react-router-app',

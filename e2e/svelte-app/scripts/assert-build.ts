@@ -168,14 +168,14 @@ async function main(): Promise<void> {
   assertFrameworkNeutralArtifact('SSR JavaScript', ssrJavascript);
 
   const dependencies = parseManifestDependencies(manifest);
-  expect(
-    dependencies.get('devDependencies')?.get('@types/react') === '18.3.31',
-    'Svelte canary must pin exact @types/react for the strict declaration closure (DEF-2)'
-  );
   for (const field of DEPENDENCY_FIELDS) {
     expect(
       !dependencies.get(field)?.has('react'),
-      `Svelte canary must not declare React in ${field} (G1: React-absent authoring)`
+      `Svelte canary must not declare React in ${field} (React-absent authoring)`
+    );
+    expect(
+      !dependencies.get(field)?.has('@types/react'),
+      `Svelte canary must not declare @types/react in ${field} (React-free @animus-ui/core)`
     );
   }
 

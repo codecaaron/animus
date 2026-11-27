@@ -23,11 +23,11 @@
 //   bun scripts/consumers/measure.ts --base <ref> --head <ref>
 //     [--consumer <app dir>]... [--script <name>] [--config <file>]
 //     [--retention] [--work <dir>] [--json <file>]
-// --retention adds which @animus-ui/system modules each app's client bundle
+// --retention adds which Animus authoring modules each app's client bundle
 // keeps, builder modules (theme and system construction) apart from the
 // runtime, with rendered bytes. It costs one extra bundling run per app and
 // ref: the script's last step, after the measured build, with the app's
-// Vite config wrapped in the copy so @animus-ui/system resolves to the
+// Vite config wrapped in the copy so the authoring packages resolve to the
 // ref's sources and a plugin records each module's rendered length.
 // Consumers may also come from a local config file,
 // scripts/consumers/consumers.local.json by default (gitignored):
@@ -118,7 +118,7 @@ interface Measurement {
   componentsExtracted?: number;
   variantsPruned?: number;
   statesPruned?: number;
-  /** Rendered bytes per retained @animus-ui/system source module, from the
+  /** Rendered bytes per retained authoring-package source module, from the
    *  retention run; absent without --retention or when it failed. */
   systemModules?: Map<string, number>;
   retentionFailure?: string;
@@ -406,13 +406,13 @@ function binPath(app: string, copy: string): string {
   return [...dirs, process.env.PATH ?? ''].join(':');
 }
 
-/** System source modules the runtime needs; every other retained module
- *  of the package is builder code. */
+/** Authoring-package source modules the runtime needs; every other retained
+ *  module of those packages is builder code. */
 const RUNTIME_MODULE =
-  /^(runtime\/|runtime-entry\.|class-resolver\.|compose\.|composeWithContext\.|appearance\/|bootstrap\/)/;
+  /^(runtime\/|runtime-entry\.|class-resolver\.|compose\.|composeWithContext\.|appearance[/.]|bootstrap\/)/;
 
 const RETENTION_PLUGIN = `import { appendFileSync } from 'node:fs';
-export function animusMeasureRetention(outFile, systemSrc) {
+export function animusMeasureRetention(outFile, sourceRoots) {
   return {
     name: 'animus-measure-retention',
     enforce: 'post',
@@ -421,8 +421,9 @@ export function animusMeasureRetention(outFile, systemSrc) {
       for (const chunk of Object.values(bundle)) {
         if (chunk.type !== 'chunk') continue;
         for (const [id, info] of Object.entries(chunk.modules)) {
-          if (info.renderedLength > 0 && id.startsWith(systemSrc)) {
-            appendFileSync(outFile, JSON.stringify([id.slice(systemSrc.length), info.renderedLength]) + '\\n');
+          const root = sourceRoots.find((prefix) => id.startsWith(prefix));
+          if (info.renderedLength > 0 && root !== undefined) {
+            appendFileSync(outFile, JSON.stringify([id.slice(root.length), info.renderedLength]) + '\\n');
           }
         }
       }
@@ -449,37 +450,48 @@ export default async (env) => {
   const merged = Array.isArray(existing) ? existing : Object.entries(existing).map(([find, replacement]) => ({ find, replacement }));
   return {
     ...config,
-    plugins: [...(config.plugins ?? []), animusMeasureRetention(out, process.env.ANIMUS_MEASURE_SYSTEM_SRC)],
+    plugins: [...(config.plugins ?? []), animusMeasureRetention(out, JSON.parse(process.env.ANIMUS_MEASURE_SOURCE_ROOTS))],
     resolve: { ...config.resolve, alias: [...aliases, ...merged] },
   };
 };
 `;
 }
 
-/** @animus-ui/system and each of its subpath exports, mapped to the ref's
- *  source module: `./dist/x.js` names `./src/x.ts` (or `.tsx`). */
-function systemSourceAliases(systemDir: string): Array<[string, string]> {
-  // SAFETY: the ref's own package manifest; only `exports` keys and their
-  // `import` strings are read, and a missing source file drops the entry.
-  const { exports } = JSON.parse(
-    readFileSync(join(systemDir, 'package.json'), 'utf8')
-  ) as { exports?: Record<string, { import?: string }> };
+/** The ref's authoring packages: `system` before it was split, `core` and
+ *  `react` since. Modules are reported by their path under `src`, so a
+ *  module keeps its row across the split and the two packages' same-named
+ *  modules share one. */
+function authoringPackageDirs(build: string): string[] {
+  return ['system', 'core', 'react']
+    .map((name) => join(build, 'packages', name))
+    .filter((dir) => existsSync(join(dir, 'package.json')));
+}
+
+/** A package and each of its subpath exports, mapped to the ref's source
+ *  module: `./dist/x.js` names `./src/x.ts` (or `.tsx`). */
+function packageSourceAliases(packageDir: string): Array<[string, string]> {
+  // SAFETY: the ref's own package manifest; only its name, `exports` keys
+  // and their `import` strings are read, and a missing source file drops
+  // the entry.
+  const { name, exports } = JSON.parse(
+    readFileSync(join(packageDir, 'package.json'), 'utf8')
+  ) as { name: string; exports?: Record<string, { import?: string }> };
   const aliases: Array<[string, string]> = [];
   for (const [subpath, conditions] of Object.entries(exports ?? {})) {
     const target = conditions.import;
     if (!target?.startsWith('./dist/')) continue;
     const stem = join(
-      systemDir,
+      packageDir,
       'src',
       target.slice('./dist/'.length).replace(/\.js$/, '')
     );
     const source = ['.ts', '.tsx'].map((ext) => stem + ext).find(existsSync);
-    if (source) aliases.push([`@animus-ui/system${subpath.slice(1)}`, source]);
+    if (source) aliases.push([`${name}${subpath.slice(1)}`, source]);
   }
   return aliases;
 }
 
-/** Which @animus-ui/system source modules the app's client bundle keeps:
+/** Which authoring-package source modules the app's client bundle keeps:
  *  one more run of the script's last step, with the config wrapped. */
 function retentionRun(
   app: string,
@@ -500,7 +512,7 @@ function retentionRun(
   const pluginPath = join(runDir, 'retention-plugin.mjs');
   writeFileSync(pluginPath, RETENTION_PLUGIN);
   writeFileSync(join(app, config), retentionWrapper(original, pluginPath));
-  const systemDir = join(build, 'packages', 'system');
+  const packageDirs = authoringPackageDirs(build);
   const out = join(runDir, 'retention.jsonl');
   rmSync(out, { force: true });
   const result = spawnSync('sh', ['-c', bundleStep], {
@@ -510,8 +522,12 @@ function retentionRun(
     env: {
       ...env,
       ANIMUS_MEASURE_RETENTION: out,
-      ANIMUS_MEASURE_SYSTEM_SRC: `${join(systemDir, 'src')}/`,
-      ANIMUS_MEASURE_ALIASES: JSON.stringify(systemSourceAliases(systemDir)),
+      ANIMUS_MEASURE_SOURCE_ROOTS: JSON.stringify(
+        packageDirs.map((dir) => `${join(dir, 'src')}/`)
+      ),
+      ANIMUS_MEASURE_ALIASES: JSON.stringify(
+        packageDirs.flatMap(packageSourceAliases)
+      ),
     },
   });
   const text = `${result.stdout ?? ''}${result.stderr ?? ''}`.replace(ANSI, '');
@@ -696,14 +712,8 @@ function report(
             0
           )
         : undefined;
-    rows.push([
-      '@animus-ui/system builder bytes (rendered)',
-      (m) => sum(m, true),
-    ]);
-    rows.push([
-      '@animus-ui/system runtime bytes (rendered)',
-      (m) => sum(m, false),
-    ]);
+    rows.push(['Animus builder bytes (rendered)', (m) => sum(m, true)]);
+    rows.push(['Animus runtime bytes (rendered)', (m) => sum(m, false)]);
     const modules = new Set([
       ...(base.systemModules?.keys() ?? []),
       ...(head.systemModules?.keys() ?? []),

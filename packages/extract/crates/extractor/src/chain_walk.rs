@@ -15,6 +15,7 @@ pub(crate) use walk::CHAIN_METHODS;
 #[serde(rename_all = "camelCase")]
 pub enum TerminalKind {
     AsElement,
+    AsPart,
     AsComponent,
     AsClass,
 }

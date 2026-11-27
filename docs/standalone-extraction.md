@@ -37,7 +37,7 @@ unstyled**. In production bundles there is **no warning** — the runtime's
 dev diagnostics sit behind the `__ANIMUS_DEV__` define, which no plugin-less
 bundle supplies, so the failure is silent and CI stays green. This is why no
 aliasing-only recipe appears anywhere in these docs: aliasing
-`@animus-ui/system` paths without running the transform is a broken build
+`@animus-ui/react` paths without running the transform is a broken build
 that looks like a working one.
 
 ## Quickstart: rollup
@@ -51,7 +51,7 @@ Install the host next to your existing rollup toolchain:
 
 ```bash
 npm install --save-dev @animus-ui/unplugin rollup rollup-plugin-esbuild @rollup/plugin-node-resolve @rollup/plugin-commonjs
-npm install @animus-ui/system react react-dom
+npm install @animus-ui/react react react-dom
 ```
 
 Configure rollup — the Animus host **must be listed before the
@@ -266,7 +266,7 @@ input could not be read or resolved — an include or entry that does not
 resolve, a configured file that cannot be read, a configured package or
 path that cannot be found, registered vocabulary that never reaches the
 build. It also fails on **a classified unsupported Animus declaration**:
-a declaration extraction proves comes from `@animus-ui/system` but cannot
+a declaration extraction proves comes from `@animus-ui/react` but cannot
 extract, such as `.variant(AXIS)` passing a whole config through an
 identifier, a member-parent `.extend()`, a default-exported chain, or a
 `.props()` custom prop that loses its `transform` callback (a mutable
@@ -276,7 +276,7 @@ on a system-configured transform rejected before registration. Inside the
 `.props()` object literal, an inline function and a reference to a const
 arrow or function expression, a never-reassigned function declaration, a
 const alias of one of these, or a const created by `createTransform`
-imported from `@animus-ui/system` are supported, declared in the same module
+imported from `@animus-ui/react` are supported, declared in the same module
 or imported, through aliases and named re-exports, from an analyzed source
 module, as is a named transform string such as `transform: 'size'`. It also fails on a value that
 names no token on a strict, populated scale (`animus.props.strict-token-miss`);

@@ -37,11 +37,13 @@ function probeApp(ds: string) {
     writeFileSync(join(app, path), source);
   };
   mkdirSync(join(app, 'node_modules/@animus-ui'), { recursive: true });
-  symlinkSync(
-    join(REPO_ROOT, 'packages/system'),
-    join(app, 'node_modules/@animus-ui/system'),
-    'dir'
-  );
+  for (const name of ['core', 'react']) {
+    symlinkSync(
+      join(REPO_ROOT, 'packages', name),
+      join(app, 'node_modules/@animus-ui', name),
+      'dir'
+    );
+  }
   write('package.json', JSON.stringify({ name: 'app', type: 'module' }));
   write('src/ds.ts', ds);
   write('probe/tokens.ts', 'export const pad = { padding: 4 };\n');
@@ -56,7 +58,7 @@ function probeApp(ds: string) {
   return { app, probe: join(app, 'probe') };
 }
 
-const SYSTEM = `import { createSystem, createTheme } from '@animus-ui/system';
+const SYSTEM = `import { createSystem, createTheme } from '@animus-ui/react';
 export const theme = createTheme().build();
 export const ds = createSystem().build().seal();
 `;

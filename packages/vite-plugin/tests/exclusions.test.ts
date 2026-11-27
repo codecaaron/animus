@@ -150,7 +150,7 @@ describe('a user exclude list never re-admits output', () => {
   test('a package inside the output directory is never collected', async () => {
     const { analyzed } = await buildWithUserExcludes({
       exclude: ['stories'],
-      systemSource: `import { createSystem } from '@animus-ui/system';
+      systemSource: `import { createSystem } from '@animus-ui/react';
 import kit from '../dist/kit/src/index.ts';
 export const system = createSystem({}).extend(kit);
 `,

@@ -9,7 +9,7 @@ export default defineConfig({
     svelte(),
     animusExtract({
       system: './src/ds.ts',
-      runtimeImport: '@animus-ui/system/class-resolver',
+      runtimeImport: '@animus-ui/core/class-resolver',
       extensions: ['.ts', '.tsx', '.js', '.jsx', '.mdx', '.svelte'],
       strict: true,
       verify: true,

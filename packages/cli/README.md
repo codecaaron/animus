@@ -132,7 +132,7 @@ It infers nothing: the compiler's declarations are the contract. Inferred
 component declarations spell each system's prop and group registries out
 in full, many times per component; the command finds each system
 declaration (`export declare const ds: SealedSystemInstance<…>` from
-`@animus-ui/system`), and replaces every structurally identical registry
+`@animus-ui/react`), and replaces every structurally identical registry
 subtree elsewhere with an alias in an isolated helper module,
 `__animus_registry__.d.ts`, which reads the type back from that
 declaration. Two subtrees match only when their structure, modifiers, literals and key
@@ -151,7 +151,7 @@ that run. On the benchmark's 1,000-component app the
 declarations shrink from 94.6 MB to 2.1 MB.
 
 Each component declaration (`AnimusComponent` or `AnimusWrappedComponent`
-from `@animus-ui/system`, by identity) also takes a local alias,
+from `@animus-ui/react`, by identity) also takes a local alias,
 `export declare const Button: ButtonComponent`, so a hover shows the name
 instead of the expanded type; completion, errors and go-to-definition are
 unchanged. The aliases add no export (a file gains `export {}` where it
@@ -273,7 +273,7 @@ one failing chain, so an old packet can never stand for a new success.
   ```
 
   The command warns about an entry that does not reach a module
-  augmentation in the packet, or an augmentation of `@animus-ui/system` in
+  augmentation in the packet, or an augmentation of `@animus-ui/react` in
   a package an anchor names (a UI package's theme lives in its foundation), and leaves a file as emitted when an entry
   that reaches it would gain an augmentation from an alias.
 
@@ -316,7 +316,7 @@ input could not be read or resolved** — an include or entry that does not
 resolve, a configured file that cannot be read, a configured package or
 path that cannot be found, registered vocabulary that never reaches the
 build. It also fails on **a classified unsupported Animus declaration**:
-a declaration extraction proves comes from `@animus-ui/system` but cannot
+a declaration extraction proves comes from `@animus-ui/react` but cannot
 extract, such as `.variant(AXIS)` passing a whole config through an
 identifier, a member-parent `.extend()`, a default-exported chain, or a
 `.props()` custom prop that loses its `transform` callback (a mutable
@@ -326,7 +326,7 @@ on a system-configured transform rejected before registration. Inside the
 `.props()` object literal, an inline function and a reference to a const
 arrow or function expression, a never-reassigned function declaration, a
 const alias of one of these, or a const created by `createTransform`
-imported from `@animus-ui/system` are supported, declared in the same module
+imported from `@animus-ui/react` are supported, declared in the same module
 or imported, through aliases and named re-exports, from an analyzed source
 module, as is a named transform string such as `transform: 'size'`. It also fails on a value that
 names no token on a strict, populated scale (`animus.props.strict-token-miss`);

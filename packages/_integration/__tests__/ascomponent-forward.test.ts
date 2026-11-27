@@ -7,7 +7,7 @@ import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
 const SYSTEM = {
   path: 'forward/system.ts',
-  source: `import { createSystem } from '@animus-ui/system';
+  source: `import { createSystem } from '@animus-ui/react';
 export const ds = createSystem().build().seal();
 `,
 };

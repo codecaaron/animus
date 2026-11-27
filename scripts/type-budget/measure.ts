@@ -3,7 +3,7 @@
 // measure:type-budget — what the style-object types cost the checker.
 // A measurement, not a gate: it fails only when a fixture does not compile.
 //
-// Every fixture compiles through packages/system/__tests__/tsconfig.test-d.json
+// Every fixture compiles through packages/react/__tests__/tsconfig.test-d.json
 // with its include narrowed to the system source and that one fixture, since
 // each fixture declares its own theme. Generated fixtures vary one dimension
 // at a time: declared contextual variables, style positions (one style object
@@ -72,12 +72,15 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const TSC = join(ROOT, 'node_modules/.bin/tsc');
 const TYPE_TEST_CONFIG = join(
   ROOT,
-  'packages/system/__tests__/tsconfig.test-d.json'
+  'packages/react/__tests__/tsconfig.test-d.json'
 );
-const SYSTEM_SRC = join(ROOT, 'packages/system/src');
+/** The binding the fixtures author against: its chain ends in `.asElement()`. */
+const SYSTEM_SRC = join(ROOT, 'packages/react/src');
+/** Where the prop groups ship from. */
+const CORE_SRC = join(ROOT, 'packages/core/src');
 const OPEN_SIGNATURE_FIXTURE = join(
   ROOT,
-  'packages/system/__tests__/open-custom-property.test-d.ts'
+  'packages/react/__tests__/open-custom-property.test-d.ts'
 );
 const RECORD_PATH = join(import.meta.dirname, 'baseline.json');
 const WORK_DIR = join(ROOT, 'node_modules/.cache/animus-type-budget');
@@ -129,6 +132,7 @@ function component(load: FixtureLoad, index: number, count: number): string {
 
 function generatedSource(load: FixtureLoad, fixtureDir: string): string {
   const system = importPath(fixtureDir, SYSTEM_SRC);
+  const core = importPath(fixtureDir, CORE_SRC);
   const varNames = Array.from({ length: load.vars }, (_, i) => `'ctx-${i}'`);
   const declared =
     load.vars === 0
@@ -141,7 +145,7 @@ function generatedSource(load: FixtureLoad, fixtureDir: string): string {
     );
   }
   return `import { createSystem, createTheme } from '${system}';
-import { color, space } from '${system}/groups';
+import { color, space } from '${core}/groups';
 
 const theme = createTheme()
   .addScale({ name: 'space', values: { 0: '0', 4: '0.25rem', 8: '0.5rem' } })

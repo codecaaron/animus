@@ -17,7 +17,8 @@
     "cf:dry-run": "wrangler deploy --dry-run"
   },
   "dependencies": {
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/core": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "@animus-ui/test-ds": "workspace:*",
     "@animus-ui/vite-plugin": "workspace:*",
     "@ark-ui/react": "^5.39.3",

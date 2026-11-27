@@ -57,11 +57,13 @@ function nestedKitApp(): string {
     writeFileSync(join(root, path), source);
   };
   mkdirSync(join(root, 'node_modules/@animus-ui'), { recursive: true });
-  symlinkSync(
-    join(REPO_ROOT, 'packages/system'),
-    join(root, 'node_modules/@animus-ui/system'),
-    'dir'
-  );
+  for (const name of ['core', 'react']) {
+    symlinkSync(
+      join(REPO_ROOT, 'packages', name),
+      join(root, 'node_modules/@animus-ui', name),
+      'dir'
+    );
+  }
   for (const name of ['react', 'react-dom']) {
     symlinkSync(
       realpathSync(join(REPO_ROOT, 'node_modules', name)),
@@ -96,9 +98,9 @@ function nestedKitApp(): string {
     write(
       `node_modules/${name}/dist/definition.js`,
       extended === null
-        ? `import { createSystem } from '@animus-ui/system';
+        ? `import { createSystem } from '@animus-ui/react';
 export const ds = createSystem().build().seal();`
-        : `import { createSystem } from '@animus-ui/system';
+        : `import { createSystem } from '@animus-ui/react';
 import { ds as nested } from '${extended}/definition';
 export const ds = createSystem().extend(nested).build().seal();`
     );
@@ -110,7 +112,7 @@ export const Card = ds.styles({ padding: 4 }).asElement('div');`
   }
   write(
     'src/ds.js',
-    `import { createSystem, createTheme } from '@animus-ui/system';
+    `import { createSystem, createTheme } from '@animus-ui/react';
 import { ds as kit } from 'kit/definition';
 export const theme = createTheme().build();
 export const ds = createSystem().extend(kit).build().seal();`

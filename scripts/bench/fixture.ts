@@ -31,7 +31,10 @@ export interface LargeClosure {
 }
 
 /** Writes the fixture under `root`, replacing what is there, and links its
- *  `@animus-ui/system` to `systemPackage`. */
+ *  `@animus-ui/system` to `systemPackage`: the checkout's `@animus-ui/core`.
+ *  Both sides load this one fixture, and the name is the one both loaders
+ *  take for Animus: a release from before the package split by the
+ *  specifier, a later one by the package the link resolves to. */
 export function writeLargeClosure(
   root: string,
   systemPackage: string

@@ -42,7 +42,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const DS_SOURCE = `import { createSystem, createTheme } from '@animus-ui/system';
+const DS_SOURCE = `import { createSystem, createTheme } from '@animus-ui/react';
 
 export const theme = createTheme().addBreakpoints({ sm: 640 }).build();
 
@@ -144,10 +144,12 @@ function createInheritingProject() {
   mkdirSync(join(project.root, 'node_modules/@animus-ui'), {
     recursive: true,
   });
-  symlinkSync(
-    join(REPO_ROOT, 'packages/system'),
-    join(project.root, 'node_modules/@animus-ui/system')
-  );
+  for (const name of ['core', 'react']) {
+    symlinkSync(
+      join(REPO_ROOT, 'packages', name),
+      join(project.root, 'node_modules/@animus-ui', name)
+    );
+  }
   symlinkSync(
     join(REPO_ROOT, 'packages/properties'),
     join(project.root, 'node_modules/@animus-ui/properties')

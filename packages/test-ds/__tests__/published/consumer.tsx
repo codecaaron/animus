@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 
 import { Alert, Badge, Button, ContainerCard } from '@animus-ui/test-ds';
 
-import type { Assert, Equal } from '../../../system/__tests__/published/guards';
+import type { Assert, Equal } from '../../../react/__tests__/published/guards';
 import type { referenceTokens } from '@animus-ui/test-ds';
 
 // A kit's own declaration build prints its variant configs as
@@ -10,7 +10,7 @@ import type { referenceTokens } from '@animus-ui/test-ds';
 // reads each axis's exact options.
 type ReferenceTheme = typeof referenceTokens;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends ReferenceTheme {}
 }
 

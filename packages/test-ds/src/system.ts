@@ -1,4 +1,3 @@
-import { createSystem } from '@animus-ui/system';
 import {
   border,
   color,
@@ -7,7 +6,8 @@ import {
   positioning,
   space,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import { createSystem } from '@animus-ui/react';
 
 const kitBundle = createSystem()
   .addGroup('space', space)

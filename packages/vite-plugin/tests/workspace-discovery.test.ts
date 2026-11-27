@@ -25,7 +25,7 @@ import { makeManifest } from './manifest-fixture';
 
 afterEach(() => disposeTempRoots());
 
-const SYSTEM = `import { createSystem } from '@animus-ui/system';
+const SYSTEM = `import { createSystem } from '@animus-ui/react';
 import kit from '@kits/ui';
 export const system = createSystem({}).extend(kit);
 `;

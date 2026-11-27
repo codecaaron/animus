@@ -214,8 +214,8 @@ function writeProject(root: string, includeExternal: boolean) {
   writeFileSync(
     join(appSrc, 'ds.ts'),
     includeExternal
-      ? `import { createSystem } from '@animus-ui/system';\nimport { kit } from '../../kit/src';\nexport const ds = createSystem({}).extend(kit);\n`
-      : "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem({});\n"
+      ? `import { createSystem } from '@animus-ui/react';\nimport { kit } from '../../kit/src';\nexport const ds = createSystem({}).extend(kit);\n`
+      : "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem({});\n"
   );
   writeFileSync(
     join(appSrc, 'definition.ts'),

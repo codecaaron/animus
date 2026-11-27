@@ -56,6 +56,42 @@ pub struct ComposeFamilyInfo {
     /// extracted code keeps the authored call, so the runtime reads them.
     #[serde(skip)]
     pub authored: bool,
+    /// Byte range of the `vars` option expression (`compose(slots, { shared, vars })`)
+    /// when written, so extraction preserves `$vars` on the runtime family.
+    #[serde(skip)]
+    pub vars_span: Option<(u32, u32)>,
+}
+
+/// A `composeKit(Headless, { part: Slot, … })` family scanned from top-level
+/// statements so `@animus-ui/effect-ui/kit` slots participate in cross-file
+/// member resolution, pruning, and escape propagation.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct KitFamilyInfo {
+    /// Variable the `composeKit()` result is assigned to; `None` for anonymous
+    /// default exports or expressions not bound to a variable.
+    pub family_binding: Option<String>,
+    /// The module's default export, as `export default composeKit(…)` or
+    /// `export default Family`.
+    #[serde(skip)]
+    pub default_export: bool,
+    /// (part name, slot binding name) pairs for every mapped slot.
+    pub slots: Vec<(String, String)>,
+    /// Byte range of each slot's value in the `slots` object literal.
+    #[serde(skip)]
+    pub slot_values: Vec<(u32, u32)>,
+    /// Spread or non-identifier slot value present: family may hold slots
+    /// `slots` does not list.
+    #[serde(skip)]
+    pub open: bool,
+    /// Byte range of the `composeKit()` call expression.
+    pub span: (u32, u32),
+}
+
+impl KitFamilyInfo {
+    /// Whether usage can name the kit family so its slot calls and escapes resolve.
+    pub fn addressable(&self) -> bool {
+        self.family_binding.is_some() || self.default_export
+    }
 }
 
 /// How a family's options write `requireRoot`.
@@ -388,12 +424,17 @@ fn extract_compose_family(
         .flatten()
         .map(|opts| (extract_shared_keys(opts).unwrap_or_default(), extract_context_flag(opts)))
         .unwrap_or_default();
-    let (name_opt, require_root, authored) = match options {
-        None => (None, None, false),
-        Some(None) => (None, None, true),
-        Some(Some(opts)) => match (plain_options(opts), extract_name_option(opts), extract_require_root(opts)) {
-            (true, Some(name), Some(require_root)) => (name, require_root, false),
-            _ => (None, None, true),
+    let (name_opt, require_root, vars_span, authored) = match options {
+        None => (None, None, None, false),
+        Some(None) => (None, None, None, true),
+        Some(Some(opts)) => match (
+            plain_options(opts),
+            extract_name_option(opts),
+            extract_require_root(opts),
+            extract_vars_span(opts),
+        ) {
+            (true, Some(name), Some(require_root), Some(vars_span)) => (name, require_root, vars_span, false),
+            _ => (None, None, None, true),
         },
     };
 
@@ -420,6 +461,7 @@ fn extract_compose_family(
         name,
         runtime_name,
         authored,
+        vars_span,
     });
 }
 
@@ -505,4 +547,164 @@ fn extract_name_option(opts: &oxc::ast::ast::ObjectExpression) -> Option<Option<
         Some(Expression::StringLiteral(s)) => crate::eval::literal_string(s).map(|name| Some(name.to_string())),
         Some(_) => None,
     }
+}
+
+/// `vars` expression span as the options write it, `None` when unreadable.
+fn extract_vars_span(opts: &oxc::ast::ast::ObjectExpression) -> Option<Option<(u32, u32)>> {
+    use oxc::span::GetSpan;
+    Some(data_property(opts, "vars").ok()?.map(|value| (value.span().start, value.span().end)))
+}
+
+/// Scan top-level statements for `composeKit(Headless, { part: Slot, … })` calls
+/// where `composeKit` is imported from `@animus-ui/effect-ui` or `@animus-ui/effect-ui/kit`.
+pub fn scan_kit_calls(program: &Program, _scoping: &oxc::semantic::Scoping) -> Vec<KitFamilyInfo> {
+    let mut compose_kit_locals: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for stmt in &program.body {
+        let Statement::ImportDeclaration(import) = stmt else { continue };
+        if !import.source.value.as_str().is_some_and(crate::usage_facts::is_animus_system_specifier) {
+            continue;
+        }
+        for specifier in import.specifiers.iter().flatten() {
+            if let oxc::ast::ast::ImportDeclarationSpecifier::ImportSpecifier(named) = specifier {
+                if named.imported.name().as_str() == "composeKit" {
+                    compose_kit_locals.insert(named.local.name.as_str());
+                }
+            }
+        }
+    }
+    if compose_kit_locals.is_empty() {
+        return Vec::new();
+    }
+
+    let mut families: Vec<KitFamilyInfo> = Vec::new();
+    for stmt in &program.body {
+        match stmt {
+            Statement::VariableDeclaration(decl) => {
+                for declarator in &decl.declarations {
+                    if let Some(init) = &declarator.init {
+                        extract_kit_family(init, extract_binding_name(&declarator.id), &compose_kit_locals, &mut families);
+                    }
+                }
+            }
+            Statement::ExportDeclaration(export) => {
+                if let Declaration::VariableDeclaration(var_decl) = &export.declaration {
+                    for declarator in &var_decl.declarations {
+                        if let Some(init) = &declarator.init {
+                            extract_kit_family(
+                                init,
+                                extract_binding_name(&declarator.id),
+                                &compose_kit_locals,
+                                &mut families,
+                            );
+                        }
+                    }
+                }
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                if let Some(expr) = export.declaration.as_expression() {
+                    let found = families.len();
+                    extract_kit_family(expr, None, &compose_kit_locals, &mut families);
+                    if let Some(family) = families.get_mut(found) {
+                        family.default_export = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let default_binding = program.body.iter().find_map(|stmt| match stmt {
+        Statement::ExportDefaultDeclaration(export) => match export.declaration.as_expression() {
+            Some(Expression::Identifier(id)) => Some(id.name.as_str()),
+            _ => None,
+        },
+        _ => None,
+    });
+    if let Some(name) = default_binding {
+        for family in &mut families {
+            if family.family_binding.as_deref() == Some(name) {
+                family.default_export = true;
+            }
+        }
+    }
+    families
+}
+
+fn extract_kit_family(
+    expr: &Expression,
+    family_binding: Option<String>,
+    compose_kit_locals: &std::collections::BTreeSet<&str>,
+    families: &mut Vec<KitFamilyInfo>,
+) {
+    let Expression::CallExpression(call) = crate::chain_walk::unwrap_type_assertions(expr) else {
+        return;
+    };
+    let is_kit = matches!(
+        crate::chain_walk::unwrap_type_assertions(&call.callee),
+        Expression::Identifier(id) if compose_kit_locals.contains(id.name.as_str())
+    );
+    if !is_kit {
+        return;
+    }
+    let Some(second_arg) = call.arguments.get(1) else {
+        return;
+    };
+    let Some(Expression::ObjectExpression(obj)) =
+        second_arg.as_expression().map(crate::chain_walk::unwrap_type_assertions)
+    else {
+        return;
+    };
+
+    let mut slots: Vec<(String, String)> = Vec::new();
+    let mut slot_values: Vec<(u32, u32)> = Vec::new();
+    let mut open = false;
+
+    for prop in &obj.properties {
+        let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+            open = true;
+            slots.clear();
+            slot_values.clear();
+            continue;
+        };
+        let Some(slot_name) = eval_property_key(&prop.key) else {
+            open = true;
+            slots.clear();
+            slot_values.clear();
+            continue;
+        };
+        if slot_name == "__proto__" && !prop.shorthand && !prop.computed {
+            continue;
+        }
+        let at = slots.iter().position(|(slot, _)| *slot == slot_name);
+        let Expression::Identifier(id) = crate::chain_walk::unwrap_type_assertions(&prop.value) else {
+            open = true;
+            if let Some(at) = at {
+                slots.remove(at);
+                slot_values.remove(at);
+            }
+            continue;
+        };
+        match at {
+            Some(at) => {
+                slots[at].1 = id.name.to_string();
+                slot_values[at] = (id.span.start, id.span.end);
+            }
+            None => {
+                slots.push((slot_name, id.name.to_string()));
+                slot_values.push((id.span.start, id.span.end));
+            }
+        }
+    }
+
+    if slots.is_empty() {
+        return;
+    }
+
+    families.push(KitFamilyInfo {
+        family_binding,
+        default_export: false,
+        slots,
+        slot_values,
+        open,
+        span: (call.span.start, call.span.end),
+    });
 }

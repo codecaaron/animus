@@ -130,8 +130,8 @@ describe('unplugin under Vite with environments built in parallel', () => {
         'src/theme.ts',
         `${themeSource(INITIAL_BRAND_HEX)
           .replace(
-            "import { createTheme } from '@animus-ui/system';",
-            "import { asset, createTheme } from '@animus-ui/system';"
+            "import { createTheme } from '@animus-ui/react';",
+            "import { asset, createTheme } from '@animus-ui/react';"
           )
           .replace(
             '  .build();',

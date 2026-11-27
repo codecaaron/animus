@@ -57,13 +57,13 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
-const SYSTEM = `import { createSystem } from '@animus-ui/system';
+const SYSTEM = `import { createSystem } from '@animus-ui/react';
 export { tokens } from './theme';
 export const ds = createSystem().build().seal();
 `;
 
 const theme = (brand: string, prelude = '') =>
-  `import { createTheme } from '@animus-ui/system';
+  `import { createTheme } from '@animus-ui/react';
 ${prelude}
 export const tokens = createTheme().addColors({ brand: { 500: ${brand} } }).build();
 `;
@@ -99,7 +99,7 @@ function settleLinkedPackages(): void {
       else newest = Math.max(newest, stats.mtimeMs);
     }
   };
-  for (const name of ['system', 'properties']) {
+  for (const name of ['core', 'react', 'properties']) {
     visit(join(REPO_ROOT, 'packages', name, 'dist'));
   }
   const wait = newest + SYSTEM_LOAD_SETTLE_MS - Date.now();
@@ -116,7 +116,7 @@ function project(
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'animus-load-cache-')));
   roots.push(root);
   mkdirSync(join(root, 'node_modules', '@animus-ui'), { recursive: true });
-  for (const name of ['system', 'properties']) {
+  for (const name of ['core', 'react', 'properties']) {
     symlinkSync(
       join(REPO_ROOT, 'packages', name),
       join(root, 'node_modules', '@animus-ui', name)

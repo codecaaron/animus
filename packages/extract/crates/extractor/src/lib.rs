@@ -11,7 +11,7 @@ pub fn engine_version() -> String {
     let ast = owned_ast::OwnedAst::parse("probe.mjs".into(), "let x = 1;".into(), &counter);
     format!(
         "extractor/skeleton oxc-parse-ok:{}",
-        ast.diagnostics.is_empty() && ast.program().body.len() == 1
+        !ast.has_diagnostics() && ast.program().body.len() == 1
     )
 }
 
@@ -631,7 +631,7 @@ pub fn package_loads(file_entries_json: String) -> napi::Result<String> {
         .map(|ast| {
             let program = ast.program();
             let mut specifiers = std::collections::BTreeSet::new();
-            let mut open = (ast.panicked || !ast.diagnostics.is_empty()).then(|| "does not parse".to_string());
+            let mut open = (ast.panicked || ast.has_diagnostics()).then(|| "does not parse".to_string());
             for load in crate::loads::collect(program) {
                 if matches!(load.kind, LoadKind::Import { runtime: false, .. } | LoadKind::Reexport { runtime: false }) {
                     continue;

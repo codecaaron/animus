@@ -255,6 +255,12 @@ impl BindingTable {
         &self.bindings[local.0 as usize]
     }
 
+    /// Each `export default` cell, in binding order.
+    pub fn default_cells(&self) -> impl Iterator<Item = LocalId> + '_ {
+        let cells = self.bindings.iter().enumerate().filter(|(_, binding)| binding.kind == BindingKind::DefaultCell);
+        cells.map(|(index, _)| local_id(index))
+    }
+
     /// The binding whose value `local` holds: for `export default X`'s
     /// cell, X, whose object the cell shares; otherwise `local` itself.
     pub fn held(&self, local: LocalId) -> LocalId {

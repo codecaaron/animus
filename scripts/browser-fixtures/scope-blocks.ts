@@ -1,3 +1,4 @@
+import { createSystem, createTheme } from '../../packages/core/src/index';
 /**
  * `@scope` blocks through real output: a project analyzed by the built
  * extraction engine, finalized as hosts finalize it, and matched by the
@@ -12,7 +13,6 @@ import {
   postProcessCss,
   resolveLightningTargets,
 } from '../../packages/extract/pipeline/index';
-import { createSystem, createTheme } from '../../packages/system/src/index';
 import { analyzeFixture } from './analyze';
 
 import type { FixtureCase, Probe } from './cases';

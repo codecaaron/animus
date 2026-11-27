@@ -1,4 +1,4 @@
-import { createSystem, createTheme } from '@animus-ui/system';
+import { createSystem, createTheme } from '@animus-ui/react';
 import { system as testDs } from '@animus-ui/test-ds/definition';
 
 export const theme = createTheme()
@@ -56,7 +56,7 @@ export const theme = createTheme()
 
 export type VinextTheme = typeof theme;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends VinextTheme {}
 }
 

@@ -11,14 +11,13 @@
     "verify": "vp run @animus-ui/svelte-app#verify:build && vp run @animus-ui/svelte-app#verify:tsc && vp run @animus-ui/svelte-app#verify:assert"
   },
   "dependencies": {
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/core": "workspace:*",
     "@animus-ui/vite-plugin": "workspace:*",
     "svelte": "5.57.2"
   },
   "devDependencies": {
     "@animus-ui/assertions": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
-    "@types/react": "18.3.31",
     "vite": "8.3.5"
   }
 }

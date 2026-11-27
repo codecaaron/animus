@@ -51,7 +51,10 @@ import type {
  *  it, so its names cannot collide with a package's own exports. */
 export const ALIAS_HELPER_FILE = '__animus_registry__.d.ts';
 
-const SYSTEM_PACKAGE = '@animus-ui/system';
+const SYSTEM_PACKAGE = '@animus-ui/react';
+/** The package that declares `Theme`, `Selectors` and `Conditions`; an
+ *  augmentation names it, or the binding that re-exports them. */
+const CORE_PACKAGE = '@animus-ui/core';
 const SYSTEM_TYPES = new Set(['SystemInstance', 'SealedSystemInstance']);
 /** The registry type arguments of SystemInstance, in order, and the public
  *  property each is read back through. */
@@ -141,7 +144,7 @@ class FileScope {
     }
   }
 
-  /** The identity of @animus-ui/system as this file resolves it, or null
+  /** The identity of @animus-ui/react as this file resolves it, or null
    *  where it resolves another package or none. */
   get systemModule(): string | null {
     if (this.#systemModule === undefined) {
@@ -835,7 +838,7 @@ export function mayDeclareSystem(text: string): boolean {
 }
 
 /** `export declare const X: SystemInstance<…>` or `SealedSystemInstance<…>`
- *  from @animus-ui/system, each with its registry type arguments. */
+ *  from @animus-ui/react, each with its registry type arguments. */
 function findSystemDeclarations(
   parsed: ParsedDeclaration
 ): SystemDeclaration[] {
@@ -861,7 +864,7 @@ function findSystemDeclarations(
 }
 
 /** The name and type arguments of `node` when it names one of `names` from
- *  the installed @animus-ui/system, by identity. */
+ *  the installed @animus-ui/react, by identity. */
 function systemTypeReference(
   node: TSType,
   scope: FileScope,
@@ -1028,7 +1031,7 @@ export function collectAnchors(
         : locateExportedSystem(entry, exportName, identities, 0);
     if (entry === null || located === null) {
       throw new UsageFailure(
-        `--anchor ${request}: no \`export declare const\` of an @animus-ui/system ` +
+        `--anchor ${request}: no \`export declare const\` of an @animus-ui/react ` +
           `system reaches ${entry ?? specifier} under that name`
       );
     }
@@ -1102,8 +1105,8 @@ export interface DeclarationScan {
    *  module '…'` or `declare global` block, a script (no import or export,
    *  so every declaration is global), or a `/// <reference lib>`. */
   augments: boolean;
-  /** Whether it augments `@animus-ui/system` (`Theme`, `Selectors`,
-   *  `Conditions`): the augmentations every entry must reach. */
+  /** Whether it augments `@animus-ui/core` or `@animus-ui/react` (`Theme`,
+   *  `Selectors`, `Conditions`): the augmentations every entry must reach. */
   augmentsSystem: boolean;
   /** Whether any import carries attributes or a `resolution-mode`, which
    *  can change what it resolves to: such a file is never rewritten. */
@@ -1190,7 +1193,8 @@ export function scanDeclaration(
       scan.augments = true;
       if (
         statement.id.type === 'Literal' &&
-        statement.id.value === SYSTEM_PACKAGE
+        (statement.id.value === SYSTEM_PACKAGE ||
+          statement.id.value === CORE_PACKAGE)
       ) {
         scan.augmentsSystem = true;
       }

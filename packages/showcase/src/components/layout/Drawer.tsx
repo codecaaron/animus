@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { compose } from '@animus-ui/system';
+import { compose } from '@animus-ui/react';
 
 import { ds } from '../../ds';
 

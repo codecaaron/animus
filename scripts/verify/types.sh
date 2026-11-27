@@ -3,7 +3,7 @@ set -euo pipefail
 
 # verify:types — type-contract tests, in two halves.
 #
-# Source: packages/system/__tests__/tsconfig.test-d.json reads ../src/**.
+# Source: packages/core/__tests__/tsconfig.test-d.json reads ../src/**.
 #
 # Published declarations: consumer fixtures import the packages as a consumer
 # does, so they resolve through each package's exports to its built dist
@@ -25,11 +25,17 @@ source "$ROOT/scripts/verify/_preconditions.sh"
 
 require_bun_install
 
-bun check -p packages/system/__tests__/tsconfig.test-d.json
-
-require_fresh_package_dist system
+# The bindings' type tests read core through its built declarations, so the
+# freshness checks come first.
+require_fresh_package_dist core
+require_fresh_package_dist react
+require_fresh_package_dist effect-ui
 require_fresh_package_dist test-ds
 require_fresh_package_dist extract
+
+bun check -p packages/core/__tests__/tsconfig.test-d.json
+bun check -p packages/react/__tests__/tsconfig.test-d.json
+bun check -p packages/effect-ui/__tests__/tsconfig.test-d.json
 
 TS59=packages/_typescript-5.9/node_modules/typescript/bin/tsc
 if [ ! -f "$TS59" ]; then
@@ -82,13 +88,15 @@ check_published() {
 
 # Each project and compiler runs in parallel; a failure prints its own report.
 PROJECTS=(
-  "packages/system/__tests__/published/tsconfig.json system"
-  "packages/system/__tests__/published/tsconfig.exact.json system"
-  "packages/system/__tests__/published/scale/tsconfig.json system"
-  "packages/system/__tests__/published/scale/tsconfig.exact.json system"
-  "packages/system/__tests__/published/aliases/tsconfig.json system"
-  "packages/system/__tests__/published/aliases/tsconfig.exact.json system"
-  "packages/test-ds/__tests__/published/tsconfig.json system test-ds"
+  "packages/react/__tests__/published/tsconfig.json core react"
+  "packages/react/__tests__/published/tsconfig.exact.json core react"
+  "packages/react/__tests__/published/scale/tsconfig.json core react"
+  "packages/react/__tests__/published/scale/tsconfig.exact.json core react"
+  "packages/react/__tests__/published/aliases/tsconfig.json core react"
+  "packages/react/__tests__/published/aliases/tsconfig.exact.json core react"
+  "packages/effect-ui/__tests__/published/tsconfig.json effect-ui"
+  "packages/effect-ui/__tests__/published/tsconfig.exact.json effect-ui"
+  "packages/test-ds/__tests__/published/tsconfig.json core react test-ds"
 )
 REPORTS="$(mktemp -d)"
 trap 'rm -rf "$REPORTS"' EXIT

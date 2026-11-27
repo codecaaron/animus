@@ -1,6 +1,6 @@
 # @animus-ui/showcase — Extraction Proof
 
-The showcase is the integration proof that the static extraction pipeline works end-to-end. Every component is built with `@animus-ui/system` (not `@animus-ui/core`, which is archived under `legacy/` — see root § Legacy Packages) and extracted at build time. There is no Emotion dependency.
+The showcase is the integration proof that the static extraction pipeline works end-to-end. Every component is built with `@animus-ui/react` (not `@animus-ui/core`, which is archived under `legacy/` — see root § Legacy Packages) and extracted at build time. There is no Emotion dependency.
 
 ## Source Structure
 
@@ -14,7 +14,7 @@ src/
     surfaces/          — CodeBlock, SyntaxBlock, Callout, RevealBlock
     decorative/        — GradientBar, ReadingBarTrack, GoldDash, VerticalBleed, HorizontalMark, Divider
   lib/
-    appearance.ts      — Thin wrapper over `@animus-ui/system/appearance` (the
+    appearance.ts      — Thin wrapper over `@animus-ui/core/appearance` (the
                          generic write path lives there); owns only the showcase's
                          own historical key name and its one-shot migration
   App.tsx              — Main app (The Excession — 8 chromatic worlds)
@@ -75,7 +75,7 @@ export default defineConfig({
 ```
 
 The showcase additionally passes `appearanceBootstrap: createAppearanceBootstrap(theme)`
-(from `@animus-ui/system/bootstrap`), which the plugin injects as the first tag in
+(from `@animus-ui/core/bootstrap`), which the plugin injects as the first tag in
 `<head>`. That generator is build tooling: importing it from anything under `src/`
 would ship storage-access code into the app bundle. `index.html` carries no
 hand-rolled pre-paint script — re-adding one reintroduces the flash the generated

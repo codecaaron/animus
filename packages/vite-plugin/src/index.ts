@@ -111,7 +111,7 @@ async function sourceKitConfig(
 }
 
 export interface AnimusExtractOptions {
-  /** Path to a module exporting a SystemInstance from `@animus-ui/system`. */
+  /** Path to a module exporting a SystemInstance from `@animus-ui/react`. */
   system: string;
   /** The system's export name in the `system` module. The loader runs only
    *  what that export reaches, and finds it itself when exactly one export
@@ -120,7 +120,7 @@ export interface AnimusExtractOptions {
   systemExport?: string;
   /**
    * Module specifier for extracted runtime factories, default
-   * `@animus-ui/system/runtime`, as every adapter emits. `@animus-ui/system`
+   * `@animus-ui/react/runtime`, as every adapter emits. `@animus-ui/react`
    * also supplies every terminal; another override must supply every
    * terminal used.
    */

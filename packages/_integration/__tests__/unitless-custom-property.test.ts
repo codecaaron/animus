@@ -1,6 +1,6 @@
 import { createElement, type ForwardRefExoticComponent } from 'react';
 
-import { createComponent } from '@animus-ui/system/runtime';
+import { createComponent } from '@animus-ui/react/runtime';
 import { renderToString } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 

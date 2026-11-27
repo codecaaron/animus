@@ -17,13 +17,13 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const SHIPPED = 'animus.bundle.system-builder-shipped';
 
-/** A client import guard: the builder root is for the build, never the
- *  client, which needs only the runtime subpath. */
+/** A client import guard: the builder roots are for the build, never the
+ *  client, which needs only the runtime subpaths. */
 const forbidBuilderRoot = {
   name: 'forbid-runtime-builder-root',
   enforce: 'pre' as const,
   resolveId(id: string): null {
-    if (id === '@animus-ui/system') {
+    if (id === '@animus-ui/react' || id === '@animus-ui/core') {
       throw new Error('the builder root is compile-time only');
     }
     return null;
@@ -115,15 +115,15 @@ async function buildLog(build: BuildCase = {}): Promise<string[]> {
 /** A kit under src/kit with its own installed copy of the system package,
  *  building a theme from that copy. */
 function withKitCopy(fixture: DevFixture): void {
-  const copy = join(fixture.root, 'src/kit/node_modules/@animus-ui/system');
-  const system = join(REPO_ROOT, 'packages/system');
+  const copy = join(fixture.root, 'src/kit/node_modules/@animus-ui/core');
+  const system = join(REPO_ROOT, 'packages/core');
   mkdirSync(copy, { recursive: true });
   cpSync(join(system, 'dist'), join(copy, 'dist'), { recursive: true });
   cpSync(join(system, 'package.json'), join(copy, 'package.json'));
   symlinkSync(join(system, 'node_modules'), join(copy, 'node_modules'));
   fixture.write(
     'src/kit/index.ts',
-    "import { createTheme } from '@animus-ui/system';\n\nexport const kitTheme = createTheme().addColors({ foreign: 'purple' }).build();\n"
+    "import { createTheme } from '@animus-ui/core';\n\nexport const kitTheme = createTheme().addColors({ foreign: 'purple' }).build();\n"
   );
 }
 
@@ -144,7 +144,7 @@ suite('a production client build and the system builder', () => {
 
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
-      /ℹ \S+\.js: bundle: ships the system builder \(@animus-ui\/system's createSystem\)\. It is reached through src\/main\.ts → src\/ds\.ts: /
+      /ℹ \S+\.js: bundle: ships the system builder \(Animus's createSystem\)\. It is reached through src\/main\.ts → src\/ds\.ts: /
     );
     // The fix for each mechanism: a runtime read, and the statements that
     // keep a builder nothing reads.
@@ -180,8 +180,8 @@ suite('a production client build and the system builder', () => {
       runtimeRead: READS_SYSTEM,
       alias: [
         {
-          find: /^@animus-ui\/system$/,
-          replacement: join(REPO_ROOT, 'packages/system/src/index.ts'),
+          find: /^@animus-ui\/react$/,
+          replacement: join(REPO_ROOT, 'packages/react/src/index.ts'),
         },
       ],
     });
@@ -231,7 +231,7 @@ suite('a production client build and the system builder', () => {
     });
     expect(themeOnly).toHaveLength(1);
     expect(themeOnly[0]).toMatch(
-      /ships the theme builder \(@animus-ui\/system's createTheme\)\. It is reached through src\/main\.ts → src\/theme\.ts: /
+      /ships the theme builder \(Animus's createTheme\)\. It is reached through src\/main\.ts → src\/theme\.ts: /
     );
 
     const both = await buildLog({
@@ -239,7 +239,7 @@ suite('a production client build and the system builder', () => {
     });
     expect(both).toHaveLength(1);
     expect(both[0]).toMatch(
-      /ships the system and theme builders \(@animus-ui\/system's createSystem and createTheme\)\./
+      /ships the system and theme builders \(Animus's createSystem and createTheme\)\./
     );
   });
 
@@ -293,11 +293,11 @@ suite('a production client build and the system builder', () => {
         // Through a namespace, so the kit holds no named import of its own.
         fixture.write(
           'src/kit/index.ts',
-          "import * as animus from '@animus-ui/system';\n\nexport const kitTheme = animus.createTheme().addColors({ foreign: 'purple' }).build();\n"
+          "import * as animus from '@animus-ui/react';\n\nexport const kitTheme = animus.createTheme().addColors({ foreign: 'purple' }).build();\n"
         );
         fixture.write(
           'src/shaken-builder.ts',
-          "import { createTheme } from '@animus-ui/system';\n\nexport const unusedTheme = () => createTheme().build();\n"
+          "import { createTheme } from '@animus-ui/react';\n\nexport const unusedTheme = () => createTheme().build();\n"
         );
       },
     });
@@ -319,7 +319,7 @@ suite('a production client build and the system builder', () => {
         );
         fixture.write(
           'src/z-decoy.ts',
-          "import type { createSystem } from '@animus-ui/system';\n\nexport type Unused = ReturnType<typeof createSystem>;\nexport const marker = Object.assign(globalThis, { decoy: true });\n"
+          "import type { createSystem } from '@animus-ui/react';\n\nexport type Unused = ReturnType<typeof createSystem>;\nexport const marker = Object.assign(globalThis, { decoy: true });\n"
         );
       },
     });

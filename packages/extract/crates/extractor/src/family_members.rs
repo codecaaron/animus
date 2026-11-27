@@ -41,6 +41,9 @@ pub(crate) struct FamilyIndex {
     /// Per family, its declaration: the module and the binding that holds
     /// it, or the module's default cell for `export default compose(…)`.
     declarations: Vec<(String, String)>,
+    /// Per family, whether it was created by `composeKit(…)` rather than
+    /// `compose(…)`.
+    is_kit: Vec<bool>,
 }
 
 impl FamilyIndex {
@@ -59,6 +62,7 @@ impl FamilyIndex {
             open: Vec::new(),
             extras: Vec::new(),
             declarations: Vec::new(),
+            is_kit: Vec::new(),
         };
         for (file, ff) in files {
             for family in &ff.compose {
@@ -76,12 +80,37 @@ impl FamilyIndex {
                 index.members.push(members);
                 index.open.push(family.open);
                 index.extras.push(family.extras.clone());
+                index.is_kit.push(false);
                 // A family no binding holds and no default export names is
                 // keyed by its position, apart from any binding.
                 let declared = match (&family.family_binding, family.default_export) {
                     (Some(binding), _) => binding.clone(),
                     (None, true) => "default".to_string(),
                     (None, false) => format!("<family {id}>"),
+                };
+                index.declarations.push((file.clone(), declared));
+                if let Some(binding) = &family.family_binding {
+                    index.locals.insert((file.clone(), binding.clone()), id);
+                    index.by_binding.entry(binding.clone()).or_default().push(id);
+                }
+                if family.default_export {
+                    index
+                        .exports
+                        .insert((file.clone(), "default".to_string()), id);
+                }
+            }
+            for family in &ff.kit_families {
+                let id = index.members.len();
+                let members: Vec<(String, String)> =
+                    family.slots.iter().map(|(slot, binding)| (slot.clone(), slot_component(file, binding))).collect();
+                index.members.push(members);
+                index.open.push(family.open);
+                index.extras.push(Vec::new());
+                index.is_kit.push(true);
+                let declared = match (&family.family_binding, family.default_export) {
+                    (Some(binding), _) => binding.clone(),
+                    (None, true) => "default".to_string(),
+                    (None, false) => format!("<kit-family {id}>"),
                 };
                 index.declarations.push((file.clone(), declared));
                 if let Some(binding) = &family.family_binding {
@@ -133,7 +162,12 @@ impl FamilyIndex {
                 }
             }
         };
-        for binding in ff.compose.iter().filter_map(|f| f.family_binding.as_ref()) {
+        for binding in ff
+            .compose
+            .iter()
+            .filter_map(|f| f.family_binding.as_ref())
+            .chain(ff.kit_families.iter().filter_map(|f| f.family_binding.as_ref()))
+        {
             if let Some(&id) = self.locals.get(&(file.to_string(), binding.clone())) {
                 add_all(binding, &[id]);
             }
@@ -162,6 +196,78 @@ impl FamilyIndex {
             }
         }
         members
+    }
+
+    /// Whether `name` as written in `file` (`StyledCollapsible` or
+    /// `UI.StyledCollapsible`) resolves cleanly to a `composeKit` family.
+    /// Returns `false` for plain `compose()` families, ordinary functions,
+    /// ambiguous/open exports, and unresolved external imports.
+    pub(crate) fn is_kit_family(
+        &self,
+        file: &str,
+        name: &str,
+        ff: &FileFacts,
+        files: &BTreeMap<String, FileFacts>,
+        inputs: &CssInputs,
+        links: &crate::link::ProjectLinks,
+    ) -> bool {
+        if let Some((namespace, member)) = name.split_once('.') {
+            if member.contains('.') {
+                return false;
+            }
+            let Some(source) = ff.namespace_imports.get(namespace) else {
+                return false;
+            };
+            let Some(module) = resolve_import_source(file, source, files, inputs) else {
+                return false;
+            };
+            return self
+                .exported(&module, member.to_string(), files, links)
+                .is_some_and(|id| self.is_kit[id]);
+        }
+        if let Some(&id) = self.locals.get(&(file.to_string(), name.to_string())) {
+            return self.is_kit[id];
+        }
+        let Some(import) = ff.imports.iter().find(|imp| imp.local == name) else {
+            return false;
+        };
+        let Some(module) = resolve_import_source(file, &import.source, files, inputs) else {
+            return false;
+        };
+        self.exported(&module, import.imported.clone(), files, links)
+            .is_some_and(|id| self.is_kit[id])
+    }
+
+    /// The family `module` binds as `name`.
+    fn local_family(&self, module: &str, name: &str) -> Option<usize> {
+        self.locals.get(&(module.to_string(), name.to_string())).copied()
+    }
+
+    /// The family `module` exports as `name`.
+    fn exported_family(&self, module: String, name: String) -> Option<usize> {
+        self.exports.get(&(module, name)).copied()
+    }
+
+    /// `family`'s declaration: its module and the binding that holds it.
+    fn declaration(&self, family: usize) -> &(String, String) {
+        &self.declarations[family]
+    }
+
+    /// The binding `family`'s member `member` holds, where an `Object.assign`
+    /// adds it.
+    fn extra(&self, family: usize, member: &str) -> Option<&str> {
+        self.extras[family].iter().find(|(key, _)| key == member).map(|(_, binding)| binding.as_str())
+    }
+
+    /// `family`'s own members as a table: each slot's component, stable.
+    fn table(&self, family: usize) -> MemberTable {
+        MemberTable {
+            members: self.members[family]
+                .iter()
+                .map(|(slot, component)| (slot.clone(), Member::Stable(component.clone())))
+                .collect(),
+            open: self.open[family],
+        }
     }
 
     /// Every family an import the analysis cannot resolve may name by
@@ -249,7 +355,7 @@ fn object_id(object: &Object, families: &FamilyIndex) -> ObjectId {
     match object {
         Object::Facade(module, binding) | Object::Context(module, binding) => ObjectId::new(module, binding),
         Object::Family(index) => {
-            let (module, binding) = &families.declarations[*index];
+            let (module, binding) = families.declaration(*index);
             ObjectId::new(module, binding)
         }
     }
@@ -477,8 +583,8 @@ impl<'f> ObjectMembers<'f> {
                 if self.table(&family).open || self.instability(&family).is_some() {
                     return None;
                 }
-                let (_, binding) = self.families.extras[id].iter().find(|(member, _)| member == key)?;
-                (self.families.declarations[id].0.clone(), binding.clone())
+                let binding = self.families.extra(id, key)?;
+                (self.families.declaration(id).0.clone(), binding.to_string())
             }
         };
         let ff = self.files.get(&module)?;
@@ -696,7 +802,7 @@ impl<'f> ObjectMembers<'f> {
     fn resolve_local(&mut self, module: &str, name: &str) -> Option<Object> {
         let files = self.files;
         let ff = files.get(module)?;
-        if let Some(&id) = self.families.locals.get(&(module.to_string(), name.to_string())) {
+        if let Some(id) = self.families.local_family(module, name) {
             return Some(Object::Family(id));
         }
         if ff.facades.contains_key(name) {
@@ -718,7 +824,7 @@ impl<'f> ObjectMembers<'f> {
     fn exported_object(&mut self, module: &str, name: &str) -> Option<Object> {
         let (declaring, exported, declared) =
             declared_export(module, name.to_string(), self.files, self.links)?;
-        if let Some(&id) = self.families.exports.get(&(declaring.clone(), exported)) {
+        if let Some(id) = self.families.exported_family(declaring.clone(), exported) {
             return Some(Object::Family(id));
         }
         self.local_object(&declaring, &declared)
@@ -729,13 +835,7 @@ impl<'f> ObjectMembers<'f> {
             return Rc::clone(table);
         }
         let mut table = match object {
-            Object::Family(id) => MemberTable {
-                members: self.families.members[*id]
-                    .iter()
-                    .map(|(slot, component)| (slot.clone(), Member::Stable(component.clone())))
-                    .collect(),
-                open: self.families.open[*id],
-            },
+            Object::Family(id) => self.families.table(*id),
             Object::Facade(module, binding) => {
                 self.building.insert(object.clone());
                 let table = self.build(module, binding);
@@ -846,7 +946,7 @@ impl<'f> ObjectMembers<'f> {
             for (binding, made) in &ff.method_calls {
                 let Some(Object::Family(id)) = self.local_object(module, binding) else { continue };
                 for call in made {
-                    if self.families.extras[id].iter().any(|(key, _)| *key == call.member) {
+                    if self.families.extra(id, &call.member).is_some() {
                         calls.insert((module.clone(), binding.clone(), call.member.clone()));
                     }
                 }
@@ -1010,7 +1110,7 @@ impl<'f> ObjectMembers<'f> {
         let mut reach = Reach::default();
         let Some(index) = self.links.module(module) else { return reach };
         reach.openings.push((ReasonId::OpaqueEffect, Region::of(RegionAtom::ExportsOf(module.to_string()))));
-        let names = self.links.table.exported_names(index);
+        let names = self.links.exported_names(index);
         for name in &names.names {
             reach.extend(self.opened_export(module, name));
         }
@@ -1037,8 +1137,7 @@ impl<'f> ObjectMembers<'f> {
     /// complete answer.
     fn opened_export(&mut self, module: &str, name: &str) -> Reach {
         let mut reach = Reach::default();
-        let Some(index) = self.links.module(module) else { return reach };
-        let ExportLookup::Incomplete { known, openings } = self.links.table.resolve_export(index, name) else {
+        let Some(ExportLookup::Incomplete { known, openings }) = self.links.resolve_export(module, name) else {
             return reach;
         };
         for terminal in known {
@@ -1061,7 +1160,7 @@ impl<'f> ObjectMembers<'f> {
     /// analysis does not read: one it cannot find, or a package.
     fn unread_namespace(&self, module: &str, ff: &FileFacts, local: &str) -> Option<UnreadNamespace> {
         let (index, binding) = (self.links.module(module)?, ff.bindings.module_binding(local)?);
-        let record = self.links.table.record(index);
+        let record = self.links.record(index);
         let import = record
             .imports
             .iter()
@@ -1093,7 +1192,8 @@ impl<'f> ObjectMembers<'f> {
                 .facades
                 .keys()
                 .chain(ff.aliases.keys())
-                .chain(ff.compose.iter().filter_map(|family| family.family_binding.as_ref()));
+                .chain(ff.compose.iter().filter_map(|family| family.family_binding.as_ref()))
+                .chain(ff.kit_families.iter().filter_map(|family| family.family_binding.as_ref()));
             let exported = ff.exports.iter().filter(|export| export.source.is_none()).map(|export| &export.exported);
             for name in declared.chain(exported) {
                 if let Some(object) = self.exported_object(module, name).or_else(|| self.local_object(module, name)) {
@@ -1120,7 +1220,7 @@ pub(crate) fn namespace_export(
     links: &crate::link::ProjectLinks,
 ) -> Option<String> {
     match links.resolve_export(&module, &name)? {
-        ExportLookup::Resolved(Terminal::Namespace(target)) => Some(links.paths[target].clone()),
+        ExportLookup::Resolved(Terminal::Namespace(target)) => Some(links.path(target).to_string()),
         ExportLookup::Resolved(Terminal::Local { module: declaring, binding }) => {
             let (path, held) = crate::analyze_css::binding_name(links, files, declaring, binding);
             held_namespace(&path, files.get(&path)?, &held, files, inputs)
@@ -1185,5 +1285,5 @@ pub(crate) fn imported_namespace(
 /// which never carry a default export.
 pub(crate) fn module_export_names(module: &str, links: &crate::link::ProjectLinks) -> BTreeSet<String> {
     // A module outside the analysis exports nothing it can name.
-    links.module(module).map_or_else(BTreeSet::new, |index| links.table.exported_names(index).names.into_iter().collect())
+    links.module(module).map_or_else(BTreeSet::new, |index| links.exported_names(index).names.into_iter().collect())
 }

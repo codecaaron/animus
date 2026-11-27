@@ -17,7 +17,7 @@ set -euo pipefail
 
 VERSION="${1:?usage: set-release-version.sh <version> [<root>]}"
 ROOT="${2:-$(cd "$(dirname "$0")/.." && pwd)}"
-PKGS=(properties system extract layergate vite-plugin next-plugin cli unplugin)
+PKGS=(properties core react effect-ui extract layergate vite-plugin next-plugin cli unplugin)
 
 for pkg in "${PKGS[@]}"; do
   manifest="$ROOT/packages/$pkg/package.json"

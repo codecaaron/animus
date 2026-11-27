@@ -1,10 +1,4 @@
 import {
-  asset,
-  createSystem,
-  createTheme,
-  createTransform,
-} from '@animus-ui/system';
-import {
   border,
   color,
   flex,
@@ -13,7 +7,13 @@ import {
   shadows,
   space,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import {
+  asset,
+  createSystem,
+  createTheme,
+  createTransform,
+} from '@animus-ui/react';
 import { system as testDs } from '@animus-ui/test-ds/definition';
 
 export const size = createTransform('size', (value) => {
@@ -176,7 +176,7 @@ export const tokens = createTheme()
 
 export type TestTheme = typeof tokens;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends TestTheme {}
 }
 

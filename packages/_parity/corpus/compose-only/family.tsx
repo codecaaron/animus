@@ -1,4 +1,4 @@
-import { compose } from '@animus-ui/system/compose';
+import { compose } from '@animus-ui/react/compose';
 
 import { Root, Body } from './slots';
 

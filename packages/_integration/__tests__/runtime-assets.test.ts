@@ -1,5 +1,5 @@
 import { generatedModuleCode } from '@animus-ui/extract/pipeline';
-import { asset, createSystem, createTheme } from '@animus-ui/system';
+import { asset, createSystem, createTheme } from '@animus-ui/react';
 import { expect, test } from 'vitest';
 
 import { analyzeProject, inlineTables } from './run-pipeline';

@@ -16,7 +16,7 @@ use super::{
 };
 
 const BAIL_METHODS: &[&str] = &[];
-pub(crate) const CHAIN_METHODS: &[&str] = &["styles", "variant", "compound", "states", "system", "props"];
+pub(crate) const CHAIN_METHODS: &[&str] = &["styles", "variant", "compound", "states", "system", "props", "contract"];
 
 /// A walked declarator: an extractable-shaped chain, or a chain shape whose
 /// `Object.member` root the extractor does not support.
@@ -352,7 +352,7 @@ fn chain_shape(call: &CallExpression<'_>) -> Option<(String, Vec<String>)> {
     loop {
         let (object, method) = match_static_member(&current.callee)?;
         let known = CHAIN_METHODS.contains(&method)
-            || matches!(method, "asElement" | "asComponent" | "asClass")
+            || matches!(method, "asElement" | "asPart" | "asComponent" | "asClass")
             || (method == "extend" && current.arguments.is_empty());
         if !known {
             return None;
@@ -407,6 +407,7 @@ fn try_extract_chain(
 pub fn terminal_kind(method_name: &str) -> Option<TerminalKind> {
     match method_name {
         "asElement" => Some(TerminalKind::AsElement),
+        "asPart" => Some(TerminalKind::AsPart),
         "asComponent" => Some(TerminalKind::AsComponent),
         "asClass" => Some(TerminalKind::AsClass),
         _ => None,

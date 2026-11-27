@@ -176,6 +176,7 @@ pub(super) fn build_config(
     let mut variants = Map::new();
     let mut compounds: Vec<Value> = Vec::new();
     let mut states: Vec<String> = Vec::new();
+    let mut contracts: Vec<Value> = Vec::new();
     let mut compound_index = 0usize;
     let class_name = super::component_class_name(filename, binding, prefix, payload);
     let use_merged = payload.and_then(|p| p.merged_config.as_ref());
@@ -233,6 +234,23 @@ pub(super) fn build_config(
                     }
                 }
             }
+            "contract" => {
+                if let Some(obj) = stage.value.as_ref().and_then(Value::as_object) {
+                    if obj.get("attrs").and_then(Value::as_object).is_some_and(|a| !a.is_empty()) {
+                        let mut entry = Map::new();
+                        if let Some(when) = obj.get("when") {
+                            entry.insert("when".into(), when.clone());
+                        }
+                        if let Some(when_tag) = obj.get("whenTag") {
+                            entry.insert("whenTag".into(), when_tag.clone());
+                        }
+                        if let Some(attrs) = obj.get("attrs") {
+                            entry.insert("attrs".into(), attrs.clone());
+                        }
+                        contracts.push(Value::Object(entry));
+                    }
+                }
+            }
             "system" | "props"
                 // Fail loud rather than emit a template without prop config.
                 if payload.is_none() => {
@@ -279,6 +297,9 @@ pub(super) fn build_config(
     }
     if !states.is_empty() {
         config.insert("states", json!(states));
+    }
+    if !contracts.is_empty() {
+        config.insert("contracts", json!(contracts));
     }
     if let Some(forward) = &chain.descriptor.forward {
         config.insert("forward", forward.to_json());

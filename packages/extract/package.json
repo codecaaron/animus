@@ -75,7 +75,8 @@
   },
   "devDependencies": {
     "@animus-ui/assertions": "workspace:*",
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/core": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "@napi-rs/cli": "^3.10.8",
     "svelte": "5.57.2"
   },

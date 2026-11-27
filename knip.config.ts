@@ -44,6 +44,7 @@ const HAND_ENTRY = new Map([
   ['packages/_parity', ['src/engine-run.ts']],
   // The `build.ssr` input of vite.config.ts.
   ['e2e/svelte-app', ['src/ssr.ts']],
+  ['e2e/effect-ui-app', ['src/ssr.ts']],
 ]);
 
 // The repository's files, tracked or not yet added, but never ignored ones:
@@ -198,9 +199,9 @@ const config: KnipConfig = {
     'e2e/rollup-app/fixtures/**',
     // Sources the animus CLI build finds by walking the directory.
     'e2e/rollup-app/src/**',
-    'packages/system/__tests__/types.test-d.tsx',
+    'packages/react/__tests__/types.test-d.tsx',
     // Consumer fixtures verify:types compiles through their tsconfigs.
-    'packages/system/__tests__/published/**',
+    'packages/react/__tests__/published/**',
     'packages/test-ds/__tests__/published/**',
     'e2e/packed-app/src/published-types.ts',
     'packages/test-ds/src/dev-types.ts',

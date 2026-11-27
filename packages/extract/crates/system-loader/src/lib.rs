@@ -373,6 +373,20 @@ pub fn locate_package(pkg_name: &str, start_dir: &str, context: &ResolutionConte
     locate_package_observed(pkg_name, start_dir, context, &mut LoadReads::default())
 }
 
+/// The packages a system and its components are authored against: the
+/// framework-neutral core, and each binding over it.
+pub const ANIMUS_PACKAGES: [&str; 3] = ["@animus-ui/core", "@animus-ui/react", "@animus-ui/effect-ui"];
+
+/// Whether `name` is one of [`ANIMUS_PACKAGES`].
+pub fn is_animus_package(name: &str) -> bool {
+    ANIMUS_PACKAGES.contains(&name)
+}
+
+/// Whether `spec` names one of [`ANIMUS_PACKAGES`] or a subpath of one.
+pub fn is_animus_specifier(spec: &str) -> bool {
+    is_animus_package(split_specifier(spec).0)
+}
+
 /// [`locate_package`], recording each `node_modules/<pkg>` it found absent
 /// before the one it took: a package installed there would win.
 fn locate_package_observed(
@@ -383,7 +397,11 @@ fn locate_package_observed(
 ) -> Result<PathBuf, String> {
     // Animus's own package is never redirected: a host alias of it must
     // not change which system package evaluates.
-    if let Some(instance) = context.instances.get(pkg_name).filter(|_| pkg_name != "@animus-ui/system") {
+    if let Some(instance) = context
+        .instances
+        .get(pkg_name)
+        .filter(|_| !is_animus_package(pkg_name))
+    {
         return Ok(instance.clone());
     }
     let mut dir = PathBuf::from(start_dir);
@@ -1221,7 +1239,7 @@ fn extract_source_theme_manifests(ctx: &rquickjs::Ctx<'_>) -> Option<String> {
         const v = ns[key];
         let tokens = themeTokens(v);
         // The bundle discriminator must match isLibraryBundle in
-        // packages/system/src/SystemBuilder.ts; this sandbox cannot import TS.
+        // packages/core/src/SystemBuilder.ts; this sandbox cannot import TS.
         if (
           tokens === null &&
           v && typeof v === 'object' &&
@@ -1414,7 +1432,7 @@ fn extract_system_config<'js>(
     {
         return Err(
             "system carries no vocabulary registration record — it is unsealed or was \
-             built by an older @animus-ui/system. Register collections between build() \
+             built by an older @animus-ui/core. Register collections between build() \
              and seal() and export the sealed instance; loading with silently empty \
              collections is refused"
                 .to_string(),
@@ -1605,7 +1623,7 @@ fn transform_provenance<'js>(
             Ok(positions) => match positions.get(id).and_then(Option::as_ref) {
                 Some(position) => host_binding_evidence(position, source, bundle, &line_starts, layout),
                 None => Err(BindingFailure::Inconclusive(
-                    "was built by an @animus-ui/system older than this extractor".to_string(),
+                    "was built by an @animus-ui/core older than this extractor".to_string(),
                 )),
             },
         };
@@ -1872,7 +1890,7 @@ fn extract_vocabulary_record<'js>(
     if let Some(skew) = parsed.get("skew").and_then(|v| v.as_str()) {
         return Err(format!(
             "system vocabulary record version {} is not supported by this loader \
-             (expected 1 or 2) — the system was built by a mismatched @animus-ui/system; \
+             (expected 1 or 2) — the system was built by a mismatched @animus-ui/core; \
              rebuild against a matching version instead of loading with empty \
              collections",
             skew
@@ -2050,11 +2068,11 @@ mod tests {
     #[test]
     fn strip_module_with_imports_and_exports() {
         let source = r#"
-import { createSystem } from '@animus-ui/system';
+import { createSystem } from '@animus-ui/react';
 
 export const tokens: MyThemeType = createSystem();
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
     interface Theme extends MyThemeType {}
 }
 
@@ -2101,7 +2119,7 @@ export const ds = tokens;
             "react-router",
             "react-dom/client",
             "reactive",
-            "@animus-ui/system",
+            "@animus-ui/react",
             "preact",
         ] {
             assert!(
@@ -4277,12 +4295,12 @@ export const ds = tokens;
     #[test]
     fn split_specifier_scoped() {
         assert_eq!(
-            split_specifier("@animus-ui/system"),
-            ("@animus-ui/system", "")
+            split_specifier("@animus-ui/react"),
+            ("@animus-ui/react", "")
         );
         assert_eq!(
-            split_specifier("@animus-ui/system/groups"),
-            ("@animus-ui/system", "/groups")
+            split_specifier("@animus-ui/core/groups"),
+            ("@animus-ui/core", "/groups")
         );
     }
 
@@ -4463,15 +4481,15 @@ export const ds = tokens;
         let showcase_src = workspace_root.join("packages/showcase/src");
         let dir_str = showcase_src.to_string_lossy();
         if !built_artifact_available(
-            &workspace_root.join("packages/system/dist/index.js"),
+            &workspace_root.join("packages/core/dist/index.js"),
             "resolve_system_package",
         ) {
             return;
         }
 
-        // @animus-ui/system has exports field
-        let (path, _) = resolve_bare_specifier("@animus-ui/system", &dir_str, &ResolutionContext::default())
-            .expect("built @animus-ui/system package must resolve");
+        // @animus-ui/react has exports field
+        let (path, _) = resolve_bare_specifier("@animus-ui/react", &dir_str, &ResolutionContext::default())
+            .expect("built @animus-ui/react package must resolve");
         assert!(path.contains("dist/index.js") || path.contains("dist/index.mjs"));
     }
 
@@ -4481,14 +4499,14 @@ export const ds = tokens;
         let showcase_src = workspace_root.join("packages/showcase/src");
         let dir_str = showcase_src.to_string_lossy();
         if !built_artifact_available(
-            &workspace_root.join("packages/system/dist/groups/index.js"),
+            &workspace_root.join("packages/core/dist/groups/index.js"),
             "resolve_system_subpath",
         ) {
             return;
         }
 
-        let (path, _) = resolve_bare_specifier("@animus-ui/system/groups", &dir_str, &ResolutionContext::default())
-            .expect("built @animus-ui/system/groups subpath must resolve");
+        let (path, _) = resolve_bare_specifier("@animus-ui/core/groups", &dir_str, &ResolutionContext::default())
+            .expect("built @animus-ui/core/groups subpath must resolve");
         assert!(path.contains("groups"));
     }
 
@@ -4519,7 +4537,7 @@ export const ds = tokens;
     }
 
     #[test]
-    #[ignore] // requires packages/system/dist — run with --ignored
+    #[ignore] // requires packages/core/dist — run with --ignored
     fn load_showcase_ds() {
         let workspace_root = workspace_root();
         let root_str = workspace_root.to_string_lossy();
@@ -4527,10 +4545,10 @@ export const ds = tokens;
 
         assert!(ds_path.is_file(), "showcase ds.ts must exist");
 
-        let system_dist = workspace_root.join("packages/system/dist/index.js");
+        let system_dist = workspace_root.join("packages/core/dist/index.js");
         if !system_dist.exists() {
             eprintln!(
-                "skipping load_showcase_ds: packages/system/dist not built (run bun run build:ts)"
+                "skipping load_showcase_ds: packages/core/dist not built (run bun run build:ts)"
             );
             return;
         }

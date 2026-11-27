@@ -3,7 +3,13 @@ import { basename, dirname, resolve } from 'node:path';
 
 import { AssertionError } from './assert-css';
 
-export type LaneHost = 'next' | 'react-router' | 'svelte' | 'vinext' | 'vite';
+export type LaneHost =
+  | 'effect-ui'
+  | 'next'
+  | 'react-router'
+  | 'svelte'
+  | 'vinext'
+  | 'vite';
 
 /**
  * Version of a host as INSTALLED, read from disk because an export map can hide

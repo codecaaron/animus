@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { SYSTEM_MODE, persistColorMode } from '@animus-ui/system/appearance';
+import { SYSTEM_MODE, persistColorMode } from '@animus-ui/core/appearance';
 
 import { ds, theme } from '../../ds';
 

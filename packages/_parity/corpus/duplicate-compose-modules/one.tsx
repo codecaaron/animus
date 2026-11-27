@@ -1,6 +1,6 @@
 // A sibling module defines slots with the same binding names; resolution keys
 // by file and binding, so neither family may pick up the other's styles.
-import { compose } from '@animus-ui/system/compose';
+import { compose } from '@animus-ui/react/compose';
 
 import { ds } from '../test-system';
 

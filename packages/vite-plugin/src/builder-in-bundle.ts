@@ -8,15 +8,21 @@ import { dirname, isAbsolute, join, relative, resolve } from 'path';
 import type { PluginContext } from './context';
 import type { Rolldown } from 'vite';
 
-/** The package whose builder the record reports. */
-const SYSTEM_PACKAGE = '@animus-ui/system';
+/** The packages whose builders the record reports: the system and theme
+ *  builders live in core, and React's system builder in its binding. */
+const BUILDER_PACKAGES: ReadonlySet<string> = new Set([
+  '@animus-ui/core',
+  '@animus-ui/react',
+]);
 
 /** Exports a module of the system package renders only where it keeps the
  *  system builder, or the theme builder: its dist entry, or the source
  *  modules that implement them. */
 const SYSTEM_EXPORTS: ReadonlySet<string> = new Set([
   'createSystem',
+  'createCoreSystem',
   'SystemBuilder',
+  'CoreSystemBuilder',
 ]);
 const THEME_EXPORTS: ReadonlySet<string> = new Set([
   'createTheme',
@@ -33,7 +39,8 @@ interface ModuleLinks {
 
 /**
  * Reports, at info, each chunk of a production client build that renders
- * the system builder from any installed copy of `@animus-ui/system`, dist
+ * the system builder from any installed copy of `@animus-ui/core` or
+ * `@animus-ui/react`, dist
  * or source, with the import chain that keeps it. A build drops the builder
  * where no runtime code reads a module that builds the system, so this is
  * the one place that loss shows: the CSS is the same.
@@ -57,7 +64,7 @@ export function reportShippedBuilder(
   let diagnostics;
   try {
     const owners = new PackageOwners();
-    const ownedBySystem = (id: string) => owners.of(id) === SYSTEM_PACKAGE;
+    const ownedBySystem = (id: string) => owners.systemInstanceOf(id) !== null;
     // Every module some chunk renders code for.
     const renderedModules = new Set(
       Object.values(bundle).flatMap((file) =>
@@ -133,15 +140,13 @@ export function reportShippedBuilder(
 class PackageOwners {
   private readonly byDir = new Map<string, OwningPackage | null>();
 
-  of(id: string): string | null {
-    return this.packageOf(id)?.name ?? null;
-  }
-
   /** The directory of the system package instance `id` lies in; `null`
    *  outside one. Two installed copies are two instances. */
   systemInstanceOf(id: string): string | null {
     const owning = this.packageOf(id);
-    return owning?.name === SYSTEM_PACKAGE ? owning.dir : null;
+    return owning?.name != null && BUILDER_PACKAGES.has(owning.name)
+      ? owning.dir
+      : null;
   }
 
   private packageOf(id: string): OwningPackage | null {
@@ -208,7 +213,7 @@ function builderHolders(
   for (const [path, facts] of Object.entries(corpus.facts(entries).files)) {
     const id = resolve(ctx.rootDir, path);
     for (const fact of facts.imports) {
-      if (fact.source !== SYSTEM_PACKAGE) continue;
+      if (!BUILDER_PACKAGES.has(fact.source)) continue;
       if (fact.imported === 'createSystem') system.add(id);
       if (fact.imported === 'createTheme') theme.add(id);
     }

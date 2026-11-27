@@ -1,8 +1,8 @@
 import { buildDynamicPropConfig } from '@animus-ui/extract/pipeline';
-import { createSystem, createTheme } from '@animus-ui/system';
+import { createSystem, createTheme } from '@animus-ui/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { resolveClasses } from '../../system/src/runtime/resolveClasses';
+import { resolveClasses } from '../../core/src/runtime/resolveClasses';
 import { analyzeProject } from './run-pipeline';
 
 /**

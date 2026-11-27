@@ -418,7 +418,7 @@ describe('production run (full pipeline)', () => {
     expect(
       parseRequiredJsonObject(args.emitterConfigJson, 'emitter config')
     ).toEqual({
-      runtime_import: '@animus-ui/system/runtime',
+      runtime_import: '@animus-ui/react/runtime',
       css_module_id: '.animus/styles.css',
       system_props_module_id: 'virtual:animus/system-props',
     });

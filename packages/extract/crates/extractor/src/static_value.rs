@@ -78,13 +78,13 @@ pub enum StaticValue {
     String(String),
     Array(Vec<StaticValue>),
     Object(Vec<(String, StaticValue)>),
-    /// A local bound to a function `@animus-ui/system` exports that
+    /// A local bound to a function `@animus-ui/react` exports that
     /// evaluation calls; no read takes it as a value.
     SystemFunction(SystemFunction),
     Unevaluated(Unevaluated),
 }
 
-/// The `@animus-ui/system` functions evaluation calls.
+/// The `@animus-ui/react` functions evaluation calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SystemFunction {
     /// `asset`. `in_project` says whether a relative specifier may
@@ -92,6 +92,8 @@ pub enum SystemFunction {
     Asset { in_project: bool },
     /// `firstThatWorks`.
     FirstThatWorks,
+    /// `defineVars` from `@animus-ui/effect-ui`.
+    DefineVars,
 }
 
 impl StaticValue {

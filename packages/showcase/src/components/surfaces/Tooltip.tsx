@@ -1,7 +1,7 @@
 import { forwardRef, type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { composeWithContext } from '@animus-ui/system/compose-with-context';
+import { composeWithContext } from '@animus-ui/react/compose-with-context';
 
 import { ds } from '../../ds';
 

@@ -232,18 +232,18 @@ describe('runtime import selection', () => {
   }
 
   it('emits the shared /runtime entry by default, as every adapter does', async () => {
-    expect(await emittedRuntimeImport()).toBe('@animus-ui/system/runtime');
+    expect(await emittedRuntimeImport()).toBe('@animus-ui/react/runtime');
   });
 
   it('keeps the system barrel when the caller selects it', async () => {
-    expect(await emittedRuntimeImport('@animus-ui/system')).toBe(
-      '@animus-ui/system'
+    expect(await emittedRuntimeImport('@animus-ui/react')).toBe(
+      '@animus-ui/react'
     );
   });
 
   it('emits the caller-selected resolver-only runtime', async () => {
-    expect(await emittedRuntimeImport('@animus-ui/system/class-resolver')).toBe(
-      '@animus-ui/system/class-resolver'
+    expect(await emittedRuntimeImport('@animus-ui/core/class-resolver')).toBe(
+      '@animus-ui/core/class-resolver'
     );
   });
 });
@@ -260,7 +260,7 @@ describe('runtimeImport override guards its terminal contract', () => {
   it('accepts an override when every replacement is a class resolver', async () => {
     await expect(
       buildWith(
-        { runtimeImport: '@animus-ui/system/class-resolver' },
+        { runtimeImport: '@animus-ui/core/class-resolver' },
         withReplacement("createClassResolver(['a'])")
       )
     ).resolves.toBeDefined();
@@ -274,8 +274,9 @@ describe('runtimeImport override guards its terminal contract', () => {
 
   it('never fires for either full runtime, /runtime or the system barrel', async () => {
     for (const runtimeImport of [
-      '@animus-ui/system/runtime',
-      '@animus-ui/system',
+      '@animus-ui/react/runtime',
+      '@animus-ui/react',
+      '@animus-ui/effect-ui/runtime',
     ]) {
       await expect(
         buildWith(

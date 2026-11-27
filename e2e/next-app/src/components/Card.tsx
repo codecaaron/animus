@@ -1,4 +1,4 @@
-import { size } from '@animus-ui/system';
+import { size } from '@animus-ui/react';
 
 import { ds } from '../ds';
 

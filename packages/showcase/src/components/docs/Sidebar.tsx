@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 
-import { compose } from '@animus-ui/system';
+import { compose } from '@animus-ui/react';
 
 import {
   DOCS_NAV,

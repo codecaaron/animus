@@ -38,8 +38,8 @@ const Card = ds
 ## Install
 
 ```bash
-# The design system builder
-npm install @animus-ui/system
+# The design system builder, for React
+npm install @animus-ui/react @animus-ui/core
 
 # Pick your bundler plugin
 npm install @animus-ui/vite-plugin   # Vite
@@ -63,7 +63,7 @@ Two files define your design system.
 **`theme.ts`** — define your theme:
 
 ```tsx
-import { createTheme } from '@animus-ui/system';
+import { createTheme } from '@animus-ui/react';
 
 export const theme = createTheme()
   .addBreakpoints({ sm: 480, md: 768, lg: 1024 })
@@ -91,7 +91,7 @@ export const theme = createTheme()
 // Type augmentation — token names autocomplete everywhere
 type AppTheme = typeof theme;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends AppTheme {}
 }
 ```
@@ -99,7 +99,6 @@ declare module '@animus-ui/system' {
 **`ds.ts`** — configure your system:
 
 ```tsx
-import { createSystem } from '@animus-ui/system';
 import {
   background,
   border,
@@ -109,7 +108,8 @@ import {
   shadows,
   space,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import { createSystem } from '@animus-ui/react';
 
 // Pre-built groups compose into your own semantic groups
 const bundle = createSystem()
@@ -182,26 +182,28 @@ apps, and `packages/showcase/src/ds.ts` with its live Examples pages.
 
 | Package                                          | Purpose                                                                                              |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| [`@animus-ui/system`](packages/system)           | Builder chain, theme, types, runtime                                                                 |
+| [`@animus-ui/react`](packages/react)             | React binding: components, slot composition, the component runtime                                   |
+| [`@animus-ui/core`](packages/core)               | Framework-neutral builder chain, theme, prop groups, class resolver                                  |
+| [`@animus-ui/effect-ui`](packages/effect-ui)     | Effect UI binding                                                                                    |
 | [`@animus-ui/vite-plugin`](packages/vite-plugin) | Static CSS extraction for Vite                                                                       |
 | [`@animus-ui/next-plugin`](packages/next-plugin) | Static CSS extraction for Next.js                                                                    |
 | [`@animus-ui/unplugin`](packages/unplugin)       | Transform host for rollup, esbuild, rspack, webpack                                                  |
 | [`@animus-ui/cli`](packages/cli)                 | `animus` — standalone extraction CLI (CI gates, non-JS orchestrators)                                |
 | [`@animus-ui/extract`](packages/extract)         | Rust/NAPI extraction engine + the shared extraction session every driver (plugins, host, CLI) drives |
-| [`@animus-ui/properties`](packages/properties)   | CSS property data (transitive dep of system)                                                         |
+| [`@animus-ui/properties`](packages/properties)   | CSS property data (transitive dep of core)                                                           |
 
 ## Key Ideas
 
 - **Compiler completeness**: If the types accept it, the pipeline extracts it. No silent failures for well-typed code.
 - **Token refs**: `'{colors.primary}'` resolves to `var(--color-primary)` at build time. Color modes shift the value automatically.
-- **Pre-built groups**: Import `space`, `color`, `typography`, etc. from `@animus-ui/system/groups` and compose them into your own semantic groups.
+- **Pre-built groups**: Import `space`, `color`, `typography`, etc. from `@animus-ui/core/groups` and compose them into your own semantic groups.
 - **Slot composition**: `compose()` wires components into families with shared variant propagation via React context.
 - **Terminals**: `.asElement('div')` for HTML elements, `.asComponent(Existing)` for wrapping React components, `.asClass()` for a headless class resolver with no React component. All three produce typed, extractable output.
 - **Forwarding to an `asComponent` target**: variants and states become classes, so a target never receives them unless the terminal forwards them: `.asComponent(Input, { forward: ['size', 'error'] })`, or `{ forward: true }` for all of them. A forwarded variant arrives as its resolved value (the written one, else its `defaultVariant`), a state as written, and the classes are unchanged. Each forwarded name must be a prop the target accepts with that value, or `forward` is a type error naming it. It is the static, extractable counterpart of Emotion's `shouldForwardProp`: in place of a predicate the runtime asks for every prop, a list the extractor reads at build time.
 
-## Legacy
+## Earlier package names
 
-`@animus-ui/core` and `@animus-ui/theming` are the original Emotion-based packages. They are pinned at their last published versions and no longer actively developed.
+`@animus-ui/system` was split into `@animus-ui/core` and `@animus-ui/react` in 0.2.0: React imports move from `@animus-ui/system` to `@animus-ui/react`, and `@animus-ui/system/groups` becomes `@animus-ui/core/groups`. Versions of `@animus-ui/core` below 0.2.0 and all of `@animus-ui/theming` are the original Emotion-based packages, which are no longer developed.
 
 ## License
 

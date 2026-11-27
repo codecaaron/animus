@@ -4,7 +4,9 @@ import { basename, join, resolve } from 'node:path';
 
 export const PUBLISHABLE_PACKAGE_NAMES = [
   '@animus-ui/properties',
-  '@animus-ui/system',
+  '@animus-ui/core',
+  '@animus-ui/react',
+  '@animus-ui/effect-ui',
   '@animus-ui/extract',
   '@animus-ui/layergate',
   '@animus-ui/vite-plugin',

@@ -6,8 +6,14 @@
     "declaration": false,
     "noUnusedLocals": false,
     "paths": {
-      "@animus-ui/system": ["../system/src/index.ts"],
-      "@animus-ui/system/groups": ["../system/src/groups/index.ts"],
+      "@animus-ui/react": ["../react/src/index.ts"],
+      "@animus-ui/core": ["../core/src/index.ts"],
+      "@animus-ui/core/binding": ["../core/src/binding.ts"],
+      "@animus-ui/core/runtime": ["../core/src/runtime-entry.ts"],
+      "@animus-ui/core/appearance/controller": [
+        "../core/src/appearance/controller.ts"
+      ],
+      "@animus-ui/core/groups": ["../core/src/groups/index.ts"],
       "@animus-ui/extract": ["../extract/extractor.d.ts"],
       "@animus-ui/extract/pipeline": ["../extract/pipeline/index.ts"]
     }

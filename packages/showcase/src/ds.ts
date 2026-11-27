@@ -1,11 +1,4 @@
 import {
-  type ConditionsOf,
-  createSystem,
-  createTheme,
-  createTransform,
-  type SelectorsOf,
-} from '@animus-ui/system';
-import {
   background,
   border,
   color,
@@ -17,7 +10,14 @@ import {
   space,
   transitions,
   typography,
-} from '@animus-ui/system/groups';
+} from '@animus-ui/core/groups';
+import {
+  type ConditionsOf,
+  createSystem,
+  createTheme,
+  createTransform,
+  type SelectorsOf,
+} from '@animus-ui/react';
 import { system as testDs } from '@animus-ui/test-ds/definition';
 
 const fluid = createTransform('fluid', (value) => {
@@ -708,7 +708,7 @@ const bundle = createSystem({
 // would make alias inference depend on globals typed by those aliases.
 type ShowcaseSystem = typeof bundle.system;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Theme extends ShowcaseTheme {}
   // eslint-disable-next-line @typescript-eslint/no-empty-interface

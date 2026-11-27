@@ -21,7 +21,7 @@ import type { TypesAliasOptions } from '../src/types-packet';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TSC = join(REPO, 'node_modules/typescript/bin/tsc');
-const SYSTEM_TYPES = join(REPO, 'packages/system/dist/index.d.ts');
+const SYSTEM_TYPES = join(REPO, 'packages/core/dist/index.d.ts');
 // Each test runs the compiler several times (emit, then the command's own
 // checks): about 3.5 s here and over 5 s on CI runners, past vitest's 5 s
 // default. The limit only catches a hang.
@@ -65,8 +65,8 @@ const FILES = {
     },
     include: ['src'],
   }),
-  'src/ds.ts': `import { createSystem, createTheme } from '@animus-ui/system';
-import { color, space } from '@animus-ui/system/groups';
+  'src/ds.ts': `import { createSystem, createTheme } from '@animus-ui/react';
+import { color, space } from '@animus-ui/core/groups';
 
 export const theme = createTheme()
   .addBreakpoints({ md: 768 })
@@ -75,7 +75,7 @@ export const theme = createTheme()
   .build();
 
 type FixtureTheme = typeof theme;
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends FixtureTheme {}
 }
 
@@ -102,7 +102,7 @@ declare global {
 export declare const metadata: BoxComponent;
 `,
   // The same record, its name spelled with an escape the text never shows.
-  'src/Panel.ts': `import type { AnimusComponent } from '@animus-ui/system';
+  'src/Panel.ts': `import type { AnimusComponent } from '@animus-ui/react';
 
 declare global {
   interface Panel\\u0043omponent {
@@ -209,10 +209,12 @@ beforeAll(() => {
   }
   mkdirSync(join(root, 'node_modules/@animus-ui'), { recursive: true });
   mkdirSync(join(root, 'node_modules/@types'), { recursive: true });
-  symlinkSync(
-    join(REPO, 'packages/system'),
-    join(root, 'node_modules/@animus-ui/system')
-  );
+  for (const name of ['core', 'react']) {
+    symlinkSync(
+      join(REPO, 'packages', name),
+      join(root, 'node_modules/@animus-ui', name)
+    );
+  }
   symlinkSync(
     join(REPO, 'node_modules/@types/react'),
     join(root, 'node_modules/@types/react')

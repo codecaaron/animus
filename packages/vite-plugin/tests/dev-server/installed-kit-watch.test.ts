@@ -72,7 +72,7 @@ beforeAll(async () => {
   // The application's system includes the kit's, so its components extract.
   fixture.write(
     'src/ds.ts',
-    `import { createSystem } from '@animus-ui/system';\nimport { ds as kit } from 'acme-kit/definition';\n\nexport { tokens } from './theme';\n\nexport const ds = createSystem().extend(kit).build().seal();\n`
+    `import { createSystem } from '@animus-ui/react';\nimport { ds as kit } from 'acme-kit/definition';\n\nexport { tokens } from './theme';\n\nexport const ds = createSystem().extend(kit).build().seal();\n`
   );
   fixture.write(
     'src/main.ts',

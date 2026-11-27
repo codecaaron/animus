@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/verify/_preconditions.sh"
 
-PKGS=(properties system extract layergate vite-plugin next-plugin cli unplugin)
+PKGS=(properties core react effect-ui extract layergate vite-plugin next-plugin cli unplugin)
 require_bun_install
 
 # Every tarball must carry this version: the release passes its tag's,
@@ -125,21 +125,21 @@ for p in "${PKGS[@]}"; do
 done
 # Supported type-resolution matrix:
 # node16 profile for CJS/dual surfaces; esm-only for the ESM-only packages
-# (properties, system — require() of these is explicitly unsupported).
+# (properties, core, react, effect-ui — require() of these is explicitly unsupported).
 # node10 is out of contract.
 # NOTE: always invoke attw with repo-root cwd — bunx from elsewhere can
 # fetch the unrelated "attw" placeholder package (dependency confusion).
 for p in "${PKGS[@]}"; do
   case "$p" in
-    properties|system)
+    properties|core|react|effect-ui)
       # Bounded DEF-5 gate (guardrail G6, replaces the broad rule-wide attw
-      # allowlist that ignored every internal resolution error). properties/system
+      # allowlist that ignored every internal resolution error). These packages
       # ship bundled declarations whose imports name their files, so the DEF-5
       # set is empty. attw runs with NO ignored rule and its JSON is checked
       # against that exact set: a new resolution error, an obsolete one, or any
       # other esm-only-visible problem fails closed. See scripts/verify/attw-def5.ts.
       echo "[verify:packed] attw @animus-ui/$p (--profile esm-only, bounded DEF-5 gate)"
-      # attw JSON exceeds the 64KiB command-substitution/pipe cap for system, so
+      # attw JSON exceeds the 64KiB command-substitution/pipe cap for core, so
       # stage it to a file (no truncation) and feed it to the validator on stdin.
       # attw exits non-zero on findings (|| true); the validator owns the verdict.
       attw_out="$STAGING/attw-$p.json"
@@ -172,7 +172,7 @@ echo "[verify:packed] recursive installed package graph ok"
 
 # ── 5. Load proof: ESM + CJS + the engine ───────────────────────────
 (cd "$STAGING" && node --input-type=module -e "
-  for (const p of ['@animus-ui/properties','@animus-ui/system','@animus-ui/vite-plugin','@animus-ui/next-plugin','@animus-ui/extract','@animus-ui/unplugin','@animus-ui/unplugin/rollup','@animus-ui/layergate','@animus-ui/layergate/vite']) {
+  for (const p of ['@animus-ui/properties','@animus-ui/react','@animus-ui/core','@animus-ui/effect-ui','@animus-ui/effect-ui/runtime','@animus-ui/effect-ui/appearance','@animus-ui/effect-ui/kit','@animus-ui/vite-plugin','@animus-ui/next-plugin','@animus-ui/extract','@animus-ui/unplugin','@animus-ui/unplugin/rollup','@animus-ui/layergate','@animus-ui/layergate/vite']) {
     const m = await import(p);
     if (!m || Object.keys(m).length === 0) throw new Error('empty ESM module: ' + p);
   }
@@ -231,12 +231,12 @@ cleanup_svelte_staging() {
 trap cleanup_svelte_staging EXIT
 
 mkdir -p "$RESOLVER_STAGING/tarballs"
-cp "$STAGING"/tarballs/animus-ui-{properties,system}.tgz \
+cp "$STAGING"/tarballs/animus-ui-{properties,core}.tgz \
   "$RESOLVER_STAGING/tarballs/"
 cp e2e/svelte-app/resolver-only.package.json "$RESOLVER_STAGING/package.json"
 
 mkdir -p "$SVELTE_STAGING/tarballs"
-cp "$STAGING"/tarballs/animus-ui-{properties,system,extract,vite-plugin}.tgz \
+cp "$STAGING"/tarballs/animus-ui-{properties,core,extract,vite-plugin}.tgz \
   "$SVELTE_STAGING/tarballs/"
 cp e2e/svelte-app/index.html e2e/svelte-app/vite.config.ts \
   "$SVELTE_STAGING/"
@@ -249,7 +249,7 @@ cp e2e/svelte-app/packed.tsconfig.json "$SVELTE_STAGING/tsconfig.json"
 # subpath is independently loadable.
 (cd "$RESOLVER_STAGING" && npm install --no-audit --no-fund --loglevel=error)
 
-node --input-type=module - "$RESOLVER_STAGING" <<'NODE'
+(cd "$RESOLVER_STAGING" && node --input-type=module - "$RESOLVER_STAGING" <<'NODE'
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -284,7 +284,7 @@ try {
 }
 
 const resolverEntry = requireFromConsumer.resolve(
-  '@animus-ui/system/class-resolver'
+  '@animus-ui/core/class-resolver'
 );
 const resolverRuntime = await import(
   pathToFileURL(resolverEntry).href
@@ -293,18 +293,39 @@ if (typeof resolverRuntime.createClassResolver !== 'function') {
   throw new Error('packed class-resolver entry has no createClassResolver');
 }
 
+// Bare specifiers resolve from this install, where the script runs, through
+// Node's own reading of the packed manifest's exports.
+const coreRuntime = await import('@animus-ui/core');
+if (typeof coreRuntime.createSystem !== 'function') {
+  throw new Error('packed core entry has no createSystem');
+}
+const sealedCore = coreRuntime.createSystem().build().seal();
+if (typeof sealedCore.toConfig !== 'function') {
+  throw new Error('packed core createSystem().build().seal() missing toConfig');
+}
+
+for (const entry of [
+  '@animus-ui/core/runtime',
+  '@animus-ui/core/binding',
+  '@animus-ui/core/groups',
+  '@animus-ui/core/appearance',
+  '@animus-ui/core/appearance/controller',
+  '@animus-ui/core/appearance/svelte',
+  '@animus-ui/core/bootstrap',
+]) {
+  await import(entry);
+}
+
 console.log(
-  '[verify:packed] resolver-only production install has no React and loads class-resolver'
+  '[verify:packed] resolver-only production install has no React and loads every @animus-ui/core entry'
 );
 NODE
+)
 
-# Phase 2: independent authoring graph with React ABSENT (openspec:
-# packed-consumer-verification, "React-absent Svelte authoring proof"). The
-# resolver definition module binds the configured system through a type-only
-# import + declared chain root, so the application module graph never
-# evaluates the React-reaching builder barrel; the extraction loader stubs
-# React and evaluates the system independently. Exact @types/react stays for
-# the strict declaration closure (DEF-2 owns removing it).
+# Phase 2: independent authoring graph with React and @types/react ABSENT.
+# The Svelte app imports `createSystem` and `createTheme` from
+# `@animus-ui/core`, so neither runtime React nor `@types/react` is
+# needed to author, typecheck, or bundle.
 (cd "$SVELTE_STAGING" && npm install --no-audit --no-fund --loglevel=error)
 
 (cd "$SVELTE_STAGING" && node --input-type=module <<'NODE'
@@ -324,29 +345,33 @@ for (const field of [
   if (manifest[field]?.react != null) {
     throw new Error(`packed Svelte authoring manifest declares React in ${field}`);
   }
-}
-if (manifest.devDependencies?.['@types/react'] !== '18.3.31') {
-  throw new Error('packed Svelte authoring graph must pin @types/react@18.3.31 in devDependencies');
+  if (manifest[field]?.['@types/react'] != null) {
+    throw new Error(`packed Svelte authoring manifest declares @types/react in ${field}`);
+  }
 }
 
 for (let ancestor = root; ; ancestor = dirname(ancestor)) {
   if (existsSync(join(ancestor, 'node_modules', 'react'))) {
     throw new Error(`React is present beneath ancestor ${ancestor}`);
   }
+  if (existsSync(join(ancestor, 'node_modules', '@types', 'react'))) {
+    throw new Error(`@types/react is present beneath ancestor ${ancestor}`);
+  }
   const parent = dirname(ancestor);
   if (parent === ancestor) break;
 }
 
-try {
-  requireFromConsumer.resolve('react');
-  throw new Error('React unexpectedly resolves from packed Svelte authoring consumer');
-} catch (error) {
-  if (error?.code !== 'MODULE_NOT_FOUND') throw error;
+for (const specifier of ['react', '@types/react/package.json']) {
+  try {
+    requireFromConsumer.resolve(specifier);
+    throw new Error(`${specifier} unexpectedly resolves from packed Svelte authoring consumer`);
+  } catch (error) {
+    if (error?.code !== 'MODULE_NOT_FOUND') throw error;
+  }
 }
-requireFromConsumer.resolve('@types/react/package.json');
 
 console.log(
-  '[verify:packed] Svelte authoring install has React undeclared, absent, and unresolvable with exact React types available'
+  '[verify:packed] Svelte authoring install has React and @types/react undeclared, absent, and unresolvable'
 );
 NODE
 )

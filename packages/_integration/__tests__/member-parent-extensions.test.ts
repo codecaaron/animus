@@ -9,7 +9,7 @@ import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 // Inline rather than under fixtures/components, which is also the parity corpus.
 const SYSTEM = {
   path: 'fixtures/member-system.ts',
-  source: `import { createSystem } from '@animus-ui/system';
+  source: `import { createSystem } from '@animus-ui/react';
 const bundle = createSystem().build();
 export const ds = bundle.seal();
 `,

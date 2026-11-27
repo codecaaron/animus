@@ -1,6 +1,6 @@
 // ANI-004 witness (module two): identical local binding names, different
 // styles — see one.tsx.
-import { compose } from '@animus-ui/system/compose';
+import { compose } from '@animus-ui/react/compose';
 
 import { ds } from '../test-system';
 

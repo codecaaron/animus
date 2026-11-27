@@ -107,7 +107,7 @@ impl TransformAdmission {
     /// Admits a project callback as `key` from its isolated `source`; one
     /// with no isolated source, or that does not compile, is runtime-only.
     pub fn admit_callback(&mut self, key: &str, source: Option<&str>) {
-        if self.evaluator.is_admitted(key) || self.evaluator.runtime_only.contains_key(key) {
+        if self.evaluator.admission(key) != Admission::Unsealed {
             return;
         }
         let refused = match source {
@@ -115,7 +115,7 @@ impl TransformAdmission {
             None => Some("its source cannot be read in isolation".to_string()),
         };
         if let Some(reason) = refused {
-            self.evaluator.runtime_only.insert(key.to_string(), reason);
+            self.evaluator.keep_at_runtime(key, reason);
         }
     }
 
@@ -198,6 +198,11 @@ impl TransformEvaluator {
         Ok(())
     }
 
+    /// Keeps `key` runtime-only, for `reason`.
+    fn keep_at_runtime(&mut self, key: &str, reason: String) {
+        self.runtime_only.insert(key.to_string(), reason);
+    }
+
     /// Whether a definition is admitted as `key`.
     pub fn is_admitted(&self, key: &str) -> bool {
         self.registry.borrow().contains_key(key)
@@ -249,7 +254,7 @@ fn evaluated(source: &str, name: &str, js_arg: &str) -> Result<Scalar, EvalError
     static RESULTS: OnceLock<Mutex<Budgeted<ByCall>>> = OnceLock::new();
     let cache = RESULTS.get_or_init(|| Mutex::new(Budgeted::new(RESULTS_BUDGET)));
     let call = (name.to_string(), js_arg.to_string());
-    let kept = cache.lock().expect("transform results lock").entries.get(source).and_then(|calls| calls.get(&call).cloned());
+    let kept = cache.lock().expect("transform results lock").kept(source).and_then(|calls| calls.get(&call).cloned());
     if let Some(result) = kept {
         return result;
     }
@@ -284,6 +289,11 @@ struct Budgeted<V> {
 impl<V: Default> Budgeted<V> {
     fn new(budget: usize) -> Self {
         Self { budget, bytes: 0, entries: FxHashMap::default() }
+    }
+
+    /// What is kept for `source`.
+    fn kept(&self, source: &str) -> Option<&V> {
+        self.entries.get(source)
     }
 
     /// Keeps what `write` adds to `source`'s entry, which costs `bytes`
@@ -345,7 +355,7 @@ type Bytecode = Option<Arc<[u8]>>;
 fn compiled(script: &str) -> Bytecode {
     static COMPILED: OnceLock<Mutex<Budgeted<Bytecode>>> = OnceLock::new();
     let cache = COMPILED.get_or_init(|| Mutex::new(Budgeted::new(COMPILED_BUDGET)));
-    if let Some(bytecode) = cache.lock().expect("bytecode cache lock").entries.get(script) {
+    if let Some(bytecode) = cache.lock().expect("bytecode cache lock").kept(script) {
         return bytecode.clone();
     }
     let bytecode = compile(script);

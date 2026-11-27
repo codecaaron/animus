@@ -59,7 +59,7 @@ function twoInstanceApp(aliasedMain = false): string {
     writeFileSync(join(root, path), contents);
   };
   mkdirSync(join(root, 'node_modules', '@animus-ui'), { recursive: true });
-  for (const name of ['system', 'properties']) {
+  for (const name of ['core', 'react', 'properties']) {
     symlinkSync(
       resolve(__dirname, '../../../..', 'packages', name),
       join(root, 'node_modules', '@animus-ui', name)
@@ -84,7 +84,7 @@ function twoInstanceApp(aliasedMain = false): string {
     }
   };
   const kitSource = (brand: string) =>
-    `import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build().seal();\nexport const brand = '${brand}';\n`;
+    `import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build().seal();\nexport const brand = '${brand}';\n`;
   // A serves both entries, so taking A for outer's import loads silently.
   pkg('node_modules/kit', 'kit', ['main', 'base']);
   write('node_modules/kit/src/main.ts', kitSource('#aaaaaa'));
@@ -101,13 +101,13 @@ function twoInstanceApp(aliasedMain = false): string {
   write('node_modules/alt-kit/src/base.ts', kitSource('#cccccc'));
   write(
     'node_modules/outer/src/definition.ts',
-    `import { createSystem } from '@animus-ui/system';\nimport { ds as base, brand } from 'kit/base';\nexport const ds = createSystem().extend(base).build().seal();\nexport { brand };\n`
+    `import { createSystem } from '@animus-ui/react';\nimport { ds as base, brand } from 'kit/base';\nexport const ds = createSystem().extend(base).build().seal();\nexport { brand };\n`
   );
   write(
     'src/system.ts',
     aliasedMain
-      ? `import { createSystem, createTheme } from '@animus-ui/system';\nimport { ds as main, brand } from 'kit/main';\nimport { ds as outer } from 'outer/definition';\nexport const theme = createTheme().addColors({ brand: { 500: brand } }).build();\nexport const ds = createSystem().extend(main).extend(outer).build().seal();\n`
-      : `import { createSystem, createTheme } from '@animus-ui/system';\nimport { ds as main } from 'kit/main';\nimport { ds as outer, brand } from 'outer/definition';\nexport const theme = createTheme().addColors({ brand: { 500: brand } }).build();\nexport const ds = createSystem().extend(main).extend(outer).build().seal();\n`
+      ? `import { createSystem, createTheme } from '@animus-ui/react';\nimport { ds as main, brand } from 'kit/main';\nimport { ds as outer } from 'outer/definition';\nexport const theme = createTheme().addColors({ brand: { 500: brand } }).build();\nexport const ds = createSystem().extend(main).extend(outer).build().seal();\n`
+      : `import { createSystem, createTheme } from '@animus-ui/react';\nimport { ds as main } from 'kit/main';\nimport { ds as outer, brand } from 'outer/definition';\nexport const theme = createTheme().addColors({ brand: { 500: brand } }).build();\nexport const ds = createSystem().extend(main).extend(outer).build().seal();\n`
   );
   write('src/App.tsx', 'export const App = 1;\n');
   return root;

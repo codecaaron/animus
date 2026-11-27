@@ -237,8 +237,8 @@ describe('finding lines of a real build', () => {
       // A selector alias with no subject outside quotes (a host finding).
       fixture.write(
         'src/ds.ts',
-        `import { createSystem } from '@animus-ui/system';
-import { color, space } from '@animus-ui/system/groups';
+        `import { createSystem } from '@animus-ui/react';
+import { color, space } from '@animus-ui/core/groups';
 import './side';
 
 export { tokens } from './theme';
@@ -255,7 +255,7 @@ export const ds = createSystem()
       // finding).
       fixture.write(
         'src/side.ts',
-        `import { createSystem } from '@animus-ui/system';
+        `import { createSystem } from '@animus-ui/react';
 
 export function later() {
   return createSystem().build().registerGlobalStyles({});

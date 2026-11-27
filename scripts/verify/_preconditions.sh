@@ -186,7 +186,7 @@ require_code_hygiene_deps() {
 # Args:
 #   $1   — mode ("fix" or "scan"): fix → ERROR + non-zero return on stale;
 #          scan → WARN + zero return (preserves preview ergonomics)
-#   $@   — workspace directories (e.g. "packages/system" "packages/properties").
+#   $@   — workspace directories (e.g. "packages/core" "packages/properties").
 #          When omitted, iterates packages/* (excludes legacy/ implicitly).
 #
 # Skip rules:

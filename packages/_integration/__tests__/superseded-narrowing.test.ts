@@ -6,7 +6,7 @@ import {
   createSystem,
   createTheme,
   size,
-} from '@animus-ui/system';
+} from '@animus-ui/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 

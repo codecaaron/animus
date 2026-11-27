@@ -26,9 +26,10 @@ pub(crate) use identity_records::identity_records;
 use crate::chain_walk::{ChainDescriptor, TerminalKind};
 use crate::static_value::StaticValue;
 use crate::jsx_scan::{
-    classify_jsx_attribute_as_variant_value, create_element_literals, create_element_props, eval_jsx_attribute_value, eval_property_key, value_variant,
-    eval_static_expression, make_json_number,
+    classify_jsx_attribute_as_variant_value, create_element_literals, create_element_props, dynamic_expression,
+    eval_jsx_attribute_value, eval_property_key, value_variant, eval_static_expression, make_json_number,
     is_component_like_identifier, jsx_member_path, ComponentUsageConfig, ComposeFamilyInfo, CustomPropScanResult,
+    KitFamilyInfo,
     DynamicExpressionKind, DynamicPropUsage, PropValueResult, StateUsage, SystemPropUsage, record_written,
     OpenSite, UsageResidueSite, UsageScanResult, UsageSpan, VariantUsage, VariantValue, WrittenProp,
 };
@@ -361,6 +362,10 @@ pub enum UsageFact {
         /// the element renders them left out whatever its callers pass.
         #[serde(skip)]
         unset: Vec<String>,
+        /// Collected from an Effect UI fluent call chain (`Heading(h).size('lg')…`):
+        /// silently ignored when its callee resolves to no Animus component.
+        #[serde(skip)]
+        fluent_call: bool,
     },
     /// createElement(X, ...) / React.createElement(X, ...): the first
     /// argument as a raw name or dotted key (None = unattributable form).
@@ -522,13 +527,11 @@ pub struct ImportFact {
     pub(crate) declaration: (u32, u32),
 }
 
-/// The `@animus-ui/system` package or one of its subpaths.
-pub(crate) fn is_animus_system_specifier(spec: &str) -> bool {
-    spec == "@animus-ui/system" || spec.starts_with("@animus-ui/system/")
-}
+/// One of the Animus authoring packages, or a subpath of one.
+pub(crate) use animus_system_loader::is_animus_specifier as is_animus_system_specifier;
 
 /// The locals a module binds to `names`, each imported by name from
-/// `@animus-ui/system`.
+/// `@animus-ui/react`.
 pub(crate) fn animus_named_imports(module: &ModuleRecord<'_>, scoping: &Scoping, names: &[&str]) -> FxHashSet<SymbolId> {
     module
         .import_entries
@@ -1214,6 +1217,8 @@ pub fn collect_export_facts(program: &Program<'_>) -> Vec<ExportFact> {
 /// What `collect_enriched_usage` reads from one semantic build of a module.
 pub(crate) struct EnrichedUsage {
     pub usage: Vec<UsageFact>,
+    /// Effect UI fluent call-chain usage facts (`Heading(h).size('lg')…`).
+    pub fluent_usage: Vec<UsageFact>,
     /// See `FileFacts::declared_hints`.
     pub declared_hints: Vec<DeclaredHint>,
     /// See `FileFacts::confined_components`.
@@ -1567,6 +1572,7 @@ pub(crate) fn collect_enriched_usage(
     chains: &[&ChainDescriptor],
     exports: &[ExportFact],
     compose: &[ComposeFamilyInfo],
+    kit_families: &[KitFamilyInfo],
     facades: &BTreeMap<String, Vec<crate::facts::FacadeEntry>>,
     assigned_target_calls: &BTreeSet<(u32, u32)>,
     calls_eval: bool,
@@ -1606,6 +1612,9 @@ pub(crate) fn collect_enriched_usage(
         .unwrap_or_default();
     let mut collector = FactCollector {
         facts: Vec::new(),
+        fluent_facts: Vec::new(),
+        visited_fluent_calls: FxHashSet::default(),
+        kit_view_stack: Vec::new(),
         source: program.source_text,
         writing: false,
         static_values,
@@ -1631,6 +1640,7 @@ pub(crate) fn collect_enriched_usage(
     };
     collector.visit_program(program);
     let declared_hints = std::mem::take(&mut collector.declared_hints);
+    let fluent_usage = std::mem::take(&mut collector.fluent_facts);
     let usage = collector.finish();
     // Only a tag bound inside a function may name an alias.
     let nested_tag = usage.iter().any(|fact| matches!(fact, UsageFact::Element { origin: Some(TagOrigin::Nested), .. }));
@@ -1681,6 +1691,56 @@ pub(crate) fn collect_enriched_usage(
                     .iter()
                     .filter(|family| family.addressable())
                     .flat_map(|family| family.slot_values.iter().copied())
+                    .collect(),
+                kit_slot_values: kit_families
+                    .iter()
+                    .filter(|family| family.addressable() && !family.open)
+                    .flat_map(|family| family.slot_values.iter().copied())
+                    .collect(),
+                local_kit_families: kit_families
+                    .iter()
+                    .filter_map(|family| family.family_binding.clone())
+                    .collect(),
+                local_component_defs: collect_local_effect_ui_component_defs(program, scoping, module),
+                effect_ui_imports: module
+                    .import_entries
+                    .iter()
+                    .filter(|entry| {
+                        !entry.is_type
+                            && !entry.import_name.is_namespace_object()
+                            && is_effect_ui_source(entry.module_request.name.as_str())
+                    })
+                    .map(|entry| entry.local_name.name.to_string())
+                    .collect(),
+                effect_ui_namespaces: module
+                    .import_entries
+                    .iter()
+                    .filter(|entry| {
+                        !entry.is_type
+                            && entry.import_name.is_namespace_object()
+                            && is_effect_ui_source(entry.module_request.name.as_str())
+                    })
+                    .map(|entry| entry.local_name.name.to_string())
+                    .collect(),
+                effect_ui_kit_imports: module
+                    .import_entries
+                    .iter()
+                    .filter(|entry| {
+                        !entry.is_type
+                            && !entry.import_name.is_namespace_object()
+                            && is_effect_ui_kit_source(entry.module_request.name.as_str())
+                    })
+                    .map(|entry| entry.local_name.name.to_string())
+                    .collect(),
+                effect_ui_kit_namespaces: module
+                    .import_entries
+                    .iter()
+                    .filter(|entry| {
+                        !entry.is_type
+                            && entry.import_name.is_namespace_object()
+                            && is_effect_ui_kit_source(entry.module_request.name.as_str())
+                    })
+                    .map(|entry| entry.local_name.name.to_string())
                     .collect(),
                 reads: facades.iter().map(|(object, entries)| (object.clone(), crate::facts::FollowedReads::of(entries))).collect(),
                 holders: BTreeSet::new(),
@@ -1764,6 +1824,7 @@ pub(crate) fn collect_enriched_usage(
     let builder_proof = origins.and_then(|scoping| crate::pure_builders::prove(program, module, scoping));
     EnrichedUsage {
         usage,
+        fluent_usage,
         declared_hints,
         confined,
         escapes,
@@ -1882,7 +1943,7 @@ fn lazy_targets(program: &Program<'_>, scoping: &Scoping) -> BTreeMap<String, La
     targets
 }
 
-/// The span of each use of `@animus-ui/system`'s `firstThatWorks` whose
+/// The span of each use of `@animus-ui/react`'s `firstThatWorks` whose
 /// value a call site may write: each call to it, through a named or a
 /// namespace import, and each read of a `const` such a call initializes.
 /// Resolved through the file's scopes, so a shadowing local is no use.
@@ -2891,6 +2952,9 @@ fn style_object_use(
         },
         Some(AstKind::JSXSpreadAttribute(_)) => StyleUse::FlatRead("is spread into props".to_string()),
         Some(AstKind::ObjectProperty(prop)) if prop.value.span() == current => {
+            if is_compose_vars_property(prop, rest.clone()) {
+                return StyleUse::Read;
+            }
             match container_const(span, ancestors) {
                 Some((container, at)) if containers.contains(&container) => {
                     StyleUse::StoredIn { container, at }
@@ -6485,6 +6549,22 @@ struct EscapeScan<'a, 's> {
     /// See `ComposeFamilyInfo::slot_values`, for every family of the
     /// module's facts that usage follows (`ComposeFamilyInfo::addressable`).
     slot_values: FxHashSet<(u32, u32)>,
+    /// See `KitFamilyInfo::slot_values`, for every non-open addressable
+    /// `composeKit()` family in this module.
+    kit_slot_values: FxHashSet<(u32, u32)>,
+    /// Local bindings declared as `composeKit(…)` families in this module.
+    local_kit_families: FxHashSet<String>,
+    /// Top-level `const` bindings initialized to an `@effect/ui` component
+    /// definition call (`Html.component(…)` / `Component.define(…)`).
+    local_component_defs: FxHashSet<String>,
+    /// Local names of non-namespace imports from `@effect/ui` (or `@effect/ui/*`).
+    effect_ui_imports: FxHashSet<String>,
+    /// Local names of namespace imports from `@effect/ui` (or `@effect/ui/*`).
+    effect_ui_namespaces: FxHashSet<String>,
+    /// Local names of non-namespace imports from `@effect/ui-kit` or `@effect/ui`.
+    effect_ui_kit_imports: FxHashSet<String>,
+    /// Local names of namespace imports from `@effect/ui-kit` or `@effect/ui`.
+    effect_ui_kit_namespaces: FxHashSet<String>,
     /// What each of the module's facades reads once built (`FileFacts::facades`).
     reads: BTreeMap<String, crate::facts::FollowedReads>,
     /// The objects among `reads` that hold a candidate: one hands it over
@@ -6538,6 +6618,16 @@ pub(crate) enum Deferral {
     /// function it names: proven where that function's reading of the
     /// parameter is `ParamReading::RendersThrough`.
     Handoff(String),
+    /// A component called directly as the root of an Effect UI fluent builder
+    /// chain (`Heading(h).size('lg')…`): proven only when fluent-call mode is
+    /// enabled (`@animus-ui/effect-ui/runtime`).
+    FluentCall,
+    /// An Effect UI fluent builder chain closed inside one or more imported
+    /// kit-shaped calls (`StyledCollapsible(h, { view: … })` or
+    /// `StyledButton(h, { element: … })`): proven only when fluent-call mode is
+    /// enabled AND every named callee resolves cross-file to a `composeKit`
+    /// family (`FamilyIndex::is_kit_family`).
+    KitViewCall(Vec<String>),
 }
 
 /// How one reference escapes: the path it hands over, and the proof the
@@ -6727,6 +6817,34 @@ impl EscapeScan<'_, '_> {
                     current = member.span;
                 }
                 AstKind::CallExpression(call)
+                    if call.callee.span() == current && !call.arguments.is_empty() =>
+                {
+                    let kit_ctx = self.kit_callee_ctx();
+                    let deferral = if call.arguments.iter().any(|arg| matches!(arg, Argument::SpreadElement(_))) {
+                        None
+                    } else if is_kit_call_shape(call) {
+                        if has_member_chain(call.span, rest) {
+                            None
+                        } else {
+                            let kit_deferral = match kit_ctx.classify(&call.callee) {
+                                KitCalleeTrust::Trusted => Some(Deferral::FluentCall),
+                                KitCalleeTrust::Deferred(p) => Some(Deferral::KitViewCall(vec![p])),
+                                KitCalleeTrust::Untrusted => None,
+                            };
+                            kit_deferral.and_then(|kd| {
+                                is_closed_kit_call(call, self.scoping, &kit_ctx)
+                                    .map(|inner| merge_fluent_deferrals(kd, inner))
+                            })
+                        }
+                    } else {
+                        fluent_call_is_closed(call.span, rest, self.scoping, None, &kit_ctx, false)
+                    };
+                    if let Some(deferral) = deferral {
+                        return Some(Escape { path, deferral: Some(deferral) });
+                    }
+                    return Some(Escape::plain(path));
+                }
+                AstKind::CallExpression(call)
                     if call.arguments.first().map(GetSpan::span) == Some(current) =>
                 {
                     // Followed only where usage records the render.
@@ -6777,6 +6895,9 @@ impl EscapeScan<'_, '_> {
                     let value = property.value.span();
                     if slot_values.contains(&(value.start, value.end)) {
                         return None;
+                    }
+                    if self.kit_slot_values.contains(&(value.start, value.end)) {
+                        return Some(Escape { path, deferral: Some(Deferral::FluentCall) });
                     }
                     let holder = match (crate::eval::property_name(&property.key).filter(|_| !property.computed), rest.next()) {
                         (Some(key), Some(AstKind::ObjectExpression(object))) => holder_const(object.span, &mut rest)
@@ -6925,8 +7046,957 @@ fn rendered_in_place<'b, 'a: 'b>(
     }
 }
 
+/// Whether `prop` is the `vars:` option passed into a `compose(slots, { ..., vars })`
+/// call (which only attaches `$vars` onto a frozen family without mutating it).
+fn is_compose_vars_property<'b, 'a: 'b>(
+    prop: &oxc::ast::ast::ObjectProperty<'a>,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>>,
+) -> bool {
+    if prop.computed || crate::eval::property_name(&prop.key).as_deref() != Some("vars") {
+        return false;
+    }
+    let Some(AstKind::ObjectExpression(opts)) = rest.next() else {
+        return false;
+    };
+    let mut current = opts.span;
+    for ancestor in rest {
+        if is_erased_wrapper(ancestor) {
+            current = ancestor.span();
+            continue;
+        }
+        let AstKind::CallExpression(call) = ancestor else {
+            return false;
+        };
+        let is_second_arg = call.arguments.get(1).map(GetSpan::span) == Some(current);
+        let is_compose = matches!(
+            crate::chain_walk::unwrap_type_assertions(&call.callee),
+            Expression::Identifier(id) if matches!(id.name.as_str(), "compose" | "composeWithContext")
+        );
+        return is_second_arg && is_compose;
+    }
+    false
+}
+
+/// Native Effect UI HTML builder methods that are not Animus styling props.
+/// Note: `.pipe(...)` is intentionally excluded because it passes the builder
+/// to an arbitrary callback that may chain further styling methods.
+fn is_native_effect_ui_method(method: &str) -> bool {
+    matches!(
+        method,
+        "children"
+            | "class"
+            | "style"
+            | "id"
+            | "attr"
+            | "attrs"
+            | "prop"
+            | "on"
+            | "key"
+            | "ref"
+            | "onMount"
+            | "forward"
+            | "popover"
+            | "draggable"
+            | "dropTarget"
+            | "modal"
+            | "value"
+            | "checked"
+            | "selected"
+    )
+}
+
+/// Whether an import specifier points at `@effect/ui` or `@effect/ui/*`.
+fn is_effect_ui_source(source: &str) -> bool {
+    source == "@effect/ui" || source.starts_with("@effect/ui/")
+}
+
+/// Whether an import specifier points at `@effect/ui-kit` or `@effect/ui`.
+fn is_effect_ui_kit_source(source: &str) -> bool {
+    source == "@effect/ui-kit"
+        || source.starts_with("@effect/ui-kit/")
+        || is_effect_ui_source(source)
+}
+
+/// Whether `expr` is a direct `@effect/ui` component definition call such as
+/// `Html.component(…)`, `Component.define(…)`, `Ui.Html.component(…)`, or
+/// a directly imported `component(…)` / `define(…)` from `@effect/ui/*`.
+fn is_effect_ui_component_def_call(
+    expr: &Expression<'_>,
+    scoping: &Scoping,
+    effect_ui_imports: &FxHashSet<String>,
+    effect_ui_namespaces: &FxHashSet<String>,
+) -> bool {
+    let Expression::CallExpression(def_call) = crate::chain_walk::unwrap_type_assertions(expr) else {
+        return false;
+    };
+    match crate::chain_walk::unwrap_type_assertions(&def_call.callee) {
+        Expression::Identifier(id) => {
+            fixed_callee(scoping, id.reference_id.get())
+                && effect_ui_imports.contains(id.name.as_str())
+        }
+        Expression::StaticMemberExpression(member)
+            if matches!(member.property.name.as_str(), "component" | "define") =>
+        {
+            match crate::chain_walk::unwrap_type_assertions(&member.object) {
+                Expression::Identifier(root) => {
+                    fixed_callee(scoping, root.reference_id.get())
+                        && (effect_ui_imports.contains(root.name.as_str())
+                            || effect_ui_namespaces.contains(root.name.as_str()))
+                }
+                Expression::StaticMemberExpression(inner) => {
+                    match crate::chain_walk::unwrap_type_assertions(&inner.object) {
+                        Expression::Identifier(ns) => {
+                            fixed_callee(scoping, ns.reference_id.get())
+                                && effect_ui_namespaces.contains(ns.name.as_str())
+                        }
+                        _ => false,
+                    }
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Collects top-level `const` bindings initialized to an `@effect/ui` component
+/// definition call (e.g. `const NoteListDef = Component.define(…)`), so split
+/// `NoteListDef.make({ view })` definitions remain trusted.
+fn collect_local_effect_ui_component_defs(
+    program: &Program<'_>,
+    scoping: &Scoping,
+    module: &ModuleRecord<'_>,
+) -> FxHashSet<String> {
+    let effect_ui_imports: FxHashSet<String> = module
+        .import_entries
+        .iter()
+        .filter(|entry| {
+            !entry.is_type
+                && !entry.import_name.is_namespace_object()
+                && is_effect_ui_source(entry.module_request.name.as_str())
+        })
+        .map(|entry| entry.local_name.name.to_string())
+        .collect();
+    let effect_ui_namespaces: FxHashSet<String> = module
+        .import_entries
+        .iter()
+        .filter(|entry| {
+            !entry.is_type
+                && entry.import_name.is_namespace_object()
+                && is_effect_ui_source(entry.module_request.name.as_str())
+        })
+        .map(|entry| entry.local_name.name.to_string())
+        .collect();
+    if effect_ui_imports.is_empty() && effect_ui_namespaces.is_empty() {
+        return FxHashSet::default();
+    }
+    let mut defs = FxHashSet::default();
+    for stmt in &program.body {
+        let decl = match stmt {
+            oxc::ast::ast::Statement::VariableDeclaration(decl) => Some(decl.as_ref()),
+            oxc::ast::ast::Statement::ExportDeclaration(export) => match &export.declaration {
+                oxc::ast::ast::Declaration::VariableDeclaration(decl) => Some(decl.as_ref()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(decl) = decl else {
+            continue;
+        };
+        if decl.kind != oxc::ast::ast::VariableDeclarationKind::Const {
+            continue;
+        }
+        for declarator in &decl.declarations {
+            let oxc::ast::ast::BindingPattern::BindingIdentifier(id) = &declarator.id else {
+                continue;
+            };
+            let Some(init) = &declarator.init else {
+                continue;
+            };
+            if is_effect_ui_component_def_call(init, scoping, &effect_ui_imports, &effect_ui_namespaces) {
+                defs.insert(id.name.to_string());
+            }
+        }
+    }
+    defs
+}
+
+/// Module-level information used to distinguish genuine Effect UI component
+/// definitions and kit / `composeKit` callees from arbitrary user-written
+/// helper functions or look-alike factories.
+struct KitCalleeContext<'s> {
+    scoping: &'s Scoping,
+    local_kit_families: &'s FxHashSet<String>,
+    local_component_defs: &'s FxHashSet<String>,
+    effect_ui_imports: &'s FxHashSet<String>,
+    effect_ui_namespaces: &'s FxHashSet<String>,
+    effect_ui_kit_imports: &'s FxHashSet<String>,
+    effect_ui_kit_namespaces: &'s FxHashSet<String>,
+    imports: &'s BTreeSet<String>,
+    namespaces: &'s BTreeSet<String>,
+}
+
+enum KitCalleeTrust {
+    /// Proven locally to be an `@effect/ui-kit`/`@effect/ui` import or local `composeKit` family.
+    Trusted,
+    /// Imported from another module; must be proven cross-file via `FamilyIndex::is_kit_family`.
+    Deferred(String),
+    /// Ordinary local function, shadowed binding, or dynamic expression — untrusted.
+    Untrusted,
+}
+
+impl KitCalleeContext<'_> {
+    fn is_trusted_component_make_receiver(&self, receiver: &Expression<'_>) -> bool {
+        if is_effect_ui_component_def_call(
+            receiver,
+            self.scoping,
+            self.effect_ui_imports,
+            self.effect_ui_namespaces,
+        ) {
+            return true;
+        }
+        match crate::chain_walk::unwrap_type_assertions(receiver) {
+            Expression::Identifier(id) => {
+                fixed_callee(self.scoping, id.reference_id.get())
+                    && self.local_component_defs.contains(id.name.as_str())
+            }
+            _ => false,
+        }
+    }
+
+    fn classify(&self, callee: &Expression<'_>) -> KitCalleeTrust {
+        match crate::chain_walk::unwrap_type_assertions(callee) {
+            Expression::Identifier(id) => {
+                if !fixed_callee(self.scoping, id.reference_id.get()) {
+                    return KitCalleeTrust::Untrusted;
+                }
+                let name = id.name.as_str();
+                if self.effect_ui_kit_imports.contains(name) || self.local_kit_families.contains(name) {
+                    KitCalleeTrust::Trusted
+                } else if self.imports.contains(name) {
+                    KitCalleeTrust::Deferred(name.to_string())
+                } else {
+                    KitCalleeTrust::Untrusted
+                }
+            }
+            Expression::StaticMemberExpression(member) => {
+                let Expression::Identifier(root) = crate::chain_walk::unwrap_type_assertions(&member.object) else {
+                    return KitCalleeTrust::Untrusted;
+                };
+                if !fixed_callee(self.scoping, root.reference_id.get()) {
+                    return KitCalleeTrust::Untrusted;
+                }
+                let root_name = root.name.as_str();
+                if self.effect_ui_kit_namespaces.contains(root_name) {
+                    KitCalleeTrust::Trusted
+                } else if self.namespaces.contains(root_name) {
+                    KitCalleeTrust::Deferred(format!("{root_name}.{}", member.property.name))
+                } else {
+                    KitCalleeTrust::Untrusted
+                }
+            }
+            _ => KitCalleeTrust::Untrusted,
+        }
+    }
+}
+
+impl EscapeScan<'_, '_> {
+    fn kit_callee_ctx(&self) -> KitCalleeContext<'_> {
+        KitCalleeContext {
+            scoping: self.scoping,
+            local_kit_families: &self.local_kit_families,
+            local_component_defs: &self.local_component_defs,
+            effect_ui_imports: &self.effect_ui_imports,
+            effect_ui_namespaces: &self.effect_ui_namespaces,
+            effect_ui_kit_imports: &self.effect_ui_kit_imports,
+            effect_ui_kit_namespaces: &self.effect_ui_kit_namespaces,
+            imports: &self.imports,
+            namespaces: &self.namespaces,
+        }
+    }
+}
+
+fn merge_fluent_deferrals(a: Deferral, b: Deferral) -> Deferral {
+    match (a, b) {
+        (Deferral::FluentCall, other) | (other, Deferral::FluentCall) => other,
+        (Deferral::KitViewCall(mut xs), Deferral::KitViewCall(ys)) => {
+            xs.extend(ys);
+            xs.sort();
+            xs.dedup();
+            Deferral::KitViewCall(xs)
+        }
+        (a, _) => a,
+    }
+}
+
+/// Whether the next non-erased ancestor above `current` accesses a member on it
+/// (e.g. `expr.tone('ghost')` or `expr['tone']('ghost')`).
+fn has_member_chain<'b, 'a: 'b>(
+    mut current: Span,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>>,
+) -> bool {
+    use oxc::span::GetSpan;
+    for ancestor in rest.by_ref() {
+        match ancestor {
+            kind if is_erased_wrapper(kind) => current = kind.span(),
+            AstKind::ChainExpression(chain) => current = chain.span,
+            AstKind::StaticMemberExpression(member) if member.object.span() == current => return true,
+            AstKind::ComputedMemberExpression(member) if member.object.span() == current => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Returns `Some(Deferral)` if `prop` is the `view:` property of a real `@effect/ui`
+/// component definition (`Html.component(…).make({ …, view })`,
+/// `Component.define(…).make({ …, view })`, or a top-level `const Def` holding one)
+/// or (when `allow_kit_call`) a trusted `@effect/ui-kit` / `composeKit` invocation
+/// (`Collapsible(h, { …, view })`) with no method chained onto its result; `None` for
+/// plain object literals, look-alike `.make` factories, or user-written helpers.
+fn component_or_kit_view_deferral<'b, 'a: 'b>(
+    prop: &oxc::ast::ast::ObjectProperty<'a>,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>>,
+    kit_ctx: &KitCalleeContext<'_>,
+    allow_kit_call: bool,
+) -> Option<Deferral> {
+    use oxc::span::GetSpan;
+    if prop.computed || crate::eval::property_name(&prop.key).as_deref() != Some("view") {
+        return None;
+    }
+    let Some(AstKind::ObjectExpression(obj)) = rest.next() else {
+        return None;
+    };
+    let mut arg_span = obj.span;
+    while let Some(ancestor) = rest.next() {
+        if is_erased_wrapper(ancestor) {
+            arg_span = ancestor.span();
+            continue;
+        }
+        let AstKind::CallExpression(call) = ancestor else {
+            return None;
+        };
+        let callee = crate::chain_walk::unwrap_type_assertions(&call.callee);
+        if call.arguments.len() == 1 && call.arguments[0].span() == arg_span {
+            if let Expression::StaticMemberExpression(member) = callee {
+                if member.property.name == "make"
+                    && kit_ctx.is_trusted_component_make_receiver(&member.object)
+                    && !has_member_chain(call.span, rest)
+                {
+                    let takes_helper = match crate::chain_walk::unwrap_type_assertions(&prop.value) {
+                        Expression::ArrowFunctionExpression(arrow) => !arrow.params.items.is_empty(),
+                        Expression::FunctionExpression(func) => !func.params.items.is_empty(),
+                        _ => false,
+                    };
+                    if takes_helper {
+                        return Some(Deferral::FluentCall);
+                    }
+                }
+            }
+            return None;
+        }
+        if allow_kit_call && call.arguments.len() == 2 && call.arguments[1].span() == arg_span {
+            if has_member_chain(call.span, rest) {
+                return None;
+            }
+            return match kit_ctx.classify(callee) {
+                KitCalleeTrust::Trusted => Some(Deferral::FluentCall),
+                KitCalleeTrust::Deferred(path) => Some(Deferral::KitViewCall(vec![path])),
+                KitCalleeTrust::Untrusted => None,
+            };
+        }
+        return None;
+    }
+    None
+}
+
+/// First plain `BindingIdentifier` parameter symbol of a function/arrow, if any.
+fn first_param_symbol(params: &oxc::ast::ast::FormalParameters<'_>) -> Option<SymbolId> {
+    let first = params.items.first()?;
+    match &first.pattern {
+        oxc::ast::ast::BindingPattern::BindingIdentifier(id) => id.symbol_id.get(),
+        _ => None,
+    }
+}
+
+/// Whether `ident` refers to the Effect UI view helper parameter (`h`, `html`,
+/// `v`, …) of an enclosing component `.make({ view: (helper, model) => … })`
+/// callback, or matches `extra_helper` (from an enclosing `composeKit(helper, …)`).
+fn is_enclosing_view_helper<'b, 'a: 'b>(
+    ident: &IdentifierReference<'a>,
+    scoping: &Scoping,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
+    extra_helper: Option<SymbolId>,
+    kit_ctx: &KitCalleeContext<'_>,
+) -> bool {
+    let Some(symbol) = ident
+        .reference_id
+        .get()
+        .and_then(|rid| scoping.get_reference(rid).symbol_id())
+    else {
+        return false;
+    };
+    if extra_helper == Some(symbol) {
+        return true;
+    }
+    while let Some(ancestor) = rest.next() {
+        let param_sym = match ancestor {
+            AstKind::ArrowFunctionExpression(arrow) => first_param_symbol(&arrow.params),
+            AstKind::Function(func) => first_param_symbol(&func.params),
+            _ => continue,
+        };
+        if param_sym != Some(symbol) {
+            continue;
+        }
+        let mut after_fn = rest.clone();
+        while let Some(parent) = after_fn.next() {
+            if is_erased_wrapper(parent) {
+                continue;
+            }
+            if let AstKind::ObjectProperty(prop) = parent {
+                if component_or_kit_view_deferral(prop, after_fn, kit_ctx, false).is_some() {
+                    return true;
+                }
+            }
+            break;
+        }
+    }
+    false
+}
+
+/// Returns `Some(Deferral)` if an Effect UI fluent builder call chain rooted at
+/// `call_span` lands directly in a closed render sink where no further Animus
+/// styling methods can be chained onto the builder (e.g. direct child of
+/// `helper.<tag>(…)` / `.children(…)`, direct return of a component/kit `view:`
+/// callback, a `.map`/`.flatMap` callback whose result lands in a closed sink,
+/// or `element:` of a trusted kit call).
+///
+/// Any stored builder (`const s = Alert(h)…`), helper handoff (`wrap(Alert(h))`),
+/// plain `{ view: () => … }` object literal, user-written kit-shaped helper,
+/// standalone function return, `.pipe(…)`, spread argument, or computed access
+/// returns `None` so the component conservatively stays escaped.
+fn fluent_call_is_closed<'b, 'a: 'b>(
+    call_span: Span,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
+    scoping: &Scoping,
+    extra_helper: Option<SymbolId>,
+    kit_ctx: &KitCalleeContext<'_>,
+    native_methods_only: bool,
+) -> Option<Deferral> {
+    use oxc::span::GetSpan;
+    let mut current = call_span;
+    // 1. Climb the fluent method chain `.a(…).b(…)…`.
+    let next_after_chain = loop {
+        let parent = rest.next()?;
+        match parent {
+            kind if is_erased_wrapper(kind) => current = kind.span(),
+            AstKind::ChainExpression(chain) => current = chain.span,
+            AstKind::StaticMemberExpression(member) if member.object.span() == current => {
+                let method = member.property.name.as_str();
+                if method == "pipe" {
+                    return None;
+                }
+                let mut callee_span = member.span;
+                let step_call = loop {
+                    match rest.next() {
+                        Some(kind) if is_erased_wrapper(kind) => callee_span = kind.span(),
+                        Some(AstKind::ChainExpression(chain)) => callee_span = chain.span,
+                        Some(AstKind::CallExpression(call)) if call.callee.span() == callee_span => break call,
+                        _ => return None,
+                    }
+                };
+                if native_methods_only {
+                    if !is_native_effect_ui_method(method) {
+                        return None;
+                    }
+                } else if !is_native_effect_ui_method(method)
+                    && (step_call.arguments.len() > 1
+                        || step_call.arguments.iter().any(|arg| matches!(arg, Argument::SpreadElement(_))))
+                {
+                    return None;
+                }
+                current = step_call.span;
+            }
+            AstKind::ComputedMemberExpression(member) if member.object.span() == current => {
+                return None;
+            }
+            other => break other,
+        }
+    };
+
+    fluent_value_is_closed(current, next_after_chain, rest, scoping, extra_helper, kit_ctx, false)
+}
+
+/// Checks whether a finished value (a completed fluent chain or a `.map`/
+/// `.flatMap` list expression) lands in a closed render sink.
+fn fluent_value_is_closed<'b, 'a: 'b>(
+    mut current: Span,
+    mut parent: &'b AstKind<'a>,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
+    scoping: &Scoping,
+    extra_helper: Option<SymbolId>,
+    kit_ctx: &KitCalleeContext<'_>,
+    allow_root_kit_return: bool,
+) -> Option<Deferral> {
+    use oxc::span::GetSpan;
+    // Climb transparent value wrappers around the completed expression.
+    loop {
+        match parent {
+            kind if is_erased_wrapper(kind) => current = kind.span(),
+            AstKind::ChainExpression(chain) => current = chain.span,
+            AstKind::ConditionalExpression(cond)
+                if cond.consequent.span() == current || cond.alternate.span() == current =>
+            {
+                current = cond.span;
+            }
+            AstKind::LogicalExpression(logical) if logical.right.span() == current => {
+                current = logical.span;
+            }
+            AstKind::SpreadElement(spread) if spread.argument.span() == current => {
+                current = spread.span;
+            }
+            AstKind::ArrayExpression(array)
+                if array.elements.iter().any(|el| el.span() == current) =>
+            {
+                current = array.span;
+            }
+            _ => break,
+        }
+        parent = rest.next()?;
+    }
+
+    // Check whether the enclosing consumer is a closed render sink.
+    match parent {
+        // Sink A: argument to `helper.<tag>(…)` / `helper.el(…)` / `<parent>.children(…)`.
+        AstKind::CallExpression(parent_call)
+            if parent_call.callee.span() != current
+                && parent_call.arguments.iter().any(|arg| arg.span() == current) =>
+        {
+            let closed = match crate::chain_walk::unwrap_type_assertions(&parent_call.callee) {
+                Expression::StaticMemberExpression(member) if member.property.name == "children" => true,
+                Expression::StaticMemberExpression(member) => matches!(
+                    crate::chain_walk::unwrap_type_assertions(&member.object),
+                    Expression::Identifier(id) if is_enclosing_view_helper(id, scoping, rest.clone(), extra_helper, kit_ctx)
+                ),
+                _ => false,
+            };
+            closed.then_some(Deferral::FluentCall)
+        }
+        // Sink B: `{ element: Styled(h)… }` inside a trusted kit call (`Button(h, { element })`)
+        // whose own chain calls only native Effect UI methods and lands in a closed render sink.
+        AstKind::ObjectProperty(prop)
+            if prop.value.span() == current
+                && !prop.computed
+                && crate::eval::property_name(&prop.key).as_deref() == Some("element") =>
+        {
+            let Some(AstKind::ObjectExpression(obj)) = rest.next() else {
+                return None;
+            };
+            let mut arg_span = obj.span;
+            loop {
+                match rest.next() {
+                    Some(kind) if is_erased_wrapper(kind) => arg_span = kind.span(),
+                    Some(AstKind::CallExpression(kit_call))
+                        if kit_call.callee.span() != arg_span
+                            && kit_call.arguments.iter().any(|arg| arg.span() == arg_span) =>
+                    {
+                        let kit_deferral = match kit_ctx.classify(&kit_call.callee) {
+                            KitCalleeTrust::Trusted => Deferral::FluentCall,
+                            KitCalleeTrust::Deferred(path) => Deferral::KitViewCall(vec![path]),
+                            KitCalleeTrust::Untrusted => return None,
+                        };
+                        let outer_deferral = fluent_call_is_closed(
+                            kit_call.span,
+                            rest,
+                            scoping,
+                            extra_helper,
+                            kit_ctx,
+                            true,
+                        )?;
+                        return Some(merge_fluent_deferrals(kit_deferral, outer_deferral));
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        // Sink C: direct return of a component/kit `view:` callback OR a `.map`/`.flatMap`
+        // callback whose resulting array itself lands in a closed render sink.
+        AstKind::ArrowFunctionExpression(arrow) => {
+            if allow_root_kit_return && rest.clone().next().is_none() {
+                return Some(Deferral::FluentCall);
+            }
+            returned_from_function_is_closed(arrow.span, rest, scoping, extra_helper, kit_ctx, allow_root_kit_return)
+        }
+        AstKind::ExpressionStatement(_) | AstKind::ReturnStatement(_) => {
+            while let Some(ancestor) = rest.next() {
+                match ancestor {
+                    AstKind::BlockStatement(_)
+                    | AstKind::IfStatement(_)
+                    | AstKind::SwitchCase(_)
+                    | AstKind::FunctionBody(_) => {}
+                    AstKind::ArrowFunctionExpression(arrow) => {
+                        if allow_root_kit_return && rest.clone().next().is_none() {
+                            return Some(Deferral::FluentCall);
+                        }
+                        return returned_from_function_is_closed(
+                            arrow.span,
+                            rest,
+                            scoping,
+                            extra_helper,
+                            kit_ctx,
+                            allow_root_kit_return,
+                        );
+                    }
+                    AstKind::Function(func) => {
+                        if allow_root_kit_return && rest.clone().next().is_none() {
+                            return Some(Deferral::FluentCall);
+                        }
+                        return returned_from_function_is_closed(
+                            func.span,
+                            rest,
+                            scoping,
+                            extra_helper,
+                            kit_ctx,
+                            allow_root_kit_return,
+                        );
+                    }
+                    _ => return None,
+                }
+            }
+            allow_root_kit_return.then_some(Deferral::FluentCall)
+        }
+        _ => None,
+    }
+}
+
+/// Checks whether a function expression/arrow returning a fluent builder is
+/// either a real component/kit `view:` callback or a `.map`/`.flatMap` callback
+/// whose result lands directly in a closed render sink.
+fn returned_from_function_is_closed<'b, 'a: 'b>(
+    mut fn_span: Span,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
+    scoping: &Scoping,
+    extra_helper: Option<SymbolId>,
+    kit_ctx: &KitCalleeContext<'_>,
+    allow_root_kit_return: bool,
+) -> Option<Deferral> {
+    use oxc::span::GetSpan;
+    while let Some(ancestor) = rest.next() {
+        if is_erased_wrapper(ancestor) {
+            fn_span = ancestor.span();
+            continue;
+        }
+        match ancestor {
+            AstKind::ObjectProperty(prop) => {
+                return component_or_kit_view_deferral(prop, rest, kit_ctx, true);
+            }
+            AstKind::CallExpression(map_call)
+                if map_call.arguments.first().map(GetSpan::span) == Some(fn_span)
+                    && matches!(
+                        crate::chain_walk::unwrap_type_assertions(&map_call.callee),
+                        Expression::StaticMemberExpression(member)
+                            if matches!(member.property.name.as_str(), "map" | "flatMap")
+                    ) =>
+            {
+                let next_parent = rest.next()?;
+                return fluent_value_is_closed(
+                    map_call.span,
+                    next_parent,
+                    rest,
+                    scoping,
+                    extra_helper,
+                    kit_ctx,
+                    allow_root_kit_return,
+                );
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Whether `call` has the 2-argument `(h, { ..., view: ... })` shape of a
+/// `composeKit` headless invocation (so its closedness is judged exclusively by
+/// `is_closed_kit_call`, never falling back to `fluent_call_is_closed`).
+fn is_kit_call_shape(call: &CallExpression<'_>) -> bool {
+    if call.arguments.len() != 2 {
+        return false;
+    }
+    let Some(Expression::ObjectExpression(opts)) =
+        call.arguments[1].as_expression().map(crate::chain_walk::unwrap_type_assertions)
+    else {
+        return false;
+    };
+    opts.properties.iter().any(|prop| match prop {
+        oxc::ast::ast::ObjectPropertyKind::ObjectProperty(p) => {
+            !p.computed && crate::eval::property_name(&p.key).as_deref() == Some("view")
+        }
+        oxc::ast::ast::ObjectPropertyKind::SpreadProperty(_) => true,
+    })
+}
+
+enum KitViewFn<'b, 'a> {
+    Arrow(&'b oxc::ast::ast::ArrowFunctionExpression<'a>),
+    Function(&'b oxc::ast::ast::Function<'a>),
+}
+
+/// Extracts `(parts_symbol, view_fn, variants_obj)` from a `composeKit` call
+/// `StyledKit(h, { ..., variants?: { ... }, view: (parts) => ... })`.
+fn extract_kit_call_parts<'b, 'a>(
+    call: &'b CallExpression<'a>,
+    scoping: &Scoping,
+) -> Option<(SymbolId, KitViewFn<'b, 'a>, Option<&'b oxc::ast::ast::ObjectExpression<'a>>)> {
+    if call.arguments.len() != 2 {
+        return None;
+    }
+    let opts_expr = call.arguments[1].as_expression().map(crate::chain_walk::unwrap_type_assertions)?;
+    let Expression::ObjectExpression(opts) = opts_expr else {
+        return None;
+    };
+    let mut view_fn: Option<(SymbolId, KitViewFn<'b, 'a>)> = None;
+    let mut variants_obj: Option<&'b oxc::ast::ast::ObjectExpression<'a>> = None;
+    let mut has_variants = false;
+    for prop in &opts.properties {
+        let oxc::ast::ast::ObjectPropertyKind::ObjectProperty(prop) = prop else {
+            return None;
+        };
+        if prop.computed {
+            return None;
+        }
+        let key = crate::eval::property_name(&prop.key)?;
+        if key == "__proto__" {
+            return None;
+        }
+        if key == "view" {
+            let (params, found_fn) = match crate::chain_walk::unwrap_type_assertions(&prop.value) {
+                Expression::ArrowFunctionExpression(arrow) => (&arrow.params, KitViewFn::Arrow(arrow)),
+                Expression::FunctionExpression(func) if func.body.is_some() => {
+                    (&func.params, KitViewFn::Function(func))
+                }
+                _ => return None,
+            };
+            if params.rest.is_some() || params.items.len() != 1 {
+                return None;
+            }
+            let oxc::ast::ast::BindingPattern::BindingIdentifier(param_id) = &params.items[0].pattern else {
+                return None;
+            };
+            let symbol = param_id.symbol_id.get()?;
+            // Confirm symbol exists in scoping (guards against unlowered nodes).
+            let _ = scoping.symbol_name(symbol);
+            view_fn = Some((symbol, found_fn));
+        } else if key == "variants" {
+            has_variants = true;
+            let Expression::ObjectExpression(v_obj) = crate::chain_walk::unwrap_type_assertions(&prop.value) else {
+                return None;
+            };
+            for v_prop in &v_obj.properties {
+                let oxc::ast::ast::ObjectPropertyKind::ObjectProperty(vp) = v_prop else {
+                    return None;
+                };
+                if vp.computed || crate::eval::property_name(&vp.key).is_none() {
+                    return None;
+                }
+            }
+            variants_obj = Some(v_obj);
+        }
+    }
+    if has_variants && variants_obj.is_none() {
+        return None;
+    }
+    let (symbol, found_fn) = view_fn?;
+    Some((symbol, found_fn, variants_obj))
+}
+
+/// Whether `call` is a closed `composeKit` invocation `StyledKit(h, { variants?, view: (c) => ... })`
+/// where `c` never escapes and every `c.<part>(...)` chain lands in a closed render sink.
+fn is_closed_kit_call<'a>(
+    call: &'a CallExpression<'a>,
+    scoping: &Scoping,
+    kit_ctx: &KitCalleeContext<'_>,
+) -> Option<Deferral> {
+    let (parts_symbol, view_fn, _variants) = extract_kit_call_parts(call, scoping)?;
+    let helper_symbol = call
+        .arguments
+        .first()
+        .and_then(Argument::as_expression)
+        .map(crate::chain_walk::unwrap_type_assertions)
+        .and_then(|expr| match expr {
+            Expression::Identifier(id) => id
+                .reference_id
+                .get()
+                .and_then(|rid| scoping.get_reference(rid).symbol_id()),
+            _ => None,
+        });
+
+    struct KitPartsEscapeCheck<'a, 's> {
+        scoping: &'s Scoping,
+        kit_ctx: &'s KitCalleeContext<'s>,
+        parts_symbol: SymbolId,
+        helper_symbol: Option<SymbolId>,
+        ancestors: Vec<AstKind<'a>>,
+        escaped: bool,
+        deferral: Deferral,
+    }
+
+    impl<'a> Visit<'a> for KitPartsEscapeCheck<'a, '_> {
+        fn enter_node(&mut self, kind: AstKind<'a>) {
+            self.ancestors.push(kind);
+        }
+        fn leave_node(&mut self, _kind: AstKind<'a>) {
+            self.ancestors.pop();
+        }
+        fn visit_identifier_reference(&mut self, ident: &IdentifierReference<'a>) {
+            if self.escaped {
+                return;
+            }
+            let Some(reference) = ident.reference_id.get().map(|id| self.scoping.get_reference(id)) else {
+                return;
+            };
+            if reference.symbol_id() != Some(self.parts_symbol) {
+                return;
+            }
+            let mut rest = self.ancestors.iter().rev();
+            // Skip the IdentifierReference itself if pushed.
+            let mut current = ident.span;
+            let member = loop {
+                match rest.next() {
+                    Some(AstKind::IdentifierReference(r)) if r.span == current => continue,
+                    Some(kind) if is_erased_wrapper(kind) => current = kind.span(),
+                    Some(AstKind::StaticMemberExpression(member)) if member.object.span() == current => break member,
+                    _ => {
+                        self.escaped = true;
+                        return;
+                    }
+                }
+            };
+            let mut member_span = member.span;
+            let next_parent = loop {
+                match rest.next() {
+                    Some(kind) if is_erased_wrapper(kind) => member_span = kind.span(),
+                    Some(AstKind::ChainExpression(chain)) => member_span = chain.span,
+                    other => break other,
+                }
+            };
+            match next_parent {
+                Some(AstKind::CallExpression(part_call)) if part_call.callee.span() == member_span => {
+                    if part_call.arguments.iter().any(|arg| matches!(arg, Argument::SpreadElement(_))) {
+                        self.escaped = true;
+                        return;
+                    }
+                    // The view body's own ExpressionStatement/ReturnStatement is a closed sink
+                    // because we are already inside `view: (parts) => ...`.
+                    if let Some(inner) = kit_part_call_is_closed(
+                        part_call.span,
+                        rest,
+                        self.scoping,
+                        self.helper_symbol,
+                        self.kit_ctx,
+                    ) {
+                        let prev = std::mem::replace(&mut self.deferral, Deferral::FluentCall);
+                        self.deferral = merge_fluent_deferrals(prev, inner);
+                    } else {
+                        self.escaped = true;
+                    }
+                }
+                // Plain boolean/value read (`c.open`, `c.mounted`, `c.transitionStatus`) in
+                // read-only expression positions cannot invoke or leak a slot decorator.
+                Some(
+                    AstKind::BinaryExpression(_)
+                    | AstKind::UnaryExpression(_)
+                    | AstKind::TemplateLiteral(_)
+                    | AstKind::ExpressionStatement(_),
+                ) => {}
+                Some(AstKind::ConditionalExpression(cond)) if cond.test.span() == member_span => {}
+                Some(AstKind::IfStatement(stmt)) if stmt.test.span() == member_span => {}
+                Some(AstKind::LogicalExpression(logical)) if logical.left.span() == member_span => {}
+                _ => {
+                    self.escaped = true;
+                }
+            }
+        }
+    }
+
+    let mut check = KitPartsEscapeCheck {
+        scoping,
+        kit_ctx,
+        parts_symbol,
+        helper_symbol,
+        ancestors: Vec::new(),
+        escaped: false,
+        deferral: Deferral::FluentCall,
+    };
+    match view_fn {
+        KitViewFn::Arrow(arrow) => check.visit_arrow_function_expression(arrow),
+        KitViewFn::Function(func) => {
+            if let Some(body) = &func.body {
+                check.visit_function_body(body);
+            }
+        }
+    }
+    (!check.escaped).then_some(check.deferral)
+}
+
+/// Same as `fluent_call_is_closed`, plus allows landing directly at the root
+/// `ArrowFunctionExpression` / `ExpressionStatement` / `ReturnStatement` of the
+/// enclosing `view: (parts) => …` body.
+fn kit_part_call_is_closed<'b, 'a: 'b>(
+    call_span: Span,
+    mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
+    scoping: &Scoping,
+    extra_helper: Option<SymbolId>,
+    kit_ctx: &KitCalleeContext<'_>,
+) -> Option<Deferral> {
+    use oxc::span::GetSpan;
+    let mut current = call_span;
+    let next_after_chain = loop {
+        let parent = rest.next()?;
+        match parent {
+            kind if is_erased_wrapper(kind) => current = kind.span(),
+            AstKind::ChainExpression(chain) => current = chain.span,
+            AstKind::StaticMemberExpression(member) if member.object.span() == current => {
+                let method = member.property.name.as_str();
+                if method == "pipe" {
+                    return None;
+                }
+                let mut callee_span = member.span;
+                let step_call = loop {
+                    match rest.next() {
+                        Some(kind) if is_erased_wrapper(kind) => callee_span = kind.span(),
+                        Some(AstKind::ChainExpression(chain)) => callee_span = chain.span,
+                        Some(AstKind::CallExpression(call)) if call.callee.span() == callee_span => break call,
+                        _ => return None,
+                    }
+                };
+                if !is_native_effect_ui_method(method)
+                    && (step_call.arguments.len() > 1
+                        || step_call.arguments.iter().any(|arg| matches!(arg, Argument::SpreadElement(_))))
+                {
+                    return None;
+                }
+                current = step_call.span;
+            }
+            AstKind::ComputedMemberExpression(member) if member.object.span() == current => {
+                return None;
+            }
+            other => break other,
+        }
+    };
+    fluent_value_is_closed(current, next_after_chain, rest, scoping, extra_helper, kit_ctx, true)
+}
+
+struct KitViewScope {
+    parts_symbol: SymbolId,
+    kit_prefix: String,
+    kit_origin: Option<TagOrigin>,
+    closure_variants: Vec<AttrFact>,
+}
+
 struct FactCollector<'a, 's> {
     facts: Vec<UsageFact>,
+    fluent_facts: Vec<UsageFact>,
+    visited_fluent_calls: FxHashSet<u32>,
+    kit_view_stack: Vec<KitViewScope>,
     /// The file's text: whether an element is written as JSX or as a call.
     source: &'a str,
     /// Inside what an assignment or `Object.assign` writes.
@@ -7228,6 +8298,295 @@ impl<'a> FactCollector<'a, '_> {
                 _ => None,
             },
             unset,
+            fluent_call: false,
+        });
+    }
+
+    /// Evaluates one fluent prop/variant expression into an `AttrFact`.
+    fn eval_fluent_expr_attr(
+        &mut self,
+        name: &str,
+        raw_expr: &Expression<'a>,
+        step_span: Span,
+    ) -> Option<AttrFact> {
+        let expr = crate::chain_walk::unwrap_type_assertions(raw_expr);
+        if is_absent(expr, self.origins) {
+            return None;
+        }
+        let (mut static_value, mut dynamic, mut dynamic_kind, mut dynamic_span) =
+            match eval_static_expression(expr) {
+                Some(v) => (Some(v), false, None, None),
+                None => match dynamic_expression(expr) {
+                    PropValueResult::Dynamic { kind, span } => (None, true, Some(kind), Some(span)),
+                    PropValueResult::Static(v) => (Some(v), false, None, None),
+                    PropValueResult::Skip => return None,
+                },
+            };
+        let mut literal = static_value.is_some();
+        let mut enumerable_values = Vec::new();
+        let mut value_origin = ValueOrigin::Unknown;
+        let mut absent = false;
+        if dynamic {
+            match expr {
+                Expression::Identifier(_)
+                | Expression::StaticMemberExpression(_)
+                | Expression::ComputedMemberExpression(_)
+                | Expression::ObjectExpression(_) => {
+                    if let Some(value) = evaluate_with_statics(expr, self.static_values, self.scoping) {
+                        static_value = Some(value);
+                        dynamic = false;
+                        dynamic_kind = None;
+                        dynamic_span = None;
+                    }
+                }
+                Expression::ConditionalExpression(conditional) => {
+                    let consequent = evaluate_with_statics(
+                        crate::chain_walk::unwrap_type_assertions(&conditional.consequent),
+                        self.static_values,
+                        self.scoping,
+                    );
+                    let alternate = evaluate_with_statics(
+                        crate::chain_walk::unwrap_type_assertions(&conditional.alternate),
+                        self.static_values,
+                        self.scoping,
+                    );
+                    if let (Some(consequent), Some(alternate)) = (consequent, alternate) {
+                        push_unique(&mut enumerable_values, consequent);
+                        push_unique(&mut enumerable_values, alternate);
+                    }
+                }
+                Expression::LogicalExpression(logical)
+                    if logical.operator.is_or() || logical.operator.is_coalesce() =>
+                {
+                    if let Some(value) = evaluate_with_statics(
+                        crate::chain_walk::unwrap_type_assertions(&logical.left),
+                        self.static_values,
+                        self.scoping,
+                    ) {
+                        push_unique(&mut enumerable_values, value);
+                    }
+                    if let Some(value) = evaluate_with_statics(
+                        crate::chain_walk::unwrap_type_assertions(&logical.right),
+                        self.static_values,
+                        self.scoping,
+                    ) {
+                        push_unique(&mut enumerable_values, value);
+                    }
+                }
+                _ => {}
+            }
+            if let (true, Expression::ObjectExpression(object)) = (dynamic, expr) {
+                if let Some(value) = without_absent_entries(object, self.static_values, self.scoping, self.origins) {
+                    literal =
+                        without_absent_entries(object, crate::eval::Statics::empty(), None, self.origins).is_some();
+                    static_value = Some(value);
+                    dynamic = false;
+                    dynamic_kind = None;
+                    dynamic_span = None;
+                }
+            }
+            if dynamic {
+                important_literals(expr, self.static_values, self.scoping, &mut enumerable_values);
+            }
+            match self.finite_class_values(expr) {
+                Some(set) if dynamic => {
+                    if set.values.is_empty() {
+                        return None;
+                    }
+                    absent = set.absent;
+                    enumerable_values = set.values;
+                    static_value = None;
+                    dynamic = false;
+                    dynamic_kind = None;
+                    dynamic_span = None;
+                    literal = true;
+                }
+                Some(_) => literal = true,
+                None => {}
+            }
+            if dynamic {
+                value_origin = self.value_origin(expr);
+                if let Some(declared) = self.declared_union(expr) {
+                    self.declared_hints.push(DeclaredHint {
+                        at: step_span.start,
+                        prop: name.to_string(),
+                        set: declared.set.clone(),
+                        line: crate::facts::line_column(self.source, declared.at).0,
+                    });
+                }
+            }
+        }
+        if let Some(Value::Object(entries)) = &mut static_value {
+            entries.retain(|_, entry| !entry.is_null());
+            if entries.is_empty() {
+                return None;
+            }
+        }
+        let conditions = match &static_value {
+            Some(value) if !dynamic => (!value.is_object()).then(|| BTreeSet::from([BASE_CONDITION.to_string()])),
+            _ => write_conditions(expr, self.origins),
+        };
+        let variant_class = static_value
+            .as_ref()
+            .map_or(VariantValue::Dynamic, value_variant);
+        Some(AttrFact {
+            name: name.to_string(),
+            static_value,
+            enumerable_values,
+            dynamic,
+            dynamic_kind,
+            dynamic_span,
+            skip: false,
+            variant_class,
+            literal,
+            conditions,
+            optional: false,
+            at: step_span.start,
+            value_origin,
+            absent,
+            members: match expr {
+                Expression::ObjectExpression(object) if dynamic => {
+                    Some(Box::new(object_members(object, self.origins)))
+                }
+                _ => None,
+            },
+        })
+    }
+
+    /// Evaluates one Effect UI fluent builder call chain
+    /// (`Heading(h).size('lg').truncated().mb('md').children(…)` or a
+    /// `composeKit` part call `collapsible.trigger().tone('ghost')…`) into a
+    /// component-agnostic `UsageFact::Element` stored in `fluent_facts`.
+    fn record_fluent_call_chain(&mut self, outermost: &CallExpression<'a>) {
+        if !self.enrich || !self.visited_fluent_calls.insert(outermost.span.start) {
+            return;
+        }
+        let mut steps: Vec<(&str, &oxc::allocator::Vec<'a, Argument<'a>>, Span)> = Vec::new();
+        let mut current = outermost;
+        while let Expression::StaticMemberExpression(member) =
+            crate::chain_walk::unwrap_type_assertions(&current.callee)
+        {
+            let method = member.property.name.as_str();
+            let inner = crate::chain_walk::unwrap_type_assertions(&member.object);
+            let Expression::CallExpression(prev) = inner else {
+                break;
+            };
+            steps.push((method, &current.arguments, current.span));
+            self.visited_fluent_calls.insert(prev.span.start);
+            current = prev;
+        }
+        // Skip Animus definition chains (`ds.styles(…).asElement(…)` / `.asPart(…)`).
+        if steps.iter().any(|(method, _, _)| matches!(*method, "asElement" | "asPart" | "asComponent" | "asClass")) {
+            return;
+        }
+        if self.react.element_call(&current.callee).is_some()
+            || self.react.calls(&current.callee, "cloneElement")
+        {
+            return;
+        }
+        let mut seed_attrs: Vec<AttrFact> = Vec::new();
+        let kit_root = match crate::chain_walk::unwrap_type_assertions(&current.callee) {
+            Expression::StaticMemberExpression(member) => {
+                match crate::chain_walk::unwrap_type_assertions(&member.object) {
+                    Expression::Identifier(id) => self
+                        .origins
+                        .and_then(|scoping| {
+                            id.reference_id.get().and_then(|rid| scoping.get_reference(rid).symbol_id())
+                        })
+                        .and_then(|sym| self.kit_view_stack.iter().rev().find(|scope| scope.parts_symbol == sym))
+                        .map(|scope| {
+                            (
+                                TagFact::Member(format!("{}.{}", scope.kit_prefix, member.property.name)),
+                                scope.kit_origin,
+                                scope.closure_variants.clone(),
+                            )
+                        }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let (tag, origin) = if let Some((tag, origin, closure_variants)) = kit_root {
+            seed_attrs = closure_variants;
+            (tag, origin)
+        } else {
+            // A non-kit fluent Effect UI call always receives `h` or an existing builder
+            // as its first argument.
+            if current.arguments.is_empty() {
+                return;
+            }
+            match crate::chain_walk::unwrap_type_assertions(&current.callee) {
+                Expression::Identifier(id) if is_component_like_identifier(id.name.as_str()) => {
+                    (TagFact::Ident(id.name.to_string()), self.origin_of(id))
+                }
+                Expression::StaticMemberExpression(member) => {
+                    let (Some(path), Some(root)) = (static_member_path(member), static_member_root(member)) else {
+                        return;
+                    };
+                    if matches!(
+                        root.name.as_str(),
+                        "h" | "Html" | "Object" | "Array" | "Math" | "Schema" | "Effect" | "Stream" | "Layer" | "console"
+                    ) {
+                        return;
+                    }
+                    (TagFact::Member(path), self.origin_of(root))
+                }
+                _ => return,
+            }
+        };
+        steps.reverse();
+        let mut attrs: Vec<AttrFact> = seed_attrs;
+        let mut spread: Option<usize> = None;
+        let mut unset: Vec<String> = Vec::new();
+        for (method, arguments, step_span) in steps {
+            if is_native_effect_ui_method(method) || method == "pipe" {
+                continue;
+            }
+            if arguments.is_empty() {
+                replace_earlier(&mut attrs, &mut spread, &mut unset, method);
+                unset.retain(|name| name != method);
+                attrs.push(AttrFact {
+                    name: method.to_string(),
+                    static_value: Some(Value::Bool(true)),
+                    enumerable_values: Vec::new(),
+                    dynamic: false,
+                    dynamic_kind: None,
+                    dynamic_span: None,
+                    skip: false,
+                    variant_class: VariantValue::Literal("true".to_string()),
+                    literal: true,
+                    conditions: Some(BTreeSet::from([BASE_CONDITION.to_string()])),
+                    optional: false,
+                    at: step_span.start,
+                    value_origin: ValueOrigin::Unknown,
+                    absent: false,
+                    members: None,
+                });
+                continue;
+            }
+            if arguments.len() != 1 {
+                continue;
+            }
+            let Some(raw_expr) = arguments[0].as_expression() else {
+                continue;
+            };
+            replace_earlier(&mut attrs, &mut spread, &mut unset, method);
+            if let Some(attr) = self.eval_fluent_expr_attr(method, raw_expr, step_span) {
+                unset.retain(|name| name != method);
+                attrs.push(attr);
+            }
+        }
+        self.fluent_facts.push(UsageFact::Element {
+            tag,
+            attrs,
+            spread: None,
+            span: (current.span.start, outermost.span.end),
+            origin,
+            written_as_call: true,
+            spread_forward: None,
+            element_child: None,
+            unset,
+            fluent_call: true,
         });
     }
 }
@@ -9648,6 +11007,49 @@ impl<'a, 's> Visit<'a> for FactCollector<'a, 's> {
             }
         } else if self.react.calls(&call.callee, "cloneElement") {
             self.record_clone(call);
+        } else {
+            let kit_scope = if self.enrich {
+                self.origins.and_then(|scoping| {
+                    let (parts_symbol, _body, variants_obj) = extract_kit_call_parts(call, scoping)?;
+                    let (kit_prefix, kit_origin) = match crate::chain_walk::unwrap_type_assertions(&call.callee) {
+                        Expression::Identifier(id) if is_component_like_identifier(id.name.as_str()) => {
+                            Some((id.name.to_string(), self.origin_of(id)))
+                        }
+                        Expression::StaticMemberExpression(member) => static_member_path(member)
+                            .zip(static_member_root(member))
+                            .map(|(path, root)| (path, self.origin_of(root))),
+                        _ => None,
+                    }?;
+                    Some((parts_symbol, kit_prefix, kit_origin, variants_obj))
+                })
+            } else {
+                None
+            };
+            if let Some((parts_symbol, kit_prefix, kit_origin, variants_obj)) = kit_scope {
+                self.visited_fluent_calls.insert(call.span.start);
+                let mut closure_variants = Vec::new();
+                if let Some(v_obj) = variants_obj {
+                    for prop in &v_obj.properties {
+                        if let oxc::ast::ast::ObjectPropertyKind::ObjectProperty(vp) = prop {
+                            if let Some(key) = crate::eval::property_name(&vp.key) {
+                                if let Some(attr) = self.eval_fluent_expr_attr(&key, &vp.value, vp.span) {
+                                    closure_variants.push(attr);
+                                }
+                            }
+                        }
+                    }
+                }
+                self.kit_view_stack.push(KitViewScope {
+                    parts_symbol,
+                    kit_prefix,
+                    kit_origin,
+                    closure_variants,
+                });
+                oxc::ast_visit::walk::walk_call_expression(self, call);
+                self.kit_view_stack.pop();
+                return;
+            }
+            self.record_fluent_call_chain(call);
         }
         oxc::ast_visit::walk::walk_call_expression(self, call);
     }
@@ -10671,6 +12073,9 @@ pub fn collect_usage_facts(program: &Program<'_>) -> Vec<UsageFact> {
     let static_values = crate::eval::Statics::empty();
     let mut collector = FactCollector {
         facts: Vec::new(),
+        fluent_facts: Vec::new(),
+        visited_fluent_calls: FxHashSet::default(),
+        kit_view_stack: Vec::new(),
         source: program.source_text,
         writing: false,
         static_values,
@@ -10702,7 +12107,7 @@ pub fn collect_usage_facts_with_statics(
     let built = SemanticBuilder::new().build(program).semantic.into_scoping();
     let direct_eval = string_code(program, &built).direct_eval;
     let identity_records = if direct_eval { FxHashSet::default() } else { identity_records(program, &built, module) };
-    collect_enriched_usage(built, program, module, &identity_records, static_values, module_path, &[], &[], &[], &BTreeMap::new(), &BTreeSet::new(), direct_eval)
+    collect_enriched_usage(built, program, module, &identity_records, static_values, module_path, &[], &[], &[], &[], &BTreeMap::new(), &BTreeSet::new(), direct_eval)
         .usage
 }
 
@@ -11289,7 +12694,7 @@ pub fn filter_usage_scan(
                 result.open_components.entry(binding.clone()).or_insert(OpenSite { kind: "default-props", file: None, at: *at });
                 record_unwritten_options(&mut result, &mut fully_open, &binding, config, &FxHashSet::default(), true);
             }
-            UsageFact::Element { tag, attrs, spread, span, origin, written_as_call, unset, .. } => {
+            UsageFact::Element { tag, attrs, spread, span, origin, written_as_call, unset, fluent_call, .. } => {
                 let uncertain = |result: &mut UsageScanResult, name: &str| {
                     result.identity_uncertain = true;
                     result.uncertain_tags.push(UncertainTag {
@@ -11303,10 +12708,12 @@ pub fn filter_usage_scan(
                 };
                 let Some((tag_name, resolved_binding)) = resolve_tag(tag, *origin, member_expr_bindings)
                 else {
-                    match tag {
-                        TagFact::Member(path) => uncertain(&mut result, path),
-                        TagFact::Ident(name) if is_component_like_identifier(name) => uncertain(&mut result, name),
-                        TagFact::Ident(_) => {}
+                    if !*fluent_call {
+                        match tag {
+                            TagFact::Member(path) => uncertain(&mut result, path),
+                            TagFact::Ident(name) if is_component_like_identifier(name) => uncertain(&mut result, name),
+                            TagFact::Ident(_) => {}
+                        }
                     }
                     continue;
                 };
@@ -11315,9 +12722,11 @@ pub fn filter_usage_scan(
                     let has_props = component_props.contains_key(tag_name);
                     let has_config = component_configs.contains_key(tag_name);
                     if !has_props && !has_config {
-                        if let TagFact::Ident(name) = tag {
-                            if is_component_like_identifier(name) {
-                                uncertain(&mut result, name);
+                        if !*fluent_call {
+                            if let TagFact::Ident(name) = tag {
+                                if is_component_like_identifier(name) {
+                                    uncertain(&mut result, name);
+                                }
                             }
                         }
                         continue;
@@ -11655,9 +13064,6 @@ pub fn filter_usage_scan(
 const BUILDER_METHODS: [&str; 10] =
     ["styles", "variant", "compound", "states", "system", "props", "extend", "asElement", "asComponent", "asClass"];
 
-/// The package whose builder declares styles.
-const SYSTEM_PACKAGE: &str = "@animus-ui/system";
-
 /// A reference to the Animus builder in a file analyzed for usage only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BuilderReference {
@@ -11670,7 +13076,7 @@ pub struct BuilderReference {
 
 /// Every reference to the Animus builder `program` makes: a member whose
 /// property is a builder method, read, called or destructured, static or
-/// through a literal key, and any import from `@animus-ui/system`.
+/// through a literal key, and any import from an Animus authoring package.
 /// Strings, templates and comments hold none. A key built at runtime
 /// (`ds['sty' + 'les']`) is not seen.
 pub(crate) fn builder_references(program: &Program<'_>) -> Vec<(Span, String)> {
@@ -11692,7 +13098,7 @@ pub(crate) fn builder_references(program: &Program<'_>) -> Vec<(Span, String)> {
         // default or namespace, reaches the builder's style declarations.
         fn visit_import_declaration(&mut self, import: &oxc::ast::ast::ImportDeclaration<'a>) {
             let Some(source) = import.source.value.as_str() else { return };
-            if source == SYSTEM_PACKAGE || source.strip_prefix(SYSTEM_PACKAGE).is_some_and(|rest| rest.starts_with('/')) {
+            if is_animus_system_specifier(source) {
                 self.0.push((import.span, format!("import from {source}")));
             }
         }

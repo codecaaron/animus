@@ -73,7 +73,7 @@ function projectWithOutput(kitInOutput = false): string {
     );
     writeFileSync(
       join(root, 'src', 'system.ts'),
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 import kit from '../build/kit/src/index.ts';
 export const system = createSystem({}).extend(kit);
 `

@@ -274,7 +274,7 @@ export function createAliasedKitApp(
     writeFileSync(join(root, path), contents);
   };
   mkdirSync(join(root, 'node_modules', '@animus-ui'), { recursive: true });
-  for (const name of ['system', 'properties']) {
+  for (const name of ['core', 'react', 'properties']) {
     symlinkSync(
       join(REPO_ROOT, 'packages', name),
       join(root, 'node_modules', '@animus-ui', name)
@@ -291,7 +291,7 @@ export function createAliasedKitApp(
     );
     write(
       `node_modules/${name}/src/definition.ts`,
-      `import { createSystem } from '@animus-ui/system';
+      `import { createSystem } from '@animus-ui/react';
 export const ds = createSystem().build().seal();
 export const brand = '${brand}';
 `
@@ -300,7 +300,7 @@ export const brand = '${brand}';
   }
   write(
     'src/system.ts',
-    `import { createSystem, createTheme } from '@animus-ui/system';
+    `import { createSystem, createTheme } from '@animus-ui/react';
 import { ds as kit, brand } from 'kit/definition';
 export const theme = createTheme().addColors({ brand: { 500: brand } }).build();
 export const ds = createSystem().extend(kit).build().seal();
@@ -323,7 +323,7 @@ export function createProject(prefix: string): string {
 
 /** App system module importing a sibling kit: the import is what admits the
  *  kit as an external root. */
-export const KIT_SYSTEM_SOURCE = `import { createSystem } from '@animus-ui/system';
+export const KIT_SYSTEM_SOURCE = `import { createSystem } from '@animus-ui/react';
 import kit from '../../kits/ui/src/index.ts';
 export const system = createSystem({}).extend(kit);
 `;

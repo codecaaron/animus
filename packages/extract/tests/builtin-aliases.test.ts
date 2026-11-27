@@ -1,4 +1,4 @@
-import { BUILT_IN_CONDITIONS, BUILT_IN_SELECTORS } from '@animus-ui/system';
+import { BUILT_IN_CONDITIONS, BUILT_IN_SELECTORS } from '@animus-ui/react';
 import { describe, expect, it } from 'vitest';
 
 import { probeEnginePrerequisites } from './engine-prerequisites';

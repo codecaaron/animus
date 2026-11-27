@@ -191,6 +191,10 @@ pub struct CssInputs {
     /// registrations, which change only warnings and the slot's
     /// `declaredNumeric`, take none.
     pub system_hash: u64,
+    /// Whether to scan Effect UI fluent call chains (`Heading(h).size('lg')…`)
+    /// as component renders and clear `Deferral::FluentCall` escapes. Enabled
+    /// automatically when `runtimeImport` is `@animus-ui/effect-ui/runtime`.
+    pub fluent_calls: bool,
 }
 
 /// An optional engine option's JSON; empty or `null` is none.
@@ -476,6 +480,7 @@ impl CssInputs {
             variant_options: false,
             numeric_properties: FxHashSet::default(),
             system_hash,
+            fluent_calls: false,
         })
     }
 
@@ -1772,7 +1777,7 @@ fn route_barrel(
     let mut name = name.to_string();
     let mut seen: FxHashSet<(usize, String)> = FxHashSet::default();
     while seen.insert((at, name.clone())) {
-        let path = &links.paths[at];
+        let path = links.path(at);
         let ff = &files[path];
         let exports_import = ff.exports.iter().any(|export| {
             export.exported == name
@@ -1780,9 +1785,9 @@ fn route_barrel(
                 && export.local.as_ref().is_some_and(|local| ff.imports.iter().any(|import| &import.local == local))
         });
         if exports_import {
-            return Some(path.clone());
+            return Some(path.to_string());
         }
-        let record = links.table.record(at);
+        let record = links.record(at);
         let (_, request, imported) = record.indirect_exports.iter().find(|(exported, ..)| *exported == name)?;
         let Request::Module(next) = record.requests[*request] else { return None };
         at = next;
@@ -2104,7 +2109,7 @@ fn resolve_extension_parent(
     }
 }
 
-/// Whether `name` in `file` is built from an `@animus-ui/system` import,
+/// Whether `name` in `file` is built from an `@animus-ui/react` import,
 /// traced through analyzed imports, re-exports and `const` initializers.
 /// Chain method names prove nothing: another library's builder has them too.
 fn has_animus_origin(
@@ -2350,7 +2355,7 @@ fn unsupported_transform_reference(
              '{prop}' values would apply as raw CSS values — write the transform inside the \
              .props() object literal, inline as `transform: (value) => …` or as a reference \
              to a const function, a never-reassigned function declaration or a const created \
-             by createTransform imported from @animus-ui/system, declared in this module or \
+             by createTransform imported from @animus-ui/react, declared in this module or \
              imported, through named re-exports too, from an analyzed source module"
         ),
         Some(UNSUPPORTED_TRANSFORM_REFERENCE),
@@ -4536,7 +4541,7 @@ impl WrittenOrigins<'_> {
         });
         match namespace {
             Some(module) => {
-                let namespace = self.links.paths[module].clone();
+                let namespace = self.links.path(module).to_string();
                 self.export(&namespace, member);
             }
             None => self.binding(path, binding),
@@ -4558,14 +4563,14 @@ impl WrittenOrigins<'_> {
         use animus_system_loader::module_table::{ExportLookup, OpeningReason};
         let Some(module) = self.links.module(path) else { return };
         let (terminals, openings) = match name {
-            Some(name) => match self.links.table.resolve_export(module, name) {
+            Some(name) => match self.links.resolve_export_at(module, name) {
                 ExportLookup::Resolved(terminal) => (vec![terminal], Vec::new()),
                 ExportLookup::Ambiguous(terminals) => (terminals, Vec::new()),
                 ExportLookup::Incomplete { known, openings } => (known, openings),
                 ExportLookup::Absent => return,
             },
             None => {
-                let (members, openings) = self.links.table.namespace_members(module);
+                let (members, openings) = self.links.namespace_members(module);
                 (members.into_iter().map(|(_, terminal)| terminal).collect(), openings)
             }
         };
@@ -4587,7 +4592,7 @@ impl WrittenOrigins<'_> {
                 self.binding(&path, &name);
             }
             Terminal::Namespace(module) => {
-                let path = self.links.paths[module].clone();
+                let path = self.links.path(module).to_string();
                 if self.seen.insert((path.clone(), String::new())) {
                     self.export(&path, None);
                 }
@@ -4859,6 +4864,7 @@ fn as_child_renders<'f>(
             element_child: None,
             spread_forward: None,
             unset: Vec::new(),
+            fluent_call: false,
         });
     }
     (renders, passed)
@@ -4973,10 +4979,13 @@ fn import_lookup(
     }
 }
 
-/// Every member tag a file writes, as a JSX tag or a `createElement` type.
-fn written_member_tags(ff: &FileFacts) -> std::collections::BTreeSet<&str> {
+/// Every member tag a file writes, as a JSX tag, a `createElement` type,
+/// or (in fluent-call mode) an Effect UI fluent member call (`Card.Title(h)`).
+fn written_member_tags(ff: &FileFacts, fluent_calls: bool) -> std::collections::BTreeSet<&str> {
+    let extra = if fluent_calls { ff.fluent_usage.as_slice() } else { &[] };
     ff.usage_for_analysis()
         .iter()
+        .chain(extra.iter())
         .filter_map(|fact| match fact {
             UsageFact::Element { tag: TagFact::Member(path), .. } => Some(path.as_str()),
             UsageFact::CreateElement { member: Some(path), .. } => Some(path.as_str()),
@@ -4999,7 +5008,7 @@ fn namespace_member_ids(
     links: &crate::link::ProjectLinks,
     evaluated_ids: &FxHashSet<String>,
 ) -> Vec<(String, Vec<String>)> {
-    written_member_tags(ff)
+    written_member_tags(ff, inputs.fluent_calls)
         .into_iter()
         .filter_map(|tag| {
             let ids = member_path_ids(file, ff, tag, false, files, inputs, links, evaluated_ids);
@@ -5504,9 +5513,9 @@ pub(crate) fn binding_name(
     module: usize,
     binding: crate::identity::LocalId,
 ) -> (String, String) {
-    let path = &links.paths[module];
+    let path = links.path(module);
     let bindings = &files[path].bindings;
-    (path.clone(), bindings.binding(bindings.held(binding)).name.clone())
+    (path.to_string(), bindings.binding(bindings.held(binding)).name.clone())
 }
 
 /// The (slot, binding) pairs of the compose family `declaring` declares as
@@ -7391,6 +7400,17 @@ impl ConfinedUse {
         join_conditions(self.runtime.entry(prop.to_string()).or_insert_with(|| Some(BTreeSet::new())), conditions);
     }
 
+    /// Records a runtime use of `prop`: where no element's write is recorded,
+    /// a value of unknown shape.
+    fn use_at_runtime(&mut self, prop: &str) {
+        self.runtime.entry(prop.to_string()).or_insert(None);
+    }
+
+    /// Records a spread attribute.
+    fn receive_spread(&mut self) {
+        self.spread = true;
+    }
+
     /// Records a literal value of `prop`.
     fn receive(&mut self, prop: &str, value: &Value) {
         let values = self.static_values.entry(prop.to_string()).or_default();
@@ -7520,7 +7540,7 @@ fn reexported_modules(
             return true;
         }
         let Some(index) = links.module(&next) else { continue };
-        pending.extend(links.table.reexported_modules(index).map(|target| links.paths[target].clone()));
+        pending.extend(links.reexported_modules(index).map(|target| links.path(target).to_string()));
         // `export default X` of an imported X, named or a namespace.
         let default_import =
             files.get(&next).and_then(|ff| ff.default_export_binding.as_ref().and_then(|local| root_import_source(ff, local)));
@@ -8524,7 +8544,7 @@ fn project_confined_uses<'a>(
         // Each also has a written prop; one without arrives in any shape.
         for usage in &result.dynamic_prop_usages {
             if let Some(confined) = uses.get_mut(&usage.binding) {
-                confined.runtime.entry(usage.prop_name.clone()).or_insert(None);
+                confined.use_at_runtime(&usage.prop_name);
             }
         }
     }
@@ -8589,7 +8609,9 @@ fn confined_uses(
             if tag != binding {
                 continue;
             }
-            confined.spread |= spread.is_some();
+            if spread.is_some() {
+                confined.receive_spread();
+            }
             for attr in attrs {
                 match attr.proven_values() {
                     Some(values) => {
@@ -8597,9 +8619,7 @@ fn confined_uses(
                             confined.receive(&attr.name, value);
                         }
                     }
-                    None => {
-                        confined.runtime.insert(attr.name.clone(), None);
-                    }
+                    None => confined.write(&attr.name, None),
                 }
             }
         }
@@ -9268,7 +9288,7 @@ fn run_with_system_floor(
             diagnostics.push(rejected_with(
                 reason,
                 "read the host btoa or atob, not a binding of its module or an enclosing \
-                 function, and upgrade @animus-ui/system together with the extractor",
+                 function, and upgrade @animus-ui/react together with the extractor",
             ));
             continue;
         }
@@ -10243,6 +10263,13 @@ fn run_with_system_floor(
                     .entry(holder)
                     .or_insert_with(|| object_members.facade_proven(path, holder)),
                 crate::usage_facts::Deferral::Handoff(callee) => renders_through(path, callee),
+                crate::usage_facts::Deferral::FluentCall => inputs.fluent_calls,
+                crate::usage_facts::Deferral::KitViewCall(callees) => {
+                    inputs.fluent_calls
+                        && callees
+                            .iter()
+                            .all(|callee| family_index.is_kit_family(path, callee, ff, files, inputs, links))
+                }
             });
             if proven {
                 cleared.entry(path.clone()).or_default().insert(escaped.clone());
@@ -10266,7 +10293,7 @@ fn run_with_system_floor(
                 ambiguous.sort();
                 ambiguous_members.insert(path.clone(), ambiguous);
             }
-            for tag in written_member_tags(ff) {
+            for tag in written_member_tags(ff, inputs.fluent_calls) {
                 if members.contains_key(tag) {
                     continue;
                 }
@@ -10570,7 +10597,7 @@ fn run_with_system_floor(
         }
         // `<Code.Header>` for `const Code = { Header: CodeHeader }` renders the
         // private wrapper the object holds: one of its renders, per path.
-        for tag in written_member_tags(ff) {
+        for tag in written_member_tags(ff, inputs.fluent_calls) {
             let Some((module, wrapper)) = object_members.held_wrapper(path, tag) else { continue };
             let Some(paths) = all_wrappers.get(&module).and_then(|(_, held, _)| held.paths.get(&wrapper)) else {
                 continue;
@@ -10673,10 +10700,11 @@ fn run_with_system_floor(
             any.then_some(written)
         };
         let (as_child, passed) = as_child_renders(ff, inputs, &animus_own, &clone_sites);
-        let usage: std::borrow::Cow<[UsageFact]> = if as_child.is_empty() {
+        let fluent = if inputs.fluent_calls { ff.fluent_usage.as_slice() } else { &[] };
+        let usage: std::borrow::Cow<[UsageFact]> = if as_child.is_empty() && fluent.is_empty() {
             ff.usage_for_analysis().into()
         } else {
-            [ff.usage_for_analysis(), &as_child].concat().into()
+            [ff.usage_for_analysis(), &as_child, fluent].concat().into()
         };
         let reach = |at: u32, tag: &str| {
             if possible(tag) {
@@ -10999,7 +11027,7 @@ fn run_with_system_floor(
     // component an object holds (`<Dialog.Root>`), with its declaration.
     let mut ordinary_members: FxHashMap<(String, String), (String, String)> = FxHashMap::default();
     for (path, ff) in files {
-        for tag in written_member_tags(ff) {
+        for tag in written_member_tags(ff, inputs.fluent_calls) {
             if let Some(declared) = object_members.ordinary_member(path, tag) {
                 ordinary_members.insert((path.clone(), tag.to_string()), declared);
             }
@@ -11013,7 +11041,7 @@ fn run_with_system_floor(
     // (`Trigger: ArkMenu.Trigger`): it can only receive our elements.
     let mut package_members: FxHashSet<(String, String)> = FxHashSet::default();
     for (path, ff) in files {
-        for tag in written_member_tags(ff) {
+        for tag in written_member_tags(ff, inputs.fluent_calls) {
             let Some((module, binding, member)) = object_members.member_entry(path, tag) else { continue };
             let Some(declaring) = files.get(&module) else { continue };
             let read = member.map_or_else(|| binding.clone(), |member| format!("{binding}.{member}"));
@@ -11159,7 +11187,9 @@ fn run_with_system_floor(
         receiver_ids,
         |id| {
             !changed_ids.contains(id)
-                && evaluated.get(id).is_some_and(|(_, _, terminal, ..)| *terminal == TerminalKind::AsElement)
+                && evaluated.get(id).is_some_and(|(_, _, terminal, ..)| {
+                    *terminal == TerminalKind::AsElement || *terminal == TerminalKind::AsPart
+                })
         },
         // The ordinary component an unchanged `.asComponent()` terminal
         // renders, where the analysis reads it.
@@ -12921,6 +12951,7 @@ fn run_with_system_floor(
         .unwrap_or_default();
         let terminal_str = match terminal {
             TerminalKind::AsElement => "asElement",
+            TerminalKind::AsPart => "asPart",
             TerminalKind::AsComponent => "asComponent",
             TerminalKind::AsClass => "asClass",
         };
@@ -15648,13 +15679,13 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             // with its callers' props: an `asChild` site's child renders as
             // the site writes it, unless the site or the wrapper may give it
             // another target or a ref.
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", false),
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild ref={d}", "", true),
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild as={Foreign}", "", true),
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild {...d}", "", true),
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, as: Foreign }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, icon: <Box p={4} /> }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
-            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/system';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(<Foreign>{props.children}</Foreign>, props) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", false),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild ref={d}", "", true),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild as={Foreign}", "", true),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild {...d}", "", true),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, as: Foreign }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, icon: <Box p={4} /> }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
+            ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(<Foreign>{props.children}</Foreign>, props) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from './slot';\nconst Render = ({ as, asChild, ...props }) => (asChild ? renderAsChild(props.children, props) : createElement(as ?? 'button', props));", "asChild", "", true),
             // An element's config of what the caller wrote holds no getter;
             // one that may is handed with what it holds.
@@ -15663,9 +15694,9 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("import { createElement } from 'react';\nconst Render = ({ children, ...props }) => createElement('div', { ...props, children });", "", "", false),
             ("import { createElement } from 'react';\nconst Render = ({ as, ...props }) => createElement(as ?? 'x-panel', props);", "", "", true),
             ("const Render = ({ as: Tag, ...props }) => { Tag = Tag || Foreign; return <Tag {...props} />; };", "", "", true),
-            ("import { renderAsChild } from '@animus-ui/system';\nconst extra = { icon: <Box p={4} /> };
+            ("import { renderAsChild } from '@animus-ui/react';\nconst extra = { icon: <Box p={4} /> };
 const Render = ({ asChild, ...props }) => renderAsChild(props.children, { ...extra });", "asChild", "", true),
-            ("import { renderAsChild } from '@animus-ui/system';\nconst Render = ({ asChild, ...props }) => renderAsChild(props.icon, props);", "asChild icon={<Foreign />}", "", true),
+            ("import { renderAsChild } from '@animus-ui/react';\nconst Render = ({ asChild, ...props }) => renderAsChild(props.icon, props);", "asChild icon={<Foreign />}", "", true),
             // An element whose type is the component's own `as` input, or a
             // host element's name, renders the caller's `as`, which the
             // caller's site judges, or that host element.
@@ -15995,7 +16026,7 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         // and the caller wrote nothing but `asChild` and the child.
         let keeps_unwritten_p = |component: &str, props: &str| {
             let source = format!(
-                "import {{ renderAsChild }} from '@animus-ui/system';\n\
+                "import {{ renderAsChild }} from '@animus-ui/react';\n\
                  export const Box = ds.system({{ space: true }}).asElement('div');\n\
                  {component}\n\
                  export const App = ({{ d }}) => <Render {props}><Box m={{2}} /></Render>;\n"
@@ -17317,7 +17348,7 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
 
     #[test]
     fn known_values_through_isolatable_callbacks_extract_beside_their_runtime_path() {
-        let source = r#"import { createTransform as ct } from '@animus-ui/system';
+        let source = r#"import { createTransform as ct } from '@animus-ui/react';
 const double = (v: number) => v * 2;
 function half(v) { return `${v / 2}px`; }
 const named = ct('triple', (v) => `${v * 3}px`);
@@ -20192,7 +20223,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("import { Slot } from 'ui-lib';\nimport { cloneElement } from 'react';\nconst Poly = ({ as: Tag = 'span' }) => cloneElement(<Tag />, {}, <R size=\"sm\" />);\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement } from 'react';\nconst Poly = ({ as: Tag = 'span' }) => cloneElement(<Tag />, { icon: <R size=\"sm\" /> });\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement, createElement } from 'react';\nconst Poly = ({ as }) => cloneElement(createElement(as ?? 'span'), {}, <R size=\"sm\" />);\nexport const S = () => <Poly as={Slot} />;", &every),
-            ("import { Slot } from 'ui-lib';\nimport { renderAsChild } from '@animus-ui/system';\nconst Poly = ({ as: Tag = 'span' }) => renderAsChild(<Tag />, { icon: <R size=\"sm\" /> });\nexport const S = () => <Poly as={Slot} />;", &every),
+            ("import { Slot } from 'ui-lib';\nimport { renderAsChild } from '@animus-ui/react';\nconst Poly = ({ as: Tag = 'span' }) => renderAsChild(<Tag />, { icon: <R size=\"sm\" /> });\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement } from 'react';\nconst Poly = ({ as: Tag = 'span' }) => { const el = <Tag />; return cloneElement(el, {}, <R size=\"sm\" />); };\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement } from 'react';\nconst Poly = ({ as: Tag = 'span' }) => cloneElement(cloneElement(<Tag />), {}, <R size=\"sm\" />);\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement, createElement } from 'react';\nconst Poly = ({ as }) => { const el = createElement(as ?? 'span'); return cloneElement(el, {}, <R size=\"sm\" />); };\nexport const S = () => <Poly as={Slot} />;", &every),
@@ -23641,7 +23672,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn default_exported_chains_behind_typescript_wrappers_report_like_the_bare_chain() {
-        let system = "import { createSystem } from '@animus-ui/system';\nconst ds = createSystem().build();\n";
+        let system = "import { createSystem } from '@animus-ui/react';\nconst ds = createSystem().build();\n";
         let chain = "ds.styles({ display: 'flex' }).asElement('div')";
         let codes = |expr: &str| {
             let source = format!("{system}export default {expr};\n");
@@ -23996,11 +24027,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     );
     const SAME_NAMED_A: (&str, &str) = (
         "decl-a.tsx",
-        "import { createTransform } from '@animus-ui/system';\nexport const a = createTransform('unit', (v) => 'HIJACK-A');\nexport const d = createTransform('double', (v) => 'HIJACK-D');\n",
+        "import { createTransform } from '@animus-ui/react';\nexport const a = createTransform('unit', (v) => 'HIJACK-A');\nexport const d = createTransform('double', (v) => 'HIJACK-D');\n",
     );
     const SAME_NAMED_B: (&str, &str) = (
         "decl-b.tsx",
-        "import { createTransform } from '@animus-ui/system';\nexport const b = createTransform('unit', (v) => 'HIJACK-B');\nexport const m = createTransform('Map', (v) => 'HIJACK-M');\n",
+        "import { createTransform } from '@animus-ui/react';\nexport const b = createTransform('unit', (v) => 'HIJACK-B');\nexport const m = createTransform('Map', (v) => 'HIJACK-M');\n",
     );
 
     #[test]
@@ -24064,7 +24095,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     const SIZE_HIJACK: (&str, &str) = (
         "hijack.tsx",
-        "import { createTransform } from '@animus-ui/system';\nexport const size = createTransform('size', (v) => 'HIJACK');\n",
+        "import { createTransform } from '@animus-ui/react';\nexport const size = createTransform('size', (v) => 'HIJACK');\n",
     );
     const SIZE_USE: (&str, &str) = (
         "use.tsx",
@@ -25135,7 +25166,7 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         assert_eq!(forwarded, [("data-tone", true), ("size", false), ("busy", true), ("open", false)]);
         assert!(out.components["ui.tsx::Box"].authoring_order.iter().all(|prop| !prop.forwarded));
 
-        let family = "import { compose } from '@animus-ui/system';\n\
+        let family = "import { compose } from '@animus-ui/react';\n\
             import { Box, Other } from './ui';\n\
             const Family = compose({ Root: Box }, { name: 'F' });\n\
             Family.Root = Other;\n\
@@ -25471,5 +25502,513 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
                 assert_eq!(read_renders(&compiled), written, "development: {development}\n{compiled}");
             }
         }
+    }
+
+    #[test]
+    fn effect_ui_fluent_chains_prune_variants_states_and_extract_static_and_dynamic_props() {
+        let defs = r#"import { ds } from './ds';
+export const Alert = ds
+  .styles({ display: 'flex' })
+  .variant({
+    prop: 'intent',
+    defaultVariant: 'info',
+    variants: {
+      info: { color: 'blue' },
+      danger: { color: 'red' },
+    },
+  })
+  .variant({
+    prop: 'size',
+    defaultVariant: 'md',
+    variants: {
+      sm: { fontSize: '12px' },
+      md: { fontSize: '16px' },
+      lg: { fontSize: '20px' },
+    },
+  })
+  .states({
+    dismissible: { paddingRight: '2rem' },
+    unusedState: { opacity: 0.2 },
+  })
+  .system({ space: true })
+  .props({
+    gap: { property: 'gap' },
+    unusedCustom: { property: 'marginLeft' },
+  })
+  .asElement('div');
+"#;
+        let view = r#"import { Html } from '@effect/ui/html';
+import { Alert } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (html: any, model: { compact: boolean; gap: string }) =>
+    html.main(
+      Alert(html)
+        .intent('danger')
+        .size(model.compact ? 'sm' : 'md')
+        .dismissible()
+        .p(4)
+        .gap(model.gap)
+        .id('alert-1')
+        .class('extra')
+        .children('Failure')
+    ),
+});
+"#;
+        let ds = "export const ds: any = {};\n";
+        let mut inputs = test_inputs();
+        inputs.fluent_calls = true;
+        let out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", view)], &inputs);
+
+        // Used variants survive; unused `info` and `lg` prune cleanly — even when helper is named `html`!
+        assert!(out.sheets.variants.contains("--intent-danger"), "{}", out.sheets.variants);
+        assert!(!out.sheets.variants.contains("--intent-info"), "unused intent must prune: {}", out.sheets.variants);
+        assert!(out.sheets.variants.contains("--size-sm"), "{}", out.sheets.variants);
+        assert!(out.sheets.variants.contains("--size-md"), "{}", out.sheets.variants);
+        assert!(!out.sheets.variants.contains("--size-lg"), "unused size must prune: {}", out.sheets.variants);
+
+        // Used state survives; unused state prunes cleanly.
+        assert!(out.sheets.states.contains("--dismissible"), "{}", out.sheets.states);
+        assert!(!out.sheets.states.contains("--unusedState"), "unused state must prune: {}", out.sheets.states);
+
+        // Literal `.p(4)` generates a static utility class; dynamic `.gap(model.gap)` keeps its slot;
+        // unused custom prop prunes.
+        assert!(out.system_prop_map.get("p").is_some_and(|m| m.contains_key("4")), "{:?}", out.system_prop_map);
+        let custom_dyn = out.replacement_configs["defs.ts::Alert"].custom_dynamic_config.as_ref();
+        assert!(custom_dyn.is_some_and(|d| d.contains_key("gap")), "{:?}", custom_dyn);
+        assert!(custom_dyn.is_some_and(|d| !d.contains_key("unusedCustom")), "{:?}", custom_dyn);
+
+        // Stored builder (split chain across a local variable) MUST NOT over-prune:
+        // variants, states, dynamic system props, and dynamic custom props must all survive.
+        let stored_view = r#"import { Html } from '@effect/ui/html';
+import { Alert } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (h: any, model: { gap: string }) => {
+    const stored = Alert(h).intent('danger');
+    return h.main(stored.size('lg').dismissible().p(4).gap(model.gap).children('Stored'));
+  },
+});
+"#;
+        let stored_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", stored_view)], &inputs);
+        assert!(stored_out.sheets.variants.contains("--size-lg"), "stored builder must keep size-lg: {}", stored_out.sheets.variants);
+        assert!(stored_out.sheets.states.contains("--dismissible"), "stored builder must keep dismissible: {}", stored_out.sheets.states);
+        assert!(
+            stored_out.dynamic_props.contains_key("p"),
+            "stored builder must keep dynamic p slot: {:?}",
+            stored_out.dynamic_props
+        );
+        assert!(
+            stored_out.sheets.system.contains("--animus-p"),
+            "stored builder must emit dynamic p CSS rule: {}",
+            stored_out.sheets.system
+        );
+        assert!(
+            stored_out.replacement_configs["defs.ts::Alert"]
+                .custom_dynamic_config
+                .as_ref()
+                .is_some_and(|d| d.contains_key("gap")),
+            "stored builder must keep custom dynamic gap"
+        );
+
+        // Plain object `{ view: () => ... }` (NOT a component `.make()` or kit call),
+        // helper handoff, standalone return, and `.pipe(...)` MUST conservatively keep the component open.
+        for (label, code) in [
+            (
+                "plain object view helper",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nexport const App = Html.component({ name: 'App' }).make({ view: (h: any) => { const section = { view: () => Alert(h).intent('danger') }; return h.main(section.view().size('lg').dismissible()); } });\n",
+            ),
+            ("helper handoff", "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nexport const App = Html.component({ name: 'App' }).make({ view: (h: any) => wrap(Alert(h).intent('danger')) });\n"),
+            ("standalone return", "import { Alert } from './defs';\nexport const makeAlert = (h: any) => Alert(h).intent('danger');\n"),
+            ("pipe callback", "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nexport const App = Html.component({ name: 'App' }).make({ view: (h: any) => h.main(Alert(h).intent('danger').pipe(addMore)) });\n"),
+            (
+                "stored .map array",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nexport const App = Html.component({ name: 'App' }).make({ view: (h: any, items: string[]) => { const rows = items.map((x) => Alert(h).intent('danger')); return h.main(rows.map((r) => r.size('lg').dismissible())); } });\n",
+            ),
+            (
+                "chained .map post-styling",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nexport const App = Html.component({ name: 'App' }).make({ view: (h: any, items: string[]) => h.main(items.map((x) => Alert(h).intent('danger')).map((r) => r.size('lg').dismissible())) });\n",
+            ),
+            (
+                "kit-shaped local helper with chained method",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst Wrapper = (_h: any, o: any) => o.view();\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Wrapper(html, { view: () => Alert(html).intent('danger') }).size('lg').dismissible()) });\n",
+            ),
+            (
+                "kit-shaped local helper restyling internally",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst Wrapper = (_h: any, o: any) => o.view().size('lg').dismissible();\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Wrapper(html, { view: () => Alert(html).intent('danger') })) });\n",
+            ),
+            (
+                "fake element wrapper helper",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst FakeBtn = (_h: any, o: any) => o.element.size('lg').dismissible();\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(FakeBtn(html, { element: Alert(html).intent('danger') }).children('Go')) });\n",
+            ),
+            (
+                "real kit Button with non-native method chained on result",
+                "import { Html } from '@effect/ui/html';\nimport { Button } from '@effect/ui-kit';\nimport { Alert } from './defs';\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Button(html, { element: Alert(html).intent('danger') }).size('lg').dismissible().children('Go')) });\n",
+            ),
+            (
+                "fake .make factory with chained method",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst Factory = { make: (o: any) => o.view() };\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Factory.make({ view: () => Alert(html).intent('danger') }).size('lg').dismissible()) });\n",
+            ),
+            (
+                "fake .make factory with param and chained method",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst Factory = { make: (o: any) => o.view(null) };\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Factory.make({ view: (_h: any) => Alert(html).intent('danger') }).size('lg').dismissible()) });\n",
+            ),
+            (
+                "fake .make factory restyling 0-arg view internally",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst Factory = { make: (o: any) => o.view().size('lg').dismissible() };\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Factory.make({ view: () => Alert(html).intent('danger') })) });\n",
+            ),
+            (
+                "fake .make factory restyling parameterized view internally",
+                "import { Html } from '@effect/ui/html';\nimport { Alert } from './defs';\nconst Inner = { make: (o: any) => o.view(o.h).size('lg').dismissible() };\nexport const App = Html.component({ name: 'App' }).make({ view: (html: any) => html.main(Inner.make({ h: html, view: (x: any) => Alert(x).intent('danger') })) });\n",
+            ),
+        ] {
+            let res = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", code)], &inputs);
+            assert!(res.sheets.variants.contains("--size-lg"), "{label} must keep size-lg: {}", res.sheets.variants);
+            assert!(res.sheets.states.contains("--dismissible"), "{label} must keep dismissible: {}", res.sheets.states);
+        }
+
+        // Split `const Def = Component.define(...); export const App = Def.make({ view })`
+        // still prunes cleanly.
+        let split_def_view = r#"import { Component } from '@effect/ui';
+import { Alert } from './defs';
+const AppDef = Component.define({ name: 'App' });
+export const App = AppDef.make({
+  view: (html: any) => html.main(Alert(html).intent('danger').size('sm').children('Split')),
+});
+"#;
+        let split_def_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", split_def_view)], &inputs);
+        assert!(split_def_out.sheets.variants.contains("--size-sm"), "{}", split_def_out.sheets.variants);
+        assert!(
+            !split_def_out.sheets.variants.contains("--size-lg"),
+            "split Component.define().make() must still prune unused size-lg: {}",
+            split_def_out.sheets.variants
+        );
+
+        // Cross-file imported plain helper (NOT a composeKit family) must ALSO keep Alert open.
+        let fake_helper = "export const Wrapper = (_h: any, o: any) => o.view().size('lg').dismissible();\n";
+        let cross_file_helper_view = r#"import { Html } from '@effect/ui/html';
+import { Alert } from './defs';
+import { Wrapper } from './helpers';
+export const App = Html.component({ name: 'App' }).make({
+  view: (html: any) => html.main(Wrapper(html, { view: () => Alert(html).intent('danger') })),
+});
+"#;
+        let cross_helper_out = analyze(
+            &[("ds.ts", ds), ("defs.ts", defs), ("helpers.ts", fake_helper), ("view.ts", cross_file_helper_view)],
+            &inputs,
+        );
+        assert!(
+            cross_helper_out.sheets.variants.contains("--size-lg"),
+            "cross-file non-kit helper must keep size-lg: {}",
+            cross_helper_out.sheets.variants
+        );
+        assert!(
+            cross_helper_out.sheets.states.contains("--dismissible"),
+            "cross-file non-kit helper must keep dismissible: {}",
+            cross_helper_out.sheets.states
+        );
+
+        // Genuine `@effect/ui-kit` imports (`Collapsible` view callback and `Button` element prop with native `.children`)
+        // prune unused variants cleanly.
+        let genuine_kit_view = r#"import { Html } from '@effect/ui/html';
+import { Button, Collapsible } from '@effect/ui-kit';
+import { Alert } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (html: any) =>
+    html.main(
+      Collapsible(html, {
+        props: { open: true },
+        view: () => Alert(html).intent('danger').size('sm').children('Inside'),
+      }),
+      Button(html, {
+        element: Alert(html).intent('danger').size('md'),
+      }).children('Go')
+    ),
+});
+"#;
+        let genuine_kit_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", genuine_kit_view)], &inputs);
+        assert!(genuine_kit_out.sheets.variants.contains("--size-sm"), "{}", genuine_kit_out.sheets.variants);
+        assert!(genuine_kit_out.sheets.variants.contains("--size-md"), "{}", genuine_kit_out.sheets.variants);
+        assert!(
+            !genuine_kit_out.sheets.variants.contains("--size-lg"),
+            "genuine @effect/ui-kit calls must prune unused size-lg: {}",
+            genuine_kit_out.sheets.variants
+        );
+
+        // Direct `.map` / `.flatMap` rows rendered into `html.ul(...)` or `.children(...)` prune cleanly.
+        let list_view = r#"import { Html } from '@effect/ui/html';
+import { Alert } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (html: any, items: string[]) =>
+    html.ul(
+      items.map((item) => Alert(html).intent('danger').size('sm').children(item))
+    ),
+});
+"#;
+        let list_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", list_view)], &inputs);
+        assert!(list_out.sheets.variants.contains("--size-sm"), "{}", list_out.sheets.variants);
+        assert!(!list_out.sheets.variants.contains("--size-lg"), "closed .map row must prune unused size-lg: {}", list_out.sheets.variants);
+        assert!(!list_out.sheets.variants.contains("--intent-info"), "closed .map row must prune unused intent-info: {}", list_out.sheets.variants);
+
+        // Uncalled escape still conservatively keeps all variants open.
+        let escaped_view = "import { Alert } from './defs';\nexport const list = [Alert];\n";
+        let escaped_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", escaped_view)], &inputs);
+        assert!(escaped_out.sheets.variants.contains("--intent-info"), "{}", escaped_out.sheets.variants);
+        assert!(escaped_out.sheets.variants.contains("--size-lg"), "{}", escaped_out.sheets.variants);
+
+        // In React mode (`fluent_calls: false`), calling `Alert(h)` still counts as an escape.
+        let react_inputs = test_inputs();
+        let react_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", view)], &react_inputs);
+        assert!(react_out.sheets.variants.contains("--intent-info"), "{}", react_out.sheets.variants);
+    }
+
+    #[test]
+    fn effect_ui_compose_family_fluent_calls_resolve_and_prune() {
+        let ds = "export const ds: any = {};\n";
+        let defs = r#"import { compose, defineVars } from '@animus-ui/effect-ui';
+import { ds } from './ds';
+export const CardVars = defineVars('card', {
+  pad: { syntax: '<length>', inherits: true, initialValue: '16px' },
+});
+const Root = ds
+  .styles({ display: 'block', [CardVars.pad.name]: '16px' })
+  .variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { padding: '4px' }, md: { padding: '8px' }, lg: { padding: CardVars.pad.ref } } })
+  .asElement('section');
+const Title = ds
+  .styles({ fontWeight: 700 })
+  .variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { fontSize: '12px' }, md: { fontSize: '16px' }, lg: { fontSize: '24px' } } })
+  .asElement('h2');
+export const Card = compose({ Root, Title }, { shared: { size: ['Title'] }, vars: CardVars });
+"#;
+        let view = r#"import { Html } from '@effect/ui/html';
+import { Card } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (h: any) =>
+    Card.Root(h)
+      .size('lg')
+      .children(Card.Title(h).children('Hello')),
+});
+"#;
+        let mut inputs = test_inputs();
+        inputs.fluent_calls = true;
+        let out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", view)], &inputs);
+        let root_class = out.replacement_configs["defs.ts::Root"]
+            .class_name
+            .as_deref()
+            .expect("Root class name");
+        let title_class = out.replacement_configs["defs.ts::Title"]
+            .class_name
+            .as_deref()
+            .expect("Title class name");
+        assert!(out.sheets.variants.contains(&format!(".{root_class}--size-lg")), "{}", out.sheets.variants);
+        assert!(
+            !out.sheets.variants.contains(&format!(".{root_class}--size-sm {{")),
+            "unused Root sm standalone variant should prune: {}",
+            out.sheets.variants
+        );
+        assert!(
+            !out.sheets.variants.contains(&format!(".{root_class}--size-md {{")),
+            "unused Root md standalone variant should prune: {}",
+            out.sheets.variants
+        );
+        assert!(
+            out.sheets.variants.contains(&format!(".{root_class}--size-lg .{title_class}")),
+            "composed descendant rule should emit: {}",
+            out.sheets.variants
+        );
+        assert!(out.sheets.base.contains("--card-pad: 16px"), "{}", out.sheets.base);
+        assert!(out.sheets.variants.contains("var(--card-pad)"), "{}", out.sheets.variants);
+    }
+
+    #[test]
+    fn effect_ui_compose_kit_slots_prune_and_stay_sound_on_escape() {
+        let ds = "export const ds: any = {};\n";
+        let defs = r#"import { composeKit } from '@animus-ui/effect-ui/kit';
+import { ds } from './ds';
+const DisclosureRoot = ds
+  .styles({ display: 'grid' })
+  .variant({
+    prop: 'density',
+    defaultVariant: 'cozy',
+    variants: {
+      cozy: { padding: '12px' },
+      compact: { padding: '4px' },
+      unusedDensity: { padding: '24px' },
+    },
+  })
+  .asElement('div');
+const DisclosureTrigger = ds
+  .styles({ display: 'inline-flex' })
+  .variant({
+    prop: 'density',
+    defaultVariant: 'cozy',
+    variants: {
+      cozy: { fontSize: '15px' },
+      compact: { fontSize: '13px' },
+      unusedDensity: { fontSize: '22px' },
+    },
+  })
+  .asElement('button');
+export const StyledCollapsible = composeKit(Collapsible, {
+  root: DisclosureRoot,
+  trigger: DisclosureTrigger,
+});
+"#;
+        let closed_view = r#"import { Html } from '@effect/ui/html';
+import { StyledCollapsible } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (html: any) =>
+    html.main(
+      StyledCollapsible(html, {
+        props: { open: true },
+        variants: { density: 'compact' },
+        view: (c: any) =>
+          c.root().children(c.trigger().children('Toggle')),
+      })
+    ),
+});
+"#;
+        let mut inputs = test_inputs();
+        inputs.fluent_calls = true;
+        let out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", closed_view)], &inputs);
+        assert!(out.sheets.variants.contains("--density-compact"), "{}", out.sheets.variants);
+        assert!(
+            !out.sheets.variants.contains("--density-unusedDensity"),
+            "unused composeKit variant must prune: {}",
+            out.sheets.variants
+        );
+        assert!(
+            !out.sheets.variants.contains("--density-cozy"),
+            "overridden default composeKit variant should prune: {}",
+            out.sheets.variants
+        );
+
+        // Storing a part builder inside `view` MUST escape and keep all variants open.
+        let stored_part_view = r#"import { Html } from '@effect/ui/html';
+import { StyledCollapsible } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (h: any) =>
+    h.main(
+      StyledCollapsible(h, {
+        props: { open: true },
+        variants: { density: 'compact' },
+        view: (c: any) => {
+          const t = c.trigger();
+          return c.root().children(t.density('unusedDensity').children('Toggle'));
+        },
+      })
+    ),
+});
+"#;
+        let stored_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", stored_part_view)], &inputs);
+        assert!(
+            stored_out.sheets.variants.contains("--density-unusedDensity"),
+            "stored kit part builder must escape and keep unusedDensity: {}",
+            stored_out.sheets.variants
+        );
+
+        // Another Animus component returned directly from a cross-file `composeKit` `view` callback
+        // prunes cleanly via `Deferral::KitViewCall`, while a non-kit helper in the same position stays open.
+        let badge_defs = r#"import { ds } from './ds';
+export const Badge = ds
+  .styles({ display: 'inline-block' })
+  .variant({
+    prop: 'tone',
+    defaultVariant: 'neutral',
+    variants: {
+      neutral: { color: 'gray' },
+      accent: { color: 'blue' },
+      unusedTone: { color: 'purple' },
+    },
+  })
+  .asElement('span');
+"#;
+        let nested_kit_view = r#"import { Html } from '@effect/ui/html';
+import { StyledCollapsible } from './defs';
+import { Badge } from './badge';
+export const App = Html.component({ name: 'App' }).make({
+  view: (html: any) =>
+    html.main(
+      StyledCollapsible(html, {
+        props: { open: true },
+        variants: { density: 'compact' },
+        view: () => Badge(html).tone('accent').children('New'),
+      })
+    ),
+});
+"#;
+        let nested_out = analyze(
+            &[("ds.ts", ds), ("defs.ts", defs), ("badge.ts", badge_defs), ("view.ts", nested_kit_view)],
+            &inputs,
+        );
+        assert!(nested_out.sheets.variants.contains("--tone-accent"), "{}", nested_out.sheets.variants);
+        assert!(
+            !nested_out.sheets.variants.contains("--tone-unusedTone"),
+            "cross-file composeKit view callback must prune unused Badge tone: {}",
+            nested_out.sheets.variants
+        );
+    }
+
+    #[test]
+    fn effect_ui_as_part_and_contract_extract_and_prune() {
+        let ds = "export const ds: any = {};\n";
+        let defs = r#"import { ds } from './ds';
+export const Interactive = ds
+  .styles({ display: 'inline-flex' })
+  .variant({
+    prop: 'tone',
+    defaultVariant: 'solid',
+    variants: {
+      solid: { backgroundColor: 'blue' },
+      ghost: { backgroundColor: 'transparent' },
+      unusedTone: { backgroundColor: 'pink' },
+    },
+  })
+  .contract({
+    when: { tone: 'ghost' },
+    attrs: { 'data-surface': 'ghost' },
+  })
+  .contract({
+    whenTag: 'a',
+    require: { attrs: ['href'] },
+  })
+  .asPart(['button', 'a']);
+"#;
+        let view = r#"import { Html } from '@effect/ui/html';
+import { Interactive } from './defs';
+export const App = Html.component({ name: 'App' }).make({
+  view: (h: any) =>
+    h.main(Interactive(h.a).tone('ghost').attr('href', '/docs').children('Docs')),
+});
+"#;
+        let mut inputs = test_inputs();
+        inputs.fluent_calls = true;
+        let out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", view)], &inputs);
+
+        assert!(out.sheets.variants.contains("--tone-ghost"), "{}", out.sheets.variants);
+        assert!(
+            !out.sheets.variants.contains("--tone-unusedTone"),
+            "unused asPart variant must prune: {}",
+            out.sheets.variants
+        );
+        // Verify replacement emits `createComponent(null, ...)` and keeps ONLY the runtime-attr contract.
+        let counter = ParseCounter::new(0);
+        let ast = OwnedAst::parse("defs.ts".to_string(), defs.to_string(), &counter);
+        let ff = extract_file_facts_with_prefix(&ast, "animus");
+        let replacement = crate::assemble::generate_replacement(
+            "defs.ts",
+            &ff.chains[0],
+            "animus",
+            out.replacement_configs.get("defs.ts::Interactive"),
+            crate::assemble::ConfigInputs {
+                group_registry: &inputs.group_registry,
+                variant_options: false,
+                trusted_factories: true,
+            },
+            &crate::assemble::GeneratedNames::exports(),
+        )
+        .expect("asPart replacement");
+        assert!(replacement.contains("createComponent(null,"), "{replacement}");
+        assert!(replacement.contains("\"contracts\":"), "{replacement}");
+        assert!(replacement.contains("\"data-surface\":\"ghost\""), "{replacement}");
+        assert!(!replacement.contains("\"require\""), "compile-time-only require must not ship: {replacement}");
     }
 }

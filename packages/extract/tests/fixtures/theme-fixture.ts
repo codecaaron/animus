@@ -1,4 +1,4 @@
-import { createTheme } from '@animus-ui/system';
+import { createTheme } from '@animus-ui/react';
 
 export const tokens = createTheme()
   .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })

@@ -7,13 +7,15 @@
     "packages/_integration",
     "packages/_typescript-5.9",
     "packages/cli",
+    "packages/core",
+    "packages/effect-ui",
     "packages/extract",
     "packages/next-plugin",
     "packages/layergate",
     "packages/oracle",
     "packages/properties",
+    "packages/react",
     "packages/showcase",
-    "packages/system",
     "packages/test-ds",
     "packages/unplugin",
     "packages/vite-plugin",
@@ -23,7 +25,8 @@
     "e2e/vinext-app",
     "e2e/react-router-app",
     "e2e/rollup-app",
-    "e2e/svelte-app"
+    "e2e/svelte-app",
+    "e2e/effect-ui-app"
   ],
   "type": "module",
   "scripts": {
@@ -66,6 +69,7 @@
   },
   "overrides": {
     "@babel/core": "7.29.7",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@7cb5f87",
     "browserslist": "4.29.3",
     "fast-uri": "3.1.8",
     "postcss": "8.5.31",

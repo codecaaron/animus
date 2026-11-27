@@ -1,4 +1,4 @@
-import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';
+import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { animusExtract } from '@animus-ui/vite-plugin';
 import mdx from '@mdx-js/rollup';
 import react from '@vitejs/plugin-react';

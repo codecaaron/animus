@@ -2,7 +2,7 @@
 
 ## Contexts
 
-- [System authoring](packages/system/CONTEXT.md) — styling inputs, their admitted values, and transform ownership.
+- [System authoring](packages/core/CONTEXT.md) — styling inputs, their admitted values, and transform ownership.
 - [Extraction](packages/extract/CONTEXT.md) — interpretation of authored styling and the policy for reported failures.
 
 ## Relationships

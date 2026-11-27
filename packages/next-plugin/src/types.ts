@@ -7,7 +7,7 @@ import type {
 } from '@animus-ui/extract/pipeline';
 
 export interface AnimusNextOptions {
-  /** Path to a module exporting a SystemInstance from `@animus-ui/system`. */
+  /** Path to a module exporting a SystemInstance from `@animus-ui/react`. */
   system: string;
   /** The system's export name in the `system` module. The loader runs only
    *  what that export reaches, and finds it itself when exactly one export
@@ -111,7 +111,7 @@ export interface AnimusNextOptions {
    *  `anm-*` layers as a subsequence; consumer layers may be interleaved. */
   layers?: string[];
   /** The module extracted terminals import their factories from; default
-   *  `@animus-ui/system/runtime`. `@animus-ui/system` also supplies every
+   *  `@animus-ui/react/runtime`. `@animus-ui/react` also supplies every
    *  terminal; another override must supply every terminal used. */
   runtimeImport?: string;
   /** Computed `import()`s declared closed, by site (`importer`, relative to

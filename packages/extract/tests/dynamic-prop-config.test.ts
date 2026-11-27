@@ -1,5 +1,5 @@
-import { createSystem, createTransform } from '@animus-ui/system';
-import { layout } from '@animus-ui/system/groups';
+import { layout } from '@animus-ui/core/groups';
+import { createSystem, createTransform } from '@animus-ui/react';
 import { describe, expect, test } from 'vitest';
 
 import { buildDynamicPropConfig } from '../pipeline/dynamic-prop-config';

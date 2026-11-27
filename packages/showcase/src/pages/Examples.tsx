@@ -264,7 +264,7 @@ const Card = compose(
   <Card.Footer><Button>Action</Button></Card.Footer>
 </Card.Root>`;
 
-const TOOLTIP_CODE = `import { composeWithContext } from '@animus-ui/system/compose-with-context';
+const TOOLTIP_CODE = `import { composeWithContext } from '@animus-ui/react/compose-with-context';
 
 // Same slots and shared config as compose(); React context
 // carries the shared \`size\` to slots outside Root's DOM subtree.
@@ -299,7 +299,7 @@ export const ds = bundle
   /* …global styles… */
   .seal();
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends ShowcaseTheme {}
   interface Selectors extends Record<SelectorsOf<typeof bundle.system>, true> {}
   interface Conditions extends Record<ConditionsOf<typeof bundle.system>, true> {}
@@ -377,7 +377,7 @@ const USAGE_CODE = `// One component — five schemes, four styles, three sizes
 </Button>`;
 
 const THEME_COMPOSE_CODE = `// Extend a library's reference theme with from()
-import { createTheme } from '@animus-ui/system';
+import { createTheme } from '@animus-ui/react';
 import { referenceTokens } from '@acme/design-system';
 
 const tokens = createTheme()
@@ -580,7 +580,7 @@ function PortalSection() {
         When a composed slot renders through a portal (outside Root&apos;s DOM
         subtree), CSS descendant selectors can&apos;t reach it.{' '}
         <code>composeWithContext()</code> from{' '}
-        <code>@animus-ui/system/compose-with-context</code> takes the same slots
+        <code>@animus-ui/react/compose-with-context</code> takes the same slots
         and shared config as <code>compose()</code> and carries shared variant
         values through React context, across the portal boundary. Pick a size:
         the value set on Root styles the portaled Content. Context carries

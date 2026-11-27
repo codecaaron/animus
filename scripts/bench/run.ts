@@ -68,7 +68,21 @@ import {
   score,
 } from './protocol';
 
-const PACKAGES = ['properties', 'system', 'extract', 'vite-plugin'] as const;
+/** The Animus packages a side installs, where it has them: `system` before
+ *  the package split, `core` and `react` since. */
+const PACKAGES = [
+  'properties',
+  'system',
+  'core',
+  'react',
+  'extract',
+  'vite-plugin',
+] as const;
+/** The package a side from before the split installs in place of `core`
+ *  and `react`. It, `Side.preSplit`, `writePreSplitSpecifiers`,
+ *  `writePreSplitShowcase` and the `system` entry above go once
+ *  `pins.reference` is a release from after the split. */
+const PRE_SPLIT = 'system';
 /** The non-Animus dependencies of PACKAGES; React and Vite come from the
  *  app. */
 const THIRD_PARTY = ['csstype', 'browserslist', 'lightningcss'] as const;
@@ -87,6 +101,10 @@ interface Side {
   /** The vite-app copy whose node_modules hold this side's packages. */
   app: string;
   extract: string;
+  /** Whether the side's Animus is from before the package split: it reads
+   *  `@animus-ui/system` as Animus, and neither `@animus-ui/core` nor
+   *  `@animus-ui/react`. */
+  preSplit: boolean;
 }
 
 /** A run's correctness receipt: counts, sizes and digests, and for a build
@@ -200,11 +218,18 @@ function extractTarball(tarball: string, target: string): void {
     fail(`extracting ${tarball} failed:\n${result.output}`);
 }
 
+/** The PACKAGES `root` has. */
+function checkoutPackages(root: string): string[] {
+  return PACKAGES.filter((name) =>
+    existsSync(join(root, 'packages', name, 'package.json'))
+  );
+}
+
 function packCheckout(root: string, into: string): Map<string, string> {
   rmSync(into, { recursive: true, force: true });
   mkdirSync(into, { recursive: true });
   const tarballs = new Map<string, string>();
-  for (const name of PACKAGES) {
+  for (const name of checkoutPackages(root)) {
     const packed = sh(
       'bun',
       ['pm', 'pack', '--destination', into],
@@ -261,28 +286,86 @@ function installSide(
     }
   }
   for (const name of THIRD_PARTY) {
-    const owner = name === 'csstype' ? 'system' : 'extract';
+    const owner = name === 'csstype' ? 'core' : 'extract';
     symlinkSync(
       resolvedPackage(name, join(REPO, 'packages', owner)),
       join(modules, name)
     );
   }
-  for (const name of PACKAGES) {
-    extractTarball(
-      tarballs.get(name) ?? fail(`no ${name} tarball for ${label}`),
-      join(modules, '@animus-ui', name)
-    );
+  for (const [name, tarball] of tarballs) {
+    extractTarball(tarball, join(modules, '@animus-ui', name));
   }
-  cpSync(join(REPO, 'packages/test-ds'), join(modules, '@animus-ui/test-ds'), {
+  const kit = join(modules, '@animus-ui/test-ds');
+  cpSync(join(REPO, 'packages/test-ds'), kit, {
     recursive: true,
     filter: (path) => !['node_modules', '__tests__'].includes(basename(path)),
   });
-  return { label, app, extract: join(modules, '@animus-ui/extract') };
+  const preSplit = tarballs.has(PRE_SPLIT);
+  if (preSplit) {
+    writePreSplitSpecifiers(app);
+    writePreSplitSpecifiers(kit);
+  }
+  return { label, app, extract: join(modules, '@animus-ui/extract'), preSplit };
 }
 
+/** Rewrites every source file under `dir` to import from `@animus-ui/system`,
+ *  as it did before the package split: this checkout's app and kit name
+ *  `@animus-ui/core` and `@animus-ui/react`, which a release from before the
+ *  split neither ships nor reads as Animus. `node_modules` is left alone. */
+function writePreSplitSpecifiers(dir: string): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'node_modules') writePreSplitSpecifiers(path);
+      continue;
+    }
+    if (!/\.(?:[cm]?[jt]sx?|mdx)$/.test(entry.name)) continue;
+    const source = readFileSync(path, 'utf8');
+    const rewritten = source
+      .replaceAll(
+        '@animus-ui/react/appearance',
+        '@animus-ui/system/appearance/react'
+      )
+      .replaceAll('@animus-ui/react', '@animus-ui/system')
+      .replaceAll('@animus-ui/core', '@animus-ui/system');
+    if (rewritten !== source) writeFileSync(path, rewritten);
+  }
+}
+
+/** A copy under `root` of what a loader reads of the showcase, for a side
+ *  from before the package split: the showcase and its test-ds kit, each
+ *  package's manifest and sources, importing from `@animus-ui/system`, which
+ *  links to this checkout's `@animus-ui/core`. So the side runs the builder
+ *  the candidate runs, as the large-closure fixture has it; the React
+ *  package, which a system module reads nothing of, it does not load.
+ *  Returns the copy's showcase directory. */
+function writePreSplitShowcase(root: string): string {
+  rmSync(root, { recursive: true, force: true });
+  const core = realpathSync(join(REPO, 'packages/core'));
+  for (const name of ['showcase', 'test-ds']) {
+    const source = join(REPO, 'packages', name);
+    const target = join(root, 'packages', name);
+    mkdirSync(join(target, 'node_modules/@animus-ui'), { recursive: true });
+    cpSync(join(source, 'package.json'), join(target, 'package.json'));
+    cpSync(join(source, 'src'), join(target, 'src'), { recursive: true });
+    writePreSplitSpecifiers(join(target, 'src'));
+    symlinkSync(core, join(target, 'node_modules/@animus-ui', PRE_SPLIT));
+  }
+  symlinkSync(
+    join(root, 'packages/test-ds'),
+    join(root, 'packages/showcase/node_modules/@animus-ui/test-ds')
+  );
+  return join(root, 'packages/showcase');
+}
+
+/** The tarballs of a pinned release: those of PACKAGES it pins. */
 function releaseTarballs(version: string): Map<string, string> {
+  const pinned = pins.releases[version] ?? {};
   return new Map(
-    PACKAGES.map((name) => [name, tarballPath(version, `@animus-ui/${name}`)])
+    PACKAGES.filter((name) => `@animus-ui/${name}` in pinned).map((name) => [
+      name,
+      tarballPath(version, `@animus-ui/${name}`),
+    ])
   );
 }
 
@@ -547,10 +630,10 @@ function main(): void {
   requireIdleRust();
   requireRelease(pins.reference);
   if (diagnostic !== undefined) requireRelease(diagnostic);
-  requireFreshCheckout(REPO, [...PACKAGES, 'test-ds']);
+  requireFreshCheckout(REPO, [...checkoutPackages(REPO), 'test-ds']);
   const candidateRoot = realpathSync(values.candidate ?? REPO);
   if (candidateRoot !== realpathSync(REPO)) {
-    requireFreshCheckout(candidateRoot, PACKAGES);
+    requireFreshCheckout(candidateRoot, checkoutPackages(candidateRoot));
   }
   const accepted = readAccepted();
 
@@ -571,10 +654,13 @@ function main(): void {
 
   const closure = writeLargeClosure(
     join(BENCH, 'fixtures', 'large-closure'),
-    realpathSync(join(REPO, 'packages/system'))
+    realpathSync(join(REPO, 'packages/core'))
   );
   const closureDigest = fixtureDigest(closure);
   const showcase = join(REPO, 'packages/showcase');
+  const preSplitShowcase = [baseline, candidate].some((side) => side.preSplit)
+    ? writePreSplitShowcase(join(BENCH, 'fixtures', 'showcase-pre-split'))
+    : showcase;
   const capture = join(BENCH, 'fixtures', 'analysis-showcase.json');
   rmSync(capture, { force: true });
   const captured = spawnSync(
@@ -620,13 +706,15 @@ function main(): void {
       name: 'loader:showcase',
       fixture: 'showcase',
       budget: NATIVE_LOADER,
-      run: (side) =>
-        nodeSample([
+      run: (side) => {
+        const root = side.preSplit ? preSplitShowcase : showcase;
+        return nodeSample([
           join(RUNNERS, 'loader.cjs'),
           side.extract,
-          join(showcase, 'src/ds.ts'),
-          showcase,
-        ]),
+          join(root, 'src/ds.ts'),
+          root,
+        ]);
+      },
     },
     {
       name: 'analysis:showcase',

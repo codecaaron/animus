@@ -4,7 +4,7 @@
  * `code` and `cspHash` must come from this one call: a theme edit that
  * renames a mode changes the snippet, and a copied hash then blocks it.
  */
-import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';
+import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 
 import { tokens } from './src/ds';
 

@@ -1,6 +1,6 @@
 // Repeated `compose()` calls over the same slot binding: each call site must
 // be replaced exactly once, never twice.
-import { compose } from '@animus-ui/system/compose';
+import { compose } from '@animus-ui/react/compose';
 
 const Root = ds.styles({ display: 'flex' }).asElement('div');
 export const FamA = compose({ Root }, { name: 'A', shared: {} });

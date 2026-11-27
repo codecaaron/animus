@@ -21,8 +21,8 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 /** `wide` and `tall` share one callable; a project declaration reuses its
  *  readable name. */
 function bindingSystemSource(factor: number): string {
-  return `import { createSystem, createTransform } from '@animus-ui/system';
-import { color, space } from '@animus-ui/system/groups';
+  return `import { createSystem, createTransform } from '@animus-ui/react';
+import { color, space } from '@animus-ui/core/groups';
 
 export { tokens } from './theme';
 
@@ -57,7 +57,7 @@ export const Meter = ({ value }: { value: number }) => (
 );
 `;
 
-const SAME_NAMED_DECLARATION = `import { createTransform } from '@animus-ui/system';
+const SAME_NAMED_DECLARATION = `import { createTransform } from '@animus-ui/react';
 
 export const scaled = createTransform('scaled', () => '999px');
 `;

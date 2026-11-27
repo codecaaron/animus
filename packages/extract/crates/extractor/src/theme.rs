@@ -791,6 +791,11 @@ impl NestFrame {
         Self { block, ..Self::default() }
     }
 
+    /// Whether no condition wraps this frame.
+    fn unconditioned(&self) -> bool {
+        self.conditions.is_empty()
+    }
+
     fn with_selector(&self, inner_raw: &str, key: &str, slot: usize) -> Self {
         let composed = match &self.selector {
             Some(outer) => compose_selectors(outer, inner_raw),
@@ -1161,7 +1166,7 @@ fn resolve_block_entries(
         );
     }
 
-    if frame.conditions.is_empty() {
+    if frame.unconditioned() {
         if let Some(sel) = &frame.selector {
             // A block nested here that names the same selector, such as
             // `'&': { … }`, follows this block's own rule, so a property it
@@ -3039,6 +3044,11 @@ struct Selection {
 }
 
 impl Selection {
+    /// Records that a face matches this entry.
+    fn found_match(&mut self) {
+        self.matched = true;
+    }
+
     fn of(entry: &Value) -> Self {
         let written = match entry {
             Value::String(family) => format!("'{family}'"),
@@ -3232,11 +3242,34 @@ impl FontPreloads {
         let entries = self.selection.as_mut()?;
         let (mut any, mut priority) = (false, None);
         for entry in entries.iter_mut().filter(|entry| entry.selects(face)) {
-            entry.matched = true;
+            entry.found_match();
             any = true;
             priority = priority.max(entry.fetchpriority);
         }
         Some((any, priority))
+    }
+
+    /// Preloads `source` for the face `declared`, which reports name `name`:
+    /// one preload per href, for every face that asks for it, at the
+    /// strongest priority any of them gives.
+    fn add(&mut self, source: FontPreload, name: &str, declared: PreloadedFace, priority: Option<FetchPriority>) {
+        match self.list.iter_mut().find(|known| known.href == source.href) {
+            Some(known) => {
+                if !known.names.iter().any(|had| had == name) {
+                    known.names.push(name.to_string());
+                }
+                if !known.faces.contains(&declared) {
+                    known.faces.push(declared);
+                }
+                known.fetchpriority = known.fetchpriority.max(priority);
+            }
+            None => self.list.push(FontPreload {
+                faces: vec![declared],
+                names: vec![name.to_string()],
+                fetchpriority: priority,
+                ..source
+            }),
+        }
     }
 
     /// The host's entries that select nothing, as written, and why: a
@@ -3397,23 +3430,7 @@ fn render_font_faces(faces: &Value, ctx: &ResolveContext, preloads: &mut FontPre
         });
         if asked {
             match preload_source(&kept) {
-                Ok(preload) => match preloads.list.iter_mut().find(|known| known.href == preload.href) {
-                    Some(known) => {
-                        if !known.names.contains(&name) {
-                            known.names.push(name.clone());
-                        }
-                        if !known.faces.contains(&declared) {
-                            known.faces.push(declared);
-                        }
-                        known.fetchpriority = known.fetchpriority.max(priority);
-                    }
-                    None => preloads.list.push(FontPreload {
-                        faces: vec![declared],
-                        names: vec![name.clone()],
-                        fetchpriority: priority,
-                        ..preload
-                    }),
-                },
+                Ok(preload) => preloads.add(preload, &name, declared, priority),
                 Err(reason) => preload_dropped(reason),
             }
         }

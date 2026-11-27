@@ -106,3 +106,6 @@ scripts/consumers/consumers.local.json
 
 # verify:bench releases, installs, fixtures and receipts
 .bench/
+
+# deslop-please allowlists: one-off local guardrails, to be refactored around
+.deslop-please.allow

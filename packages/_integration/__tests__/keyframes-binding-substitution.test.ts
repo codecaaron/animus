@@ -31,7 +31,7 @@ describe('keyframes binding substitution (animationName: motion.ember)', () => {
       // A `keyframes()` call is not a static value, so the registry is the
       // only path that can resolve `motion.ember`.
       path: 'fixtures/ds.ts',
-      source: `import { keyframes } from '@animus-ui/system';\nexport const motion = keyframes({ ember: { '0%': { opacity: 0 }, '100%': { opacity: 1 } } });\n`,
+      source: `import { keyframes } from '@animus-ui/react';\nexport const motion = keyframes({ ember: { '0%': { opacity: 0 }, '100%': { opacity: 1 } } });\n`,
     };
 
     const componentFile: FileEntry = {
@@ -61,7 +61,7 @@ describe('keyframes binding substitution (animationName: motion.ember)', () => {
   test('same-file keyframes binding resolves via local export', () => {
     const file: FileEntry = {
       path: 'fixtures/solo.tsx',
-      source: `import { ds } from './setup';\nimport { keyframes } from '@animus-ui/system';\nexport const motion = keyframes({ flow: { '0%': { opacity: 0 }, '100%': { opacity: 1 } } });\nexport const Flower = ds.styles({ animationName: motion.flow }).asElement('div');\nexport const App = () => <Flower />;\n`,
+      source: `import { ds } from './setup';\nimport { keyframes } from '@animus-ui/react';\nexport const motion = keyframes({ flow: { '0%': { opacity: 0 }, '100%': { opacity: 1 } } });\nexport const Flower = ds.styles({ animationName: motion.flow }).asElement('div');\nexport const App = () => <Flower />;\n`,
     };
 
     const manifest = runWithKeyframes([file], {
@@ -84,7 +84,7 @@ describe('keyframes binding substitution (animationName: motion.ember)', () => {
 
     const dsFile: FileEntry = {
       path: 'fixtures/ds.ts',
-      source: `import { keyframes } from '@animus-ui/system';\nexport const motion = keyframes({ ember: { '0%': { opacity: 0 } } });\n`,
+      source: `import { keyframes } from '@animus-ui/react';\nexport const motion = keyframes({ ember: { '0%': { opacity: 0 } } });\n`,
     };
 
     const manifest = runWithKeyframes([dsFile, file], {

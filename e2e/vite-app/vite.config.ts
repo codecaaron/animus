@@ -1,4 +1,4 @@
-import { createAppearanceBootstrap } from '@animus-ui/system/bootstrap';
+import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { animusExtract } from '@animus-ui/vite-plugin';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import react from '@vitejs/plugin-react';
@@ -7,7 +7,7 @@ import { defineConfig } from 'vite';
 import { theme } from './src/ds';
 
 // Config-time only: nothing under `src/` may import
-// `@animus-ui/system/bootstrap` — its snippet must not reach a client bundle.
+// `@animus-ui/core/bootstrap` — its snippet must not reach a client bundle.
 const appearanceBootstrap = createAppearanceBootstrap(theme);
 
 export default defineConfig({

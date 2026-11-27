@@ -108,7 +108,7 @@ pub(crate) fn identity_records(program: &Program<'_>, scoping: &Scoping, module:
         let mut proof = Proof::new(&module, record);
         if proof.run(program) {
             let root = scoping.root_scope_id();
-            skipped.extend(proof.env.into_keys().filter(|symbol| scoping.symbol_scope_id(*symbol) == root));
+            skipped.extend(proof.judged().filter(|symbol| scoping.symbol_scope_id(*symbol) == root));
         }
     }
     skipped
@@ -360,6 +360,21 @@ impl<'a, 's> ModuleFacts<'a, 's> {
         self.exported.contains(&symbol)
     }
 
+    /// Whether `symbol` only ever holds a genuine Map, Set or array.
+    fn genuine(&self, symbol: SymbolId) -> bool {
+        self.genuine.contains(&symbol)
+    }
+
+    /// Whether some read of `symbol` may reach its methods.
+    fn exposed(&self, symbol: SymbolId) -> bool {
+        self.exposed.contains(&symbol)
+    }
+
+    /// The bindings of the function scope `scope`.
+    fn declared_in(&self, scope: ScopeId) -> Option<&[SymbolId]> {
+        self.declared.get(&scope).map(Vec::as_slice)
+    }
+
     fn reads_arguments(&self, span: Span) -> bool {
         self.arguments.iter().any(|at| span.start <= at.start && at.end <= span.end)
     }
@@ -543,6 +558,11 @@ struct Proof<'p, 'a, 's> {
 const PASSES: usize = 16;
 
 impl<'p, 'a, 's> Proof<'p, 'a, 's> {
+    /// The bindings the proof judged.
+    fn judged(self) -> impl Iterator<Item = SymbolId> {
+        self.env.into_keys()
+    }
+
     fn new(module: &'p ModuleFacts<'a, 's>, record: SymbolId) -> Self {
         let env = FxHashMap::from_iter([(record, Kind::Component)]);
         Self {
@@ -566,7 +586,7 @@ impl<'p, 'a, 's> Proof<'p, 'a, 's> {
                 return false;
             }
             if !self.grew {
-                return self.receivers.iter().all(|symbol| self.env.contains_key(symbol) || !self.module.exposed.contains(symbol));
+                return self.receivers.iter().all(|symbol| self.env.contains_key(symbol) || !self.module.exposed(*symbol));
             }
         }
         false
@@ -761,7 +781,7 @@ impl<'p, 'a, 's> Proof<'p, 'a, 's> {
     fn genuine_receiver(&mut self, receiver: &Expression<'_>) -> bool {
         match unwrap_type_assertions(receiver) {
             Expression::Identifier(id) => match symbol_of(self.scoping, id) {
-                Some(symbol) if self.module.genuine.contains(&symbol) => {
+                Some(symbol) if self.module.genuine(symbol) => {
                     self.receivers.insert(symbol);
                     true
                 }
@@ -1069,7 +1089,7 @@ impl<'p, 'a, 's> Proof<'p, 'a, 's> {
             return self.open = true;
         };
         self.give_back(scope, kind);
-        if let Some(symbols) = self.module.declared.get(&scope) {
+        if let Some(symbols) = self.module.declared_in(scope) {
             // Its reads judge its calls; a function under a binding written
             // or exported (any of them: `const a = function b() {}`) has
             // calls they cannot see.

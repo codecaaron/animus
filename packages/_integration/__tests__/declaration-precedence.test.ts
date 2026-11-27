@@ -1,8 +1,8 @@
 import { type ComponentType, createElement } from 'react';
 
 import { buildSystemPropsModule } from '@animus-ui/extract/pipeline';
-import { createSystem, createTheme } from '@animus-ui/system';
-import { createComponent } from '@animus-ui/system/runtime';
+import { createSystem, createTheme } from '@animus-ui/react';
+import { createComponent } from '@animus-ui/react/runtime';
 import { renderToString } from 'react-dom/server';
 import { beforeAll, describe, expect, test } from 'vitest';
 

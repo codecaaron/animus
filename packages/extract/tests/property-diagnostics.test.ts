@@ -1,5 +1,5 @@
-import { createSystem, createTheme } from '@animus-ui/system';
-import { color, layout, transitions } from '@animus-ui/system/groups';
+import { color, layout, transitions } from '@animus-ui/core/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 

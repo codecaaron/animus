@@ -1,5 +1,5 @@
-import { createSystem, createTheme, createTransform } from '@animus-ui/system';
-import { shadows } from '@animus-ui/system/groups';
+import { shadows } from '@animus-ui/core/groups';
+import { createSystem, createTheme, createTransform } from '@animus-ui/react';
 import { system as testDs } from '@animus-ui/test-ds/definition';
 
 export const size = createTransform('size', (value) => {
@@ -153,7 +153,7 @@ export const theme = createTheme()
 
 export type TestTheme = typeof theme;
 
-declare module '@animus-ui/system' {
+declare module '@animus-ui/react' {
   interface Theme extends TestTheme {}
 }
 

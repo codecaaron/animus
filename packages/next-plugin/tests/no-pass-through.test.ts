@@ -19,7 +19,7 @@ import { transformWithManifest } from '../src/loader-core';
 import animusTurbopackLoader from '../src/turbopack-loader';
 
 const BUILDER_SOURCE =
-  "import { animus } from '@animus-ui/system';\nexport const Button = animus.styles({}).asElement('button');\n";
+  "import { animus } from '@animus-ui/react';\nexport const Button = animus.styles({}).asElement('button');\n";
 
 const engineDown = () => {
   throw new Error('engine down');

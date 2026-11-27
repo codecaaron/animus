@@ -1,6 +1,6 @@
 // `Header` is unbound: extraction must emit the compose-slot bail diagnostic
 // and never resolve the same-named component defined in `other.tsx`.
-import { compose } from '@animus-ui/system/compose';
+import { compose } from '@animus-ui/react/compose';
 
 import { Root } from './defs';
 

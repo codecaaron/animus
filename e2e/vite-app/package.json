@@ -18,7 +18,8 @@
     "verify:prefixed": "bash ../../scripts/verify/tsc-consumer.sh e2e/vite-app/prefixed-variant && bash ../../scripts/verify/build-consumer.sh build:prefixed prefixed-variant && bun scripts/assert-prefixed.ts"
   },
   "dependencies": {
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/core": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "@animus-ui/test-ds": "workspace:*",
     "@animus-ui/vite-plugin": "workspace:*",
     "react": "^19.3.0",

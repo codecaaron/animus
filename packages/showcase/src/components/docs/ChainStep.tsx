@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { compose } from '@animus-ui/system';
+import { compose } from '@animus-ui/react';
 import { RefreshCwIcon } from 'lucide-react';
 
 import { ds } from '../../ds';

@@ -89,8 +89,8 @@ const CASES: Case[] = [
     ] as const
   ).map(([id, order]): Case => {
     const sources = {
-      one: "import { createTransform } from '@animus-ui/system';\nexport const t1 = createTransform('battle', (v) => `${v}px`);\n",
-      two: "import { createTransform } from '@animus-ui/system';\nexport const t2 = createTransform('battle', (v) => `${v}rem`);\n",
+      one: "import { createTransform } from '@animus-ui/react';\nexport const t1 = createTransform('battle', (v) => `${v}px`);\n",
+      two: "import { createTransform } from '@animus-ui/react';\nexport const t2 = createTransform('battle', (v) => `${v}rem`);\n",
       use: "import { ds } from '../test-system';\nexport const C = ds.props({ q: { property: 'left', transform: 'battle' } }).asElement('div');\nexport const S = ds.styles({ zq: 3 }).asElement('span');\nexport const App = () => <><C q={3} /><S /></>;\n",
     };
     return {

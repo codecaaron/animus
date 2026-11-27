@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@animus-ui/cli": "workspace:*",
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/core": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "@animus-ui/test-ds": "workspace:*",
     "@animus-ui/unplugin": "workspace:*",
     "react": "^19.3.0",

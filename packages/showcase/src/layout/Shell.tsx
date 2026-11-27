@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 
-import { SYSTEM_MODE } from '@animus-ui/system/appearance';
+import { SYSTEM_MODE } from '@animus-ui/core/appearance';
 
 import { Drawer, NavBar, NavDivider, NavItem, SkipLink } from '../components';
 import { ColorPalette } from '../components/docs/ColorPalette';

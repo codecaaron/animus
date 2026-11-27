@@ -7,8 +7,9 @@
   },
   "devDependencies": {
     "@animus-ui/assertions": "workspace:*",
+    "@animus-ui/core": "workspace:*",
     "@animus-ui/extract": "workspace:*",
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "esbuild": "^0.28.2",
     "lightningcss": "^1.33.0",
     "vite": "^8.3.5"

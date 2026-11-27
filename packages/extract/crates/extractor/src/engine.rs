@@ -150,33 +150,18 @@ pub struct EngineOptions {
 
 /// The runtimes Animus ships. Each reads a compiled variant's prop and
 /// default only, never its options.
-const OFFICIAL_RUNTIMES: [&str; 3] =
-    ["@animus-ui/system", "@animus-ui/system/runtime", "@animus-ui/system/class-resolver"];
+const OFFICIAL_RUNTIMES: [&str; 4] = [
+    "@animus-ui/react",
+    "@animus-ui/react/runtime",
+    "@animus-ui/core/class-resolver",
+    "@animus-ui/effect-ui/runtime",
+];
 
 struct ResolvedOptions {
     runtime_import: String,
     css_module_id: String,
     system_props_module_id: String,
     css_inputs: analyze_css::CssInputs,
-}
-
-#[derive(Default)]
-struct ReplacementImportNeeds {
-    create_component: bool,
-    class_resolver: bool,
-    system_prop_map: bool,
-    system_prop_groups: bool,
-    typed_system_props: bool,
-    dynamic_prop_config: bool,
-    transforms: bool,
-    runtime_tables: bool,
-    superseded_by: bool,
-    /// The keys of the shared `systemPropNames` lists the configs reference.
-    prop_name_lists: std::collections::BTreeSet<String>,
-    /// Import declarations, by span, whose imported callback a replacement no
-    /// longer references because its delivery was pruned: with that last use
-    /// gone, TypeScript elides the declaration and its module's effects.
-    effect_imports: std::collections::BTreeMap<(u32, u32), String>,
 }
 
 /// An unregistered keyframe reference declared in a kit's compiled output,
@@ -244,11 +229,17 @@ fn dead_staged_builders(
     dead
 }
 
+/// Which generated imports a module's replacements use, and its effect
+/// imports: the import declarations, by span, whose imported callback a
+/// replacement no longer references because its delivery was pruned. With
+/// that last use gone, TypeScript elides the declaration and its module's
+/// effects.
 fn replacement_import_needs(
     file_facts: &facts::FileFacts,
     payloads: &std::collections::HashMap<String, assemble::ReplacementPayload>,
-) -> ReplacementImportNeeds {
-    let mut needs = ReplacementImportNeeds::default();
+) -> (assemble::ReplacementImportNeeds, BTreeMap<(u32, u32), String>) {
+    let mut needs = assemble::ReplacementImportNeeds::default();
+    let mut effect_imports = BTreeMap::new();
 
     for chain in &file_facts.chains {
         if !chain.descriptor.extractable || chain.fatal_error.is_some() {
@@ -261,6 +252,7 @@ fn replacement_import_needs(
         match chain.descriptor.terminal {
             crate::chain_walk::TerminalKind::AsClass => needs.class_resolver = true,
             crate::chain_walk::TerminalKind::AsElement
+            | crate::chain_walk::TerminalKind::AsPart
             | crate::chain_walk::TerminalKind::AsComponent => needs.create_component = true,
         }
 
@@ -299,7 +291,7 @@ fn replacement_import_needs(
                 // A namespace member parent (`Parts.Base`) keeps its namespace's module.
                 Some((namespace, _)) => namespace_of(namespace),
             });
-            needs.effect_imports.extend(parent.map(|import| (import.declaration, import.source.clone())));
+            effect_imports.extend(parent.map(|import| (import.declaration, import.source.clone())));
         }
         let delivered = |prop: &str| {
             payload
@@ -315,11 +307,11 @@ fn replacement_import_needs(
             .filter(|capture| !delivered(capture.key.split('.').next().unwrap_or_default()));
         for capture in captures {
             let import = import_of(&capture.source);
-            needs.effect_imports.extend(import.map(|import| (import.declaration, import.source.clone())));
+            effect_imports.extend(import.map(|import| (import.declaration, import.source.clone())));
         }
     }
 
-    needs
+    (needs, effect_imports)
 }
 
 /// A file entry's analysis identity: its path with `\\` read as `/`, and
@@ -412,6 +404,12 @@ impl PhaseClock {
         let now = std::time::Instant::now();
         self.phases.push((phase, (now - self.last).as_secs_f64() * 1000.0));
         self.last = now;
+    }
+
+    /// Leads this clock's phases with `earlier`, those of the run before it.
+    fn lead_with(&mut self, mut earlier: Vec<(&'static str, f64)>) {
+        earlier.append(&mut self.phases);
+        self.phases = earlier;
     }
 }
 
@@ -530,24 +528,27 @@ fn local_bindings(terminals: Vec<Terminal<LocalId>>) -> impl Iterator<Item = (Mo
     })
 }
 
+/// The local bindings `module`'s export `name` reaches: the one it resolves
+/// to, or each one known where a route stays open.
+fn reached_bindings(links: &ProjectLinks, module: ModuleIndex, name: &str) -> impl Iterator<Item = (ModuleIndex, LocalId)> {
+    let terminals = match links.resolve_export_at(module, name) {
+        ExportLookup::Resolved(terminal) => vec![terminal],
+        ExportLookup::Incomplete { known, .. } => known,
+        ExportLookup::Absent | ExportLookup::Ambiguous(_) => Vec::new(),
+    };
+    local_bindings(terminals)
+}
+
 /// Every analysed binding a route the analysis cannot open may reach: each
 /// one some module's export of the name it was asked for reaches, or, asked
 /// for any name, each one any export reaches.
 fn exposed_bindings(links: &ProjectLinks, name: Option<&str>) -> Vec<(ModuleIndex, LocalId)> {
-    let reached = |module: ModuleIndex, name: &str| {
-        let terminals = match links.table.resolve_export(module, name) {
-            ExportLookup::Resolved(terminal) => vec![terminal],
-            ExportLookup::Incomplete { known, .. } => known,
-            ExportLookup::Absent | ExportLookup::Ambiguous(_) => Vec::new(),
-        };
-        local_bindings(terminals).collect::<Vec<_>>()
-    };
-    (0..links.paths.len())
+    links.modules()
         .flat_map(|module| match name {
-            Some(name) => reached(module, name),
+            Some(name) => reached_bindings(links, module, name).collect::<Vec<_>>(),
             None => {
-                let names = links.table.exported_names(module).names;
-                names.iter().flat_map(|name| reached(module, name)).collect()
+                let names = links.exported_names(module).names;
+                names.iter().flat_map(|name| reached_bindings(links, module, name)).collect()
             }
         })
         .collect()
@@ -636,17 +637,17 @@ fn record_style_changes(
     analyze_css::note_build_chunks(structural, inputs);
     // Each module's first import of each local: a module may import
     // thousands of names, and each lookup below asks one.
-    let first_imports: Vec<rustc_hash::FxHashMap<LocalId, usize>> = (0..links.paths.len())
+    let first_imports: Vec<rustc_hash::FxHashMap<LocalId, usize>> = links.modules()
         .map(|module| {
             let mut first = rustc_hash::FxHashMap::default();
-            for (at, import) in links.table.record(module).imports.iter().enumerate() {
+            for (at, import) in links.record(module).imports.iter().enumerate() {
                 first.entry(import.local).or_insert(at);
             }
             first
         })
         .collect();
     let import_of = |module: ModuleIndex, local: LocalId| {
-        first_imports[module].get(&local).map(|&at| &links.table.record(module).imports[at])
+        first_imports[module].get(&local).map(|&at| &links.record(module).imports[at])
     };
     // The declarations a binding names: itself or, for `export default
     // X`'s cell, X, whose object the cell shares, through each binding X's
@@ -657,14 +658,14 @@ fn record_style_changes(
             if !seen.insert((module, binding)) {
                 continue;
             }
-            let path = &links.paths[module];
+            let path = links.path(module);
             let bindings = &lowered[path].bindings;
             let held = bindings.held(binding);
             match import_of(module, held).filter(|_| held != binding) {
                 Some(import) => {
-                    work.extend(possible_bindings(links, links.table.resolve_request(module, import.request, &import.name), false))
+                    work.extend(possible_bindings(links, links.resolve_request(module, import.request, &import.name), false))
                 }
-                None => found.push((path.clone(), bindings.binding(held).name.clone())),
+                None => found.push((path.to_string(), bindings.binding(held).name.clone())),
             }
         }
         found
@@ -675,7 +676,7 @@ fn record_style_changes(
         let imported = links.module(file).and_then(|module| {
             let local = lowered[file].bindings.module_binding(name)?;
             let import = import_of(module, local)?;
-            Some(links.table.resolve_request(module, import.request, &import.name))
+            Some(links.resolve_request(module, import.request, &import.name))
         });
         match imported {
             Some(lookup) => possible_bindings(links, lookup, false).into_iter().flat_map(declarations).collect(),
@@ -688,12 +689,12 @@ fn record_style_changes(
     let namespace_of = |file: &str, name: &str| -> Option<Request> {
         let module = links.module(file)?;
         let local = lowered[file].bindings.module_binding(name)?;
-        let record = links.table.record(module);
+        let record = links.record(module);
         let import = import_of(module, local)?;
         if import.name == ImportName::Namespace {
             return Some(record.requests[import.request].clone());
         }
-        match links.table.resolve_request(module, import.request, &import.name) {
+        match links.resolve_request(module, import.request, &import.name) {
             ExportLookup::Resolved(Terminal::Namespace(target)) => Some(Request::Module(target)),
             ExportLookup::Resolved(Terminal::External { module, export: None }) => Some(Request::Outside(module)),
             ExportLookup::Incomplete { known, openings } if known.is_empty() => {
@@ -709,8 +710,8 @@ fn record_style_changes(
             _ => None,
         }
     };
-    let exported = |target: &str, name: &str| -> Vec<(ModuleIndex, LocalId)> {
-        links.module(target).map(|module| possible_bindings(links, links.table.resolve_export(module, name), true)).unwrap_or_default()
+    let exported = |module: ModuleIndex, name: &str| -> Vec<(ModuleIndex, LocalId)> {
+        possible_bindings(links, links.resolve_export_at(module, name), true)
     };
     // The declaration a module's binding names: itself, or what it imports.
     let declared = |file: &str, name: &str| -> Option<(String, String)> {
@@ -729,11 +730,10 @@ fn record_style_changes(
     };
     // Every binding a module's namespace may hold: each export's, and, past
     // a star the analysis cannot open, every binding it may reach.
-    let every_export = |target: &str| -> Vec<(String, String)> {
-        let Some(module) = links.module(target) else { return Vec::new() };
-        let names = links.table.exported_names(module);
+    let every_export = |module: ModuleIndex| -> Vec<(String, String)> {
+        let names = links.exported_names(module);
         let mut found: Vec<(ModuleIndex, LocalId)> =
-            names.names.iter().flat_map(|name| exported(target, name)).collect();
+            names.names.iter().flat_map(|name| exported(module, name)).collect();
         if !names.complete() {
             found.extend(exposed_bindings(links, None));
         }
@@ -820,14 +820,10 @@ fn record_style_changes(
     use crate::flow::{ChangeKind, FlowBuilder, ObjectId, ReasonId, Region, RegionAtom};
     let object = |(file, local): (String, String)| ObjectId { module: file, binding: local };
     // Each object a module exports, under each name it exports it as.
-    for (module, path) in links.paths.iter().enumerate() {
-        for name in links.table.exported_names(module).names {
-            let terminals = match links.table.resolve_export(module, &name) {
-                ExportLookup::Resolved(terminal) => vec![terminal],
-                ExportLookup::Incomplete { known, .. } => known,
-                ExportLookup::Absent | ExportLookup::Ambiguous(_) => Vec::new(),
-            };
-            for declared in local_bindings(terminals).flat_map(declarations) {
+    for module in links.modules() {
+        let path = links.path(module);
+        for name in links.exported_names(module).names {
+            for declared in reached_bindings(links, module, &name).flat_map(declarations) {
                 flow.export(object(declared), path, &name);
             }
         }
@@ -838,9 +834,9 @@ fn record_style_changes(
     let hand_on = |flow: &mut FlowBuilder, target: &str, reason: &str| {
         let Some(module) = links.module(target) else { return };
         flow.open(ReasonId::OpaqueEffect, Region::of(RegionAtom::ExportsOf(target.to_string())), reason.to_string());
-        let names = links.table.exported_names(module);
+        let names = links.exported_names(module);
         for name in &names.names {
-            if let ExportLookup::Incomplete { openings, .. } = links.table.resolve_export(module, name) {
+            if let ExportLookup::Incomplete { openings, .. } = links.resolve_export_at(module, name) {
                 for opening in openings {
                     let reason_id = match opening.reason {
                         animus_system_loader::module_table::OpeningReason::OutsideStar(_) => ReasonId::OpaqueStar,
@@ -872,13 +868,13 @@ fn record_style_changes(
             let targets: Vec<(String, String)> = match name.split_once('.') {
                 Some((namespace, member)) => match namespace_of(file, namespace) {
                     Some(Request::Module(target)) => {
-                        exported(&links.paths[target], member).into_iter().flat_map(declarations).collect()
+                        exported(target, member).into_iter().flat_map(declarations).collect()
                     }
                     Some(Request::Unresolved(_)) => anywhere(),
                     Some(Request::Outside(_)) | None => Vec::new(),
                 },
                 None => match namespace_of(file, name) {
-                    Some(Request::Module(target)) => every_export(&links.paths[target]),
+                    Some(Request::Module(target)) => every_export(target),
                     Some(Request::Unresolved(_)) => anywhere(),
                     Some(Request::Outside(_)) => Vec::new(),
                     None => possible(file, name),
@@ -917,7 +913,7 @@ fn record_style_changes(
             // A namespace used whole may change anything its module exports,
             // as the member tables read it.
             if let Some(Request::Module(target)) = namespace_of(file, name).filter(|_| !name.contains('.')) {
-                hand_on(flow, &links.paths[target], &said(file, name, used));
+                hand_on(flow, links.path(target), &said(file, name, used));
                 continue;
             }
             for target in targets_of(name) {
@@ -1111,8 +1107,9 @@ impl ExtractEngine {
             .set_short_class_prefix(o.short_class_prefix.as_deref())
             .map_err(napi::Error::from_reason)?;
         css_inputs.slot_provenance = o.slot_provenance.unwrap_or(false);
-        let runtime_import = o.runtime_import.unwrap_or_else(|| "@animus-ui/system".to_string());
+        let runtime_import = o.runtime_import.unwrap_or_else(|| "@animus-ui/react".to_string());
         css_inputs.variant_options = !OFFICIAL_RUNTIMES.contains(&runtime_import.as_str());
+        css_inputs.fluent_calls = runtime_import == "@animus-ui/effect-ui/runtime";
         Ok(ExtractEngine {
             opts: ResolvedOptions {
                 runtime_import,
@@ -1251,7 +1248,7 @@ impl ExtractEngine {
         self.order.clear();
 
         // The `prepare` that parsed the files leads the phases.
-        clock.phases = std::mem::take(&mut self.timings);
+        clock.lead_with(std::mem::take(&mut self.timings));
         clock.mark("input");
         self.parse_count = store.parse_count();
         clock.mark("parse");
@@ -1480,10 +1477,10 @@ impl ExtractEngine {
                     continue;
                 };
                 let Some(module) = read_links.module(&target) else { continue };
-                let (lookup, spelled) = read_links.table.resolve_export_spelled(module, &imp.imported);
+                let (lookup, spelled) = read_links.resolve_export_spelled(module, &imp.imported);
                 match lookup {
                     ExportLookup::Resolved(Terminal::Local { module, binding }) => {
-                        let declaring = &read_links.paths[module];
+                        let declaring = read_links.path(module);
                         let local = &lowered_by_file[declaring].bindings.binding(binding).name;
                         // A relative `asset()` specifier means its own file's
                         // directory, which an importer cannot carry.
@@ -1517,9 +1514,9 @@ impl ExtractEngine {
                     unsettled_extra.remove(&imp.local);
                     usage_extra.insert(imp.local.clone(), kf.clone());
                 } else if let Some((at, _)) = spelled.first() {
-                    let declared_in = &read_links.paths[*at];
+                    let declared_in = read_links.path(*at);
                     if crate::analyze_css::is_external_file(declared_in, output_dirs) {
-                        compiled_declarations.insert((path.clone(), imp.local.clone()), declared_in.clone());
+                        compiled_declarations.insert((path.clone(), imp.local.clone()), declared_in.to_string());
                     }
                 }
             }
@@ -1885,7 +1882,7 @@ impl ExtractEngine {
         let replaced = || file_facts.compose.iter().filter(|f| !f.authored);
         let has_compose_replacements = replaced().any(|f| !f.context);
         let has_compose_context_replacements = replaced().any(|f| f.context);
-        let import_needs = replacement_import_needs(file_facts, &file_payloads);
+        let (import_needs, effect_imports) = replacement_import_needs(file_facts, &file_payloads);
         for family in replaced() {
             let slots_entries: Vec<String> = family
                 .slots
@@ -1920,13 +1917,22 @@ impl ExtractEngine {
                 // Pure as a component factory is, under an official runtime:
                 // it reads nothing of its slots, and every argument is a slot
                 // binding or a literal.
-                let mark = if self.opts.css_inputs.variant_options { "" } else { assemble::PURE_ANNOTATION };
+                let vars_entry = match family.vars_span {
+                    Some((start, end)) => format!(", vars: {}", &source[start as usize..end as usize]),
+                    None => String::new(),
+                };
+                let mark = if self.opts.css_inputs.variant_options || family.vars_span.is_some() {
+                    ""
+                } else {
+                    assemble::PURE_ANNOTATION
+                };
                 format!(
-                    "{}{}({}, {{ name: \"{}\" }})",
+                    "{}{}({}, {{ name: \"{}\"{} }})",
                     mark,
                     names.create_composed_family,
                     slots_obj,
-                    family.runtime_name
+                    family.runtime_name,
+                    vars_entry
                 )
             };
             replacements.push((family.span.0, family.span.1, text));
@@ -1944,34 +1950,16 @@ impl ExtractEngine {
             .collect();
         replacements.extend(annotations);
 
-        let needed = |imports: &[(bool, &assemble::GeneratedName)]| -> Vec<String> {
-            imports.iter().filter(|(needed, _)| *needed).map(|(_, name)| name.specifier()).collect()
-        };
-        let lists: Vec<assemble::GeneratedName> =
-            import_needs.prop_name_lists.iter().map(|key| names.prop_name_list(key)).collect();
-        let mut virtual_imports = needed(&[
-            (import_needs.system_prop_map, &names.system_prop_map),
-            (import_needs.system_prop_groups, &names.system_prop_groups),
-            (import_needs.typed_system_props, &names.typed_system_props),
-            (import_needs.dynamic_prop_config, &names.dynamic_prop_config),
-            (import_needs.transforms, &names.transforms),
-            (import_needs.runtime_tables, &names.animus_tables),
-            (import_needs.superseded_by, &names.superseded_by),
-        ]);
-        virtual_imports.extend(lists.iter().map(assemble::GeneratedName::specifier));
-        let system_imports = needed(&[
-            (import_needs.create_component, &names.create_component),
-            (import_needs.class_resolver, &names.create_class_resolver),
-            (has_compose_replacements, &names.create_composed_family),
-        ]);
-        let system_import_str = format!(
+        let system_props_specifiers = names.system_props_specifiers(&import_needs);
+        let runtime_specifiers = names.runtime_specifiers(&import_needs, has_compose_replacements);
+        let runtime_import_str = format!(
             "import {{ {} }} from '{}';\n",
-            system_imports.join(", "),
+            runtime_specifiers.join(", "),
             self.opts.runtime_import
         );
         // The module stays imported where its declaration was, so it still
         // evaluates in authored order.
-        for (&(start, end), module) in &import_needs.effect_imports {
+        for (&(start, end), module) in &effect_imports {
             let declaration = &source[start as usize..end as usize];
             let separator = if declaration.ends_with(';') { "" } else { ";" };
             let specifier = crate::evaluator::js_string_literal(module);
@@ -1980,26 +1968,26 @@ impl ExtractEngine {
         let compose_ctx_import_str = if has_compose_context_replacements {
             format!(
                 "import {{ {} }} from '{}';\n",
-                names.create_composed_family_with_context.specifier(),
+                names.compose_context_specifier(),
                 derive_compose_context_import(&self.opts.runtime_import)
             )
         } else {
             String::new()
         };
-        let import_lines = if !virtual_imports.is_empty() {
-            let virtual_import = format!(
+        let import_lines = if !system_props_specifiers.is_empty() {
+            let system_props_import = format!(
                 "import {{ {} }} from '{}';\n",
-                virtual_imports.join(", "),
+                system_props_specifiers.join(", "),
                 self.opts.system_props_module_id
             );
             format!(
                 "{}{}{}import '{}';\n",
-                system_import_str, compose_ctx_import_str, virtual_import, self.opts.css_module_id
+                runtime_import_str, compose_ctx_import_str, system_props_import, self.opts.css_module_id
             )
         } else {
             format!(
                 "{}{}import '{}';\n",
-                system_import_str, compose_ctx_import_str, self.opts.css_module_id
+                runtime_import_str, compose_ctx_import_str, self.opts.css_module_id
             )
         };
 
@@ -2013,12 +2001,12 @@ impl ExtractEngine {
             consumed.push(self.opts.runtime_import.as_str());
         }
         if has_compose_replacements {
-            consumed.push("@animus-ui/system");
-            consumed.push("@animus-ui/system/compose");
+            consumed.push("@animus-ui/react");
+            consumed.push("@animus-ui/react/compose");
         }
         if has_compose_context_replacements {
-            consumed.push("@animus-ui/system/compose-with-context");
-            consumed.push("@animus-ui/system");
+            consumed.push("@animus-ui/react/compose-with-context");
+            consumed.push("@animus-ui/react");
         }
         // A builder import the strip would remove stays while any reference
         // to it lies outside every replaced span, such as a chain left
@@ -2113,7 +2101,7 @@ mod tests {
     fn import_needs_for(
         source: &str,
         payloads: std::collections::HashMap<String, assemble::ReplacementPayload>,
-    ) -> ReplacementImportNeeds {
+    ) -> assemble::ReplacementImportNeeds {
         let mut engine = ExtractEngine::new(None).unwrap();
         engine
             .analyze(
@@ -2129,6 +2117,7 @@ mod tests {
             &engine.facts["structured-imports.tsx"],
             &payloads,
         )
+        .0
     }
 
     fn dynamic_meta(
@@ -2196,7 +2185,7 @@ mod tests {
         let files = serde_json::json!([
             {
                 "path": "app.tsx",
-                "source": "import { compose } from '@animus-ui/system';\n\
+                "source": "import { compose } from '@animus-ui/react';\n\
                     const Link = (props) => <a {...props} />;\n\
                     export const Box = ds.styles({ display: 'flex' }).asElement('div');\n\
                     export const Ext = Box.extend().styles({ display: 'grid' }).asElement('section');\n\
@@ -2681,7 +2670,7 @@ mod tests {
 
     /// Contract: `?? undefined` forwards, passing a caller's `null` on as
     /// `undefined`. An Animus lookup reads the two alike: a variant as
-    /// `props[prop] ?? default` (packages/system/src/runtime/resolveClasses.ts
+    /// `props[prop] ?? default` (packages/core/src/runtime/resolveClasses.ts
     /// `applyVariantClasses` and `applyCompoundClasses`), a state by
     /// truthiness (`applyStateClasses`), a system or custom prop only where
     /// it is `!= null` (`resolveClasses`' slot loop), a forwarded variant's
@@ -3171,7 +3160,7 @@ mod tests {
         let code = transform_source(&source);
         assert!(
             code.starts_with(&format!(
-                "{trivia}'use client';\nimport {{ createComponent }} from '@animus-ui/system';\n"
+                "{trivia}'use client';\nimport {{ createComponent }} from '@animus-ui/react';\n"
             )),
             "got {code}"
         );
@@ -3183,7 +3172,7 @@ mod tests {
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "'use client' /* keep with directive */;\nimport { createComponent } from '@animus-ui/system';\n"
+                "'use client' /* keep with directive */;\nimport { createComponent } from '@animus-ui/react';\n"
             ),
             "got {code}"
         );
@@ -3195,7 +3184,7 @@ mod tests {
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "'use client' /* trailing block */\nimport { createComponent } from '@animus-ui/system';\n"
+                "'use client' /* trailing block */\nimport { createComponent } from '@animus-ui/react';\n"
             ),
             "got {code}"
         );
@@ -3207,7 +3196,7 @@ mod tests {
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "'use client' // trailing line\nimport { createComponent } from '@animus-ui/system';\n"
+                "'use client' // trailing line\nimport { createComponent } from '@animus-ui/react';\n"
             ),
             "got {code}"
         );
@@ -3219,7 +3208,7 @@ mod tests {
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "'use client'; /* trailing block */\nimport { createComponent } from '@animus-ui/system';\n"
+                "'use client'; /* trailing block */\nimport { createComponent } from '@animus-ui/react';\n"
             ),
             "got {code}"
         );
@@ -3227,11 +3216,11 @@ mod tests {
 
     #[test]
     fn directive_boundary_remaps_after_import_like_comment_line_is_stripped() {
-        let source = "/*\nimport { animus } from '@animus-ui/system';\n*/\n'use client';\nexport const Box = animus.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
+        let source = "/*\nimport { animus } from '@animus-ui/react';\n*/\n'use client';\nexport const Box = animus.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "/*\n*/\n'use client';\nimport { createComponent } from '@animus-ui/system';\n"
+                "/*\n*/\n'use client';\nimport { createComponent } from '@animus-ui/react';\n"
             ),
             "got {code}"
         );
@@ -3239,11 +3228,11 @@ mod tests {
 
     #[test]
     fn directive_fact_clears_when_strip_removes_comment_close() {
-        let source = "/*\nimport { animus } from '@animus-ui/system'; */\n'use client';\nexport const Box = animus.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
+        let source = "/*\nimport { animus } from '@animus-ui/react'; */\n'use client';\nexport const Box = animus.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "import { createComponent } from '@animus-ui/system';\nimport 'virtual:animus/styles.css';\n/*\n'use client';\n"
+                "import { createComponent } from '@animus-ui/react';\nimport 'virtual:animus/styles.css';\n/*\n'use client';\n"
             ),
             "got {code}"
         );
@@ -3260,7 +3249,7 @@ mod tests {
     fn an_extracted_context_family_keeps_require_root() {
         let family = |options: &str| {
             transform_source(&format!(
-                "import {{ composeWithContext }} from '@animus-ui/system/compose-with-context';\n\
+                "import {{ composeWithContext }} from '@animus-ui/react/compose-with-context';\n\
                  const strict = true;\n\
                  const options = {{ name: 'Tabs', shared: {{}}, requireRoot: true }};\n\
                  const Root = ds.styles({{ display: 'flex' }}).asElement('div');\n\
@@ -3304,7 +3293,7 @@ mod tests {
         let family = |factory: &str, options: &str| {
             let module = if factory == "compose" { "compose" } else { "compose-with-context" };
             let code = transform_source(&format!(
-                "import {{ {factory} }} from '@animus-ui/system/{module}';\n\
+                "import {{ {factory} }} from '@animus-ui/react/{module}';\n\
                  const label = 'Tabs';\n\
                  const Root = ds.styles({{ display: 'flex' }}).asElement('div');\n\
                  const Body = ds.styles({{ display: 'grid' }}).asElement('div');\n\
@@ -3326,7 +3315,7 @@ mod tests {
     #[test]
     fn emitted_composed_family_calls_are_pure() {
         let code = transform_source(
-            "import { compose } from '@animus-ui/system/compose';\nconst Root = ds.styles({ display: 'flex' }).asElement('div');\nconst Body = ds.styles({ display: 'grid' }).asElement('div');\nexport const Card = compose({ Root, Body }, { name: 'Card' });\nexport const App = () => <Card.Root><Card.Body /></Card.Root>;\n",
+            "import { compose } from '@animus-ui/react/compose';\nconst Root = ds.styles({ display: 'flex' }).asElement('div');\nconst Body = ds.styles({ display: 'grid' }).asElement('div');\nexport const Card = compose({ Root, Body }, { name: 'Card' });\nexport const App = () => <Card.Root><Card.Body /></Card.Root>;\n",
         );
         assert!(
             code.contains("export const Card = /* @__PURE__ */ createComposedFamily({ Root: Root, Body: Body }, { name: \"Card\" });"),
@@ -3336,7 +3325,7 @@ mod tests {
         // A context family's factory reads Root's variantDefaults, which a
         // user's Root (a Proxy, a getter) can turn into code: never marked.
         let context = transform_source(
-            "import { composeWithContext } from '@animus-ui/system/compose-with-context';\nconst Root = ds.styles({ display: 'flex' }).asElement('div');\nconst Body = ds.styles({ display: 'grid' }).asElement('div');\nexport const Card = composeWithContext({ Root, Body }, { name: 'Card', shared: {} });\nexport const App = () => <Card.Root><Card.Body /></Card.Root>;\n",
+            "import { composeWithContext } from '@animus-ui/react/compose-with-context';\nconst Root = ds.styles({ display: 'flex' }).asElement('div');\nconst Body = ds.styles({ display: 'grid' }).asElement('div');\nexport const Card = composeWithContext({ Root, Body }, { name: 'Card', shared: {} });\nexport const App = () => <Card.Root><Card.Body /></Card.Root>;\n",
         );
         assert!(context.contains("export const Card = createComposedFamilyWithContext("), "got {context}");
         assert_eq!(context.matches("@__PURE__").count(), 2, "got {context}");
@@ -3344,11 +3333,11 @@ mod tests {
 
     #[test]
     fn directive_fact_clears_when_strip_removes_comment_close_and_directive() {
-        let source = "/*\nimport { animus } from '@animus-ui/system'; */ 'use client';\nexport const Box = animus.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
+        let source = "/*\nimport { animus } from '@animus-ui/react'; */ 'use client';\nexport const Box = animus.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
         let code = transform_source(source);
         assert!(
             code.starts_with(
-                "import { createComponent } from '@animus-ui/system';\nimport 'virtual:animus/styles.css';\n/*\nexport const Box = /* @__PURE__ */ createComponent"
+                "import { createComponent } from '@animus-ui/react';\nimport 'virtual:animus/styles.css';\n/*\nexport const Box = /* @__PURE__ */ createComponent"
             ),
             "got {code}"
         );
@@ -3360,7 +3349,7 @@ mod tests {
         let source = "'use client'\n.length;\nexport const Box = ds.styles({ display: 'flex' }).asElement('div');\nexport const App = () => <Box />;\n";
         let code = transform_source(source);
         assert!(
-            code.starts_with("import { createComponent } from '@animus-ui/system';\n"),
+            code.starts_with("import { createComponent } from '@animus-ui/react';\n"),
             "got {code}"
         );
         assert!(code.contains("'use client'\n.length;"), "got {code}");
@@ -3386,7 +3375,7 @@ mod tests {
         let mut engine = ExtractEngine::new(None).unwrap();
         engine
             .analyze(
-                r#"[{"path":"fam.tsx","source":"import { compose } from '@animus-ui/system/compose';\nconst Root = ds.styles({}).asElement('div');\nexport const Fam = compose({ Root }, { name: 'Card', shared: {} });\nexport const App = () => <Fam.Root />;\n"}]"#
+                r#"[{"path":"fam.tsx","source":"import { compose } from '@animus-ui/react/compose';\nconst Root = ds.styles({}).asElement('div');\nexport const Fam = compose({ Root }, { name: 'Card', shared: {} });\nexport const App = () => <Fam.Root />;\n"}]"#
                     .to_string(),
                 None,
             )
@@ -3394,7 +3383,7 @@ mod tests {
         let out = engine.transform_file("fam.tsx".to_string()).unwrap();
         assert!(out.contains("createComposedFamily({ Root: Root }"), "{out}");
         assert!(out.contains(r#"name: \"Card\""#), "{out}");
-        assert!(!out.contains("@animus-ui/system/compose'"), "{out}");
+        assert!(!out.contains("@animus-ui/react/compose'"), "{out}");
         assert!(out.contains("createComposedFamily }"), "{out}");
     }
 
@@ -3439,7 +3428,7 @@ mod tests {
 
     #[test]
     fn compose_import_survives_while_an_unrecognised_call_still_uses_it() {
-        let source = "import { compose } from '@animus-ui/system';\n\
+        let source = "import { compose } from '@animus-ui/react';\n\
                       const Root = ds.styles({}).asElement('div');\n\
                       export const Fam = compose({ Root }, { name: 'Card', shared: {} }) as Family;\n\
                       export function makeFamily(Slot) { return compose({ Root: Slot }); }\n\
@@ -3474,7 +3463,7 @@ mod tests {
             "export type Composer = typeof compose;",
         ] {
             let source = format!(
-                "import {{ compose }} from '@animus-ui/system';\n\
+                "import {{ compose }} from '@animus-ui/react';\n\
                  const Root = ds.styles({{}}).asElement('div');\n\
                  export const Fam = compose({{ Root }}, {{ name: 'Card', shared: {{}} }});\n\
                  {remaining}\n\
@@ -3490,7 +3479,7 @@ mod tests {
     /// `c` is no family, so its import must survive the replacement.
     #[test]
     fn compose_import_survives_while_an_aliased_binding_still_calls_it() {
-        let source = "import { compose, compose as c } from '@animus-ui/system';\n\
+        let source = "import { compose, compose as c } from '@animus-ui/react';\n\
                       const Root = ds.styles({}).asElement('div');\n\
                       export const Fam = compose({ Root }, { name: 'Card', shared: {} });\n\
                       export const Other = c({ Root });\n\
@@ -3516,7 +3505,7 @@ mod tests {
     /// its own import: the Animus `compose` import still goes.
     #[test]
     fn another_librarys_compose_does_not_keep_the_animus_import() {
-        let source = "import { compose } from '@animus-ui/system';\n\
+        let source = "import { compose } from '@animus-ui/react';\n\
                       import { compose as rc } from 'redux';\n\
                       const Root = ds.styles({}).asElement('div');\n\
                       export const Fam = compose({ Root }, { name: 'Card', shared: {} });\n\
@@ -3525,28 +3514,28 @@ mod tests {
         let code = transform_source(source);
 
         assert!(code.contains("createComposedFamily({ Root: Root }"), "{code}");
-        assert!(!code.contains("import { compose } from '@animus-ui/system'"), "{code}");
+        assert!(!code.contains("import { compose } from '@animus-ui/react'"), "{code}");
         assert!(code.contains("import { compose as rc } from 'redux'"), "{code}");
     }
 
     #[test]
     fn compose_with_context_keeps_directive_and_import_capabilities_separate() {
-        let source = "'use client';\nimport { composeWithContext } from '@animus-ui/system/compose-with-context';\nconst Root = ds.styles({}).asElement('div');\nexport const Fam = composeWithContext({ Root }, { name: 'Card', shared: {} });\nexport const App = () => <Fam.Root />;\n";
+        let source = "'use client';\nimport { composeWithContext } from '@animus-ui/react/compose-with-context';\nconst Root = ds.styles({}).asElement('div');\nexport const Fam = composeWithContext({ Root }, { name: 'Card', shared: {} });\nexport const App = () => <Fam.Root />;\n";
         let code = transform_source(source);
 
         assert!(
             code.starts_with(
-                "'use client';\nimport { createComponent } from '@animus-ui/system';\nimport { createComposedFamilyWithContext } from '@animus-ui/system/compose-with-context';\n"
+                "'use client';\nimport { createComponent } from '@animus-ui/react';\nimport { createComposedFamilyWithContext } from '@animus-ui/react/compose-with-context';\n"
             ),
             "got {code}"
         );
         let base_runtime_import = code
             .lines()
-            .find(|line| line.ends_with("from '@animus-ui/system';"))
+            .find(|line| line.ends_with("from '@animus-ui/react';"))
             .unwrap();
         assert_eq!(
             base_runtime_import,
-            "import { createComponent } from '@animus-ui/system';"
+            "import { createComponent } from '@animus-ui/react';"
         );
         assert!(!base_runtime_import.contains("createComposedFamily"));
         assert!(!code.contains("import { composeWithContext }"), "{code}");
@@ -3555,7 +3544,7 @@ mod tests {
 
     #[test]
     fn compose_only_without_surviving_components_returns_source_unchanged() {
-        let source = "import { compose } from '@animus-ui/system/compose';\nexport const Fam = compose({ Root }, { name: 'Card', shared: {} });\n";
+        let source = "import { compose } from '@animus-ui/react/compose';\nexport const Fam = compose({ Root }, { name: 'Card', shared: {} });\n";
         let result = transform_result(source);
 
         assert_eq!(result["code"].as_str(), Some(source));
@@ -3573,8 +3562,8 @@ mod tests {
     /// the whole transformed module parses.
     #[test]
     fn generated_imports_never_collide_with_module_bindings() {
-        let source = "import { compose } from '@animus-ui/system';\n\
-            import { composeWithContext } from '@animus-ui/system/compose-with-context';\n\
+        let source = "import { compose } from '@animus-ui/react';\n\
+            import { composeWithContext } from '@animus-ui/react/compose-with-context';\n\
             const animusTables = 'user';\n\
             const createComponent = 1, createClassResolver = 2;\n\
             const createComposedFamily = 3, createComposedFamilyWithContext = 4;\n\
@@ -3791,8 +3780,8 @@ export const App = () => <Box tone="red" />;
         let out = engine
             .analyze(
                 serde_json::json!([
-                    { "path": "assets.ts", "source": "import { asset } from '@animus-ui/system';\nexport const relative = `url(\"${asset('./hero.svg')}\")`;\nexport const bare = `url(\"${asset('@kit/hero.svg')}\")`;\n" },
-                    { "path": "a.tsx", "source": "import { asset } from '@animus-ui/system';\nimport { relative, bare } from './assets';\nexport const Own = ds.styles({ backgroundImage: `url(\"${asset('./own.svg')}\")` }).asElement('div');\nexport const Relative = ds.styles({ backgroundImage: relative }).asElement('div');\nexport const Bare = ds.styles({ backgroundImage: bare }).asElement('div');\nexport const App = () => <><Own /><Relative /><Bare /></>;\n" }
+                    { "path": "assets.ts", "source": "import { asset } from '@animus-ui/react';\nexport const relative = `url(\"${asset('./hero.svg')}\")`;\nexport const bare = `url(\"${asset('@kit/hero.svg')}\")`;\n" },
+                    { "path": "a.tsx", "source": "import { asset } from '@animus-ui/react';\nimport { relative, bare } from './assets';\nexport const Own = ds.styles({ backgroundImage: `url(\"${asset('./own.svg')}\")` }).asElement('div');\nexport const Relative = ds.styles({ backgroundImage: relative }).asElement('div');\nexport const Bare = ds.styles({ backgroundImage: bare }).asElement('div');\nexport const App = () => <><Own /><Relative /><Bare /></>;\n" }
                 ])
                 .to_string(),
                 None,
@@ -4428,7 +4417,7 @@ export const App = () => <Box tone="red" />;
             file("skip.tsx", "export const Skip = ds.styles({ color: globalThis.tone, padding: 3 }).asElement('p');\n"),
             file(
                 "card.tsx",
-                "import { compose } from '@animus-ui/system/compose';\nimport { pad } from './tokens';\n\
+                "import { compose } from '@animus-ui/react/compose';\nimport { pad } from './tokens';\n\
                  const Root = ds.styles({ ...pad }).asElement('div');\n\
                  export const Card = compose({ Root }, { name: 'Card', shared: {} });\n",
             ),
@@ -4588,7 +4577,13 @@ export const App = () => <Box tone="red" />;
             )
         };
         let listed = r#""variants":{"size":{"options":["sm","md"]}}"#;
-        for official in [None, Some("@animus-ui/system"), Some("@animus-ui/system/runtime"), Some("@animus-ui/system/class-resolver")] {
+        for official in [
+            None,
+            Some("@animus-ui/react"),
+            Some("@animus-ui/react/runtime"),
+            Some("@animus-ui/core/class-resolver"),
+            Some("@animus-ui/effect-ui/runtime"),
+        ] {
             let (code, descriptor) = run(official);
             assert!(code.contains(r#""variants":{"size":{}}"#), "{official:?}: {code}");
             assert!(descriptor.contains(listed), "{official:?}: {descriptor}");
@@ -4622,6 +4617,9 @@ export const App = () => <Box tone="red" />;
             )
         };
         let (code, descriptor) = run(None);
+        assert_eq!(code.matches("@__PURE__").count(), 2, "{code}");
+        assert!(descriptor.starts_with("/* @__PURE__ */ "), "{descriptor}");
+        let (code, descriptor) = run(Some("@animus-ui/effect-ui/runtime"));
         assert_eq!(code.matches("@__PURE__").count(), 2, "{code}");
         assert!(descriptor.starts_with("/* @__PURE__ */ "), "{descriptor}");
         let (code, descriptor) = run(Some("./runtime.js"));
@@ -5251,7 +5249,7 @@ export const App = () => <Box tone="red" />;
         let analyze = |workers: &[(&str, &str)]| -> Vec<serde_json::Value> {
             let mut engine = ExtractEngine::new(None).unwrap();
             let mut files = vec![
-                serde_json::json!({ "path": "system.ts", "source": "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build().seal();\n" }),
+                serde_json::json!({ "path": "system.ts", "source": "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build().seal();\n" }),
                 serde_json::json!({ "path": "tokens.ts", "source": "export const pad = { padding: 4 };\n" }),
                 serde_json::json!({ "path": "card.tsx", "source": "import { ds } from './system';\nimport { pad } from './tokens';\nexport const Card = ds.styles({ ...pad }).asElement('div');\nexport const App = () => <Card />;\n" }),
             ];
@@ -5453,7 +5451,7 @@ export const App = () => <Box tone="red" />;
     #[test]
     fn an_unread_package_load_unsettles_what_it_reaches_and_is_named_with_its_cost() {
         let base = [
-            ("system.ts", "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build().seal();\n"),
+            ("system.ts", "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build().seal();\n"),
             ("groups.ts", "export const groups = { space: true };\n"),
             (
                 "box.tsx",
@@ -5528,7 +5526,7 @@ export const App = () => <Box tone="red" />;
     #[test]
     fn a_module_a_config_imports_is_judged_as_app_code() {
         let base = [
-            ("system.ts", "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build().seal();\n"),
+            ("system.ts", "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build().seal();\n"),
             ("tokens.ts", "export const pad = { padding: '8px' };\n"),
             ("mutate.ts", "import { pad } from './tokens';\npad.padding = '16px';\n"),
             (
@@ -5689,7 +5687,7 @@ export const App = () => <Box tone="red" />;
 
     #[test]
     fn an_import_a_retained_builder_references_is_never_removed() {
-        let import = "import { animus } from '@animus-ui/system';";
+        let import = "import { animus } from '@animus-ui/react';";
         // (case, a chain that bails beside the replaced one, import kept)
         let cases = [
             ("a bailed chain beside a replaced one", "export const B = animus.styles(dyn()).asElement('span');\n", true),
@@ -6080,7 +6078,7 @@ export const App = () => <Box tone="red" />;
     fn analysis_output_is_independent_of_caller_file_order() {
         let family = |name: &str, display: &str| {
             format!(
-                "import {{ compose }} from '@animus-ui/system/compose';\nimport {{ ds }} from './ds';\n\
+                "import {{ compose }} from '@animus-ui/react/compose';\nimport {{ ds }} from './ds';\n\
                  export const Root = ds.styles({{ display: '{display}' }})\
                  .variant({{ prop: 'density', variants: {{ compact: {{ gap: 4 }}, loose: {{ gap: 12 }} }} }}).asElement('div');\n\
                  export const Header = ds.styles({{}})\
@@ -6089,7 +6087,7 @@ export const App = () => <Box tone="red" />;
             )
         };
         let files = [
-            ("ds.ts", "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build();\n".to_string()),
+            ("ds.ts", "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build();\n".to_string()),
             ("one.tsx", family("FamOne", "flex")),
             ("two.tsx", family("FamTwo", "grid")),
             (
@@ -6147,7 +6145,7 @@ export const App = () => <Box tone="red" />;
     #[test]
     fn proven_builder_chains_are_annotated_pure() {
         use oxc::ast::ast::{Expression, Statement};
-        let kit = "import { createSystem, createTheme, firstThatWorks } from '@animus-ui/system';\n\
+        let kit = "import { createSystem, createTheme, firstThatWorks } from '@animus-ui/react';\n\
             export const kitTheme = createTheme().addScale({ name: 'space', values: { 1: '4px' } }).build();\n\
             const bundle = createSystem().build();\n\
             export const {\n  createKeyframes,\n} = bundle;\n\
@@ -6155,7 +6153,7 @@ export const App = () => <Box tone="red" />;
             const faces = [{ family: 'Kit', src: [{ url: 'kit.woff2', format: 'woff2' }] }];\n\
             export const system = bundle.registerKeyframes({ motion, faces, w: firstThatWorks('1px', '2px') }).seal();\n\
             createSystem().build();\n";
-        let app = "import { createSystem, createTheme } from '@animus-ui/system';\n\
+        let app = "import { createSystem, createTheme } from '@animus-ui/react';\n\
             import { system, kitTheme } from './kit';\n\
             export const theme = createTheme().extend(kitTheme).build();\n\
             const asserted = createSystem().extend(system).build();\n\
@@ -6165,7 +6163,7 @@ export const App = () => <Box tone="red" />;
         assert_eq!(builder_files, serde_json::json!(["app.ts", "kit.ts"]));
         assert_eq!(
             code["kit.ts"],
-            "import { createSystem, createTheme, firstThatWorks } from '@animus-ui/system';\n\
+            "import { createSystem, createTheme, firstThatWorks } from '@animus-ui/react';\n\
             export const kitTheme = /* @__PURE__ */ createTheme().addScale({ name: 'space', values: { 1: '4px' } }).build();\n\
             const bundle = /* @__PURE__ */ createSystem().build();\n\
             export const createKeyframes = /* @__PURE__ */ (() => (bundle).createKeyframes)()\n\n;\n\
@@ -6176,7 +6174,7 @@ export const App = () => <Box tone="red" />;
         );
         assert_eq!(
             code["app.ts"],
-            "import { createSystem, createTheme } from '@animus-ui/system';\n\
+            "import { createSystem, createTheme } from '@animus-ui/react';\n\
             import { system, kitTheme } from './kit';\n\
             export const theme = /* @__PURE__ */ createTheme().extend(kitTheme).build();\n\
             const asserted = /* @__PURE__ */ createSystem().extend(system).build();\n\
@@ -6204,7 +6202,7 @@ export const App = () => <Box tone="red" />;
         assert_eq!(member.property.name, "createGlobalStyles");
         assert!(matches!(member.object.get_inner_expression(), Expression::Identifier(object) if object.name == "asserted"));
 
-        let i = "import { createSystem as cs, createTheme } from '@animus-ui/system';\n";
+        let i = "import { createSystem as cs, createTheme } from '@animus-ui/react';\n";
         let negatives: Vec<(&str, String)> = vec![
             // The cold review's shapes.
             ("callback.ts", format!("{i}createTheme().addScale({{ name: 'space', values: {{ sm: '4px' }} }}).extendScale('space', (t) => {{ globalThis.events.push(1); return t; }}).build();\n")),
@@ -6224,7 +6222,7 @@ export const App = () => <Box tone="red" />;
             // Earlier unmarked shapes: aliased, reassigned, namespaced,
             // passed through, an effectful or unbound argument, a chain in a
             // function.
-            ("earlier.ts", format!("{i}import * as s from '@animus-ui/system';\nimport {{ make }} from './maker';\nconst alias = cs;\nexport const a = alias().build();\nlet reassigned = cs().build();\nexport const b = s.createSystem().build();\nexport const c = make(cs()).build();\nexport const d = cs().addProps({{ x: {{ property: track() }} }}).build();\nexport const e = cs().addProps(window.config).build();\nexport const f = cs().extend(new Kit()).build();\nfunction inner() {{ return cs().build(); }}\n")),
+            ("earlier.ts", format!("{i}import * as s from '@animus-ui/react';\nimport {{ make }} from './maker';\nconst alias = cs;\nexport const a = alias().build();\nlet reassigned = cs().build();\nexport const b = s.createSystem().build();\nexport const c = make(cs()).build();\nexport const d = cs().addProps({{ x: {{ property: track() }} }}).build();\nexport const e = cs().addProps(window.config).build();\nexport const f = cs().extend(new Kit()).build();\nfunction inner() {{ return cs().build(); }}\n")),
         ];
         for (path, source) in &negatives {
             let (builder_files, code) = builder_marks(&[(path, source.as_str())]);
@@ -6235,10 +6233,10 @@ export const App = () => <Box tone="red" />;
         // An import counts only where its module proves it, no importer can
         // change it, and no cycle can read it early.
         let plain = ("plain.ts", "export const notChain = { system: 1 };\n");
-        let reads_plain = ("reads-plain.ts", "import { createSystem } from '@animus-ui/system';\nimport { notChain } from './plain';\nexport const ds = createSystem().extend(notChain).build().seal();\n");
+        let reads_plain = ("reads-plain.ts", "import { createSystem } from '@animus-ui/react';\nimport { notChain } from './plain';\nexport const ds = createSystem().extend(notChain).build().seal();\n");
         let changes = ("changes.ts", "import { system } from './kit';\nsystem.extra = 1;\n");
-        let cycle = ("cycle.ts", "import { createSystem } from '@animus-ui/system';\nimport { back } from './cycle-back';\nexport const sealed = createSystem().build().seal();\nexport const ds = createSystem().extend(back).build().seal();\n");
-        let back = ("cycle-back.ts", "import { createSystem } from '@animus-ui/system';\nimport { sealed } from './cycle';\nexport const back = createSystem().extend(sealed).build().seal();\n");
+        let cycle = ("cycle.ts", "import { createSystem } from '@animus-ui/react';\nimport { back } from './cycle-back';\nexport const sealed = createSystem().build().seal();\nexport const ds = createSystem().extend(back).build().seal();\n");
+        let back = ("cycle-back.ts", "import { createSystem } from '@animus-ui/react';\nimport { sealed } from './cycle';\nexport const back = createSystem().extend(sealed).build().seal();\n");
         let extends_marked = "/* @__PURE__ */ createSystem().extend(";
         let (_, code) = builder_marks(&[plain, reads_plain]);
         assert_eq!(code["reads-plain.ts"], reads_plain.1);

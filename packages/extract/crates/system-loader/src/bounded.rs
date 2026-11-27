@@ -504,7 +504,7 @@ impl<'c> Loader<'c> {
         if let Some(reason) = asset_import_reason(spec) {
             return Target::Failed(format!(
                 "asset import '{spec}' in '{importer}' cannot traverse system evaluation ({reason}); reference \
-                 package-owned assets with asset('<specifier>') from @animus-ui/system, or use a literal URL string \
+                 package-owned assets with asset('<specifier>') from Animus, or use a literal URL string \
                  (e.g. '/fonts/inter.woff2') — the host bundler's asset pipeline owns resolution"
             ));
         }
@@ -936,7 +936,7 @@ impl<'c> Loader<'c> {
     }
 
     /// Whether `local`, called, is an Animus non-sealing function: an import
-    /// of one from `@animus-ui/system`, or a method destructured from an
+    /// of one from an Animus package, or a method destructured from an
     /// Animus value.
     fn animus_callable(&mut self, module: &str, program: &Program<'_>, local: &str, depth: usize) -> Result<bool, String> {
         Ok(match declaration(program, local) {
@@ -1002,7 +1002,7 @@ impl<'c> Loader<'c> {
             Target::Module(path)
                 if self.auditing
                     && !self.owned(&path)
-                    && self.package_name(Path::new(&path)).as_deref() != Some("@animus-ui/system") =>
+                    && !self.package_name(Path::new(&path)).as_deref().is_some_and(crate::is_animus_package) =>
             {
                 Ok(None)
             }
@@ -1041,7 +1041,7 @@ impl<'c> Loader<'c> {
     }
 
     /// Whether an expression's value traces to Animus: a call chain rooted at
-    /// a function `@animus-ui/system` exports, or a binding holding one.
+    /// a function an Animus package exports, or a binding holding one.
     fn animus_value(&mut self, module: &str, program: &Program<'_>, expression: &Expression<'_>, depth: usize) -> Result<bool, String> {
         if depth > 512 {
             return Ok(false);
@@ -1373,15 +1373,15 @@ impl<'c> Loader<'c> {
         real.strip_prefix(root).is_ok_and(|relative| !relative.iter().any(|segment| segment == "node_modules"))
     }
 
-    /// Whether `spec`, written in `module`, names the `@animus-ui/system`
-    /// package: by the package its resolved file belongs to, so a subpath and
-    /// an in-repo relative import of its source count.
+    /// Whether `spec`, written in `module`, names one of
+    /// [`crate::ANIMUS_PACKAGES`]: by the package its resolved file belongs
+    /// to, so a subpath and an in-repo relative import of its source count.
     fn animus_module(&mut self, module: &str, spec: &str) -> Result<bool, String> {
-        if spec == "@animus-ui/system" || spec.starts_with("@animus-ui/system/") {
+        if crate::is_animus_specifier(spec) {
             return Ok(true);
         }
         let Target::Module(path) = self.target(module, spec) else { return Ok(false) };
-        Ok(self.package_name(Path::new(&path)).as_deref() == Some("@animus-ui/system"))
+        Ok(self.package_name(Path::new(&path)).as_deref().is_some_and(crate::is_animus_package))
     }
 
     /// The name in the nearest `package.json` above `file`.
@@ -1529,7 +1529,7 @@ fn non_sealing_method(name: &str) -> bool {
     })
 }
 
-/// A function `@animus-ui/system` exports that never returns a system.
+/// A function an Animus package exports that never returns a system.
 fn non_sealing_function(name: &str) -> bool {
     matches!(
         name,
@@ -1971,7 +1971,7 @@ mod tests {
 
     use crate::{load_system_module, load_system_module_reading, LoadReads, ResolutionContext, SystemConfig};
 
-    /// A stand-in `@animus-ui/system`: the loader knows Animus by package
+    /// A stand-in `@animus-ui/react`: the loader knows Animus by package
     /// identity, so this package is Animus to it.
     const FAKE_SYSTEM: &str = "\
         const sealed = (globals, keyframes) => ({\n\
@@ -2002,8 +2002,8 @@ mod tests {
             fs::write(path, contents).expect("write fixture");
         };
         write(&dir.join("package.json"), "{\"name\":\"app\",\"type\":\"module\"}");
-        write(&dir.join("node_modules/@animus-ui/system/package.json"), "{\"name\":\"@animus-ui/system\",\"type\":\"module\",\"exports\":\"./index.js\"}");
-        write(&dir.join("node_modules/@animus-ui/system/index.js"), FAKE_SYSTEM);
+        write(&dir.join("node_modules/@animus-ui/react/package.json"), "{\"name\":\"@animus-ui/react\",\"type\":\"module\",\"exports\":\"./index.js\"}");
+        write(&dir.join("node_modules/@animus-ui/react/index.js"), FAKE_SYSTEM);
         for (path, contents) in files {
             write(&dir.join(path), contents);
         }
@@ -2029,7 +2029,7 @@ mod tests {
             .collect()
     }
 
-    const STATE: &str = "import { createSystem, createTheme } from '@animus-ui/system';\n\
+    const STATE: &str = "import { createSystem, createTheme } from '@animus-ui/react';\n\
         export const theme = createTheme().addColors({ ink: '#123456' }).build();\n\
         export const holder = { bundle: createSystem().build() };\n";
     const SYSTEM: &str = "import { holder } from './state';\nimport './side';\nexport { theme } from './state';\nexport const ds = holder.bundle.seal();\n";
@@ -2089,7 +2089,7 @@ mod tests {
             ("with", "export const t = 1;\nwith ({}) {}\n", "helper.js:2:1 uses a `with` statement"),
             ("await", "export const t = await Promise.resolve(1);\n", "helper.js:1:18 uses top-level `await`"),
         ] {
-            let system = "import { createSystem } from '@animus-ui/system';\nimport { t } from './helper.js';\nexport const ds = createSystem().build().seal();\nexport const theme = { serialize: () => ({ scalesJson: String(t), variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
+            let system = "import { createSystem } from '@animus-ui/react';\nimport { t } from './helper.js';\nexport const ds = createSystem().build().seal();\nexport const theme = { serialize: () => ({ scalesJson: String(t), variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
             let dir = project(&format!("refuse-{label}"), &[("system.js", system), ("helper.js", helper)]);
             let error = load(&dir, "system.js", None).expect_err("refused");
             assert!(error.contains(expected), "{label}: {error}");
@@ -2101,7 +2101,7 @@ mod tests {
     /// export that may be one. Anything else asks for the export by name.
     #[test]
     fn the_system_export_is_inferred_only_when_certain() {
-        let sealed = "import { createSystem, createTheme } from '@animus-ui/system';\nexport const theme = createTheme().build();\n";
+        let sealed = "import { createSystem, createTheme } from '@animus-ui/react';\nexport const theme = createTheme().build();\n";
         for (label, rest, expected) in [
             ("helper-built", "const makeDs = () => createSystem().build().seal();\nexport const ds = makeDs();\n", Err("Name the system's export with the `systemExport` option")),
             ("proto-alias", "export const ds = createSystem().build().seal();\nexport const other = { __proto__: ds };\n", Err("'other' (an object with `__proto__`)")),
@@ -2138,7 +2138,7 @@ mod tests {
                 ("a.js", "import { next } from './shared.js';\nexport const a = next();\n"),
                 ("b.js", "import { next } from './shared.js';\nexport const b = next();\n"),
                 ("barrel.js", "import { ran } from './shared.js';\nran.push('barrel');\nexport { b } from './b.js';\nexport { a } from './a.js';\n"),
-                ("system.js", &format!("import {{ createSystem }} from '@animus-ui/system';\nimport {{ a }} from './barrel.js';\nimport {{ b }} from './b.js';\nimport {{ ran }} from './shared.js';\nconst data = {{ a, b, ran }};\nexport const ds = createSystem().build().seal();\n{theme}")),
+                ("system.js", &format!("import {{ createSystem }} from '@animus-ui/react';\nimport {{ a }} from './barrel.js';\nimport {{ b }} from './b.js';\nimport {{ ran }} from './shared.js';\nconst data = {{ a, b, ran }};\nexport const ds = createSystem().build().seal();\n{theme}")),
             ],
         );
         let config = load(&dir, "system.js", None).expect("loads");
@@ -2156,7 +2156,7 @@ mod tests {
             &[
                 ("a.js", "import { b } from './b.js';\nexport const order = [];\norder.push('a');\nexport const a = 'a' + typeof b;\n"),
                 ("b.js", "import { order } from './a.js';\nexport function b() { return order[0]; }\n"),
-                ("system.js", &format!("import {{ createSystem }} from '@animus-ui/system';\nimport {{ a, order }} from './a.js';\nimport {{ b }} from './b.js';\nconst data = {{ first: order[0], b: b(), a }};\nexport const ds = createSystem().build().seal();\n{theme}")),
+                ("system.js", &format!("import {{ createSystem }} from '@animus-ui/react';\nimport {{ a, order }} from './a.js';\nimport {{ b }} from './b.js';\nconst data = {{ first: order[0], b: b(), a }};\nexport const ds = createSystem().build().seal();\n{theme}")),
             ],
         );
         let config = load(&dir, "system.js", None).expect("loads");
@@ -2175,7 +2175,7 @@ mod tests {
                 ("more.js", "export const Mid = 3;\n"),
                 ("unread.js", "throw new Error('runs only when its namespace is whole');\nexport const x = 1;\n"),
                 ("member.js", "export * as unread from './unread.js';\nexport const own = 4;\n"),
-                ("system.js", &format!("import {{ createSystem }} from '@animus-ui/system';\nimport * as parts from './parts.js';\nimport * as member from './member.js';\nconst data = {{ keys: Object.keys(parts), own: member.own }};\nexport const ds = createSystem().build().seal();\n{theme}")),
+                ("system.js", &format!("import {{ createSystem }} from '@animus-ui/react';\nimport * as parts from './parts.js';\nimport * as member from './member.js';\nconst data = {{ keys: Object.keys(parts), own: member.own }};\nexport const ds = createSystem().build().seal();\n{theme}")),
             ],
         );
         let config = load(&dir, "system.js", None).expect("loads");
@@ -2191,9 +2191,9 @@ mod tests {
             "type-shadow",
             &[
                 ("types.ts", "export interface ds { a: 1 }\n"),
-                ("real.ts", "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build().seal();\n"),
+                ("real.ts", "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build().seal();\n"),
                 ("both.ts", "export * from './types';\nexport * from './real';\n"),
-                ("system.ts", "import { createTheme } from '@animus-ui/system';\nexport { ds } from './both';\nexport const theme = createTheme().build();\n"),
+                ("system.ts", "import { createTheme } from '@animus-ui/react';\nexport { ds } from './both';\nexport const theme = createTheme().build();\n"),
             ],
         );
         load(&dir, "system.ts", None).expect("the type routes nowhere");
@@ -2208,14 +2208,14 @@ mod tests {
         let dir = project(
             "theme-manifests",
             &[
-                ("themes/leaf.ts", "import { createTheme } from '@animus-ui/system';\nexport const theme = createTheme().addColors({ ink: '#123456' }).build();\n"),
+                ("themes/leaf.ts", "import { createTheme } from '@animus-ui/react';\nexport const theme = createTheme().addColors({ ink: '#123456' }).build();\n"),
                 ("themes/index.ts", "export { theme } from './leaf';\n"),
                 ("node_modules/kit/package.json", "{\"name\":\"kit\",\"type\":\"module\",\"exports\":{\".\":{\"animus\":\"./src/index.ts\"}}}"),
                 ("node_modules/kit/src/index.ts", "export { ds as system } from './system';\nexport { referenceTokens as theme } from './theme';\n"),
-                ("node_modules/kit/src/system.ts", "import { createSystem } from '@animus-ui/system';\nexport const ds = createSystem().build().seal();\n"),
-                ("node_modules/kit/src/theme.ts", "import { createTheme } from '@animus-ui/system';\nexport const referenceTokens = createTheme().addColors({ kit: '#000' }).build();\n"),
+                ("node_modules/kit/src/system.ts", "import { createSystem } from '@animus-ui/react';\nexport const ds = createSystem().build().seal();\n"),
+                ("node_modules/kit/src/theme.ts", "import { createTheme } from '@animus-ui/react';\nexport const referenceTokens = createTheme().addColors({ kit: '#000' }).build();\n"),
                 ("mixed.ts", "export const mixed = 1;\nexport { theme as mixedTheme } from './themes/leaf';\n"),
-                ("system.ts", "import { createSystem } from '@animus-ui/system';\nimport { system as kit } from 'kit';\nimport { mixed } from './mixed';\nexport { theme } from './themes';\nexport const ds = createSystem().build().seal();\nexport const uses = [kit, mixed];\n"),
+                ("system.ts", "import { createSystem } from '@animus-ui/react';\nimport { system as kit } from 'kit';\nimport { mixed } from './mixed';\nexport { theme } from './themes';\nexport const ds = createSystem().build().seal();\nexport const uses = [kit, mixed];\n"),
             ],
         );
         let config = load(&dir, "system.ts", None).expect("loads");
@@ -2242,9 +2242,9 @@ mod tests {
         let dir = project(
             "global-origin",
             &[
-                ("base.ts", "import { createSystem } from '@animus-ui/system';\nexport const bundle = createSystem().build();\nexport const reset = bundle.createGlobalStyles({ body: { margin: 0 } });\n"),
+                ("base.ts", "import { createSystem } from '@animus-ui/react';\nexport const bundle = createSystem().build();\nexport const reset = bundle.createGlobalStyles({ body: { margin: 0 } });\n"),
                 ("copy.ts", "import { bundle } from './base';\nexport const reset = bundle.createGlobalStyles({ body: { margin: 0 } });\n"),
-                ("system.ts", "import { createTheme } from '@animus-ui/system';\nimport { bundle, reset } from './base';\nimport { reset as same } from './copy';\nexport const theme = createTheme().build();\nexport const both = [same];\nexport const ds = bundle.registerGlobalStyles({ reset }).seal();\n"),
+                ("system.ts", "import { createTheme } from '@animus-ui/react';\nimport { bundle, reset } from './base';\nimport { reset as same } from './copy';\nexport const theme = createTheme().build();\nexport const both = [same];\nexport const ds = bundle.registerGlobalStyles({ reset }).seal();\n"),
             ],
         );
         let config = load(&dir, "system.ts", None).expect("loads");
@@ -2292,7 +2292,7 @@ mod tests {
     #[test]
     fn a_kit_is_evaluated_from_the_hosts_instance_and_never_the_system_package() {
         let kit = |ink: &str| {
-            format!("import {{ createTheme }} from '@animus-ui/system';\nexport const theme = createTheme().addColors({{ ink: '{ink}' }}).build();\n")
+            format!("import {{ createTheme }} from '@animus-ui/react';\nexport const theme = createTheme().addColors({{ ink: '{ink}' }}).build();\n")
         };
         let installed = kit("#111111");
         let aliased = kit("#222222");
@@ -2303,9 +2303,9 @@ mod tests {
                 ("node_modules/kit/index.js", installed.as_str()),
                 ("alt/kit/package.json", "{\"name\":\"kit\",\"type\":\"module\",\"exports\":\"./index.js\"}"),
                 ("alt/kit/index.js", aliased.as_str()),
-                ("alt/system/package.json", "{\"name\":\"@animus-ui/system\",\"type\":\"module\",\"exports\":\"./index.js\"}"),
+                ("alt/system/package.json", "{\"name\":\"@animus-ui/react\",\"type\":\"module\",\"exports\":\"./index.js\"}"),
                 ("alt/system/index.js", "throw new Error('the aliased system package evaluated');\n"),
-                ("system.ts", "import { createSystem } from '@animus-ui/system';\nexport { theme } from 'kit';\nexport const ds = createSystem().build().seal();\n"),
+                ("system.ts", "import { createSystem } from '@animus-ui/react';\nexport { theme } from 'kit';\nexport const ds = createSystem().build().seal();\n"),
             ],
         );
         let entry = dir.join("system.ts").to_string_lossy().to_string();
@@ -2316,7 +2316,7 @@ mod tests {
             &root,
             None,
             &ResolutionContext {
-                instances: [("kit", "alt/kit"), ("@animus-ui/system", "alt/system")]
+                instances: [("kit", "alt/kit"), ("@animus-ui/react", "alt/system")]
                     .into_iter()
                     .map(|(name, path)| (name.to_string(), dir.join(path)))
                     .collect(),
@@ -2519,7 +2519,7 @@ mod tests {
     /// proves the protocol absent, and a reassigned binding is no proof.
     #[test]
     fn root_inference_proves_absence_or_asks() {
-        let head = "import { createSystem, createTheme } from '@animus-ui/system';\n";
+        let head = "import { createSystem, createTheme } from '@animus-ui/react';\n";
         for (label, rest) in [
             ("sealed-theme", "export const tokens = createTheme().build();\nexport const theme = createSystem().build().seal();\nexport const ds = createSystem().build().seal();\n"),
             ("assigned-array", "export const ds = createSystem().build().seal();\nexport const arr = [];\nObject.assign(arr, { toConfig: ds.toConfig });\n"),
@@ -2544,7 +2544,7 @@ mod tests {
             &[
                 ("barrel.js", "export * from './missing.js';\nexport * from './real.js';\n"),
                 ("real.js", "export const value = 1;\n"),
-                ("system.js", "import { createSystem, createTheme } from '@animus-ui/system';\nimport { value } from './barrel.js';\nexport const theme = createTheme().build();\nexport const ds = createSystem().build().seal();\nexport const uses = [value];\n"),
+                ("system.js", "import { createSystem, createTheme } from '@animus-ui/react';\nimport { value } from './barrel.js';\nexport const theme = createTheme().build();\nexport const ds = createSystem().build().seal();\nexport const uses = [value];\n"),
             ],
         );
         let error = load(&dir, "system.js", None).map(|_| ()).expect_err("Node refuses this link");

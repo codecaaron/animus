@@ -84,12 +84,12 @@ mod tests {
         let out = try_apply(
             SRC,
             &EmissionPlan {
-                prepend: "import { createComponent } from '@animus-ui/system';\nimport 'virtual:animus/styles.css';\n".into(),
+                prepend: "import { createComponent } from '@animus-ui/react';\nimport 'virtual:animus/styles.css';\n".into(),
                 removals: vec![import_span],
                 ..Default::default()
             },
         );
-        assert!(out.code.starts_with("import { createComponent } from '@animus-ui/system';\n"));
+        assert!(out.code.starts_with("import { createComponent } from '@animus-ui/react';\n"));
         assert!(!out.code.contains("from './sys'"));
         assert!(out.code.contains("export const Box = ds.styles"));
     }

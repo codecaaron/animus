@@ -93,7 +93,7 @@ function setUpExternalProject(): ExternalProjectSetup {
   // extractSystemFilePackages does, and that is what declares the kit.
   project.write(
     'src/system.ts',
-    `import { createSystem } from '@animus-ui/system';\n` +
+    `import { createSystem } from '@animus-ui/react';\n` +
       `import kit from '${join(kitRoot, 'src', 'index.js')}';\n` +
       `export const system = createSystem({}).extend(kit);\n`
   );

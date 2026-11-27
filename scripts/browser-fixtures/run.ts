@@ -15,7 +15,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-import { resolveClasses } from '../../packages/system/src/runtime/resolveClasses';
+import { resolveClasses } from '../../packages/core/src/runtime/resolveClasses';
 import {
   PLATFORM_CASES,
   SHOWCASE_BG_SLOT,

@@ -1,5 +1,5 @@
 import { surfaceManifestDiagnostics } from '@animus-ui/extract/pipeline';
-import { createSystem, createTransform } from '@animus-ui/system';
+import { createSystem, createTransform } from '@animus-ui/react';
 import { beforeAll, describe, expect, test } from 'vitest';
 
 import { assertNoUnresolvedTokens } from './assert-no-unresolved-tokens';
@@ -14,7 +14,7 @@ import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 // Inline rather than under fixtures/components, which is also the parity corpus.
 const SYSTEM = {
   path: 'fixtures/policy-system.ts',
-  source: `import { createSystem } from '@animus-ui/system';
+  source: `import { createSystem } from '@animus-ui/react';
 const bundle = createSystem().build();
 export const ds = bundle.seal();
 `,

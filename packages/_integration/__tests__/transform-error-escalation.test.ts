@@ -1,5 +1,5 @@
 import { assertNoErrorDiagnostics } from '@animus-ui/extract/pipeline';
-import { createSystem, createTransform } from '@animus-ui/system';
+import { createSystem, createTransform } from '@animus-ui/react';
 import { join } from 'node:path';
 /**
  * Both bundler plugins escalate error diagnostics through the one shared

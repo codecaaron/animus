@@ -12,8 +12,9 @@
     "start": "next start"
   },
   "dependencies": {
+    "@animus-ui/core": "workspace:*",
     "@animus-ui/next-plugin": "workspace:*",
-    "@animus-ui/system": "workspace:*",
+    "@animus-ui/react": "workspace:*",
     "@animus-ui/test-ds": "workspace:*",
     "next": "^16.4.2",
     "react": "^19.3.0",

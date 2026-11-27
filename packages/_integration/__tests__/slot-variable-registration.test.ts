@@ -1,4 +1,4 @@
-import { createSystem, createTheme } from '@animus-ui/system';
+import { createSystem, createTheme } from '@animus-ui/react';
 import { expect, test } from 'vitest';
 
 import { analyzeProject } from './run-pipeline';

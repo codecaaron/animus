@@ -11,13 +11,15 @@ interface Def5Baseline {
   [packageName: string]: Def5Tuple[];
 }
 
-// @animus-ui/properties and @animus-ui/system ship bundled declarations whose
+// @animus-ui/properties and @animus-ui/react ship bundled declarations whose
 // imports name their files (`./chunk.js`), so nothing fails node16-ESM
 // resolution and both lists are empty. An entry here is a regression to fix,
 // not one to record.
 export const DEF5_BASELINE: Def5Baseline = {
   '@animus-ui/properties': [],
-  '@animus-ui/system': [],
+  '@animus-ui/core': [],
+  '@animus-ui/react': [],
+  '@animus-ui/effect-ui': [],
 };
 
 export const ESM_ONLY_IGNORED_RESOLUTIONS = new Set(['node10', 'node16-cjs']);

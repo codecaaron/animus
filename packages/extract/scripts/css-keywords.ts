@@ -160,7 +160,7 @@ function literalUnions(header: string[], declarations: string[]): string[][] {
   }
 }
 
-const SYSTEM = join(ROOT, 'packages/system/src');
+const SYSTEM = join(ROOT, 'packages/core/src');
 
 export function deriveCssKeywords(): CssKeywords {
   const [names] = literalUnions(

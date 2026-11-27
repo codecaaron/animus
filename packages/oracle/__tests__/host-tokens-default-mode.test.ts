@@ -1,4 +1,4 @@
-import { createTheme } from '@animus-ui/system';
+import { createTheme } from '@animus-ui/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnimusTokens } from '../src/host/animus/tokens';

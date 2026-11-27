@@ -8,7 +8,7 @@ mod system_props;
 mod usage;
 mod value_eval;
 
-pub use compose::{scan_compose_calls, ComposeFamilyInfo, RequireRoot};
+pub use compose::{scan_compose_calls, scan_kit_calls, ComposeFamilyInfo, KitFamilyInfo, RequireRoot};
 pub use system_props::scan_jsx;
 pub use usage::{
     scan_jsx_usage, ComponentUsageConfig, OpenSite, StateUsage, UsageScanResult, VariantUsage, VariantValue, WrittenProp,
@@ -19,7 +19,7 @@ pub(crate) use usage::{
     is_prototype_setter,
     jsx_member_path,
 };
-pub(crate) use value_eval::{eval_jsx_attribute_value, eval_property_key, eval_static_expression, make_json_number};
+pub(crate) use value_eval::{dynamic_expression, eval_jsx_attribute_value, eval_property_key, eval_static_expression, make_json_number};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SystemPropUsage {
