@@ -19,7 +19,7 @@
     "@animus-ui/next-plugin": "workspace:*",
     "@animus-ui/react": "workspace:*",
     "@animus-ui/test-ds": "workspace:*",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },
