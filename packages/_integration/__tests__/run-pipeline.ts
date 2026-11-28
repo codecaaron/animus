@@ -1,7 +1,4 @@
-import {
-  applyUnitFallback,
-  createEngineApi,
-} from '@animus-ui/extract/pipeline';
+import { createEngineApi } from '@animus-ui/extract/pipeline';
 import { posix } from 'path';
 
 import { config, theme } from '../fixtures/setup';
@@ -175,7 +172,7 @@ export function runPipeline(
   });
 
   const manifest = JSON.parse(manifestJson);
-  const css = applyUnitFallback(manifest.css || '');
+  const css = manifest.css || '';
 
   return { manifest, css };
 }

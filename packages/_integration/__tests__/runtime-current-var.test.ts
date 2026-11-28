@@ -1,7 +1,4 @@
-import {
-  applyUnitFallback,
-  buildDynamicPropConfig,
-} from '@animus-ui/extract/pipeline';
+import { buildDynamicPropConfig } from '@animus-ui/extract/pipeline';
 import { createSystem, createTheme } from '@animus-ui/react';
 import { expect, test } from 'vitest';
 
@@ -43,7 +40,7 @@ const manifest = JSON.parse(
     currentVarSystem()
   )
 );
-const css = applyUnitFallback(manifest.css).replace(/\s+/g, ' ');
+const css = manifest.css.replace(/\s+/g, ' ');
 const resolve = (bg: string | Record<string, string>) =>
   resolveClasses(
     'animus-Box',

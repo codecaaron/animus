@@ -1,5 +1,9 @@
 export { SHORTHAND_PROPERTIES } from './shorthands';
-export { isUnitlessProperty, UNITLESS_PROPERTIES } from './unitless';
+export {
+  isUnitlessProperty,
+  UNITLESS_PROPERTIES,
+  withPixelUnits,
+} from './unitless';
 export {
   isZeroLengthProperty,
   ZERO_LENGTH_PROPERTIES,

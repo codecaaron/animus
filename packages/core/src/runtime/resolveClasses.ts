@@ -74,6 +74,7 @@ type EmittedDynamicPropConfig = Record<
 import {
   isUnitlessProperty,
   isZeroLengthProperty,
+  withPixelUnits,
 } from '@animus-ui/properties';
 
 import { fallbackMembersOf } from '../firstThatWorks';
@@ -118,13 +119,10 @@ export function applyUnitFallback(
   value: string | number,
   cssProperties: readonly string[]
 ): string {
-  if (typeof value === 'number') {
-    if (isCustomOnly(cssProperties) || cssProperties.some(isUnitlessProperty)) {
-      return String(value);
-    }
-    return `${value}px`;
+  if (isCustomOnly(cssProperties) || cssProperties.some(isUnitlessProperty)) {
+    return String(value);
   }
-  return String(value);
+  return typeof value === 'number' ? `${value}px` : withPixelUnits(value);
 }
 
 export function serializeValueKey(value: unknown): string {
@@ -263,12 +261,10 @@ function resolveEntry(
       return { shape: describeResultShape(transformed) };
     }
   }
-  let css: string;
-  if (typeof transformed === 'number') {
-    css = applyUnitFallback(transformed, slotProperties(dc));
-  } else {
-    css = String(transformed);
-  }
+  const css =
+    typeof transformed === 'number' || typeof transformed === 'string'
+      ? applyUnitFallback(transformed, slotProperties(dc))
+      : String(transformed);
   return negate ? negateCssValue(css) : css;
 }
 

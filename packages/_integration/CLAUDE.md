@@ -12,7 +12,7 @@ These tests and the extractor tests in `packages/extract/tests/` use one design 
 
 - `analyzeProject(filesJson, overrides?)` returns the host manifest JSON. The shared fixture inputs fill every `AnalyzeProjectInputs` field; a test overrides only the inputs its case exercises.
 - `analyzeProjectFull(...)` returns the full manifest, every section included.
-- `runPipeline(fileEntries, options?)` analyzes, then applies `applyUnitFallback` to the CSS, and returns `{ manifest, css }`.
+- `runPipeline(fileEntries, options?)` analyzes and returns `{ manifest, css }`, where `css` is the manifest's component CSS with units already applied by the extractor.
 - `transformFile`, `clearAnalysisCache` and `inlineTables` cover the per-file transform, the engine reset and runtime-table inlining.
 
 Plugin lifecycle tests, such as `plugin-self-verify.test.ts`, run a real Vite build instead.

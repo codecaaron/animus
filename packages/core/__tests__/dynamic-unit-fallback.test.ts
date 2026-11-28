@@ -35,7 +35,7 @@ describe('negative scale values', () => {
   test('negates the token reference and preserves an exact authored key', () => {
     expect(resolveValue(-40, margin)).toBe('calc(var(--space-40) * -1)');
     expect(resolveValue(-4, margin)).toBe('2rem');
-    expect(resolveValue(0, margin)).toBe('0');
+    expect(resolveValue(0, margin)).toBe('0px');
   });
 
   test('requires negative admission; a loose scale keeps raw misses', () => {

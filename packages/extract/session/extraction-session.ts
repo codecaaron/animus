@@ -88,7 +88,6 @@ import {
   resolveVerbosity,
   runProjectAnalysis,
   serializeStaticCss,
-  unitFallbackMemo,
   sharesVolumeRoot,
   snapshotFilePlans,
   diffFilePlans,
@@ -459,7 +458,6 @@ export class ExtractionSession {
   hostResolve: HostResolve | null = null;
   private kitInstanceMap: Readonly<Record<string, string>> = {};
   private readonly aliasCache = new AliasAgreementCache();
-  private readonly unitFallback = unitFallbackMemo();
   pathAliasesJson: string | null = null;
   aliasesFromTsconfig = false;
   configInputPaths: string[] = [];
@@ -2684,7 +2682,6 @@ export class ExtractionSession {
       ],
       kitDescriptors: this.kitDescriptors,
       targetSupport: this.targetSupport(),
-      ...(devMode && { unitFallback: this.unitFallback }),
     };
     const result = runProjectAnalysis(() => this.engine(), {
       ...replay,
