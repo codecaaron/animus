@@ -311,22 +311,6 @@ export function requireEngine(): NativeModule {
   return requireNativeEngine();
 }
 
-const ENGINE_API_OVERRIDE_KEY = '__animus_engine_api_override__';
-
-// SAFETY: this module is the sole owner of this fixed globalThis key, which
-// holds only the engine-API test seam.
-const overrideGlobal = globalThis as typeof globalThis & {
-  [ENGINE_API_OVERRIDE_KEY]?: () => EngineApi;
-};
-
-/**
- * Test seam, set once at module top level: it lives outside the session
- * registry so a per-test reset cannot strip the override.
- */
-export function setEngineApiOverride(api: (() => EngineApi) | null): void {
-  overrideGlobal[ENGINE_API_OVERRIDE_KEY] = api ?? undefined;
-}
-
 /** The native engine module could not be loaded: an environment failure,
  *  never answered by another engine. */
 export class EnvironmentFailure extends Error {
@@ -341,15 +325,6 @@ export class EnvironmentFailure extends Error {
   }
 }
 
-let loadEngineFactory: () => NativeEngineModule = requireEngine;
-
-/** Test seam: the loader of the native factory; null restores the real one. */
-export function setEngineFactoryLoaderForTests(
-  load: (() => NativeEngineModule) | null
-): void {
-  loadEngineFactory = load ?? requireEngine;
-}
-
 /** The native factory, loaded once for every build in the process. A load
  *  failure is an EnvironmentFailure, and is not cached: the next use tries
  *  the load again. */
@@ -357,7 +332,7 @@ export function engineFactory(): NativeEngineModule {
   const registry = sessionRegistry();
   if (registry.factory === null) {
     try {
-      registry.factory = loadEngineFactory();
+      registry.factory = requireEngine();
     } catch (error) {
       throw new EnvironmentFailure(
         error instanceof Error ? error : String(error)
@@ -427,8 +402,6 @@ export function releaseEngineHandle(key: SessionKey): void {
  * The build's engine API, from the one engine-handle store.
  */
 export function engineApi(key: SessionKey): EngineApi {
-  const override = overrideGlobal[ENGINE_API_OVERRIDE_KEY];
-  if (override) return override();
   joined(key);
   // Driver-neutral: every participant of the build reaches this one
   // instance, so a host-branded label misattributes drift warnings.
@@ -538,7 +511,6 @@ const OPTION_CLASSES = {
   minify: digestOf('minify'),
   staticCss: digestOf('staticCss'),
   layers: digestOf('layers'),
-  engine: digestOf('engine'),
   mode: digestOf('mode'),
   runtimeImport: digestOf('runtimeImport'),
   closedDynamicImports: digestOf('closedDynamicImports'),

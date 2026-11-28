@@ -1,7 +1,6 @@
 import {
   AnimusConfigError,
   assertKnownOptionKeys,
-  assertSupportedEngine,
   DUPLICATE_FONT_PRELOAD,
   hostFinding,
   keepsKitSourceEffectsWithin,
@@ -249,11 +248,6 @@ export interface AnimusExtractOptions {
    */
   layers?: string[];
   /**
-   * `'v2'` selects the extractor, the only engine. `engine: 'v1'` or `ANIMUS_ENGINE=v1` throws
-   * rather than being silently upgraded.
-   */
-  engine?: 'v2';
-  /**
    * Delivery only: `code` is injected verbatim as an inline
    * `<script data-animus-bootstrap>`; `cspHash` is for the host's own policy.
    */
@@ -291,8 +285,6 @@ function servedBase(base: string): URL {
 }
 
 export function animusExtract(options: AnimusExtractOptions): Plugin {
-  // The option type excludes 'v1', but a raw runtime value still reaches here.
-  assertSupportedEngine(options.engine);
   // Warn, never throw: an extra key must not kill Vite config loading during
   // a consumer upgrade. Invalid `mode` values still throw.
   const optionRecord: AnimusExtractOptionRecord = options;

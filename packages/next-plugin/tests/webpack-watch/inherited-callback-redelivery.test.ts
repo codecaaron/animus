@@ -9,6 +9,7 @@ import {
 } from '../../../extract/session/singleton';
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import {
   probeRealEnginePrerequisites,
@@ -29,6 +30,11 @@ import {
 } from './watch-session';
 
 import type { CompilationRecord } from './watch-session';
+
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -172,6 +178,7 @@ function createInheritingProject() {
     ].join('\n')
   );
   const shimPath = writeLoaderShim(project.root);
+  vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
   project.backdateAll();
   const state = createWatchState();
   const outputs: Array<{ file: string; turn: number; code: string }> = [];
@@ -183,7 +190,7 @@ function createInheritingProject() {
     root: project.root,
     shimPath,
     plugins: [
-      new AnimusWebpackPlugin({ system: './src/ds.ts', loaderPath: shimPath }),
+      new AnimusWebpackPlugin({ system: './src/ds.ts' }),
       new webpack.HotModuleReplacementPlugin(),
       hotUpdateRecorder(updates),
     ],

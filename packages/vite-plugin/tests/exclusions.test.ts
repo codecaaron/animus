@@ -1,3 +1,4 @@
+import { engineHandle } from '@animus-ui/extract/session';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createLogger, resolveConfig } from 'vite';
@@ -20,6 +21,11 @@ import { PluginContext } from '../src/context';
 import { makeManifest } from './manifest-fixture';
 
 import type { InlineConfig } from 'vite';
+
+vi.mock('@animus-ui/extract/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@animus-ui/extract/session')>()),
+  engineHandle: vi.fn(),
+}));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -66,33 +72,35 @@ async function buildWithUserExcludes(excludeOrLayout: string[] | BuildLayout) {
   customLogger.info = (line) => {
     reported.push(line);
   };
-  const ctx = new PluginContext(
-    { system: './src/system.ts', exclude, verbose: layout.verbose },
-    () => ({
-      ...fakeEngineApi(),
-      loadSystemModule: () => ({
-        propConfig: '{}',
-        groupRegistry: '{}',
-        scalesJson: '{}',
-        variableMapJson: '{}',
-        variableCss: '',
-        contextualVarsJson: '',
-        dependencies: [],
-      }),
-      extractModuleFacts: factsExtractor({
-        [join(app, 'src', 'system.ts')]: {
-          ...emptyFacts(join(app, 'src', 'system.ts')),
-          imports: systemImportFacts(systemSource),
-        },
-      }),
-      analyzeProject: ({ filesJson }) => {
-        // SAFETY: the host's own JSON.stringify of its analysis entries.
-        const files = JSON.parse(filesJson) as Array<{ path: string }>;
-        analyzed.push(...files.map((file) => file.path));
-        return JSON.stringify(makeManifest());
+  vi.mocked(engineHandle).mockReturnValue(() => ({
+    ...fakeEngineApi(),
+    loadSystemModule: () => ({
+      propConfig: '{}',
+      groupRegistry: '{}',
+      scalesJson: '{}',
+      variableMapJson: '{}',
+      variableCss: '',
+      contextualVarsJson: '',
+      dependencies: [],
+    }),
+    extractModuleFacts: factsExtractor({
+      [join(app, 'src', 'system.ts')]: {
+        ...emptyFacts(join(app, 'src', 'system.ts')),
+        imports: systemImportFacts(systemSource),
       },
-    })
-  );
+    }),
+    analyzeProject: ({ filesJson }) => {
+      // SAFETY: the host's own JSON.stringify of its analysis entries.
+      const files = JSON.parse(filesJson) as Array<{ path: string }>;
+      analyzed.push(...files.map((file) => file.path));
+      return JSON.stringify(makeManifest());
+    },
+  }));
+  const ctx = new PluginContext({
+    system: './src/system.ts',
+    exclude,
+    verbose: layout.verbose,
+  });
   applyResolvedConfig(
     ctx,
     await resolveConfig(

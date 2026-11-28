@@ -6,7 +6,6 @@ import { join } from 'path';
 import { resolveConfig } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { fakeEngineApi } from '../../extract/tests/native-functions';
 import { applyResolvedConfig } from '../src/config';
 import { PluginContext } from '../src/context';
 
@@ -29,10 +28,10 @@ async function resolvedContext(
   if (options.browserslist) {
     writeFileSync(join(root, '.browserslistrc'), options.browserslist);
   }
-  const ctx = new PluginContext(
-    { system: './ds.ts', targets: options.targets },
-    () => fakeEngineApi()
-  );
+  const ctx = new PluginContext({
+    system: './ds.ts',
+    targets: options.targets,
+  });
   applyResolvedConfig(
     ctx,
     await resolveConfig(

@@ -277,8 +277,6 @@ export interface SourceIngestionOptions {
   /** Host-owned memo of each MDX original's adaptation, by path, reused
    *  while its bytes are unchanged. */
   mdxCache?: Map<string, CachedMdxSource>;
-  /** Test seam; production callers use the module default. */
-  adaptSvelte?: typeof adaptSvelteSource;
   /** The host's extension order (spec §2.2 A2), through which a Svelte
    *  resolver's relative import is attributed; the built-in policy
    *  without one. */
@@ -563,7 +561,6 @@ export async function ingestSourceEntries(
   rawEntries: readonly RawSourceEntry[],
   options: SourceIngestionOptions
 ): Promise<SourceIngestionResult> {
-  const svelteAdapter = options.adaptSvelte ?? adaptSvelteSource;
   const originalEntries = rawEntries.map((entry) => ({
     ...entry,
     hash: entry.hash ?? contentHash(entry.source),
@@ -742,7 +739,7 @@ export async function ingestSourceEntries(
     }
   }
   for (const original of svelteEntries) {
-    const result: AdaptSvelteSourceResult = await svelteAdapter(
+    const result: AdaptSvelteSourceResult = await adaptSvelteSource(
       original.source,
       original.path,
       {

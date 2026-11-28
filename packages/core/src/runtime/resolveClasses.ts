@@ -122,7 +122,6 @@ import { readsVariable, trailingPriority } from './value-scan';
 import type { UncompiledDefinition } from './uncompiled';
 
 declare const __ANIMUS_DEV__: boolean | undefined;
-import { recordWitness } from './witness';
 
 /** Whether a property set is custom properties only, which read a value as
  *  written: no unit, and a trailing `!` that is no priority. */
@@ -456,9 +455,6 @@ function applyVariantClasses(
       classes.push(
         `${baseClassName}--${prop}-${isDefault ? 'default' : value}`
       );
-      if (typeof __ANIMUS_DEV__ === 'boolean' ? __ANIMUS_DEV__ : IS_DEV) {
-        recordWitness(baseClassName, prop, value, 'static');
-      }
     }
   }
 }
@@ -502,9 +498,6 @@ function applyStateClasses(
     if (props[state]) {
       classes.push(`${baseClassName}--${state}`);
       activeStates.push(state);
-      if (typeof __ANIMUS_DEV__ === 'boolean' ? __ANIMUS_DEV__ : IS_DEV) {
-        recordWitness(baseClassName, state, 'true', 'static');
-      }
     }
   }
 }
@@ -1070,16 +1063,13 @@ export function resolveClasses(
 
       if (found) {
         classes.push(...found);
-        if (typeof __ANIMUS_DEV__ === 'boolean' ? __ANIMUS_DEV__ : IS_DEV)
-          recordWitness(baseClassName, propName, key, 'static');
       } else {
         const dc = customOwned
           ? customDynamicConfig?.[propName]
           : dynamicPropConfig?.[propName];
 
         if (dc) {
-          // Witness only once the whole value applies: a dropped value
-          // witnesses as `drop`, never `dynamic`. dynStyle adopts on success.
+          // dynStyle adopts the staged styles only once the whole value applies.
           const staged = dynStyle ?? {};
           const failure =
             dc.kind === 'declarations'
@@ -1103,7 +1093,6 @@ export function resolveClasses(
           if (failure === null) {
             dynStyle = staged;
             if (typeof __ANIMUS_DEV__ === 'boolean' ? __ANIMUS_DEV__ : IS_DEV) {
-              recordWitness(baseClassName, propName, key, 'dynamic');
               warnPrunedSlot(
                 baseClassName,
                 propName,
@@ -1142,13 +1131,11 @@ export function resolveClasses(
                 failure.cause
               );
             }
-            recordWitness(baseClassName, propName, key, 'drop');
           }
         } else if (
           typeof __ANIMUS_DEV__ === 'boolean' ? __ANIMUS_DEV__ : IS_DEV
         ) {
           warnDroppedValue(baseClassName, propName, key, customOwned);
-          recordWitness(baseClassName, propName, key, 'drop');
         }
       }
     }

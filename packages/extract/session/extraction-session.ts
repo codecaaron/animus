@@ -670,10 +670,6 @@ export class ExtractionSession {
   /** Stable key → message, re-surfaced on every full pipeline until the
    *  underlying condition clears. */
   readonly stickyDiagnostics = new Map<string, string>();
-  /** Volume-membership predicate for the cross-volume gate. Injected seam:
-   *  the real predicate only discriminates on Windows, so tests replace it. */
-  sharesProjectVolume: (projectRoot: string, externalRoot: string) => boolean =
-    sharesVolumeRoot;
   /** `onExternalRootResolved` fires per admitted root DURING collection,
    *  before its walk; `onExternalRootsCommitted` only after publication. */
   onExternalRootResolved: ((canonicalRoot: string) => void) | null = null;
@@ -850,9 +846,6 @@ export class ExtractionSession {
   private lastEpochValue: string | null = null;
   /** Watcher debounce ceiling feeding status deadlines. */
   debounceCeilingMs = COALESCING_WINDOW_MS;
-  /** Test seam: observes every session-artifact write (name, content)
-   *  post-rename — write ORDER is part of the transaction contract. */
-  onArtifactWrite: ((name: string, content: string) => void) | null = null;
   private statusAttemptId = 0;
   private statusAttemptOpen = false;
   /** Message of the aborted-parse rejection holding publication. While set,
@@ -2335,7 +2328,7 @@ export class ExtractionSession {
         if (!this.onExternalRootResolved) return;
         // The cross-volume gate runs after collection, so the predicate also
         // gates this phase — a rejected root must never be watched.
-        if (!this.sharesProjectVolume(rootDir, packageDir)) return;
+        if (!sharesVolumeRoot(rootDir, packageDir)) return;
         let canonical = packageDir;
         try {
           canonical = realpathSync(packageDir);
@@ -2387,7 +2380,7 @@ export class ExtractionSession {
     const rejectedSpecifiers = new Set<string>();
     const crossVolumeDetails: string[] = [];
     for (const [dir, specifiers] of Object.entries(collected.dirOwnerSets)) {
-      if (this.sharesProjectVolume(rootDir, dir)) continue;
+      if (sharesVolumeRoot(rootDir, dir)) continue;
       for (const specifier of specifiers) rejectedSpecifiers.add(specifier);
       crossVolumeDetails.push(`${specifiers.join(', ')} → ${dir}`);
     }
@@ -3997,7 +3990,6 @@ export class ExtractionSession {
   private writeSessionArtifact(name: string, content: string): void {
     if (this.persistArtifacts)
       writeAtomically(join(this.sessionDir, name), content);
-    this.onArtifactWrite?.(name, content);
   }
 
   /** How an asset's bytes are fingerprinted, of a file or of bytes read:

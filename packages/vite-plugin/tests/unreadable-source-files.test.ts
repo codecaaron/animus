@@ -1,7 +1,8 @@
+import { engineHandle } from '@animus-ui/extract/session';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createLogger } from 'vite';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { fakeEngineApi } from '../../extract/tests/native-functions';
 import {
@@ -19,6 +20,11 @@ import { PluginContext } from '../src/context';
 import { makeManifest } from './manifest-fixture';
 
 import type { AnalyzeProjectInputs } from '@animus-ui/extract/pipeline';
+
+vi.mock('@animus-ui/extract/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@animus-ui/extract/session')>()),
+  engineHandle: vi.fn(),
+}));
 
 const UNREADABLE = 'animus.ingestion.unreadable-source-file';
 
@@ -47,7 +53,7 @@ function workspace(lock?: (dirs: { app: string; kit: string }) => string) {
 async function productionBuild(app: string, strict: boolean) {
   const prunes: boolean[] = [];
   const warnings: string[] = [];
-  const ctx = new PluginContext({ system: './src/system.ts', strict }, () => ({
+  vi.mocked(engineHandle).mockReturnValue(() => ({
     ...fakeEngineApi(),
     loadSystemModule: () => ({
       propConfig: '{}',
@@ -78,6 +84,7 @@ async function productionBuild(app: string, strict: boolean) {
       return JSON.stringify(makeManifest());
     },
   }));
+  const ctx = new PluginContext({ system: './src/system.ts', strict });
   ctx.rootDir = app;
   ctx.isProd = true;
   ctx.emissionProd = true;

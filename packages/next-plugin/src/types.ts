@@ -89,9 +89,6 @@ export interface AnimusNextOptions {
   /** Explicit emission mode, winning over the environment signal that
    *  otherwise decides minification and the dev-diagnostics define. */
   mode?: 'development' | 'production';
-  /** `'v2'` selects the extractor, the only engine and the default. `engine: 'v1'` or
-   *  `ANIMUS_ENGINE=v1` throws — the selection is never silently upgraded. */
-  engine?: 'v2';
   /** `'auto'` (default) generates Turbopack wiring whenever the `TURBOPACK`
    *  environment variable is set; `'on'` always, `'off'` never. */
   turbopack?: { mode?: 'auto' | 'on' | 'off' };
@@ -104,9 +101,6 @@ export interface AnimusNextOptions {
   /** @deprecated Use `turbopack` — same shape, and it wins when both are
    *  set. This alias warns once. */
   unstable_turbopack?: { mode?: 'off' | 'auto' | 'on' };
-  /** @internal Absolute path of a loader module registered in place of this
-   *  package's own; feeds the needBuild loader-chain predicate. */
-  loaderPath?: string;
   /** Full `@layer` declaration order, emitted as-is. Must contain the seven
    *  `anm-*` layers as a subsequence; consumer layers may be interleaved. */
   layers?: string[];

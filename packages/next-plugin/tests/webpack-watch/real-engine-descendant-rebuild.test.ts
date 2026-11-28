@@ -7,6 +7,7 @@ import { replacementEpochPath } from '../../../extract/session/session-paths';
 import { getSessionArtifactDir } from '../../../extract/session/singleton';
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import {
   probeRealEnginePrerequisites,
@@ -25,6 +26,11 @@ import {
   runWatchSession,
   writeLoaderShim,
 } from './watch-session';
+
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -135,10 +141,9 @@ describe.skipIf(!prereq.ok)(
         }
       );
 
-      const plugin = new AnimusWebpackPlugin({
-        system: './src/ds.ts',
-        loaderPath: shimPath,
-      });
+      vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
+
+      const plugin = new AnimusWebpackPlugin({ system: './src/ds.ts' });
 
       const records = await runWatchSession({
         webpack,

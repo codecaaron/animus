@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createEngineApi } from '../pipeline/engine-adapter';
 import { ExtractionSession } from '../session/extraction-session';
-import { getSharedCss, setEngineApiOverride } from '../session/singleton';
+import { getSharedCss } from '../session/singleton';
 
 import type { EngineApi, ExtractorEngine } from '../pipeline/engine-adapter';
 import type { HostLoadExpander, ListedLoad } from '../pipeline/host-expansions';
@@ -99,7 +99,6 @@ let session: ExtractionSession | null = null;
 afterEach(() => {
   session?.close();
   session = null;
-  setEngineApiOverride(null);
   if (root) rmSync(root, { recursive: true, force: true });
   root = null;
 });
@@ -114,12 +113,14 @@ async function build(
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), source);
   }
-  setEngineApiOverride(nativeApiServing(failing));
-  session = new ExtractionSession({
-    system: './src/ds.ts',
-    extensions: ['.ts', '.tsx', '.mdx'],
-    mode: 'production',
-  });
+  session = new ExtractionSession(
+    {
+      system: './src/ds.ts',
+      extensions: ['.ts', '.tsx', '.mdx'],
+      mode: 'production',
+    },
+    { engine: nativeApiServing(failing) }
+  );
   session.rootDir = root;
   session.loadExpander = expander;
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -20,20 +20,32 @@ const mocks = vi.hoisted(() => ({
   transformFile: vi.fn(),
 }));
 
-import { setEngineApiOverride } from '../../../extract/session/singleton';
 import { requireResolveSpecifier } from '../../../extract/tests/session/session-fixtures';
 
-setEngineApiOverride(() => ({
-  ...nativeFunctions(),
-  extractModuleFacts: () => '{"files":{},"parseCount":0}',
-  resolveSpecifier: requireResolveSpecifier,
-  loadSystemModule: mocks.loadSystemModule,
-  analyzeProject: mocks.analyzeProject,
-  clearAnalysisCache: mocks.clearAnalysisCache,
-  transformFile: mocks.transformFile,
-}));
+vi.mock('@animus-ui/extract/session', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@animus-ui/extract/session')>();
+  const engine = () => ({
+    ...nativeFunctions(),
+    extractModuleFacts: () => '{"files":{},"parseCount":0}',
+    resolveSpecifier: requireResolveSpecifier,
+    loadSystemModule: mocks.loadSystemModule,
+    analyzeProject: mocks.analyzeProject,
+    clearAnalysisCache: mocks.clearAnalysisCache,
+    transformFile: mocks.transformFile,
+  });
+  class ExtractionSession extends actual.ExtractionSession {
+    constructor(
+      ...[options, host]: ConstructorParameters<typeof actual.ExtractionSession>
+    ) {
+      super(options, { ...host, engine });
+    }
+  }
+  return { ...actual, ExtractionSession, engineApi: engine };
+});
 
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import { probeFixtureWebpack, WEBPACK_FIXTURES } from './prerequisites';
 import {
@@ -52,6 +64,11 @@ import {
 
 import type { HarnessProject, WatchState } from './watch-session';
 import type { JsonValue } from '@animus-ui/assertions';
+
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -101,10 +118,8 @@ function setUpExternalProject(): ExternalProjectSetup {
   const shimPath = writeLoaderShim(project.root);
   const state = createWatchState();
   installLoaderRecorder(project.root, state, animusLoader);
-  const plugin = new AnimusWebpackPlugin({
-    system: './src/system.ts',
-    loaderPath: shimPath,
-  });
+  vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
+  const plugin = new AnimusWebpackPlugin({ system: './src/system.ts' });
   project.backdateAll();
   backdateTree(kitRoot);
   return { project, kitRoot, state, plugin, shimPath };

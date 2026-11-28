@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import * as classResolutionRuntime from '../src/runtime/resolveClasses';
 
@@ -6,19 +6,12 @@ type ValuePropConfig = Extract<DynamicPropConfig[string], { varName: string }>;
 import { loadUnderNodeEnv } from './load-under-node-env';
 
 import type { DynamicPropConfig } from '../src/runtime/resolveClasses';
-import type { WitnessRecord } from '../src/runtime/witness';
 
 const {
   resolveClasses,
   serializeValueKey,
   ['describeResultShape']: describeInvalidTransformResult,
 } = classResolutionRuntime;
-
-type WitnessRuntimeGlobal = typeof globalThis & {
-  __ANIMUS_WITNESS__?: WitnessRecord[];
-};
-
-const witnessRuntimeGlobal: WitnessRuntimeGlobal = globalThis;
 
 const config = (base: Partial<Parameters<typeof resolveClasses>[2]> = {}) => ({
   systemPropNames: ['p'],
@@ -129,8 +122,6 @@ describe('invalid transform result gate', () => {
   type DynamicPropFixture = ValuePropConfig;
   type RejectedTransformFixtureResult = object | boolean | undefined;
 
-  const witnesses = () => witnessRuntimeGlobal.__ANIMUS_WITNESS__;
-
   const dynamicPropFixture = (
     overrides: Partial<DynamicPropFixture> = {}
   ): DynamicPropFixture => ({
@@ -170,11 +161,7 @@ describe('invalid transform result gate', () => {
     p: withRuntimeTransformResult(result, overrides),
   });
 
-  beforeEach(() => {
-    delete witnessRuntimeGlobal.__ANIMUS_WITNESS__;
-  });
-
-  test('scalar object result applies nothing, witnesses drop, warns naming the invalid result kind', () => {
+  test('scalar object result applies nothing and warns naming the invalid result kind', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const res = resolveClasses(
       'animus-G-obj1',
@@ -185,9 +172,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-obj1']);
     expect(res.dynamicStyle).toBeUndefined();
-    expect(witnesses()).toEqual([
-      { component: 'animus-G-obj1', prop: 'p', value: '5', outcome: 'drop' },
-    ]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toBe(
       "[animus:drop] animus-G-obj1: transform for prop 'p' returned object — expected string or finite number; value dropped"
@@ -205,14 +189,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-resp1']);
     expect(res.dynamicStyle).toBeUndefined();
-    expect(witnesses()).toEqual([
-      {
-        component: 'animus-G-resp1',
-        prop: 'p',
-        value: '_:4|sm:8',
-        outcome: 'drop',
-      },
-    ]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('non-finite-number');
   });
@@ -234,15 +210,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-pair1', 'animus-dyn-p']);
     expect(res.dynamicStyle).toEqual({ '--animus-p': '4px' });
-    expect(witnesses()).toEqual([
-      {
-        component: 'animus-G-pair1',
-        prop: 'p',
-        value: '4',
-        outcome: 'dynamic',
-      },
-      { component: 'animus-G-pair1', prop: 'm', value: '6', outcome: 'drop' },
-    ]);
   });
 
   test('invalid prop then valid prop: the later prop still applies cleanly', () => {
@@ -259,15 +226,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-pair2', 'animus-dyn-m']);
     expect(res.dynamicStyle).toEqual({ '--animus-m': '8px' });
-    expect(witnesses()).toEqual([
-      { component: 'animus-G-pair2', prop: 'p', value: '4', outcome: 'drop' },
-      {
-        component: 'animus-G-pair2',
-        prop: 'm',
-        value: '8',
-        outcome: 'dynamic',
-      },
-    ]);
   });
 
   test('valid numeric transform results resolve byte-identical to the ungated path', () => {
@@ -288,18 +246,10 @@ describe('invalid transform result gate', () => {
       '--animus-p': '8px',
       '--animus-p-sm': '16px',
     });
-    expect(witnesses()).toEqual([
-      {
-        component: 'animus-G-valid1',
-        prop: 'p',
-        value: '_:4|sm:8',
-        outcome: 'dynamic',
-      },
-    ]);
     expect(warn).not.toHaveBeenCalled();
   });
 
-  test('valid string transform result resolves exactly, witnessed dynamic', () => {
+  test('valid string transform result resolves exactly', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const res = resolveClasses(
       'animus-G-valid2',
@@ -310,14 +260,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-valid2', 'animus-dyn-p']);
     expect(res.dynamicStyle).toEqual({ '--animus-p': '3rem' });
-    expect(witnesses()).toEqual([
-      {
-        component: 'animus-G-valid2',
-        prop: 'p',
-        value: '3',
-        outcome: 'dynamic',
-      },
-    ]);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -332,14 +274,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-scale1', 'animus-dyn-p']);
     expect(res.dynamicStyle).toEqual({ '--animus-p': '4rem' });
-    expect(witnesses()).toEqual([
-      {
-        component: 'animus-G-scale1',
-        prop: 'p',
-        value: 'sm',
-        outcome: 'dynamic',
-      },
-    ]);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -356,9 +290,6 @@ describe('invalid transform result gate', () => {
     );
     expect(res.classes).toEqual(['animus-G-scale2']);
     expect(res.dynamicStyle).toBeUndefined();
-    expect(witnesses()).toEqual([
-      { component: 'animus-G-scale2', prop: 'p', value: 'sm', outcome: 'drop' },
-    ]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('undefined');
   });
@@ -386,7 +317,7 @@ describe('invalid transform result gate', () => {
     expect(second.dynamicStyle).toBeUndefined();
   });
 
-  test('production build drops silently with no witness handle', async () => {
+  test('production build drops silently', async () => {
     const prod = await loadUnderNodeEnv('production');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const res = prod.resolveClasses(
@@ -399,7 +330,6 @@ describe('invalid transform result gate', () => {
     expect(res.classes).toEqual(['animus-G-prod1']);
     expect(res.dynamicStyle).toBeUndefined();
     expect(warn).not.toHaveBeenCalled();
-    expect(witnessRuntimeGlobal.__ANIMUS_WITNESS__).toBeUndefined();
   });
 
   test('invalid-result descriptors name every rejected runtime kind', () => {
@@ -417,8 +347,6 @@ describe('invalid transform result gate', () => {
 });
 
 describe('runtime transform exception boundary', () => {
-  const witnesses = () => witnessRuntimeGlobal.__ANIMUS_WITNESS__;
-
   const explode = (v: string | number) => {
     if (v === 13) throw new RangeError('13 is unlucky');
     return Number(v) * 2;
@@ -435,10 +363,6 @@ describe('runtime transform exception boundary', () => {
     },
   });
 
-  beforeEach(() => {
-    delete witnessRuntimeGlobal.__ANIMUS_WITNESS__;
-  });
-
   test('a throwing named transform drops the prop and warns with its attribution', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const res = resolveClasses(
@@ -450,9 +374,6 @@ describe('runtime transform exception boundary', () => {
     );
     expect(res.classes).toEqual(['animus-T-named1']);
     expect(res.dynamicStyle).toBeUndefined();
-    expect(witnesses()).toEqual([
-      { component: 'animus-T-named1', prop: 'p', value: '13', outcome: 'drop' },
-    ]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toBe(
       "[animus:drop] animus-T-named1: transform 'explode' for prop 'p' threw for value 13 (RangeError: 13 is unlucky); prop styling dropped"
@@ -495,11 +416,6 @@ describe('runtime transform exception boundary', () => {
       'animus-u-gap2',
     ]);
     expect(res.dynamicStyle).toEqual({ '--animus-m': '6px' });
-    expect(witnesses()?.map(({ prop, outcome }) => [prop, outcome])).toEqual([
-      ['p', 'drop'],
-      ['m', 'dynamic'],
-      ['gap', 'static'],
-    ]);
   });
 
   test('valid, throwing and valid again resolve independently', () => {
@@ -605,8 +521,6 @@ describe('runtime transform exception boundary', () => {
 });
 
 describe('strict scale miss', () => {
-  const witnesses = () => witnessRuntimeGlobal.__ANIMUS_WITNESS__;
-
   const globals = [
     '-moz-initial',
     'inherit',
@@ -630,10 +544,6 @@ describe('strict scale miss', () => {
     overrides: Partial<ValuePropConfig> = {}
   ): DynamicPropConfig => ({ p: { ...space, ...overrides } });
 
-  beforeEach(() => {
-    delete witnessRuntimeGlobal.__ANIMUS_WITNESS__;
-  });
-
   test.each([13, -13])(
     'unknown token %s drops the prop and warns with the authored value',
     (value) => {
@@ -648,9 +558,6 @@ describe('strict scale miss', () => {
       );
       expect(res.classes).toEqual([base]);
       expect(res.dynamicStyle).toBeUndefined();
-      expect(witnesses()).toEqual([
-        { component: base, prop: 'p', value: String(value), outcome: 'drop' },
-      ]);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0][0])).toBe(
         `[animus:drop] ${base}: value ${value} on prop 'p' is not a token of its strict scale; prop styling dropped`
@@ -700,11 +607,6 @@ describe('strict scale miss', () => {
       'animus-u-gap2',
     ]);
     expect(res.dynamicStyle).toEqual({ '--animus-m': '6px' });
-    expect(witnesses()?.map(({ prop, outcome }) => [prop, outcome])).toEqual([
-      ['p', 'drop'],
-      ['m', 'dynamic'],
-      ['gap', 'static'],
-    ]);
     expect(String(warn.mock.calls[0][0])).toBe(
       "[animus:drop] animus-S-resp1: value _:4|sm:13 on prop 'p' is not a token of its strict scale (13 at sm); prop styling dropped"
     );

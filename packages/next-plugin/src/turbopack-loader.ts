@@ -1,6 +1,5 @@
 import {
   AnimusConfigError,
-  assertSupportedEngine,
   contentHash,
   parseFilesJson,
 } from '@animus-ui/extract/pipeline';
@@ -16,7 +15,7 @@ import {
   sessionArtifactDir,
   sessionKey,
 } from '@animus-ui/extract/session';
-import * as nodeFs from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join, relative } from 'path';
 
 import {
@@ -72,57 +71,24 @@ type LoaderEngineApi = () => Pick<
   EngineApi,
   'analyzeProject' | 'transformFile' | 'fingerprintBytes'
 >;
-let engineApiOverride: LoaderEngineApi | null = null;
-
-/** @internal test seam. */
-export function __setTurbopackLoaderEngineApiForTests(
-  api: LoaderEngineApi | null
-): void {
-  engineApiOverride = api;
-}
 
 /** The build's engine API, from the one engine-handle store. */
 function engineApiFor(key: SessionKey): LoaderEngineApi {
-  return (
-    engineApiOverride ??
-    engineHandle(key, {
-      label: 'animus-next-turbopack',
-      passThroughUnknownPaths: true,
-    })
-  );
-}
-
-type LoaderFs = Pick<typeof nodeFs, 'readFileSync' | 'existsSync'>;
-let fsImpl: LoaderFs = nodeFs;
-
-/** @internal test seam. */
-export function __setTurbopackLoaderFsForTests(fs: LoaderFs | null): void {
-  fsImpl = fs ?? nodeFs;
+  return engineHandle(key, {
+    label: 'animus-next-turbopack',
+    passThroughUnknownPaths: true,
+  });
 }
 
 const epochSeenPaths = new Set<string>();
 
-/** The worker's startup inputs, captured once when it starts (SA2, SA3):
- *  no later call reads `ANIMUS_ENGINE` or `NODE_ENV`. */
-function captureWorkerStartup() {
-  return {
-    engine: process.env.ANIMUS_ENGINE,
-    development: isTurbopackDevelopment(),
-  };
-}
-let workerStartup = captureWorkerStartup();
-
-/** @internal test seam: also captures the startup inputs again, as a new
- *  worker would. */
-export function __resetTurbopackLoaderStateForTests(): void {
-  workerStartup = captureWorkerStartup();
-  hydrations.clear();
-  epochSeenPaths.clear();
-}
+/** Whether the worker started under development, captured once when it
+ *  starts (SA2, SA3): no later call reads `NODE_ENV`. */
+const startedInDevelopment = isTurbopackDevelopment();
 
 function readFileOrNull(path: string): string | null {
   try {
-    return fsImpl.readFileSync(path, 'utf-8');
+    return readFileSync(path, 'utf-8');
   } catch {
     return null;
   }
@@ -294,8 +260,6 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
     (sessionId !== undefined
       ? sessionArtifactDir(rootDir, sessionId)
       : undefined);
-  // Before anything loads the native module (SA2).
-  assertSupportedEngine(undefined, workerStartup.engine);
   // withAnimus always names the session: a loader without one is set up by
   // hand, and serving raw would ship builder code (SA1).
   if (sessionId === undefined || sessionDir === undefined) {
@@ -313,7 +277,7 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
 
   if (
     ctx.addDependency !== undefined &&
-    (epochSeenPaths.has(epochPath) || fsImpl.existsSync(epochPath))
+    (epochSeenPaths.has(epochPath) || existsSync(epochPath))
   ) {
     epochSeenPaths.add(epochPath);
     ctx.addDependency(epochPath);
@@ -342,7 +306,7 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
       opts,
     });
 
-  const development = opts.development ?? workerStartup.development;
+  const development = opts.development ?? startedInDevelopment;
   const deliver = async (covering: Hydration): Promise<string> => {
     if (!development) {
       return transform(covering.manifestJson);

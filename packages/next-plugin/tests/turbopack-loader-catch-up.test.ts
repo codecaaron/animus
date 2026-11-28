@@ -1,7 +1,6 @@
 import { contentHash } from '@animus-ui/extract/pipeline';
 import { artifactHash } from '@animus-ui/extract/session';
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -30,7 +29,20 @@ const engineDouble = () => ({
   transformFile: mocks.transformFile,
 });
 
-setEngineApiOverride(engineDouble);
+vi.mock('@animus-ui/extract/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@animus-ui/extract/session')>()),
+  engineHandle: () => engineDouble,
+}));
+
+const fsMock = vi.hoisted(() => ({ readFileSync: vi.fn() }));
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>();
+  fsMock.readFileSync.mockImplementation(actual.readFileSync);
+  return { ...actual, readFileSync: fsMock.readFileSync };
+});
+
+const realFs = await vi.importActual<typeof import('fs')>('fs');
 
 import {
   ANALYSIS_COMMIT_ARTIFACT,
@@ -44,21 +56,23 @@ import {
   sessionArtifactDir,
   stylesPath,
 } from '../../extract/session/session-paths';
-import { setEngineApiOverride } from '../../extract/session/singleton';
 import {
   disposeTempRoots,
   makeComponent,
   makeManifest,
   makeTempRoot,
 } from '../../extract/tests/session/session-fixtures';
-import animusTurbopackLoader, {
-  __setTurbopackLoaderEngineApiForTests,
-  __setTurbopackLoaderFsForTests,
-  __resetTurbopackLoaderStateForTests,
-} from '../src/turbopack-loader';
 
 import type { AnalysisStatus } from '../../extract/session/session-paths';
 import type { TurbopackLoaderOptions } from '../src/turbopack-loader';
+
+let animusTurbopackLoader: typeof import('../src/turbopack-loader').default;
+
+async function startWorker(): Promise<void> {
+  vi.resetModules();
+  ({ default: animusTurbopackLoader } =
+    await import('../src/turbopack-loader'));
+}
 
 const SESSION_ID = 'session-under-test';
 const OLD_SOURCE = 'export const c = 1;\n';
@@ -223,7 +237,7 @@ async function expectRejection(
   return rejection;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mocks.loadSystemModule.mockReset();
   mocks.analyzeProject
     .mockReset()
@@ -237,13 +251,11 @@ beforeEach(() => {
         hasComponents: true,
       })
     );
-  __resetTurbopackLoaderStateForTests?.();
-  __setTurbopackLoaderEngineApiForTests?.(engineDouble);
+  await startWorker();
 });
 
 afterEach(() => {
-  __setTurbopackLoaderEngineApiForTests?.(null);
-  __setTurbopackLoaderFsForTests?.(null);
+  fsMock.readFileSync.mockImplementation(realFs.readFileSync);
   disposeTempRoots();
 });
 
@@ -257,9 +269,9 @@ describe('retried artifact reads (design D1 read half)', () => {
 
     let commitReads = 0;
     let torn = false;
-    // A Proxy over the real reader keeps every overload the seam declares;
+    // A Proxy over the real reader keeps every overload it declares;
     // the apply trap only stages the tear.
-    const tearingReadFileSync = new Proxy(readFileSync, {
+    const tearingReadFileSync = new Proxy(realFs.readFileSync, {
       apply: (target, thisArg, callArgs) => {
         const bytes = target.apply(thisArg, callArgs);
         if (String(callArgs[0]).endsWith(ANALYSIS_COMMIT_ARTIFACT)) {
@@ -276,10 +288,7 @@ describe('retried artifact reads (design D1 read half)', () => {
         return bytes;
       },
     });
-    __setTurbopackLoaderFsForTests!({
-      existsSync: (p) => existsSync(p),
-      readFileSync: tearingReadFileSync,
-    });
+    fsMock.readFileSync.mockImplementation(tearingReadFileSync);
 
     const { code } = await runLoader({ root, source: NEW_SOURCE });
     const g2Inputs = buildInputs([{ path: 'src/C.tsx', source: NEW_SOURCE }]);
@@ -597,7 +606,10 @@ describe('style-only end-to-end through the real session writer', () => {
 
     const { ExtractionSession } =
       await import('../../extract/session/extraction-session');
-    const session = new ExtractionSession({ system: './src/system.ts' });
+    const session = new ExtractionSession(
+      { system: './src/system.ts' },
+      { engine: engineDouble }
+    );
     session.rootDir = root;
     session.persistAnalysisInputs = true;
     await session.runFullPipeline();
@@ -688,10 +700,10 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     return { root, sessionDir };
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubEnv('NODE_ENV', 'development');
     // A worker started under it.
-    __resetTurbopackLoaderStateForTests?.();
+    await startWorker();
     mocks.analyzeProject.mockImplementation(({ filesJson }) =>
       lineageManifest(filesJson)
     );
@@ -884,7 +896,7 @@ describe('extensions re-deliver with the generation of the file they extend', ()
       });
       vi.stubEnv('NODE_ENV', value);
       // A worker started under it.
-      __resetTurbopackLoaderStateForTests?.();
+      await startWorker();
 
       const { code, dependencies } = await childAt(root);
       const plain = `${CHILD_SOURCE}/* via ${fixedManifest(
@@ -897,7 +909,7 @@ describe('extensions re-deliver with the generation of the file they extend', ()
 
   /** An edited parent on disk under an idle status: the dev path depends on
    *  the parent and carries lineage, the build path does neither. */
-  function editedParentAtRest(development: boolean, nodeEnv: string) {
+  async function editedParentAtRest(development: boolean, nodeEnv: string) {
     mocks.analyzeProject.mockImplementation(({ filesJson }) =>
       fixedManifest(filesJson)
     );
@@ -907,7 +919,7 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     writeStatus(sessionDir, { state: 'idle', pending: [] });
     vi.stubEnv('NODE_ENV', nodeEnv);
     // A worker started under it.
-    __resetTurbopackLoaderStateForTests?.();
+    await startWorker();
     const plain = `${CHILD_SOURCE}/* via ${fixedManifest(
       buildInputs(fixedGeneration(parentSource(3), 1)).filesJson
     )} */`;
@@ -925,14 +937,14 @@ describe('extensions re-deliver with the generation of the file they extend', ()
   }
 
   test('a loader configured in the build phase takes the build path even with NODE_ENV=development', async () => {
-    const { root, plain, run } = editedParentAtRest(false, 'development');
+    const { root, plain, run } = await editedParentAtRest(false, 'development');
     const { code, dependencies } = await run();
     expect(code).toBe(plain);
     expect(dependencies).not.toContain(join(root, PARENT));
   });
 
   test('a loader configured under next dev takes the dev path whatever NODE_ENV says', async () => {
-    const { root, plain, run } = editedParentAtRest(true, 'production');
+    const { root, plain, run } = await editedParentAtRest(true, 'production');
     const { code, dependencies } = await run();
     expect(code).not.toBe(plain);
     expect(dependencies).toContain(join(root, PARENT));

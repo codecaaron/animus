@@ -1,6 +1,5 @@
 import {
   AnimusConfigError,
-  assertSupportedEngine,
   buildPathAliasesJson,
   builtInAssetClassification,
   outputExclusion,
@@ -198,7 +197,7 @@ export class AnimusWebpackPlugin {
    *  until it succeeds, never reusing the startup it already consumed. */
   private rejoining = false;
   private aliasesExtracted = false;
-  private readonly animusLoaderPaths: Set<string>;
+  private readonly animusLoaderPath: string;
   private lastBuiltEpoch: string | null = null;
   private epochMovedForNextCompilation = false;
   /** This turn's rejected analysis. A rejection must fail the compilation,
@@ -225,7 +224,6 @@ export class AnimusWebpackPlugin {
     }: { development?: boolean; build?: string } = {}
   ) {
     this.options = options;
-    assertSupportedEngine(options.engine);
     // Every compiler of one `next build` joins the build its config wrapper
     // created; a plugin made alone is a build of its own.
     this.session = new ExtractionSession(options, { build });
@@ -238,19 +236,13 @@ export class AnimusWebpackPlugin {
       ...this.session.delivery,
       systemPropsModuleId: TURBOPACK_SYSTEM_PROPS_ID,
     };
-    this.animusLoaderPaths = new Set([resolveAnimusLoaderPath()]);
-    if (options.loaderPath) {
-      this.animusLoaderPaths.add(options.loaderPath);
-    }
+    this.animusLoaderPath = resolveAnimusLoaderPath();
   }
 
   private moduleUsesAnimusLoader(module: CandidateModule): boolean {
     const loaders = module?.loaders;
     if (!Array.isArray(loaders)) return false;
-    return loaders.some(
-      (entry) =>
-        entry?.loader !== undefined && this.animusLoaderPaths.has(entry.loader)
-    );
+    return loaders.some((entry) => entry?.loader === this.animusLoaderPath);
   }
 
   /** The webpack config whose watch options the host's watcher reads,

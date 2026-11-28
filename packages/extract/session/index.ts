@@ -1,5 +1,4 @@
 export { COALESCING_WINDOW_MS, CoalescingWindow } from './coalescing-window';
-export type { WindowClock, WindowTimer } from './coalescing-window';
 export { pruneStaleAssets } from '../pipeline/asset-copies';
 export { EnvironmentBuilds } from './environment-builds';
 export type { BuildingEnvironment } from './environment-builds';

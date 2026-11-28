@@ -7,43 +7,25 @@
  */
 export const COALESCING_WINDOW_MS = 75;
 
-export type WindowTimer = ReturnType<typeof setTimeout> | number;
-
-/** The timer seam: tests drive a manual clock, since `vi.mock` on node
- *  builtins silently no-ops under vite-plus-test. */
-export interface WindowClock {
-  schedule(fn: () => void | Promise<void>, ms: number): WindowTimer;
-  cancel(timer: WindowTimer): void;
-}
-
-const SYSTEM_CLOCK: WindowClock = {
-  schedule: (fn, ms) => {
-    const timer = setTimeout(fn, ms);
-    // A pending window never holds the process open.
-    timer.unref?.();
-    return timer;
-  },
-  cancel: (timer) => clearTimeout(timer),
-};
-
 export class CoalescingWindow {
-  private timer: WindowTimer | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
-    /** A returned promise is the window's work; the clock hands it to its
-     *  caller and nothing awaits it in production. */
+    /** A returned promise is the window's work; nothing awaits it in
+     *  production. */
     private readonly fire: () => void | Promise<void>,
-    private readonly windowMs = COALESCING_WINDOW_MS,
-    private readonly clock: WindowClock = SYSTEM_CLOCK
+    private readonly windowMs = COALESCING_WINDOW_MS
   ) {}
 
   /** A pending event: opens the window, or joins the open one. */
   note(): void {
     if (this.timer !== null) return;
-    this.timer = this.clock.schedule(() => {
+    this.timer = setTimeout(() => {
       this.timer = null;
       return this.fire();
     }, this.windowMs);
+    // A pending window never holds the process open.
+    this.timer.unref?.();
   }
 
   /** Fires now, closing any open window: the bypass. */
@@ -55,7 +37,7 @@ export class CoalescingWindow {
   /** Closes an open window without firing it. */
   cancel(): void {
     if (this.timer === null) return;
-    this.clock.cancel(this.timer);
+    clearTimeout(this.timer);
     this.timer = null;
   }
 }

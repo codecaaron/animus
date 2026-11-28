@@ -132,7 +132,6 @@ export interface AnimusCoreOptions {
   staticCss?: StaticCssConfig;
   /** Full `@layer` declaration order. */
   layers?: string[];
-  engine?: 'v2';
   /** The module extracted terminals import their factories from; default
    *  `@animus-ui/react/runtime` in every host. `@animus-ui/react` also
    *  supplies every terminal; another override must supply every terminal
@@ -209,7 +208,6 @@ export const CORE_OPTION_KEYS: ReadonlySet<string> = new Set([
   'minify',
   'staticCss',
   'layers',
-  'engine',
   'mode',
   'root',
   'runtimeImport',

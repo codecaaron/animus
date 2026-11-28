@@ -2,7 +2,6 @@ import {
   AnimusConfigError,
   ARTIFACTS_NOT_IGNORED,
   assembleStylesheet,
-  assertSupportedEngine,
   assertKnownOptionKeys,
   fontPreloadsModule,
   hostFinding,
@@ -175,8 +174,6 @@ export function withAnimus(
 ): <Config extends NextOwnedConfig>(
   nextConfig: NextConfigInput<Config>
 ) => WebpackNextConfig<Config> | TurbopackNextConfig<Config> {
-  // Before anything loads the native module (SA2).
-  assertSupportedEngine(options.engine);
   if (!options.system) {
     throw new Error(
       '[animus-extract] Missing required option `system`. ' +
@@ -192,7 +189,6 @@ export function withAnimus(
       'cssImportTarget',
       'turbopack',
       'unstable_turbopack',
-      'loaderPath',
       'phase',
       'quarantine',
     ],

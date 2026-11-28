@@ -352,12 +352,7 @@ export class PluginContext {
   /** The outcomes each in-flight `submitChanges` collects. */
   private readonly outcomeCollectors = new Set<ObservedOutcome[]>();
 
-  constructor(
-    options: AnimusExtractOptions,
-    // Test seam: `vi.mock` is a no-op in this repo's setup, so behavioral
-    // tests inject a canned engine instead of loading the NAPI binary.
-    engineApiOverride?: () => EngineApi
-  ) {
+  constructor(options: AnimusExtractOptions) {
     this.options = options;
     const verbosity = resolveVerbosity(
       options.verbose,
@@ -367,11 +362,6 @@ export class PluginContext {
     this.tracing = verbosity === 'trace';
     this.extensionsSet = new Set(options.extensions ?? DEFAULT_EXTENSIONS);
 
-    if (engineApiOverride) {
-      this.engineApi = engineApiOverride;
-      this.kitEngine = engineApiOverride;
-      return;
-    }
     // This context is one build: its engine state is its own in the one
     // engine-handle store, keyed once the root is resolved and released
     // when the context closes.
@@ -427,7 +417,6 @@ export class PluginContext {
         minify: options.minify,
         staticCss: options.staticCss,
         layers: options.layers,
-        engine: options.engine,
         runtimeImport: options.runtimeImport,
         closedDynamicImports: options.closedDynamicImports,
         fontPreloads: options.fontPreloads,
