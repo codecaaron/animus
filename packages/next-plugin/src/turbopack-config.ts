@@ -16,7 +16,7 @@ import {
   TURBOPACK_SYSTEM_PROPS_ID,
 } from '@animus-ui/extract/session';
 import { createHash } from 'crypto';
-import { readdirSync, readFileSync, realpathSync } from 'fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join, relative, resolve, sep } from 'path';
 
@@ -110,7 +110,12 @@ export function codeIdentity(dirs: readonly string[]): string {
   const hash = createHash('sha256');
   for (const dir of dirs) {
     const files = readdirSync(dir)
-      .filter((name) => CODE_FILE.test(name) && !isDeclarationFile(name))
+      .filter(
+        (name) =>
+          CODE_FILE.test(name) &&
+          !isDeclarationFile(name) &&
+          statSync(join(dir, name)).isFile()
+      )
       .sort();
     for (const name of files) {
       hash.update(`${name}\0`);

@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   cpSync,
   mkdirSync,
   realpathSync,
@@ -7,7 +8,7 @@ import {
 } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join, resolve } from 'path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import {
   disposeTempRoots,
@@ -16,8 +17,6 @@ import {
 } from '../../extract/tests/session/session-fixtures';
 import {
   ANIMUS_TURBOPACK_RULE_GLOB,
-  codeIdentity,
-  resolveTurbopackLoaderPath,
   turbopackCodeDirs,
   turbopackSessionId,
 } from '../src/turbopack-config';
@@ -31,6 +30,18 @@ import type {
 const REPO_ROOT = resolve(__dirname, '../../..');
 const PLUGIN_SRC = resolve(__dirname, '../src');
 
+const seam = vi.hoisted(() => ({ codeDirs: null as string[] | null }));
+
+vi.mock('../src/turbopack-config', async (importOriginal) => {
+  const actual: typeof import('../src/turbopack-config') =
+    await importOriginal();
+  return {
+    ...actual,
+    turbopackCodeDirs: (pluginDir: string) =>
+      seam.codeDirs ?? actual.turbopackCodeDirs(pluginDir),
+  };
+});
+
 let restoreGlobals: () => void;
 
 beforeEach(() => {
@@ -38,6 +49,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  seam.codeDirs = null;
+  vi.restoreAllMocks();
   restoreGlobals();
   disposeTempRoots();
 });
@@ -55,6 +68,12 @@ function createApp(): string {
       join(root, 'node_modules', '@animus-ui', name)
     );
   }
+  symlinkSync(
+    dirname(
+      createRequire(join(PLUGIN_SRC, 'index.js')).resolve('next/package.json')
+    ),
+    join(root, 'node_modules', 'next')
+  );
   write('package.json', '{"name":"app"}');
   write(
     'src/system.ts',
@@ -71,15 +90,30 @@ function createApp(): string {
   return root;
 }
 
+function animusRule(config: { turbopack: TurbopackOptions }) {
+  const rule = config.turbopack.rules?.[ANIMUS_TURBOPACK_RULE_GLOB];
+  return rule === undefined || Array.isArray(rule) || rule === false
+    ? undefined
+    : rule;
+}
+
 function loaderOptions(config: {
   turbopack: TurbopackOptions;
 }): TurbopackLoaderOptions | undefined {
-  const rule = config.turbopack.rules?.[ANIMUS_TURBOPACK_RULE_GLOB];
-  if (rule === undefined || Array.isArray(rule) || rule === false) {
-    return undefined;
-  }
-  const loader = rule.loaders?.[0];
+  const loader = animusRule(config)?.loaders?.[0];
   return typeof loader === 'object' ? loader.options : undefined;
+}
+
+const SESSION_OPTIONS = {
+  system: './src/system.ts',
+  turbopack: { mode: 'on' as const },
+};
+
+async function sessionIdOf(root: string): Promise<string | undefined> {
+  const options = loaderOptions(
+    await withAnimus({ ...SESSION_OPTIONS, root })({})('phase-production-build')
+  );
+  return typeof options?.sessionId === 'string' ? options.sessionId : undefined;
 }
 
 test('the session id is the same for the same root, distDir, phase, code and configuration, and differs when any of them differs', () => {
@@ -113,35 +147,76 @@ test('the session id is the same for the same root, distDir, phase, code and con
   }
 });
 
-test("the session identity changes when the plugin's or the extractor's JavaScript changes", () => {
-  const dirs = turbopackCodeDirs(PLUGIN_SRC);
-  expect(dirs).toEqual([
-    dirname(resolveTurbopackLoaderPath(PLUGIN_SRC)),
-    dirname(
-      createRequire(join(PLUGIN_SRC, 'index.js')).resolve(
-        '@animus-ui/extract/session'
-      )
-    ),
-  ]);
-
+test("the session identity changes when the plugin's or the extractor's JavaScript changes", async () => {
+  const root = createApp();
   const parent = makeTempRoot('animus-code-identity-');
-  const copies = dirs.map((dir, index) => {
+  seam.codeDirs = turbopackCodeDirs(PLUGIN_SRC).map((dir, index) => {
     const copy = join(parent, String(index));
     cpSync(dir, copy, { recursive: true });
     return copy;
   });
-  const before = codeIdentity(copies);
-  writeFileSync(join(copies[0], 'types-only.d.ts'), 'export {};\n');
-  expect(codeIdentity(copies)).toBe(before);
-  for (const copy of copies) {
-    const edited = join(copy, 'edited.js');
-    writeFileSync(edited, 'export const a = 1;\n');
-    const withFile = codeIdentity(copies);
-    expect(withFile).not.toBe(before);
-    writeFileSync(edited, 'export const a = 2;\n');
-    expect(codeIdentity(copies)).not.toBe(withFile);
-  }
-});
+  const [pluginCopy, extractCopy] = seam.codeDirs;
+
+  const original = await sessionIdOf(root);
+  expect(original).toBeDefined();
+  writeFileSync(join(pluginCopy, 'types-only.d.ts'), 'export {};\n');
+  mkdirSync(join(pluginCopy, 'folder.js'));
+  expect(await sessionIdOf(root)).toBe(original);
+  writeFileSync(join(pluginCopy, 'edited.js'), 'export const a = 1;\n');
+  const pluginEdited = await sessionIdOf(root);
+  expect(pluginEdited).not.toBe(original);
+  writeFileSync(join(extractCopy, 'edited.js'), 'export const a = 1;\n');
+  expect(await sessionIdOf(root)).not.toBe(pluginEdited);
+}, 60000);
+
+test('an unreadable code file gives the process a session of its own, reported once', async () => {
+  const root = createApp();
+  const parent = makeTempRoot('animus-code-unreadable-');
+  seam.codeDirs = turbopackCodeDirs(PLUGIN_SRC).map((dir, index) => {
+    const copy = join(parent, String(index));
+    cpSync(dir, copy, { recursive: true });
+    return copy;
+  });
+  const locked = join(seam.codeDirs[0], 'locked.js');
+  writeFileSync(locked, 'export const a = 1;\n');
+  chmodSync(locked, 0);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+  const first = await sessionIdOf(root);
+  const second = await sessionIdOf(root);
+  chmodSync(locked, 0o644);
+
+  expect(first).toBeDefined();
+  expect(second).toBe(first);
+  expect(
+    warn.mock.calls.filter(([line]) =>
+      String(line).includes("could not fingerprint Animus's own code")
+    )
+  ).toHaveLength(1);
+}, 60000);
+
+test('the Turbopack rule for Next 16 runs the loader on installed files that define components', async () => {
+  const root = createApp();
+  const condition = animusRule(
+    await withAnimus({ ...SESSION_OPTIONS, root })({})('phase-production-build')
+  )?.condition;
+  const branches =
+    condition !== undefined &&
+    typeof condition === 'object' &&
+    'any' in condition
+      ? condition.any
+      : [];
+  const content = branches.flatMap((branch) =>
+    typeof branch === 'object' &&
+    'content' in branch &&
+    branch.content instanceof RegExp
+      ? [branch.content]
+      : []
+  );
+  expect(content).toHaveLength(1);
+  expect(content[0].test("ds.styles({}).asElement('div')")).toBe(true);
+  expect(content[0].test('export const a = 1;')).toBe(false);
+}, 60000);
 
 test('two withAnimus calls in one process with the same options share one analysis', async () => {
   const root = createApp();
@@ -173,11 +248,27 @@ test('the config analyses in every phase that compiles', async () => {
   )
     .filter(([name]) => name.startsWith('PHASE_'))
     .map(([, phase]) => phase);
-  expect(phases.filter(analysesIn).sort()).toEqual([
+  expect(phases.filter((phase) => analysesIn(phase)).sort()).toEqual([
     'phase-analyze',
     'phase-development-server',
     'phase-production-build',
   ]);
+  const next = (command: string) => [
+    'node',
+    '/app/node_modules/next/dist/bin/next',
+    command,
+  ];
+  expect(analysesIn('phase-analyze', next('analyze'))).toBe(true);
+  expect(analysesIn('phase-production-build', next('analyze'))).toBe(false);
+  expect(analysesIn('phase-production-build', next('typegen'))).toBe(false);
+  expect(analysesIn('phase-production-build', next('build'))).toBe(true);
+  expect(
+    analysesIn('phase-development-server', [
+      'node',
+      '/app/node_modules/next/dist/telemetry/detached-flush.js',
+      'dev',
+    ])
+  ).toBe(false);
 
   const root = createApp();
   const configure = withAnimus({

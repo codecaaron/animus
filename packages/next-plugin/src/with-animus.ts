@@ -36,6 +36,7 @@ import {
   stylesPath,
   systemPropsPath,
 } from '@animus-ui/extract/session';
+import { randomUUID } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { basename, dirname, join, resolve } from 'path';
@@ -678,10 +679,27 @@ const COMPILING_PHASES: ReadonlySet<string> = new Set([
   PHASE_ANALYZE,
 ]);
 
-export function analysesIn(phase: string): boolean {
-  return (
-    COMPILING_PHASES.has(phase) &&
-    basename(process.argv[1] ?? '') !== NEXT_TELEMETRY_FLUSH_SCRIPT
+const COMMANDS_LOADING_BUILD_WITHOUT_COMPILING: ReadonlySet<string> = new Set([
+  'analyze',
+  'typegen',
+]);
+
+function nextCommand(argv: readonly string[]): string | undefined {
+  if (basename(argv[1] ?? '') !== 'next') return undefined;
+  return argv.slice(2).find((arg) => !arg.startsWith('-'));
+}
+
+export function analysesIn(
+  phase: string,
+  argv: readonly string[] = process.argv
+): boolean {
+  if (!COMPILING_PHASES.has(phase)) return false;
+  if (basename(argv[1] ?? '') === NEXT_TELEMETRY_FLUSH_SCRIPT) return false;
+  const command = nextCommand(argv);
+  return !(
+    phase === PHASE_PRODUCTION_BUILD &&
+    command !== undefined &&
+    COMMANDS_LOADING_BUILD_WITHOUT_COMPILING.has(command)
   );
 }
 
@@ -698,13 +716,23 @@ function claimedByAnotherProcess(dir: string): boolean {
   }
 }
 
-let animusCode: string | null = null;
+let processCode: string | null = null;
 
 function turbopackCode(): string {
-  animusCode ??= `${requireEngine().engineBuildId()}:${codeIdentity(
-    turbopackCodeDirs(__dirname)
-  )}`;
-  return animusCode;
+  const engineBuild = requireEngine().engineBuildId();
+  try {
+    return `${engineBuild}:${codeIdentity(turbopackCodeDirs(__dirname))}`;
+  } catch (error) {
+    if (processCode === null) {
+      processCode = `process:${randomUUID()}`;
+      console.warn(
+        `[animus-extract] could not fingerprint Animus's own code ` +
+          `(${String(error)}); this process uses a session of its own, so ` +
+          `Turbopack's cache of Animus transforms is not reused across runs`
+      );
+    }
+    return `${engineBuild}:${processCode}`;
+  }
 }
 
 function nextHasRuleConditions(appRoot: string): boolean {
