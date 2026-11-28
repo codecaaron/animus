@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+import { isDeclarationFile } from './discover-files';
 import { hostExpansions } from './host-expansions';
 import { seeFile, specifierCandidates } from './native-resolution';
 import { packageReaches } from './registry-packages';
@@ -48,6 +49,13 @@ export type ProbeEvidenceGatherer = (
 
 let generations = 0;
 
+function readsAsAsset(
+  readings: HostReadings
+): (file: string, query: string) => boolean {
+  return (file, query) =>
+    isDeclarationFile(file) || (readings.isAsset?.(file, query) ?? false);
+}
+
 function realRoot(rootDir: string): string {
   try {
     return realpathSync.native(rootDir);
@@ -71,7 +79,7 @@ export function hostCandidate(
   });
   for (const [index, file] of candidates.entries()) {
     const candidate = `${file}${query}`;
-    const opaque = () => readings.isAsset?.(join(rootDir, file), query);
+    const opaque = () => readsAsAsset(readings)(join(rootDir, file), query);
     if (analysed.has(file)) {
       return query !== '' && opaque()
         ? { candidate, actual: null, analysedAs: null, reading: 'asset' }
@@ -137,7 +145,7 @@ export function gatherProbeEvidence(
             rootDir,
             analysed,
             readings.expander,
-            readings.isAsset,
+            readsAsAsset(readings),
             readings.adapted
           );
     if (readings.skipped !== undefined) {

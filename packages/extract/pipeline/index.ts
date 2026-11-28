@@ -79,7 +79,11 @@ export {
   resolveMode,
   resolveVerbosity,
 } from './core-options';
-export { compareDiscoveryOrder, discoverFiles } from './discover-files';
+export {
+  compareDiscoveryOrder,
+  discoverFiles,
+  isDeclarationFile,
+} from './discover-files';
 export type {
   CollectedExternalPackages,
   ExternalPackageOutcome,
