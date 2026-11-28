@@ -6,26 +6,16 @@ import {
   VendorProperties,
 } from 'csstype';
 
-type BordersLevel4Properties = {
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names
-  cornerShape?:
-    | Globals
-    | 'bevel'
-    | 'notch'
-    | 'round'
-    | 'scoop'
-    | 'square'
-    | 'squircle'
-    | `superellipse(${string})`
-    | (string & {});
-};
+import { type SpecificationProperties } from './specification-properties';
 
-type AnimusCSSProperties<Overrides = (string & {}) | 0> =
+export type CsstypeProperties<Overrides = (string & {}) | 0> =
   StandardProperties<Overrides> &
     VendorProperties<Overrides> &
     Pick<ObsoleteProperties<Overrides>, 'WebkitBoxOrient'> &
-    Omit<SvgProperties<Overrides>, keyof StandardProperties> &
-    BordersLevel4Properties;
+    Omit<SvgProperties<Overrides>, keyof StandardProperties>;
+
+type AnimusCSSProperties<Overrides = (string & {}) | 0> =
+  CsstypeProperties<Overrides> & SpecificationProperties<Overrides>;
 
 type ColorProperties = 'color' | `${string}Color` | 'fill' | 'stroke';
 
