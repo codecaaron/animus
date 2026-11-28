@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -316,6 +317,44 @@ describe('retried artifact reads (design D1 read half)', () => {
     utimesSync(commitPath, stat.atime, stat.mtime);
     await runLoader({ root, source: NEW_SOURCE });
     expect(mocks.analyzeProject.mock.calls.length).toBe(after1 + 1);
+  });
+
+  test('fails closed when a commit references a missing payload (torn set is never consumed)', async () => {
+    const root = makeTempRoot('animus-turbo-protocol-');
+    const { sessionDir } = writeGeneration(root, {
+      files: [{ path: 'src/C.tsx', source: OLD_SOURCE }],
+    });
+    rmSync(analysisInputsPath(sessionDir));
+    await expect(runLoader({ root, source: OLD_SOURCE })).rejects.toThrow(
+      /ANIMUS_ARTIFACT_READ_TORN/
+    );
+  });
+
+  test('fails closed when the committed manifest does not parse', async () => {
+    const root = makeTempRoot('animus-turbo-protocol-');
+    const sessionDir = sessionArtifactDir(root, SESSION_ID);
+    mkdirSync(sessionDir, { recursive: true });
+    const manifestBytes = '{"files":';
+    const inputsBytes = '{"filesJson":';
+    const stylesBytes = '';
+    writeFileSync(manifestPath(sessionDir), manifestBytes);
+    writeFileSync(analysisInputsPath(sessionDir), inputsBytes);
+    writeFileSync(stylesPath(sessionDir), stylesBytes);
+    writeFileSync(
+      analysisCommitPath(sessionDir),
+      JSON.stringify({
+        schema: 1,
+        sessionId: SESSION_ID,
+        generation: 1,
+        replacementEpoch: 'e1',
+        manifestHash: artifactHash(nativeFunctions(), manifestBytes),
+        inputsHash: artifactHash(nativeFunctions(), inputsBytes),
+        stylesHash: artifactHash(nativeFunctions(), stylesBytes),
+      })
+    );
+    await expect(runLoader({ root, source: OLD_SOURCE })).rejects.toThrow(
+      /ANIMUS_ARTIFACT_READ_TORN/
+    );
   });
 });
 
