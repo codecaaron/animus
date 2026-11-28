@@ -7,7 +7,7 @@ import type { ExcludeMatcher } from './core-options';
 
 export type OnUndiscoverable = <Thrown>(path: string, error: Thrown) => void;
 
-const DECLARATION_FILE = /\.d\.(?:[^./\\]+\.)?[cm]?ts$/;
+const DECLARATION_FILE = /\.d\.(?:[cm]?ts|[^/\\]*\.ts)$/;
 
 export function isDeclarationFile(path: string): boolean {
   return DECLARATION_FILE.test(path);

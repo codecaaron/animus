@@ -3,6 +3,7 @@ import {
   fileSideEffects,
   findPackageRoot,
   hostFinding,
+  isDeclarationFile,
   kitSourceModuleSideEffects,
   TURBOPACK_SIDE_EFFECTS,
 } from '@animus-ui/extract/pipeline';
@@ -15,8 +16,9 @@ import {
   TURBOPACK_SYSTEM_PROPS_ID,
 } from '@animus-ui/extract/session';
 import { createHash } from 'crypto';
-import { realpathSync } from 'fs';
-import { join, relative, resolve, sep } from 'path';
+import { readdirSync, readFileSync, realpathSync } from 'fs';
+import { createRequire } from 'module';
+import { dirname, join, relative, resolve, sep } from 'path';
 
 import { resolveLoaderPath } from './loader-path';
 
@@ -26,10 +28,13 @@ import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
 export type TurbopackMode = 'off' | 'auto' | 'on';
 
-type TurbopackPathCondition = { path: RegExp } | { not: { path: RegExp } };
+type TurbopackLoaderMatch =
+  | { path: RegExp }
+  | { not: { path: RegExp } }
+  | { content: RegExp };
 
 interface TurbopackRuleCondition {
-  any: TurbopackPathCondition[];
+  any: TurbopackLoaderMatch[];
 }
 
 export interface TurbopackRule {
@@ -70,7 +75,8 @@ export function turbopackSessionId(args: {
   rootDir: string;
   distDir: string;
   phase: string;
-  engineBuild: string;
+  code: string;
+  configuration: string;
 }): string {
   const root = realPath(args.rootDir);
   const digest = createHash('sha256')
@@ -79,12 +85,39 @@ export function turbopackSessionId(args: {
         root,
         resolve(root, args.distDir),
         args.phase,
-        args.engineBuild,
+        args.code,
+        args.configuration,
       ])
     )
     .digest('hex')
     .slice(0, 16);
   return `${digest}-${args.phase}`;
+}
+
+const CODE_FILE = /\.[cm]?[jt]s$/;
+
+export function turbopackCodeDirs(pluginDir: string): string[] {
+  const extractSession = createRequire(join(pluginDir, 'index.js')).resolve(
+    '@animus-ui/extract/session'
+  );
+  return [
+    dirname(resolveTurbopackLoaderPath(pluginDir)),
+    dirname(extractSession),
+  ];
+}
+
+export function codeIdentity(dirs: readonly string[]): string {
+  const hash = createHash('sha256');
+  for (const dir of dirs) {
+    const files = readdirSync(dir)
+      .filter((name) => CODE_FILE.test(name) && !isDeclarationFile(name))
+      .sort();
+    for (const name of files) {
+      hash.update(`${name}\0`);
+      hash.update(readFileSync(join(dir, name)));
+    }
+  }
+  return hash.digest('hex');
 }
 
 const NODE_MODULES_SEGMENT = '/node_modules/';
@@ -101,6 +134,8 @@ function installedKitPath(dir: string): RegExp | null {
   return new RegExp(`(?:^|/)node_modules/${escapeRegExp(tail)}/`);
 }
 
+const BUILDER_TERMINAL = /\.as(?:Element|Part|Component|Class)\b/;
+
 function loaderCondition(kitDirs: readonly string[]): TurbopackRuleCondition {
   const kits = new Map<string, RegExp>();
   for (const dir of kitDirs) {
@@ -111,6 +146,7 @@ function loaderCondition(kitDirs: readonly string[]): TurbopackRuleCondition {
     any: [
       { not: { path: /(?:^|\/)node_modules\// } },
       ...[...kits.values()].map((path) => ({ path })),
+      { content: BUILDER_TERMINAL },
     ],
   };
 }

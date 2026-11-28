@@ -16,6 +16,7 @@ import {
   resolveMode,
   resolveVerbosity,
   sourceKitDependencies,
+  stableStringify,
   surfaceManifestDiagnostics,
   TURBOPACK_CWD_ROOT,
   turbopackExtensionPolicy,
@@ -50,6 +51,8 @@ import {
   resolveTurbopackLoaderPath,
   isTurbopackDevelopment,
   resolveTurbopackMode,
+  codeIdentity,
+  turbopackCodeDirs,
   turbopackSessionId,
   turbopackSideEffectsLimits,
 } from './turbopack-config';
@@ -154,6 +157,7 @@ export type TurbopackNextConfig<Config extends NextOwnedConfig> = ((
 
 const PHASE_DEVELOPMENT_SERVER = 'phase-development-server';
 const PHASE_PRODUCTION_BUILD = 'phase-production-build';
+const PHASE_ANALYZE = 'phase-analyze';
 
 let warnedGitignore = false;
 let warnedUnstableTurbopack = false;
@@ -235,7 +239,7 @@ export function withAnimus(
     }
     if (turbopack) {
       warnTurbopackCwdRoot(options, appRoot);
-      return turbopackConfig(nextConfig, options, build, appRoot);
+      return turbopackConfig(nextConfig, options, appRoot);
     }
 
     const existingWebpack = nextConfig.webpack;
@@ -618,7 +622,6 @@ function transpiledPackages(rootDir: string): string[] {
 function turbopackConfig<Config extends NextOwnedConfig>(
   nextConfig: NextConfigInput<Config>,
   options: AnimusNextOptions,
-  build: string,
   appRoot: string
 ): TurbopackNextConfig<Config> {
   const resolveExtensions =
@@ -640,7 +643,6 @@ function turbopackConfig<Config extends NextOwnedConfig>(
       resolveExtensions,
       outputExclude,
       nextConfig.images?.disableStaticImages === true,
-      build,
       appRoot,
       nextCacheDir(appRoot, nextConfig),
       nextConfig.distDir ?? '.next'
@@ -670,11 +672,17 @@ function turbopackConfig<Config extends NextOwnedConfig>(
 
 const NEXT_TELEMETRY_FLUSH_SCRIPT = 'detached-flush.js';
 
-function analysesIn(phase: string): boolean {
-  if (phase !== PHASE_DEVELOPMENT_SERVER && phase !== PHASE_PRODUCTION_BUILD) {
-    return false;
-  }
-  return basename(process.argv[1] ?? '') !== NEXT_TELEMETRY_FLUSH_SCRIPT;
+const COMPILING_PHASES: ReadonlySet<string> = new Set([
+  PHASE_DEVELOPMENT_SERVER,
+  PHASE_PRODUCTION_BUILD,
+  PHASE_ANALYZE,
+]);
+
+export function analysesIn(phase: string): boolean {
+  return (
+    COMPILING_PHASES.has(phase) &&
+    basename(process.argv[1] ?? '') !== NEXT_TELEMETRY_FLUSH_SCRIPT
+  );
 }
 
 function claimedByAnotherProcess(dir: string): boolean {
@@ -690,20 +698,13 @@ function claimedByAnotherProcess(dir: string): boolean {
   }
 }
 
-function turbopackBuild(
-  rootDir: string,
-  distDir: string,
-  phase: string
-): string {
-  const id = turbopackSessionId({
-    rootDir,
-    distDir,
-    phase,
-    engineBuild: requireEngine().engineBuildId(),
-  });
-  return claimedByAnotherProcess(sessionArtifactDir(rootDir, id))
-    ? `${id}-${process.pid}`
-    : id;
+let animusCode: string | null = null;
+
+function turbopackCode(): string {
+  animusCode ??= `${requireEngine().engineBuildId()}:${codeIdentity(
+    turbopackCodeDirs(__dirname)
+  )}`;
+  return animusCode;
 }
 
 function nextHasRuleConditions(appRoot: string): boolean {
@@ -718,22 +719,7 @@ function nextHasRuleConditions(appRoot: string): boolean {
   }
 }
 
-interface TurbopackOwner {
-  session: ExtractionSession | null;
-  watcher: TurbopackWatcherHandle | null;
-  load: { key: string; fragment: Promise<TurbopackConfigFragment> } | null;
-}
-
-const turbopackOwners = new Map<string, TurbopackOwner>();
-
-function turbopackOwner(build: string): TurbopackOwner {
-  let owner = turbopackOwners.get(build);
-  if (owner === undefined) {
-    owner = { session: null, watcher: null, load: null };
-    turbopackOwners.set(build, owner);
-  }
-  return owner;
-}
+const turbopackLoads = new Map<string, Promise<TurbopackConfigFragment>>();
 
 function nextCacheDir(
   rootDir: string,
@@ -749,20 +735,27 @@ function loadTurbopackFragment(
   resolveExtensions: readonly string[] | undefined,
   outputExclude: string | null,
   disableStaticImages: boolean,
-  build: string,
   rootDir: string,
   cacheDir: string,
   distDir: string
 ): Promise<TurbopackConfigFragment> {
-  const key = JSON.stringify([
-    phase,
+  const { verbose: _verbose, ...configured } = options;
+  const id = turbopackSessionId({
     rootDir,
-    resolveExtensions ?? null,
-    disableStaticImages,
     distDir,
-  ]);
-  const owner = turbopackOwner(build);
-  if (owner.load?.key === key) return owner.load.fragment;
+    phase,
+    code: turbopackCode(),
+    configuration: stableStringify([
+      configured,
+      resolveExtensions ?? null,
+      disableStaticImages,
+    ]),
+  });
+  const shared = turbopackLoads.get(id);
+  if (shared !== undefined) return shared;
+  const build = claimedByAnotherProcess(sessionArtifactDir(rootDir, id))
+    ? `${id}-${process.pid}`
+    : id;
   const fragment = analyzeForTurbopack(
     options,
     phase,
@@ -771,13 +764,11 @@ function loadTurbopackFragment(
     outputExclude,
     disableStaticImages,
     build,
-    cacheDir,
-    distDir
+    cacheDir
   );
-  const load = { key, fragment };
-  owner.load = load;
+  turbopackLoads.set(id, fragment);
   fragment.catch(() => {
-    if (owner.load === load) owner.load = null;
+    if (turbopackLoads.get(id) === fragment) turbopackLoads.delete(id);
   });
   return fragment;
 }
@@ -790,8 +781,7 @@ async function analyzeForTurbopack(
   outputExclude: string | null,
   disableStaticImages: boolean,
   build: string,
-  cacheDir: string,
-  distDir: string
+  cacheDir: string
 ): Promise<TurbopackConfigFragment> {
   const development = phase === PHASE_DEVELOPMENT_SERVER;
   const { mode } = resolveMode(options.mode, () =>
@@ -799,17 +789,9 @@ async function analyzeForTurbopack(
   );
   const session = new ExtractionSession(
     { ...options, mode },
-    {
-      unbundledComputedImports: true,
-      build: turbopackBuild(rootDir, distDir, phase),
-    }
+    { unbundledComputedImports: true, build }
   );
   session.writesFontPreloadsModule = true;
-  const owner = turbopackOwner(build);
-  owner.session?.close();
-  owner.watcher?.close();
-  owner.watcher = null;
-  owner.session = session;
   session.development = development;
   session.rootDir = rootDir;
   session.systemLoadCacheDir = cacheDir;
@@ -820,23 +802,21 @@ async function analyzeForTurbopack(
     disableStaticImages
   );
   session.aliasesFromTsconfig = true;
+  let watcher: TurbopackWatcherHandle | null = null;
   if (development) {
     const outcome = startTurbopackWatcher(session, rootDir);
     bindTurbopackWatchDeathReport(outcome, rootDir);
-    if (outcome.kind === 'started') owner.watcher = outcome.handle;
+    if (outcome.kind === 'started') watcher = outcome.handle;
   }
-  const watcher = owner.watcher;
   try {
     await runSessionPipeline(session);
   } catch (err) {
-    if (owner.watcher === watcher) {
-      watcher?.close();
-      owner.watcher = null;
-    }
+    watcher?.close();
+    session.close();
     throw err;
   }
 
-  if (owner.session === session) void watcher?.deliverHeldEvents();
+  void watcher?.deliverHeldEvents();
 
   reportFindings(
     options,

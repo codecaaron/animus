@@ -1812,11 +1812,7 @@ export class ExtractionSession {
     const discovered = new Set(files);
     for (const rel of git.pulledFiles()) {
       const pulled = resolve(rootDir, rel);
-      if (
-        !discovered.has(pulled) &&
-        !isDeclarationFile(pulled) &&
-        existsSync(pulled)
-      ) {
+      if (!discovered.has(pulled) && existsSync(pulled)) {
         discovered.add(pulled);
         files.push(pulled);
       }
