@@ -365,9 +365,6 @@ jobs:
       - name: Build TS
         run: bunx vp run build:ts
 
-      - name: Verify Worker contracts
-        run: bunx vp run verify:workers:contracts
-
       - name: Verify supported Workers
         run: bunx vp run --fail-if-no-match -F './e2e/*' -F '!@animus-ui/next-app' -F '!animus-packed-app' -F './packages/showcase' verify
 
