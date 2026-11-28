@@ -52,6 +52,11 @@ export interface ReservedByConditionRegistry<K extends string> {
   readonly hint: `"${K}" is already a condition alias — condition and selector alias names must be disjoint. Rename this selector alias, or redefine the condition with .addConditions().`;
 }
 
+export interface UnprefixedSelectorAlias<K extends string> {
+  readonly __unprefixedSelectorAlias: K;
+  readonly hint: `"${K}" is not a selector alias name — alias names start with "_". Rename it to "_${K}".`;
+}
+
 export type NarrowedAliases<U extends string> = `_${string}` extends U
   ? never
   : U;

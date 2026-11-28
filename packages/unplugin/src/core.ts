@@ -574,9 +574,10 @@ const PLUGIN_NAME = 'animus-host';
 const ESBUILD_WATCH_HINT =
   'If this is an esbuild watch or serve context, pass watch: true to the Animus esbuild plugin.';
 
-export const unpluginFactory: UnpluginFactory<
-  AnimusUnpluginOptions | undefined
-> = (rawOptions, meta) => {
+export const unpluginFactory: UnpluginFactory<AnimusUnpluginOptions> = (
+  rawOptions,
+  meta
+) => {
   const { root, options, watch } = resolveHostOptions(rawOptions);
   const state = createHostState();
   const buildId = createBuildId();

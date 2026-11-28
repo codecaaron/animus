@@ -39,6 +39,7 @@ export {
   type ReservedBySelectorRegistry,
   type UnknownAtRule,
   type UnknownConditionAlias,
+  type UnprefixedSelectorAlias,
 } from './conditions.js';
 export { firstThatWorks } from './firstThatWorks.js';
 export type { KeyframeFrameMap, KeyframeRef, Keyframes } from './keyframes.js';

@@ -10,6 +10,7 @@ import {
   type ReservedByConditionRegistry,
   type ReservedBySelectorRegistry,
   serializeConditionMap,
+  type UnprefixedSelectorAlias,
 } from './conditions';
 import { isDeclarationProp, validateDeclarationProp } from './declarations';
 import { fallbackMembersOf } from './firstThatWorks';
@@ -1212,9 +1213,11 @@ export class CoreSystemBuilder<
 
   addSelectors<S extends Record<`_${string}`, string>>(
     selectors: S & {
-      [K in keyof S]: K extends BuiltInConditionAlias | NarrowedAliases<Conds>
-        ? ReservedByConditionRegistry<K & string>
-        : S[K];
+      [K in keyof S]: K extends `_${string}`
+        ? K extends BuiltInConditionAlias | NarrowedAliases<Conds>
+          ? ReservedByConditionRegistry<K>
+          : S[K]
+        : UnprefixedSelectorAlias<`${K & (string | number)}`>;
     }
   ): CoreSystemBuilder<
     PropReg,

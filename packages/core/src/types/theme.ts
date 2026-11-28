@@ -32,12 +32,15 @@ export type CSSColorValue =
   | `rgba(${string})`
   | `hsl(${string})`
   | `hsla(${string})`
+  | `hwb(${string})`
   | `oklch(${string})`
   | `oklab(${string})`
   | `lch(${string})`
   | `lab(${string})`
   | `color-mix(${string})`
   | `color(${string})`
+  | `light-dark(${string})`
+  | `contrast-color(${string})`
   | 'transparent'
   | 'currentColor'
   | (string & {});
@@ -82,7 +85,7 @@ export type BrowserColorSchemeConfig = Record<
   'light' | 'dark' | 'normal'
 >;
 
-export interface ColorModeOptions<Config> {
+export interface ColorModeOptions<Config, Inherited extends string = never> {
   systemPreference?: {
     light: keyof Config & string;
     dark: keyof Config & string;
@@ -90,7 +93,9 @@ export interface ColorModeOptions<Config> {
   browserColorScheme?: Partial<
     Record<keyof Config & string, 'light' | 'dark' | 'normal'>
   >;
-  basedOn?: Partial<Record<keyof Config & string, string>>;
+  basedOn?: Partial<
+    Record<keyof Config & string, (keyof Config & string) | Inherited>
+  >;
 }
 
 export interface SerializedTheme {
