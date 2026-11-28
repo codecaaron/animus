@@ -35,7 +35,7 @@ import {
 import type { ResolvedCliConfig } from './config';
 import type { ArtifactPayloads } from './writer';
 import type { PublishedManifest } from '@animus-ui/extract/pipeline';
-import type { SessionKey } from '@animus-ui/extract/session';
+import type { SessionHost, SessionKey } from '@animus-ui/extract/session';
 
 export class ExtractionFailure extends Error {}
 export class UsageFailure extends Error {}
@@ -73,10 +73,14 @@ export async function runPreflight(config: ResolvedCliConfig): Promise<void> {
   }
 }
 
-export function createCliSession(config: ResolvedCliConfig): ExtractionSession {
+export function createCliSession(
+  config: ResolvedCliConfig,
+  host: SessionHost = {},
+  notice: (line: string) => void = err
+): ExtractionSession {
   const { root, outDir, options } = config;
 
-  const session = new ExtractionSession(options, { noBundler: true });
+  const session = new ExtractionSession(options, { ...host, noBundler: true });
   if (config.configFile !== null)
     session.buildConfigFiles = [config.configFile];
   const relOut = relative(root, outDir);
@@ -92,7 +96,7 @@ export function createCliSession(config: ResolvedCliConfig): ExtractionSession {
   const outputDir = outputExclusion(root, outDir);
   if (outputDir !== null) {
     session.structuralExclude = [outputDir];
-    err(
+    notice(
       `outDir ${relOut} is inside the root — auto-excluded from discovery (directory '${outputDir}')`
     );
   }
