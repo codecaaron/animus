@@ -79,9 +79,10 @@ const PACKAGES = [
   'vite-plugin',
 ] as const;
 /** The package a side from before the split installs in place of `core`
- *  and `react`. It, `Side.preSplit`, `writePreSplitSpecifiers`,
- *  `writePreSplitShowcase` and the `system` entry above go once
- *  `pins.reference` is a release from after the split. */
+ *  and `react`. The reference is from after the split; the 0.1.26
+ *  diagnostic is from before it. This, `Side.preSplit`,
+ *  `writePreSplitSpecifiers`, `writePreSplitShowcase` and the `system`
+ *  entry above go once no pinned release is from before the split. */
 const PRE_SPLIT = 'system';
 /** The non-Animus dependencies of PACKAGES; React and Vite come from the
  *  app. */

@@ -1,5 +1,5 @@
 {
-  "reference": "0.1.32",
+  "reference": "0.2.0",
   "diagnostic": ["0.1.26"],
   "releases": {
     "0.1.26": {
@@ -8,11 +8,12 @@
       "@animus-ui/extract": "sha512-vwGB1GdhJHTL5N1fVN6ASoezDi9Bfv9umITbfjBaJQluivHAJz+YHFJOEudlWEPXdJpXydsd+U7blRlJ5hDcWw==",
       "@animus-ui/vite-plugin": "sha512-6Ct7mcgiqHjaNPdXGIhLDG+PzMPPADlnGxwhHbdc2PyELOdL6afry72TS3T7fcvksvgJMlwoWrqWlsewy+BLcg=="
     },
-    "0.1.32": {
-      "@animus-ui/properties": "sha512-2aJKkcjDQ9ZCAJmQHwj0B0/ExKjnxmbF9psmu/dbTsyEVEeSC2biWSQN+MiN0az+QElDHAS0tg+5Xxod8R3QKg==",
-      "@animus-ui/system": "sha512-n8hmVgHWdaAVVDY+L9y/g60a4eVlEFcCWaZGt5lmXn4W2R8QLsebb9VfukZd+CEIDuc7BZwVeE8icuhwPl2ewQ==",
-      "@animus-ui/extract": "sha512-n4vasEqi2LRFFBzG+ecXXoJaq5BE1hsHnayglTDu5Zuq4YPmgz57XHKUqXlubUA7I56m15rNXomHwOoi+tfA/A==",
-      "@animus-ui/vite-plugin": "sha512-GyyblFdzHBDrgJ27jNfDi8sZFW++UVK3zZekw+IBNCPGDfWO8A/OLvc7NRGTNxA0/xGpqXjiG7qJN7X6vkbuTQ=="
+    "0.2.0": {
+      "@animus-ui/properties": "sha512-YebRmqV6yyPhrj8Bs9zj16NjCdxQXH99eLbMb9kKDJMloApwfQ93JbAsuqsl1X+MxHH32MJ7JF9hGX5QkmLu6w==",
+      "@animus-ui/core": "sha512-73dQM5yOuCfXRroCuEsyMcDYwRAmnIVAyPaR6S6dv0isVDv+OxcZru1Zk1BOl2lVg5n7S1V2Nqbp8xAnQlzXyQ==",
+      "@animus-ui/react": "sha512-01B5KiFEi15Oe5JzUNpBQfcMb29v7FG/NfXCi9I4KO2I28PeSXXMk5IWDytCFmqPVuiTg7c0PYx9sYwubl+KeQ==",
+      "@animus-ui/extract": "sha512-Th1gnlA1D4U7mY8zNH0W50qbhvISbikMG40sz60nQDd4cSc1Ktl1JvdP9AGDveAXF+DYaN/DjmynMh8fyEorDg==",
+      "@animus-ui/vite-plugin": "sha512-T01SHZC0ztAcJNtmK1f3ZvG/Z44tv4vMf0juTKNNiXAiUYgh5rIBPobgackao3fcOeks6kA/bozggytwKdINyw=="
     }
   }
 }
