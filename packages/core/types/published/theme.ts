@@ -162,6 +162,24 @@ export const basedOnUnknownBase = colored.addColorModes(
   // @ts-expect-error
   { basedOn: { midnight: 'nocturne' } }
 );
+const moded = colored.addColorModes('paper', {
+  paper: { fg: 'ink', surface: { _: 'bone', raised: 'ink' } },
+  midnight: { fg: 'bone', surface: { _: 'ink', raised: 'bone' } },
+});
+export const modeOnPalette = moded.addColorModes('paper', {
+  paper: { line: 'brand.500' },
+  midnight: { line: 'ink' },
+});
+export const modeOnModeAlias = moded.addColorModes('paper', {
+  // @ts-expect-error
+  paper: { line: 'fg' },
+  midnight: { line: 'ink' },
+});
+export const modeOnNestedModeAlias = moded.addColorModes('paper', {
+  paper: { line: 'ink' },
+  // @ts-expect-error
+  midnight: { line: 'surface.raised' },
+});
 export const modeAccepted = colored
   .addColorModes(
     'paper',

@@ -150,11 +150,13 @@ export function renderAsChild(
 
 function matchesExpected(
   actual: unknown,
-  expected: string | readonly string[]
+  expected: string | boolean | readonly (string | boolean)[]
 ): boolean {
-  return typeof expected === 'string'
-    ? actual === expected
-    : expected.includes(actual as string);
+  if (typeof actual !== 'string' && typeof actual !== 'boolean') return false;
+  const value = String(actual);
+  return typeof expected === 'object'
+    ? expected.some((option) => String(option) === value)
+    : String(expected) === value;
 }
 
 function contractAttrs(

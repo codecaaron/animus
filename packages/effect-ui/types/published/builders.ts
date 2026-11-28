@@ -55,6 +55,15 @@ const Alert = chain
   })
   .asElement('div');
 const Link = chain.asPart(['a', 'button']);
+const flagChain = ds
+  .styles({})
+  .variant({ prop: 'flag', variants: { true: {}, false: {} } });
+const Flagged = flagChain
+  .contract({ when: { flag: true }, require: { attrs: ['title'] } })
+  .asElement('div');
+const FlaggedText = flagChain
+  .contract({ when: { flag: 'true' }, require: { attrs: ['title'] } })
+  .asElement('div');
 const alertClass = chain.asClass();
 type AlertClassProps = NonNullable<Parameters<typeof alertClass>[0]>;
 
@@ -202,7 +211,21 @@ export function verify<Msg, R>(h: MockTags<Msg, R>) {
     Link(h.a).intent('info').attr('href', '/'),
     Family.Title(h).children('Heading'),
     alertClass({ intent: 'info', busy: true, p: 'sm' }),
+    Flagged(h).flag(false).children('Off'),
+    Flagged(h).flag('false').children('Off'),
+    Flagged(h).flag(true).attr('title', 'On').children('On'),
+    FlaggedText(h).flag(false).children('Off'),
+    FlaggedText(h).flag('true').attr('title', 'On').children('On'),
   ];
+
+  // @ts-expect-error
+  Flagged(h).flag(true).children('On');
+  // @ts-expect-error
+  Flagged(h).flag('true').children('On');
+  // @ts-expect-error
+  FlaggedText(h).flag(true).children('On');
+  // @ts-expect-error
+  FlaggedText(h).flag('true').children('On');
 
   // @ts-expect-error
   Alert(h).intent('info').loading();

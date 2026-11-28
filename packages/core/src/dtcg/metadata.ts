@@ -1,12 +1,18 @@
 import type { DTCGObject, DTCGTokenType } from './types';
 
+export interface ColorFallback {
+  css: string;
+  hex: string;
+}
+
 export interface TokenMetadata {
   $type: DTCGTokenType;
   $description?: string;
   $deprecated?: boolean | string;
   $extensions?: DTCGObject;
-  hex?: string;
-  fieldHex?: { [field: string]: string };
+  hex?: ColorFallback;
+  fieldHex?: { [field: string]: ColorFallback };
+  list?: true;
 }
 
 export interface GroupMetadata {

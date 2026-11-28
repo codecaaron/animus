@@ -47,6 +47,18 @@ const ExtendedPicture = Picture.extend()
 
 const Plain = ds.styles({ display: 'flex' }).asElement('div');
 
+const Flagged = ds
+  .styles({})
+  .variant({ prop: 'flag', variants: { true: {}, false: {} } })
+  .contract({ when: { flag: true }, require: { attrs: ['title'] } })
+  .asElement('span');
+
+const FlaggedText = ds
+  .styles({})
+  .variant({ prop: 'flag', variants: { true: {}, false: {} } })
+  .contract({ when: { flag: 'true' }, require: { attrs: ['title'] } })
+  .asElement('span');
+
 export const accepted = (
   <>
     <IconButton>Save</IconButton>
@@ -65,8 +77,24 @@ export const accepted = (
     <Link href="/docs">Docs</Link>
     <Link as="button">Not a link</Link>
     <Plain>Plain</Plain>
+    <Flagged />
+    <Flagged flag={false} />
+    <Flagged flag="false" />
+    <Flagged flag title="On" />
+    <FlaggedText />
+    <FlaggedText flag={false} />
+    <FlaggedText flag="true" title="On" />
   </>
 );
+
+// @ts-expect-error
+export const flaggedUntitled = <Flagged flag />;
+// @ts-expect-error
+export const flaggedTextUntitled = <Flagged flag="true" />;
+// @ts-expect-error
+export const textFlaggedUntitled = <FlaggedText flag />;
+// @ts-expect-error
+export const textFlaggedTextUntitled = <FlaggedText flag="true" />;
 
 // @ts-expect-error
 export const iconOnlyUnlabelled = <IconButton kind="iconOnly">×</IconButton>;

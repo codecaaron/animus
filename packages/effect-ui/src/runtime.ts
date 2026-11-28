@@ -127,15 +127,16 @@ function readSlotBag(node: EffectUiBuilderLike, slotKey: string): StyleBag {
 
 function matchesExpected(
   actual: EffectUiStyleValue,
-  expected: string | readonly string[]
+  expected: string | boolean | readonly (string | boolean)[]
 ): boolean {
-  if (typeof actual !== 'string') {
+  if (typeof actual !== 'string' && typeof actual !== 'boolean') {
     return false;
   }
-  if (Array.isArray(expected)) {
-    return expected.includes(actual);
+  const value = String(actual);
+  if (typeof expected === 'object') {
+    return expected.some((option) => String(option) === value);
   }
-  return actual === expected;
+  return String(expected) === value;
 }
 
 function contractMatches(

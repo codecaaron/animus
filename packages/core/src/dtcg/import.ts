@@ -54,6 +54,7 @@ interface SourceToken {
 
 interface Layer {
   tokens: Map<string, SourceToken>;
+  groupTypes: Map<string, DTCGTokenType>;
   metadata: LayerMetadata;
 }
 
@@ -147,12 +148,7 @@ function declaredType(fail: Fail, node: DTCGObject): DTCGTokenType | undefined {
   return type;
 }
 
-function readGroup(
-  layer: Layer,
-  group: DTCGObject,
-  segments: string[],
-  inherited: DTCGTokenType | undefined
-): void {
+function readGroup(layer: Layer, group: DTCGObject, segments: string[]): void {
   const path = segments.join('.');
   const fail: Fail = failure(
     'fromDTCG',
@@ -168,7 +164,8 @@ function readGroup(
     if (key === '$schema' && segments.length === 0) continue;
     if (!GROUP_KEYS.has(key)) fail(`has an unknown group property '${key}'`);
   }
-  const type = declaredType(fail, group) ?? inherited;
+  const type = declaredType(fail, group);
+  if (type !== undefined) layer.groupTypes.set(path, type);
   const metadata: GroupMetadata = annotations(fail, group);
   if (segments.length === 0 && typeof group.$schema === 'string') {
     metadata.$schema = group.$schema;
@@ -202,21 +199,16 @@ function readGroup(
           'is a token at the document root; Animus scales are top-level groups, so put it in one'
         );
       }
-      readToken(layer, child, childSegments, type);
+      readToken(layer, child, childSegments);
     } else if (key === '$root') {
       childFail('must be a token');
     } else {
-      readGroup(layer, child, childSegments, type);
+      readGroup(layer, child, childSegments);
     }
   }
 }
 
-function readToken(
-  layer: Layer,
-  node: DTCGObject,
-  segments: string[],
-  inherited: DTCGTokenType | undefined
-): void {
+function readToken(layer: Layer, node: DTCGObject, segments: string[]): void {
   const path = segments.join('.');
   const fail: Fail = failure('fromDTCG', path);
   for (const key of Object.keys(node)) {
@@ -233,24 +225,31 @@ function readToken(
     segments,
     node,
     declared: declaredType(fail, node),
-    inherited,
   });
 }
 
 function emptyLayer(): Layer {
-  return { tokens: new Map(), metadata: { tokens: {}, groups: {} } };
+  return {
+    tokens: new Map(),
+    groupTypes: new Map(),
+    metadata: { tokens: {}, groups: {} },
+  };
 }
 
 function readLayer(documents: DTCGObject[]): Layer {
   const layer = emptyLayer();
-  for (const document of documents) readGroup(layer, document, [], undefined);
-  for (const path of layer.tokens.keys()) {
+  for (const document of documents) readGroup(layer, document, []);
+  return layer;
+}
+
+function assertTree(paths: ReadonlySet<string>): void {
+  for (const path of paths) {
     for (
       let dot = path.lastIndexOf('.');
       dot > 0;
       dot = path.lastIndexOf('.', dot - 1)
     ) {
-      if (layer.tokens.has(path.slice(0, dot))) {
+      if (paths.has(path.slice(0, dot))) {
         failure(
           'fromDTCG',
           path.slice(0, dot)
@@ -260,7 +259,22 @@ function readLayer(documents: DTCGObject[]): Layer {
       }
     }
   }
-  return layer;
+}
+
+function inheritTypes(
+  tokens: Iterable<SourceToken>,
+  scopes: readonly ReadonlyMap<string, DTCGTokenType>[]
+): void {
+  for (const token of tokens) {
+    for (let depth = token.segments.length - 1; depth >= 0; depth -= 1) {
+      const group = token.segments.slice(0, depth).join('.');
+      const scope = scopes.findLast((types) => types.has(group));
+      if (scope !== undefined) {
+        token.inherited = scope.get(group);
+        break;
+      }
+    }
+  }
 }
 
 function expandSources(
@@ -560,7 +574,10 @@ class Importer {
       const color = colorToCss(fieldFail, value);
       if (color.hex !== undefined) {
         const entry = this.entry(token);
-        entry.fieldHex = { ...entry.fieldHex, [field]: color.hex };
+        entry.fieldHex = {
+          ...entry.fieldHex,
+          [field]: { css: color.css, hex: color.hex },
+        };
       }
       return color.css;
     }
@@ -632,12 +649,15 @@ class Importer {
     switch (type) {
       case 'color': {
         const color = colorToCss(fail, value);
-        if (color.hex !== undefined) this.entry(token).hex = color.hex;
+        if (color.hex !== undefined) {
+          this.entry(token).hex = { css: color.css, hex: color.hex };
+        }
         return color.css;
       }
       case 'shadow': {
         const layers = isList(value) ? value : [value];
         if (layers.length === 0) fail('is an empty shadow list');
+        if (isList(value)) this.entry(token).list = true;
         return layers
           .map((layer, index) => {
             const layerTarget = aliasTarget(layer);
@@ -735,6 +755,20 @@ export function fromDTCG<
     document,
     options?.sources ?? {}
   );
+  const resolved = new Set([...base.tokens.keys(), ...after.tokens.keys()]);
+  assertTree(resolved);
+  inheritTypes(
+    [...base.tokens.values(), ...after.tokens.values()],
+    [base.groupTypes, after.groupTypes]
+  );
+  for (const layer of modes?.contexts.values() ?? []) {
+    assertTree(new Set([...resolved, ...layer.tokens.keys()]));
+    inheritTypes(layer.tokens.values(), [
+      base.groupTypes,
+      layer.groupTypes,
+      after.groupTypes,
+    ]);
+  }
   const modePaths = new Set<string>();
   for (const layer of modes?.contexts.values() ?? []) {
     for (const path of layer.tokens.keys()) modePaths.add(path);
@@ -877,8 +911,12 @@ export function fromDTCG<
         let value: string;
         if (target === undefined) {
           const color = colorToCss(fail, token.node.$value);
-          if (color.hex !== undefined)
-            layer.metadata.tokens[path].hex = color.hex;
+          if (color.hex !== undefined) {
+            layer.metadata.tokens[path].hex = {
+              css: color.css,
+              hex: color.hex,
+            };
+          }
           value = color.css;
         } else {
           if (modePaths.has(target)) {

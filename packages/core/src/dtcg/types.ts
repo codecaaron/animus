@@ -98,9 +98,11 @@ type LeafValue<Token, Inherited> = Token extends {
   readonly $value: `{${string}}`;
 }
   ? string
-  : OwnType<Token, Inherited> extends 'number' | 'fontWeight'
-    ? number
-    : string;
+  : string extends OwnType<Token, Inherited>
+    ? string | number
+    : OwnType<Token, Inherited> extends 'number' | 'fontWeight'
+      ? number
+      : string;
 
 type ScaleValues<Group, Inherited> = {
   -readonly [
@@ -289,10 +291,28 @@ type RootType<Tree> = OwnType<Tree, undefined>;
 
 type GroupName<Tree> = Exclude<keyof Tree & string, `$${string}`>;
 
-type IsDeclaration<Tree, Name extends keyof Tree> =
-  'typography' extends TokenTypes<Tree, Tree[Name], RootType<Tree>>
+type TokenValues<Group> = {
+  [Key in ChildKey<Group>]: Group[Key] extends { readonly $value: infer Value }
+    ? Value
+    : TokenValues<Group[Key]>;
+}[ChildKey<Group>];
+
+type HoldsTypography<Group> = [
+  Extract<TokenValues<Group>, { readonly fontFamily: unknown }>,
+] extends [never]
+  ? false
+  : true;
+
+type DeclaresTypography<Types, Group> = string extends Types
+  ? HoldsTypography<Group>
+  : 'typography' extends Types
     ? true
     : false;
+
+type IsDeclaration<Tree, Name extends keyof Tree> = DeclaresTypography<
+  TokenTypes<Tree, Tree[Name], RootType<Tree>>,
+  Tree[Name]
+>;
 
 type ScalarName<Tree> = {
   [Name in GroupName<Tree>]: Name extends 'breakpoints'
@@ -382,5 +402,7 @@ export type DTCGEmittedOf<Doc, Files = {}> = {
 export type DTCGThemeBuilder<Doc, Files = {}> = ThemeBuilder<
   DTCGThemeOf<Doc, Files>,
   DTCGEmittedOf<Doc, Files>,
-  'extend'
+  'extend',
+  string,
+  `${ModeKeys<Doc, Files> & (string | number)}`
 >;

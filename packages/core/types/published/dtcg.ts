@@ -7,7 +7,7 @@ import type { DTCGDocument } from '@animus-ui/core/dtcg';
 
 const srgb = { colorSpace: 'srgb', components: [0, 0, 0] } as const;
 
-const built = fromDTCG({
+const imported = fromDTCG({
   version: '2025.10',
   sets: {
     base: {
@@ -74,7 +74,18 @@ const built = fromDTCG({
     },
   },
   resolutionOrder: [{ $ref: '#/sets/base' }, { $ref: '#/modifiers/theme' }],
-}).build();
+});
+const built = imported.build();
+
+export const modeOnPalette = imported.addColorModes('light', {
+  light: { line: 'ink' },
+  dark: { line: 'brand.600' },
+});
+export const modeOnModeAlias = imported.addColorModes('light', {
+  // @ts-expect-error
+  light: { line: 'fg' },
+  dark: { line: 'ink' },
+});
 
 const handWritten = createTheme()
   .addBreakpoints({ sm: 640 })
@@ -126,6 +137,46 @@ export const refs = [
 export const unknownToken = built.varRef('colors.brand.700');
 // @ts-expect-error
 export const unknownScale = built.varRef('sizes.4');
+
+declare const json: {
+  colors: {
+    $type: string;
+    red: { $value: { colorSpace: string; components: number[] } };
+  };
+  space: { $type: string; s: { $value: { value: number; unit: string } } };
+  ratios: { golden: { $type: string; $value: number } };
+  type: {
+    body: {
+      $type: string;
+      $value: {
+        fontFamily: string;
+        fontSize: string;
+        fontWeight: number;
+        letterSpacing: string;
+        lineHeight: number;
+      };
+    };
+  };
+};
+const fromJson = fromDTCG(json).build();
+
+export type _Widened = [
+  Assert<Equal<keyof typeof fromJson.colors, 'red'>>,
+  Assert<Equal<keyof typeof fromJson.space, 's'>>,
+  Assert<Equal<typeof fromJson.ratios.golden, string | number>>,
+  Assert<Equal<keyof typeof fromJson.__declarationScales, 'type'>>,
+  Assert<Equal<keyof typeof fromJson.__declarationScales.type, 'body'>>,
+  Assert<
+    Equal<
+      typeof fromJson.__emitted,
+      { colors: true; space: true; ratios: true }
+    >
+  >,
+];
+
+export const jsonRef = fromJson.varRef('colors.red');
+// @ts-expect-error
+export const jsonUnknownRef = fromJson.varRef('colors.blue');
 
 type ColorProp = Scale<{ property: 'color'; scale: 'colors' }, typeof built>;
 
