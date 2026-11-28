@@ -1,3 +1,0 @@
-import { createConfig } from '../../tsdown.config.base';
-
-export default createConfig();

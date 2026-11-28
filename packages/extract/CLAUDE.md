@@ -1,13 +1,13 @@
 # @animus-ui/extract — Rust NAPI Extraction Crate
 
-Static CSS extraction pipeline. Parses TS/TSX via OXC, walks builder chains, evaluates static styles, resolves theme scales, generates `@layer`-structured CSS, and emits source replacements. The extractor is the only engine (v1 was retired — openspec: retire-extract-v1).
+Static CSS extraction pipeline. Parses TS/TSX via OXC, walks builder chains, evaluates static styles, resolves theme scales, generates `@layer`-structured CSS, and emits source replacements.
 
 ## Crate Structure
 
 Two independent Rust crates (no Cargo workspace). Cargo selects toolchains by
-invocation directory, so each has its own aligned `rust-toolchain.toml`.
-OXC 0.155 requires Rust >= 1.97; the current release pin also includes the
-Mach-O stripping fix needed on macOS 27.
+invocation directory, so each has its own `rust-toolchain.toml`; keep the two
+channels equal. Because there is no workspace, each `Cargo.toml` carries its
+own copy of the `[lints]` table; `verify:clippy` fails when they differ.
 
 ```
 crates/
@@ -27,65 +27,30 @@ The `.cargo/config.toml` at the package root supplies the napi cdylib linker
 flags for BOTH crates (cargo walks up from the invocation dir); neither crate
 has its own `.cargo`. Do not delete it.
 
-## NAPI Surface (`crates/extractor`, generated types at `crates/extractor/index.d.ts`)
+## NAPI Surface
 
-Loaded via the hand-written `extractor.js` loader (fail-loud on missing binary).
-`extractor.js` is the package root entry (the transitional `./engine-v2` alias was removed with the receipt-union cleanup; the loader was `index-v2.js` until the v2 naming retired).
-Builds use `--no-js`: generate native declarations without an unused JavaScript
-wrapper or its loader-only metadata exports.
+`crates/extractor/index.d.ts` is the generated declaration of every export; read
+it for signatures and `EngineOptions` fields. The package root entry is the
+hand-written `extractor.js` loader, which fails loudly when the binary for the
+host platform is missing. Builds use `napi build --no-js`, so napi generates the
+declarations without its own JavaScript wrapper.
 
-### `class ExtractEngine`
-
-- `new ExtractEngine(options?: EngineOptions)` — config object (all fields
-  optional, absent = v1 defaults): `themeJson`, `variableMapJson`,
-  `contextualVarsJson`, `declarationScalesJson`, `configJson`, `groupRegistryJson`,
-  `selectorAliasesJson`, `conditionAliasesJson`, `globalStyleBlocksJson`,
-  `keyframesJson`, `packageResolutionJson`, `pathAliasesJson`,
-  `staticCssJson`, `externalDirsJson`, `runtimeImport`, `cssModuleId`,
-  `systemPropsModuleId`, `devMode`. NAPI `Option<String>` fields reject `null`
-  (coerce with `?? undefined`). No selector-order field (retired).
-- `prepare(fileEntriesJson) → string` — parses the file set once and returns
-  its input identity, probe bases and computed loads, for the host to gather
-  probe evidence.
-- `analyzePrepared(probeEvidenceJson?) → string` — the one analysis entry:
-  analyzes what the last `prepare` parsed (consumed; without one it fails)
-  and retains facts+sources on the handle. Returns the JSON host manifest
-  (resolved components, merged configs, complete CSS, `sheets`,
-  `system_prop_map`, `report`, provenance, `chainBindings`), without the
-  sections no host reads.
-- `fullManifestJson() → string` — the last analysis's full manifest: every
-  section, `fileFacts`, `crossFile`, `usageResidue` and per-component
-  `component_fragments` included. `manifestSection(name) → string` returns
-  one of those four.
-- `transformFile(path) → string` — per-file `{ code, hasComponents }` JSON from
-  retained source+facts.
-- `clearCache()` — reset retained build state. `get parseCount(): number`.
-
-### Free functions
-
-- `loadSystemModule(systemPath, rootDir, exportName?) → NapiSystemConfig` —
-  strips TS types via OXC, bundles + evaluates the SystemInstance with rquickjs,
-  returns `{ propConfig, groupRegistry, scalesJson, variableMapJson,
-  variableCss, contextualVarsJson, declarationScalesJson?, selectorAliases?, selectorOrder?,
-  conditionAliases?, globalStyleBlocks?, keyframesBlocks?, dependencies,
-  sourceThemeManifests? }` (snake_case → camelCase auto).
-  `sourceThemeManifests` is the per-module built-theme token capture
-  (`{ modulePath: { exportName: [token paths] } }`) — the source-token
-  witness for the cross-source correlation diagnostic; `None` when no
-  evaluated module exports a built theme.
-- `discoverChains(fileEntriesJson) → string`, `extractFacts(fileEntriesJson) → string`,
-  `engineVersion() → string` — fact/probe surfaces consumed by the parity harness.
-
-**Note:** `variableMapJson` maps `"token_path" → "css_variable_name"` for
-compile-time `{scale.path}` → `var(--name)` resolution.
+- `ExtractEngine` is stateful: `prepare(fileEntriesJson)` parses the file set
+  once; `analyzePrepared(probeEvidenceJson?)` analyzes that parse, retains
+  facts and sources on the handle, and returns the host manifest;
+  `transformFile` reads the retained state; `clearCache()` resets it.
+- `EngineOptions` string fields reject `null`: pass `undefined` (coerce with
+  `?? undefined`).
+- `variableMapJson` maps `"token_path" → "css_variable_name"` for
+  compile-time `{scale.path}` → `var(--name)` resolution.
 
 ## Build Commands
 
 ```bash
-# Production build (from repo root): extractor binary + TS dists
-vp run build:extract          # = build:extractor && build:ts (this package only)
-vp run build:extractor       # extractor binary only — asserts rustc == rust-toolchain.toml
-                              # channel BEFORE building; aborts on mismatch
+# From the repository root
+vp run build:extract          # extractor binary, then this package's TS dist
+vp run build:extractor        # extractor binary only; aborts before building when
+                              # rustc differs from the rust-toolchain.toml channel
 
 # From this directory
 bun run build:extractor              # release NAPI
@@ -112,29 +77,22 @@ bun run build:extractor:debug        # debug NAPI
 
 ## Key Design Decisions
 
-- **Per-property skip model:** a non-static value (identifier, call, ternary) skips THAT PROPERTY only and continues; skipped props become dynamic prop candidates. Graceful degradation, not all-or-nothing bail.
+- **Per-property skip model:** a non-static value (identifier, call, ternary) skips THAT PROPERTY only and continues; skipped props become dynamic prop candidates. Graceful degradation, not all-or-nothing bail. Each skip is reported with a `[skip]` marker naming the binding and property.
 - **Class names:** in production, and for installed kits in development, from the system and definition fingerprints, so copies of one definition share a class. In development, a project's own files and linked kits are named from the `filename::binding` hash, NOT from style values, so editing a style value keeps the class (critical for HMR).
 - **Two AST passes per file:** one for chain walking, one for JSX scanning (different traversals).
-- **Parse-once engine:** `ExtractEngine.prepare()` parses each file once, `analyzePrepared()` analyzes that parse and retains facts+sources on the handle; `clearCache()` resets.
-
-## Known Failure Modes
-
-- **Stale `.node` binary after signature change:** adding/removing/reordering NAPI parameters silently accepts wrong arity or crashes. Fix: `rm crates/extractor/*.node && vp run build:extractor`.
-- **OXC version:** consumed via the `oxc` umbrella crate (pinned `0.155`), not individual `oxc_*` crates.
-- **Per-property bail diagnostics:** check `[skip]` markers in extraction errors for what was skipped.
+- **OXC** is consumed through the `oxc` umbrella crate, not individual `oxc_*` crates; both crates pin the same version.
 
 ## Debugging Quick-Ref
 
-| Symptom                              | Fix                                                   |
-| ------------------------------------ | ----------------------------------------------------- |
-| Styles not updating in dev           | Restart dev server                                    |
-| Transforms seem stale                | `vp run clean:light`                                  |
-| NAPI function errors / wrong arity   | `vp run build:extractor`                              |
-| `verify:canary` "NAPI stale" error   | `vp run build:extractor`                              |
-| `verify:*` "dist missing" error      | `vp run build:ts` (or `vp run build:all`)             |
-| Showcase builds but styles missing   | Check `virtual:animus/styles.css` in browser devtools |
-| CSS has `__TRANSFORM__` placeholders | Transform subprocess failed — check terminal warnings |
+| Symptom                                     | Fix                                                   |
+| ------------------------------------------- | ----------------------------------------------------- |
+| Styles not updating in dev                  | Restart dev server                                    |
+| Transforms seem stale                       | `vp run clean:light`                                  |
+| NAPI errors after changing a NAPI signature | `vp run build:extractor`                              |
+| `ERROR: … missing` or stale-binary error    | Run the command the error prints                      |
+| `verify:*` "dist missing" error             | `vp run build:ts` (or `vp run build:all`)             |
+| Showcase builds but styles missing          | Check `virtual:animus/styles.css` in browser devtools |
 
 ## Verification
 
-For verification commands, see the root `AGENTS.md` § Verification Interface. The relevant atomic tiers for changes here are `verify:unit:rust`, `verify:canary`, and `verify:integration` — consult the root Change-Type Map for the minimum set per edit surface.
+The root `AGENTS.md` Change-Type Map names the commands for each edit surface here.

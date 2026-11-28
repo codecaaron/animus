@@ -1,7 +1,6 @@
 import type { KnipConfig } from 'knip';
 
 const config: KnipConfig = {
-  ignore: ['legacy/**'],
   ignoreFiles: [
     'packages/_integration/fixtures/**',
     'packages/extract/tests/fixtures/**',
