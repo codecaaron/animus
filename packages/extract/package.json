@@ -76,6 +76,7 @@
   "devDependencies": {
     "@animus-ui/core": "workspace:*",
     "@animus-ui/react": "workspace:*",
+    "@mdn/browser-compat-data": "8.1.11",
     "@napi-rs/cli": "^3.10.8",
     "@types/css-tree": "3.2.0",
     "@webref/css": "8.8.0",
