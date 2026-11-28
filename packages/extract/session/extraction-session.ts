@@ -78,7 +78,6 @@ import {
   outputSourceDiagnostic,
   outputTreesDiagnostic,
   loweredDirDiagnostic,
-  parseFilesJson,
   postProcessCss,
   readTsconfigAliasPairs,
   projectExternalFileOwners,
@@ -115,7 +114,6 @@ import {
   pruneStaleAssets,
   surfaceManifestDiagnostics,
   systemLoadReads,
-  withoutLoweredFeatures,
 } from '../pipeline/index';
 import { parseInternalWire } from '../pipeline/internal-wire';
 import {
@@ -446,6 +444,11 @@ interface SystemDependencies {
   hashes: Map<string, string>;
 }
 
+type AnalysisReplay = Omit<
+  Parameters<typeof runProjectAnalysis>[1],
+  'warn' | 'info' | 'reportErrors' | 'onDiagnostics'
+>;
+
 interface AssetFingerprints {
   ofFile: (path: string) => string;
   ofBytes: (bytes: Buffer) => string;
@@ -531,20 +534,19 @@ export class ExtractionSession {
     return this.lastAnalysisInputs;
   }
 
+  private lastAnalysis: AnalysisReplay | null = null;
+
   analyzeWith(
     sources: ReadonlyArray<{ path: string; source: string }>,
     options: { devMode?: boolean } = {}
   ): FullProjectManifest {
-    const inputs = this.lastAnalysisInputs;
-    if (inputs === null) {
+    const analysis = this.lastAnalysis;
+    if (analysis === null) {
       throw new Error(
         '[animus] analyzeWith needs a completed analysis of the project first'
       );
     }
     const replaced = new Set(sources.map((entry) => entry.path));
-    const kept = parseFilesJson(inputs.filesJson, 'analyzeWith').filter(
-      (entry) => !replaced.has(entry.path)
-    );
     let engine: ExtractorEngine | null = null;
     const api = createEngineApi({
       label: 'animus analyzeWith',
@@ -559,27 +561,30 @@ export class ExtractionSession {
         getDriftWarned: () => true,
         setDriftWarned: () => {},
       },
-    })();
-    api.analyzeProject({
-      ...inputs,
-      filesJson: JSON.stringify([
-        ...kept,
+    });
+    let diagnostics: readonly ManifestDiagnostic[] = [];
+    const result = runProjectAnalysis(api, {
+      ...analysis,
+      fileEntries: [
+        ...analysis.fileEntries.filter((entry) => !replaced.has(entry.path)),
         ...sources.map(({ path, source }) => ({
           path,
           source,
           hash: contentHash(source),
         })),
-      ]),
-      devMode: options.devMode ?? inputs.devMode,
+      ],
+      devMode: options.devMode ?? analysis.devMode,
+      gitSkip: undefined,
+      warn: () => {},
+      reportErrors: () => {},
+      onDiagnostics: (all) => {
+        diagnostics = all;
+      },
     });
-    const manifest = JSON.parse(api.fullManifestJson!()) as FullProjectManifest;
-    const targetSupport = this.targetSupport();
-    if (targetSupport && manifest.diagnostics) {
-      manifest.diagnostics = withoutLoweredFeatures(
-        manifest.diagnostics,
-        targetSupport
-      );
-    }
+    const manifest = JSON.parse(
+      result.fullManifestJson()
+    ) as FullProjectManifest;
+    manifest.diagnostics = [...diagnostics];
     return manifest;
   }
   private stagedPublication: Omit<
@@ -2669,26 +2674,30 @@ export class ExtractionSession {
     };
 
     this.writeAnalysisStatus('analyzing', pending);
-    const result = runProjectAnalysis(() => this.engine(), {
+    const replay: AnalysisReplay = {
       ...analysisOptions,
-      warn: (message) => this.warn(message),
-      info: (message) => this.log(message),
       strict: this.options.strict,
       diagnostics: this.options.diagnostics,
-      reportErrors: this.reportErrors(),
       extraDiagnostics: [
         ...this.ingestionFailureDiagnostics,
         ...(await this.compareAliasesWithHost(fileEntries)),
       ],
+      kitDescriptors: this.kitDescriptors,
+      targetSupport: this.targetSupport(),
+      ...(devMode && { unitFallback: this.unitFallback }),
+    };
+    const result = runProjectAnalysis(() => this.engine(), {
+      ...replay,
+      warn: (message) => this.warn(message),
+      info: (message) => this.log(message),
+      reportErrors: this.reportErrors(),
       ...(this.options.lintFiles === true && {
         onDiagnostics: (diagnostics: readonly ManifestDiagnostic[]) =>
           this.publishDiagnostics(fileEntries, diagnostics),
       }),
-      kitDescriptors: this.kitDescriptors,
-      targetSupport: this.targetSupport(),
-      ...(devMode && { unitFallback: this.unitFallback }),
     });
     this.lastAnalysisInputs = result.inputs;
+    this.lastAnalysis = replay;
     if (result.manifest) {
       assertRuntimeImportSuppliesTerminals(this.runtimeImport, result.manifest);
     }

@@ -1,3 +1,4 @@
+import { chainSourceMap } from '@animus-ui/extract/pipeline';
 import { SourceMap } from 'node:module';
 import { beforeAll, describe, expect, test } from 'vitest';
 
@@ -70,5 +71,43 @@ describe('a transformed module source map', () => {
       originalLine: original.line,
       originalColumn: original.column,
     });
+  });
+});
+
+describe('a map composed with an incoming map', () => {
+  const ours = {
+    version: 3,
+    file: 'a.js',
+    sources: ['a.js'],
+    names: [],
+    mappings: 'AAAA,UACA',
+  };
+
+  test('keeps the incoming source root and ignore lists', () => {
+    const chained = chainSourceMap(ours, {
+      version: 3,
+      sourceRoot: '../src/',
+      sources: ['a.ts', 'vendor.ts'],
+      names: [],
+      mappings: 'AAAA;MACA',
+      ignoreList: [1],
+      x_google_ignoreList: [1],
+    });
+    expect(chained).toMatchObject({
+      sourceRoot: '../src/',
+      sources: ['a.ts', 'vendor.ts'],
+      ignoreList: [1],
+      x_google_ignoreList: [1],
+    });
+  });
+
+  test('leaves code the incoming map does not cover unmapped', () => {
+    const chained = chainSourceMap(ours, {
+      version: 3,
+      sources: ['a.ts'],
+      names: [],
+      mappings: 'AAAA;MACA',
+    });
+    expect(chained.mappings).toBe('AAAA,U');
   });
 });

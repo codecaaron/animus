@@ -160,10 +160,11 @@ export function transformWithManifest(args: {
       );
     }
 
-    let mapped: MappedCode =
-      result.hasComponents || result.annotated
-        ? { code: result.code, map: result.map ?? null }
-        : { code: source, map: null };
+    const transformed = result.hasComponents || result.annotated;
+    let mapped: MappedCode = transformed
+      ? { code: result.code, map: result.map ?? null }
+      : { code: source, map: null };
+    const identity = transformed ? undefined : sourceMap?.source;
 
     mapped = editCode(
       mapped.code,
@@ -172,11 +173,17 @@ export function transformWithManifest(args: {
         match.index + match[0].length,
         '',
       ]),
-      mapped.map
+      mapped.map,
+      identity
     );
 
     if (isRootEntry && !mapped.code.includes(ANIMUS_CSS_MODULE_ID)) {
-      mapped = editCode(mapped.code, [cssImportEdit(mapped.code)], mapped.map);
+      mapped = editCode(
+        mapped.code,
+        [cssImportEdit(mapped.code)],
+        mapped.map,
+        identity
+      );
     }
 
     return {
