@@ -1,7 +1,4 @@
-import {
-  applyUnitFallback,
-  surfaceManifestDiagnostics,
-} from '@animus-ui/extract/pipeline';
+import { surfaceManifestDiagnostics } from '@animus-ui/extract/pipeline';
 import { createSystem, createTheme, size } from '@animus-ui/react';
 import { expect, test } from 'vitest';
 
@@ -48,7 +45,7 @@ export function App({ value }) { return <Box mt={value} pt={value} />; }`,
       }
     )
   );
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   assertNoUnresolvedTokens(css);
   expect(css).toContain(
     emit ? 'margin-top: calc(var(--space-40) * -1);' : 'margin-top: -1rem;'
@@ -118,7 +115,7 @@ export function App({ value }) { return <><Box inset={value} mx={value} /><Custo
       }
     )
   );
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   assertNoUnresolvedTokens(css);
   expect(css).toContain('inset: 50%;');
   expect(css).toContain('inset: -50%;');
@@ -176,7 +173,7 @@ export function App({ value }) {
       }
     )
   );
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   assertNoUnresolvedTokens(css);
   expect(css).not.toMatch(/(margin|padding)-top:\s*-?13px/);
   expect(ruleBody(css, 'Styled')).not.toMatch(/margin-top|padding-top/);
@@ -298,7 +295,7 @@ export function App({ value }) { return <><K /><T /><V /><U /><E /><Box p={value
       strictSystem()
     )
   );
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   expect(ruleBody(css, 'K')).toMatch(/margin: auto;[\s\S]*padding: inherit;/);
   expect(ruleBody(css, 'K')).toMatch(/color: currentColor;/);
   expect(ruleBody(css, 'K')).toMatch(/width: fit-content;/);
@@ -353,7 +350,7 @@ export const UseB = () => <><B size={13} /><B size="sm" /></>;`,
         strictSystem()
       )
     );
-    const css = applyUnitFallback(manifest.css);
+    const css = manifest.css;
     expect(css).toMatch(/width:\s*1rem;/);
     expect(css).toMatch(/height:\s*13px;/);
     expect(css).toMatch(/height:\s*sm;/);
@@ -404,7 +401,7 @@ export const App = () => <><Grand size="sm" /><Other size="lg" /></>;`,
     ['fixtures/inherit-parent.tsx', 'Parent', ['p', '"12px"']],
     ['fixtures/inherit-child.tsx', 'Other', ['m', '"9px"']],
   ]);
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   expect(css).not.toMatch(/padding:\s*12px|margin:\s*9px/);
   expect(css).toMatch(/Grand-\w+--size-md \{\s*padding:\s*1rem;/);
   expect(css).toMatch(/Grand-\w+--size-xl \{\s*padding:\s*0(px)?;/);
@@ -454,7 +451,7 @@ export const App = () => <><A size="sm" /><B size="sm" /></>;`,
       strictSystem()
     )
   );
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   expect(css).toMatch(/width:\s*1rem;/);
   expect(css).toMatch(/height:\s*2rem;/);
   for (const id of ['A', 'B']) {
@@ -486,7 +483,7 @@ export const Box = ds.props({ size: { property: 'height', scale: { sm: '2rem' } 
       strictSystem()
     )
   );
-  expect(applyUnitFallback(manifest.css)).toMatch(/height:\s*2rem;/);
+  expect(manifest.css).toMatch(/height:\s*2rem;/);
   expect(
     manifest.components['fixtures/ambiguous-b.tsx::Box'].replacement
   ).toMatch(/"customPropMap":\{"size":\{"sm":"[\w-]+"\}\}/);

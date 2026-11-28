@@ -6,6 +6,7 @@ declare const animusPlugin: {
     'diagnostics-warn': object;
     'diagnostics-info': object;
     'no-raw-token-value': object;
+    'no-unused-variant': object;
   };
 };
 

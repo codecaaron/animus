@@ -209,6 +209,9 @@ type CoreOptionValue =
 
 const isString = (value: unknown): value is string => typeof value === 'string';
 
+const isNonEmptyString = (value: unknown): value is string =>
+  isString(value) && value !== '';
+
 const isBoolean = (value: unknown): value is boolean =>
   typeof value === 'boolean';
 
@@ -249,6 +252,11 @@ const CORE_VALUE_GATES: ReadonlyArray<{
     key: 'system',
     ok: isString,
     expected: 'a string path',
+  },
+  {
+    key: 'systemExport',
+    ok: isNonEmptyString,
+    expected: "a string naming one of the system file's exports",
   },
   { key: 'root', ok: isString, expected: 'a string path' },
   {

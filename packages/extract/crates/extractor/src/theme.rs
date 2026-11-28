@@ -1675,7 +1675,7 @@ pub(crate) fn extracts_callback_value(
             || config
                 .css_properties()
                 .iter()
-                .any(|property| crate::css::unit_fallback_rewrites(css, &crate::css::css_property_name(property)))
+                .any(|property| crate::units::with_units(&crate::css::css_property_name(property), css) != css)
     };
     let evaluated = |entry: &Value| {
         let entry = &*without_priority(entry, config.custom_only());

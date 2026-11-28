@@ -1,3 +1,40 @@
+const SPECIFICATION_ZERO_LENGTH_PROPERTIES = [
+  'columnHeight',
+  'columnRuleInset',
+  'columnRuleInsetCap',
+  'columnRuleInsetCapEnd',
+  'columnRuleInsetCapStart',
+  'columnRuleInsetEnd',
+  'columnRuleInsetJunction',
+  'columnRuleInsetJunctionEnd',
+  'columnRuleInsetJunctionStart',
+  'columnRuleInsetStart',
+  'fitTolerance',
+  'rowRuleInset',
+  'rowRuleInsetCap',
+  'rowRuleInsetCapEnd',
+  'rowRuleInsetCapStart',
+  'rowRuleInsetEnd',
+  'rowRuleInsetJunction',
+  'rowRuleInsetJunctionEnd',
+  'rowRuleInsetJunctionStart',
+  'rowRuleInsetStart',
+  'rowRuleWidth',
+  'ruleInset',
+  'ruleInsetCap',
+  'ruleInsetEnd',
+  'ruleInsetJunction',
+  'ruleInsetStart',
+  'ruleWidth',
+  'textDecorationInset',
+  'timelineTriggerActivationRange',
+  'timelineTriggerActivationRangeEnd',
+  'timelineTriggerActivationRangeStart',
+  'timelineTriggerActiveRange',
+  'timelineTriggerActiveRangeEnd',
+  'timelineTriggerActiveRangeStart',
+] as const;
+
 export const ZERO_LENGTH_PROPERTIES = [
   'MozBorderEndWidth',
   'MozColumnRuleWidth',
@@ -182,6 +219,7 @@ export const ZERO_LENGTH_PROPERTIES = [
   'wordSpacing',
   'x',
   'y',
+  ...SPECIFICATION_ZERO_LENGTH_PROPERTIES,
 ] as const;
 
 export type ZeroLengthProperty = (typeof ZERO_LENGTH_PROPERTIES)[number];

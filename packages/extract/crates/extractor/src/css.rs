@@ -555,7 +555,7 @@ fn format_pseudo_selector(class: &str, pseudo: &str) -> String {
 fn write_declarations(output: &mut String, selector: &str, declarations: &[CssDeclaration]) {
     writeln!(output, "  {} {{", selector).unwrap();
     for decl in declarations {
-        writeln!(output, "    {}: {};", decl.property, decl.value).unwrap();
+        writeln!(output, "    {}: {};", decl.property, crate::units::with_units(&decl.property, &decl.value)).unwrap();
     }
     writeln!(output, "  }}").unwrap();
 }
@@ -569,7 +569,7 @@ fn write_declarations_indented(
     let pad = " ".repeat(indent);
     writeln!(output, "{}{} {{", pad, selector).unwrap();
     for decl in declarations {
-        writeln!(output, "{}  {}: {};", pad, decl.property, decl.value).unwrap();
+        writeln!(output, "{}  {}: {};", pad, decl.property, crate::units::with_units(&decl.property, &decl.value)).unwrap();
     }
     writeln!(output, "{}}}", pad).unwrap();
 }
@@ -1664,51 +1664,6 @@ pub fn resolve_custom_prop_classes(
 
 pub(crate) fn is_unitless_css_property(css_property: &str) -> bool {
     PROPERTY_TABLE.unitless.contains(css_property)
-}
-
-pub(crate) fn unit_fallback_rewrites(value: &str, css_property: &str) -> bool {
-    if is_unitless_css_property(css_property) || css_property.starts_with("--") {
-        return false;
-    }
-    // A digit run after one of these continues a word (`#b1b1b7`, `ss01`,
-    // `U+0025`); must match `WORD_CHAR` in `packages/extract/pipeline/unit-fallback.ts`.
-    let continues_word =
-        |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'#' | b'-' | b'+');
-    let bytes = value.as_bytes();
-    let mut depth = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'(' => depth += 1,
-            b')' => depth -= 1,
-            _ if depth > 0 => {}
-            quote @ (b'"' | b'\'') => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != quote {
-                    i += 1 + usize::from(bytes[i] == b'\\');
-                }
-            }
-            _ if i > 0 && continues_word(bytes[i - 1]) => {}
-            _ => {
-                let sign = usize::from(matches!(bytes[i], b'-' | b'+'));
-                let digits = |from: usize| bytes[from..].iter().take_while(|b| b.is_ascii_digit()).count();
-                let whole = digits(i + sign);
-                if whole > 0 {
-                    let mut end = i + sign + whole;
-                    if bytes.get(end) == Some(&b'.') {
-                        end += 1 + digits(end + 1);
-                    }
-                    if !bytes.get(end).is_some_and(|b| b.is_ascii_alphabetic() || *b == b'%') {
-                        return true;
-                    }
-                    i = end;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-    false
 }
 
 use crate::dynamic_meta::DynamicPropMeta;

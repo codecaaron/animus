@@ -1257,7 +1257,9 @@
       "space-between",
       "space-evenly",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "WebkitAlignItems": [
       "anchor-center",
@@ -1270,7 +1272,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "WebkitAlignSelf": [
       "anchor-center",
@@ -1284,7 +1288,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "WebkitAnimation": [
       "alternate",
@@ -1376,7 +1382,9 @@
       "sliderthumb-vertical",
       "square-button",
       "textarea",
-      "textfield"
+      "textfield",
+      "auto",
+      "base-select"
     ],
     "WebkitBackdropFilter": ["none"],
     "WebkitBackfaceVisibility": ["hidden", "visible"],
@@ -1859,7 +1867,8 @@
       "fit-content",
       "max-content",
       "min-content",
-      "none"
+      "none",
+      "stretch"
     ],
     "WebkitFlexBasis": [
       "-moz-fit-content",
@@ -1870,7 +1879,8 @@
       "content",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "WebkitFlexDirection": ["column", "column-reverse", "row", "row-reverse"],
     "WebkitFlexFlow": [
@@ -1880,9 +1890,10 @@
       "row",
       "row-reverse",
       "wrap",
-      "wrap-reverse"
+      "wrap-reverse",
+      "balance"
     ],
-    "WebkitFlexWrap": ["nowrap", "wrap", "wrap-reverse"],
+    "WebkitFlexWrap": ["nowrap", "wrap", "wrap-reverse", "balance"],
     "WebkitFontFeatureSettings": ["normal"],
     "WebkitFontKerning": ["auto", "none", "normal"],
     "WebkitFontSmoothing": [
@@ -1925,7 +1936,9 @@
       "space-between",
       "space-evenly",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "WebkitLineBreak": ["anywhere", "auto", "loose", "normal", "strict"],
     "WebkitLineClamp": ["none"],
@@ -1969,7 +1982,22 @@
       "round",
       "space",
       "text",
-      "top"
+      "top",
+      "add",
+      "alpha",
+      "exclude",
+      "fill-box",
+      "intersect",
+      "luminance",
+      "match-source",
+      "no-clip",
+      "stroke-box",
+      "subtract",
+      "view-box",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
     ],
     "WebkitMaskAttachment": ["fixed", "local", "scroll"],
     "WebkitMaskBoxImage": [
@@ -2008,7 +2036,11 @@
       "source-in",
       "source-out",
       "source-over",
-      "xor"
+      "xor",
+      "add",
+      "exclude",
+      "intersect",
+      "subtract"
     ],
     "WebkitMaskImage": ["none"],
     "WebkitMaskOrigin": [
@@ -2022,7 +2054,17 @@
       "stroke-box",
       "view-box"
     ],
-    "WebkitMaskPosition": ["bottom", "center", "left", "right", "top"],
+    "WebkitMaskPosition": [
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "WebkitMaskPositionX": ["center", "left", "right"],
     "WebkitMaskPositionY": ["bottom", "center", "top"],
     "WebkitMaskRepeat": [
@@ -2048,7 +2090,17 @@
     ],
     "WebkitOverflowScrolling": ["auto", "touch"],
     "WebkitPerspective": ["none"],
-    "WebkitPerspectiveOrigin": ["bottom", "center", "left", "right", "top"],
+    "WebkitPerspectiveOrigin": [
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "WebkitPrintColorAdjust": ["economy", "exact"],
     "WebkitRubyPosition": ["alternate", "inter-character", "over", "under"],
     "WebkitScrollSnapType": ["block", "both", "inline", "none", "x", "y"],
@@ -2539,7 +2591,7 @@
       "vertical-lr",
       "vertical-rl"
     ],
-    "accentColor": ["currentColor", "transparent"],
+    "accentColor": ["currentColor", "transparent", "auto"],
     "alignContent": [
       "baseline",
       "center",
@@ -2551,7 +2603,9 @@
       "space-between",
       "space-evenly",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "alignItems": [
       "anchor-center",
@@ -2564,7 +2618,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "alignSelf": [
       "anchor-center",
@@ -2578,7 +2634,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "alignTracks": [
       "baseline",
@@ -2601,7 +2659,10 @@
       "mathematical",
       "middle",
       "text-after-edge",
-      "text-before-edge"
+      "text-before-edge",
+      "hanging",
+      "text-bottom",
+      "text-top"
     ],
     "anchorName": ["none"],
     "anchorScope": ["all", "none"],
@@ -2689,7 +2750,8 @@
       "radio",
       "searchfield",
       "textarea",
-      "textfield"
+      "textfield",
+      "base-select"
     ],
     "aspectRatio": ["auto"],
     "backdropFilter": ["none"],
@@ -2935,7 +2997,17 @@
     "backgroundColor": ["currentColor", "transparent"],
     "backgroundImage": ["none"],
     "backgroundOrigin": ["border-box", "content-box", "padding-box"],
-    "backgroundPosition": ["bottom", "center", "left", "right", "top"],
+    "backgroundPosition": [
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "backgroundPositionX": ["center", "left", "right", "x-end", "x-start"],
     "backgroundPositionY": ["bottom", "center", "top", "y-end", "y-start"],
     "backgroundRepeat": [
@@ -2947,7 +3019,7 @@
       "space"
     ],
     "backgroundSize": ["auto", "contain", "cover"],
-    "baselineShift": ["baseline", "sub", "super"],
+    "baselineShift": ["baseline", "sub", "super", "bottom", "center", "top"],
     "baselineSource": ["auto", "first", "last"],
     "blockSize": [
       "-moz-fit-content",
@@ -2956,7 +3028,8 @@
       "auto",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "border": [
       "AccentColor",
@@ -5637,7 +5710,7 @@
       "yellow",
       "yellowgreen"
     ],
-    "caretColor": ["currentColor", "transparent"],
+    "caretColor": ["currentColor", "transparent", "auto"],
     "caretShape": ["auto", "bar", "block", "underscore"],
     "clear": ["both", "inline-end", "inline-start", "left", "none", "right"],
     "clip": ["auto"],
@@ -6139,7 +6212,10 @@
       "table-footer-group",
       "table-header-group",
       "table-row",
-      "table-row-group"
+      "table-row-group",
+      "grid-lanes",
+      "inline-grid-lanes",
+      "math"
     ],
     "dominantBaseline": [
       "alphabetic",
@@ -6171,7 +6247,8 @@
       "fit-content",
       "max-content",
       "min-content",
-      "none"
+      "none",
+      "stretch"
     ],
     "flexBasis": [
       "-moz-fit-content",
@@ -6182,7 +6259,8 @@
       "content",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "flexDirection": ["column", "column-reverse", "row", "row-reverse"],
     "flexFlow": [
@@ -6192,9 +6270,10 @@
       "row",
       "row-reverse",
       "wrap",
-      "wrap-reverse"
+      "wrap-reverse",
+      "balance"
     ],
-    "flexWrap": ["nowrap", "wrap", "wrap-reverse"],
+    "flexWrap": ["nowrap", "wrap", "wrap-reverse", "balance"],
     "float": ["inline-end", "inline-start", "left", "none", "right"],
     "floodColor": ["currentColor", "transparent"],
     "font": [
@@ -6268,7 +6347,7 @@
     "fontSynthesis": ["none", "position", "small-caps", "style", "weight"],
     "fontSynthesisPosition": ["auto", "none"],
     "fontSynthesisSmallCaps": ["auto", "none"],
-    "fontSynthesisStyle": ["auto", "none"],
+    "fontSynthesisStyle": ["auto", "none", "oblique-only"],
     "fontSynthesisWeight": ["auto", "none"],
     "fontVariant": [
       "all-petite-caps",
@@ -6304,7 +6383,12 @@
       "tabular-nums",
       "titling-caps",
       "traditional",
-      "unicase"
+      "unicase",
+      "emoji",
+      "sub",
+      "super",
+      "text",
+      "unicode"
     ],
     "fontVariantAlternates": ["historical-forms", "normal"],
     "fontVariantCaps": [
@@ -6412,12 +6496,13 @@
       "auto",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "hyphenateCharacter": ["auto"],
     "hyphenateLimitChars": ["auto"],
     "hyphens": ["auto", "manual", "none"],
-    "imageOrientation": ["flip", "from-image"],
+    "imageOrientation": ["flip", "from-image", "none"],
     "imageRendering": [
       "-moz-crisp-edges",
       "-webkit-optimize-contrast",
@@ -6437,7 +6522,8 @@
       "auto",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "inset": ["auto"],
     "insetBlock": ["auto"],
@@ -6464,7 +6550,9 @@
       "space-between",
       "space-evenly",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "justifyItems": [
       "anchor-center",
@@ -6480,7 +6568,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "justifySelf": [
       "anchor-center",
@@ -6496,7 +6586,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "justifyTracks": [
       "center",
@@ -6533,7 +6625,14 @@
     "marginLeft": ["auto"],
     "marginRight": ["auto"],
     "marginTop": ["auto"],
-    "marginTrim": ["all", "in-flow", "none"],
+    "marginTrim": [
+      "all",
+      "in-flow",
+      "none",
+      "block",
+      "block-end",
+      "block-start"
+    ],
     "marker": ["none"],
     "markerEnd": ["none"],
     "markerMid": ["none"],
@@ -6565,7 +6664,11 @@
       "stroke-box",
       "subtract",
       "top",
-      "view-box"
+      "view-box",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
     ],
     "maskBorder": [
       "alpha",
@@ -6600,7 +6703,17 @@
       "stroke-box",
       "view-box"
     ],
-    "maskPosition": ["bottom", "center", "left", "right", "top"],
+    "maskPosition": [
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "maskRepeat": [
       "no-repeat",
       "repeat",
@@ -6622,7 +6735,8 @@
       "fit-content",
       "max-content",
       "min-content",
-      "none"
+      "none",
+      "stretch"
     ],
     "maxHeight": [
       "-moz-fit-content",
@@ -6635,7 +6749,8 @@
       "intrinsic",
       "max-content",
       "min-content",
-      "none"
+      "none",
+      "stretch"
     ],
     "maxInlineSize": [
       "-moz-fit-content",
@@ -6645,7 +6760,8 @@
       "fit-content",
       "max-content",
       "min-content",
-      "none"
+      "none",
+      "stretch"
     ],
     "maxLines": ["none"],
     "maxWidth": [
@@ -6659,7 +6775,8 @@
       "intrinsic",
       "max-content",
       "min-content",
-      "none"
+      "none",
+      "stretch"
     ],
     "minBlockSize": [
       "-moz-max-content",
@@ -6668,7 +6785,8 @@
       "auto",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "minHeight": [
       "-moz-fit-content",
@@ -6681,7 +6799,8 @@
       "fit-content",
       "intrinsic",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "minInlineSize": [
       "-moz-fit-content",
@@ -6691,7 +6810,8 @@
       "auto",
       "fit-content",
       "max-content",
-      "min-content"
+      "min-content",
+      "stretch"
     ],
     "minWidth": [
       "-moz-fit-content",
@@ -6705,7 +6825,8 @@
       "intrinsic",
       "max-content",
       "min-content",
-      "min-intrinsic"
+      "min-intrinsic",
+      "stretch"
     ],
     "mixBlendMode": [
       "color",
@@ -6886,7 +7007,17 @@
       "vertical-rl"
     ],
     "objectFit": ["contain", "cover", "fill", "none", "scale-down"],
-    "objectPosition": ["bottom", "center", "left", "right", "top"],
+    "objectPosition": [
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "objectViewBox": ["none"],
     "offset": [
       "auto",
@@ -6902,9 +7033,24 @@
       "right",
       "stroke-box",
       "top",
-      "view-box"
+      "view-box",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
     ],
-    "offsetAnchor": ["auto", "bottom", "center", "left", "right", "top"],
+    "offsetAnchor": [
+      "auto",
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "offsetPath": [
       "border-box",
       "content-box",
@@ -6921,7 +7067,11 @@
       "left",
       "normal",
       "right",
-      "top"
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
     ],
     "offsetRotate": ["auto", "reverse"],
     "offsetRotation": ["auto", "reverse"],
@@ -7133,6 +7283,7 @@
       "yellowgreen"
     ],
     "outlineColor": ["currentColor", "transparent"],
+    "outlineOffset": ["inset"],
     "outlineStyle": [
       "auto",
       "dashed",
@@ -7180,18 +7331,28 @@
       "visible"
     ],
     "overlay": ["auto", "none"],
-    "overscrollBehavior": ["auto", "contain", "none"],
-    "overscrollBehaviorBlock": ["auto", "contain", "none"],
-    "overscrollBehaviorInline": ["auto", "contain", "none"],
-    "overscrollBehaviorX": ["auto", "contain", "none"],
-    "overscrollBehaviorY": ["auto", "contain", "none"],
+    "overscrollBehavior": ["auto", "contain", "none", "chain"],
+    "overscrollBehaviorBlock": ["auto", "contain", "none", "chain"],
+    "overscrollBehaviorInline": ["auto", "contain", "none", "chain"],
+    "overscrollBehaviorX": ["auto", "contain", "none", "chain"],
+    "overscrollBehaviorY": ["auto", "contain", "none", "chain"],
     "page": ["auto"],
     "pageBreakAfter": ["always", "auto", "avoid", "left", "right"],
     "pageBreakBefore": ["always", "auto", "avoid", "left", "right"],
     "pageBreakInside": ["auto", "avoid"],
     "paintOrder": ["fill", "markers", "normal", "stroke"],
     "perspective": ["none"],
-    "perspectiveOrigin": ["bottom", "center", "left", "right", "top"],
+    "perspectiveOrigin": [
+      "bottom",
+      "center",
+      "left",
+      "right",
+      "top",
+      "x-end",
+      "x-start",
+      "y-end",
+      "y-start"
+    ],
     "placeContent": [
       "baseline",
       "center",
@@ -7203,7 +7364,9 @@
       "space-between",
       "space-evenly",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "placeItems": [
       "anchor-center",
@@ -7216,7 +7379,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "placeSelf": [
       "anchor-center",
@@ -7230,7 +7395,9 @@
       "self-end",
       "self-start",
       "start",
-      "stretch"
+      "stretch",
+      "flow-end",
+      "flow-start"
     ],
     "pointerEvents": [
       "all",
@@ -7242,7 +7409,8 @@
       "visible",
       "visibleFill",
       "visiblePainted",
-      "visibleStroke"
+      "visibleStroke",
+      "bounding-box"
     ],
     "position": [
       "-webkit-sticky",
@@ -7252,7 +7420,7 @@
       "static",
       "sticky"
     ],
-    "positionAnchor": ["auto"],
+    "positionAnchor": ["auto", "none", "normal"],
     "positionArea": [
       "block-end",
       "block-start",
@@ -7304,7 +7472,15 @@
       "y-end",
       "y-self-end",
       "y-self-start",
-      "y-start"
+      "y-start",
+      "self-x-end",
+      "self-x-start",
+      "self-y-end",
+      "self-y-start",
+      "span-self-x-end",
+      "span-self-x-start",
+      "span-self-y-end",
+      "span-self-y-start"
     ],
     "positionTry": [
       "block-end",
@@ -7360,7 +7536,17 @@
       "y-end",
       "y-self-end",
       "y-self-start",
-      "y-start"
+      "y-start",
+      "flip-x",
+      "flip-y",
+      "self-x-end",
+      "self-x-start",
+      "self-y-end",
+      "self-y-start",
+      "span-self-x-end",
+      "span-self-x-start",
+      "span-self-y-end",
+      "span-self-y-start"
     ],
     "positionTryFallbacks": [
       "block-end",
@@ -7416,7 +7602,17 @@
       "y-end",
       "y-self-end",
       "y-self-start",
-      "y-start"
+      "y-start",
+      "flip-x",
+      "flip-y",
+      "self-x-end",
+      "self-x-start",
+      "self-y-end",
+      "self-y-start",
+      "span-self-x-end",
+      "span-self-x-start",
+      "span-self-y-end",
+      "span-self-y-start"
     ],
     "positionTryOrder": [
       "most-block-size",
@@ -7429,7 +7625,9 @@
       "always",
       "anchors-valid",
       "anchors-visible",
-      "no-overflow"
+      "no-overflow",
+      "anchor-valid",
+      "anchor-visible"
     ],
     "printColorAdjust": ["economy", "exact"],
     "quotes": ["auto", "none"],
@@ -7681,7 +7879,7 @@
     "rowRuleWidth": ["hairline", "medium", "thick", "thin"],
     "rubyAlign": ["center", "space-around", "space-between", "start"],
     "rubyMerge": ["auto", "collapse", "separate"],
-    "rubyOverhang": ["auto", "none"],
+    "rubyOverhang": ["auto", "none", "spaces"],
     "rubyPosition": ["alternate", "inter-character", "over", "under"],
     "rule": [
       "AccentColor",
@@ -7913,6 +8111,8 @@
     ],
     "ruleVisibilityItems": ["all", "around", "between", "normal"],
     "ruleWidth": ["hairline", "medium", "thick", "thin"],
+    "rx": ["auto"],
+    "ry": ["auto"],
     "scale": ["none"],
     "scrollAxisLock": ["auto", "none"],
     "scrollBehavior": ["auto", "smooth"],
@@ -7931,12 +8131,12 @@
     "scrollPaddingTop": ["auto"],
     "scrollSnapAlign": ["center", "end", "none", "start"],
     "scrollSnapStop": ["always", "normal"],
-    "scrollSnapType": ["block", "both", "inline", "none", "x", "y"],
+    "scrollSnapType": ["block", "both", "inline", "none", "x", "y", "pair"],
     "scrollTargetGroup": ["auto", "none"],
     "scrollTimeline": ["none"],
     "scrollTimelineAxis": ["block", "inline", "x", "y"],
     "scrollTimelineName": ["none"],
-    "scrollbarColor": ["currentColor", "transparent"],
+    "scrollbarColor": ["currentColor", "transparent", "auto"],
     "scrollbarGutter": ["auto", "stable"],
     "scrollbarWidth": ["auto", "none", "thin"],
     "shapeOutside": [
@@ -7998,7 +8198,8 @@
       "justify",
       "left",
       "right",
-      "start"
+      "start",
+      "match-parent"
     ],
     "textAnchor": ["end", "middle", "start"],
     "textAutospace": [
@@ -8260,7 +8461,8 @@
       "none",
       "objects",
       "spaces",
-      "trailing-spaces"
+      "trailing-spaces",
+      "auto"
     ],
     "textDecorationSkipInk": ["all", "auto", "none"],
     "textDecorationSkipSpaces": ["all", "end", "none", "start"],
@@ -8513,7 +8715,7 @@
     "textWrap": ["auto", "balance", "nowrap", "pretty", "stable", "wrap"],
     "textWrapMode": ["nowrap", "wrap"],
     "textWrapStyle": ["auto", "balance", "pretty", "stable"],
-    "timelineScope": ["none"],
+    "timelineScope": ["none", "all"],
     "timelineTrigger": ["none"],
     "timelineTriggerActivationRange": ["normal"],
     "timelineTriggerActivationRangeEnd": ["normal"],
@@ -8607,7 +8809,15 @@
       "super",
       "text-bottom",
       "text-top",
-      "top"
+      "top",
+      "alphabetic",
+      "center",
+      "central",
+      "first",
+      "hanging",
+      "ideographic",
+      "last",
+      "mathematical"
     ],
     "viewTimeline": ["none"],
     "viewTimelineAxis": ["block", "inline", "x", "y"],
@@ -8629,7 +8839,11 @@
       "preserve",
       "preserve-breaks",
       "preserve-spaces",
-      "wrap"
+      "wrap",
+      "discard-after",
+      "discard-before",
+      "discard-inner",
+      "none"
     ],
     "whiteSpaceCollapse": [
       "break-spaces",
@@ -8649,7 +8863,8 @@
       "intrinsic",
       "max-content",
       "min-content",
-      "min-intrinsic"
+      "min-intrinsic",
+      "stretch"
     ],
     "willChange": ["auto", "contents", "scroll-position"],
     "windowDrag": ["move", "none"],
@@ -8661,7 +8876,7 @@
       "normal"
     ],
     "wordSpacing": ["normal"],
-    "wordWrap": ["break-word", "normal"],
+    "wordWrap": ["break-word", "normal", "anywhere"],
     "writingMode": [
       "horizontal-tb",
       "sideways-lr",

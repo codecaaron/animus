@@ -1,6 +1,5 @@
 import { layout } from '@animus-ui/core/groups';
 import {
-  applyUnitFallback,
   buildSystemPropsModule,
   surfaceManifestDiagnostics,
 } from '@animus-ui/extract/pipeline';
@@ -185,13 +184,12 @@ export const App = () => (
 `,
   };
 
-  const css = applyUnitFallback(
+  const css =
     JSON.parse(
       analyzeProject(JSON.stringify([entry]), {
         transformSourcesJson: config.transformSources,
       })
-    ).css ?? ''
-  );
+    ).css ?? '';
 
   test.each([
     'max-height: min(320px, 50vh);',
@@ -314,7 +312,7 @@ export const App = () => <Box />;
       }
     )
   );
-  const css = applyUnitFallback(manifest.css);
+  const css = manifest.css;
   const admissionProps: Record<
     string,
     { transform?: string; transformId?: string }

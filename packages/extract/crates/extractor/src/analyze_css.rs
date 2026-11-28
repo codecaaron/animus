@@ -12444,7 +12444,7 @@ mod tests {
             format!("@starting-style {{\n    .{} {{\n      opacity: 0;", class("Toast")),
             format!("@starting-style {{\n    .{}:hover {{\n      opacity: 0.5;", class("Toast")),
             format!("@starting-style {{\n    .{} {{\n      color: red;", class("Toast")),
-            format!("@scope (.{}) to (.not-card) {{\n    :where(:scope) p {{\n      margin: 0;", class("Card")),
+            format!("@scope (.{}) to (.not-card) {{\n    :where(:scope) p {{\n      margin: 0px;", class("Card")),
             format!("@scope (.{}) {{\n    :where(:scope) {{\n      color: red;", class("Bare")),
             format!("@scope (.{}) {{\n    :where(:scope) em {{\n      color: green;", class("Bare")),
             format!("@scope (.{} [data-label=\"R&D\"]) {{\n    :where(:scope) {{\n      color: blue;", class("Bare")),
@@ -15096,8 +15096,8 @@ export const App = ({ n }) => (
         let out = analyze(&[("a.tsx", source)], &test_inputs());
         let custom = &out.sheets.custom;
         for declaration in [
-            "min-width: 20;",
-            "min-height: 20;",
+            "min-width: 20px;",
+            "min-height: 20px;",
             "max-width: 5px;",
             "margin-left: 30px;",
         ] {
@@ -16268,7 +16268,7 @@ export const App = () => <><A w={5} /><B w={5} /><C w={5} /><D w={5} /></>;
             let custom = &out.sheets.custom;
             assert!(custom_classes(&out, "a.tsx::Box", "spin").is_empty(), "{custom}");
             assert!(custom_classes(&out, "a.tsx::Box", "host").is_empty(), "{custom}");
-            assert!(custom.contains("max-width: 20;"), "{custom}");
+            assert!(custom.contains("max-width: 20px;"), "{custom}");
             assert!(custom.contains("padding-left: 2px;"), "{custom}");
             assert!(out.css.contains("width: 3px;"), "{}", out.css);
             let dynamic = out.replacement_configs["a.tsx::Box"].custom_dynamic_config.as_ref().unwrap();
@@ -20974,7 +20974,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     fn a_project_declaration_does_not_supply_a_missing_configured_source() {
         let out = analyze(&[SIZE_HIJACK, SIZE_USE], &name_keyed_size_inputs(None));
         assert!(!out.css.contains("HIJACK"), "{}", out.css);
-        assert!(out.css.contains("width: 4;"), "raw fallback: {}", out.css);
+        assert!(out.css.contains("width: 4px;"), "raw fallback: {}", out.css);
         assert!(out.admitted_transforms.is_empty());
     }
 
@@ -21013,8 +21013,8 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             &binding_inputs(),
         );
         assert!(out.css.contains("left: 6px"), "{}", out.css);
-        assert!(out.css.contains("top: 3;"), "{}", out.css);
-        assert!(out.css.contains("right: 3;"), "{}", out.css);
+        assert!(out.css.contains("top: 3px;"), "{}", out.css);
+        assert!(out.css.contains("right: 3px;"), "{}", out.css);
         assert!(!out.css.contains("HIJACK"), "{}", out.css);
         assert_one_warning_per_unbound_name(&out, "use.tsx", "C");
     }
@@ -22130,7 +22130,7 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
                 .collect();
             assert_eq!(declined.len(), 1, "{:?}", out.diagnostics);
             assert_eq!(declined[0].severity.as_deref(), Some("error"));
-            assert!(out.css.contains("column-gap: 5;"), "{}", out.css);
+            assert!(out.css.contains("column-gap: 5px;"), "{}", out.css);
         }
     }
 

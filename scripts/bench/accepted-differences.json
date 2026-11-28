@@ -2,29 +2,29 @@
   {
     "row": "loader:large-closure",
     "fixture": "large-closure",
-    "baseline": "95be9e47926a23eb6b29d7b1c8e39c3c66fd63ea556eb428f6d288ac1d1f427d",
-    "candidate": "58f777b86e4f9a519911024f22cd9089d58c121441c0123678902c0d5d318ac9",
+    "baseline": "1d55c728fc9e984fb369d92aecaaa172b0fd2285e04ca33805aa6496b6ede686",
+    "candidate": "17ebcff016d67c5531db3338f91703b96291e74874b24e5aa8210b73b45a6b64",
     "reason": "The loaded system config gained one field, themeValues (#427). Every other field is identical."
   },
   {
     "row": "loader:showcase",
     "fixture": "showcase",
-    "baseline": "c5daef6e7d6efea4cf3f8c92a614dd4d1fa5bdf956365ae6e4730e6c4f03c4ae",
-    "candidate": "7bf6de4a6b540b4d319df4b92b106006425494d876e922c45f42cf4f3c2472cb",
+    "baseline": "6a9b186bf0a2a069c01a0d154ccae80a5de19988f965758955c897b2dcb1ea95",
+    "candidate": "2e42c5ef2225aaf5a0b0465a84002ee244817176794c593a76643960474acc03",
     "reason": "The loaded system config gained one field, themeValues (#427). Every other field is identical."
   },
   {
     "row": "analysis:showcase",
     "fixture": "showcase-analysis",
     "baseline": "e9c50c7b0f80abed485d36347694199912e935629e06b75d3657a5427549c67e",
-    "candidate": "d2c08fc2550f2f78b0d768a7a0865b0d66b138ee1c2ede86325ca53ac7300c02",
-    "reason": "The CSS is byte-identical. Diagnostics gained property and value fields and 14 moved to the position of the value they report (#427); each elimination in the report gained file, prop, at and kept_elsewhere (#429)."
+    "candidate": "95fbfa771dd9b6745746e429ecdde8c17d2c54a1e295f535892ba9a9d166fdc8",
+    "reason": "The extractor now writes units itself, so 61 declarations in the manifest's CSS carry the px a later pass used to add (0 to 0px, font-size: 64 to 64px); no declaration changed otherwise. Diagnostics gained property and value fields and 14 moved to the position of the value they report (#427); each elimination in the report gained file, prop, at and kept_elsewhere (#429)."
   },
   {
     "row": "build:vite-app",
     "fixture": "vite-app",
     "baseline": "3a63a56a0092373ef4e0854eb0e49f48db469ba39918978592fb48e8cc9e7e18",
-    "candidate": "511ed51994075bd5fb4390558a8c2fced66ee35a3af6b846120dc76698587096",
-    "reason": "Four rules the app never renders are no longer emitted (#429): Button's hover and disabled states, Descendant's intent=primary and Parent's density=compact. No rule was added or changed. The JS grew by 590 bytes from runtime additions in #427 to #433."
+    "candidate": "5d0d098b7736ff6ccb4901252b046a608ba548726c18c4ed066e7d27d440596e",
+    "reason": "Four rules the app never renders are no longer emitted (#429): Button's hover and disabled states, Descendant's intent=primary and Parent's density=compact. No rule was added or changed. The JS grew by 2,949 bytes: runtime additions in #427 to #433, and the run-time unit scan with its larger unitless table."
   }
 ]

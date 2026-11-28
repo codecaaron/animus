@@ -1,0 +1,1638 @@
+{
+  "properties": {
+    "-webkit-flex": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "none"
+        },
+        {
+          "type": "Group",
+          "combinator": "||",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Group",
+              "combinator": " ",
+              "disallowEmpty": false,
+              "terms": [
+                {
+                  "type": "Property",
+                  "name": "flex-grow"
+                },
+                {
+                  "type": "Multiplier",
+                  "min": 0,
+                  "max": 1,
+                  "comma": false,
+                  "term": {
+                    "type": "Property",
+                    "name": "flex-shrink"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Property",
+              "name": "flex-basis"
+            }
+          ]
+        }
+      ]
+    },
+    "-webkit-mask-box-image": {
+      "type": "Group",
+      "combinator": "||",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "mask-border-source"
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Property",
+              "name": "mask-border-slice"
+            },
+            {
+              "type": "Multiplier",
+              "min": 0,
+              "max": 1,
+              "comma": false,
+              "term": {
+                "type": "Group",
+                "combinator": " ",
+                "disallowEmpty": false,
+                "terms": [
+                  {
+                    "type": "Token",
+                    "value": "/"
+                  },
+                  {
+                    "type": "Multiplier",
+                    "min": 0,
+                    "max": 1,
+                    "comma": false,
+                    "term": {
+                      "type": "Property",
+                      "name": "mask-border-width"
+                    }
+                  },
+                  {
+                    "type": "Multiplier",
+                    "min": 0,
+                    "max": 1,
+                    "comma": false,
+                    "term": {
+                      "type": "Group",
+                      "combinator": " ",
+                      "disallowEmpty": false,
+                      "terms": [
+                        {
+                          "type": "Token",
+                          "value": "/"
+                        },
+                        {
+                          "type": "Property",
+                          "name": "mask-border-outset"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "Property",
+          "name": "mask-border-repeat"
+        },
+        {
+          "type": "Property",
+          "name": "mask-border-mode"
+        }
+      ]
+    },
+    "-webkit-mask-box-image-outset": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-outset"
+        }
+      ]
+    },
+    "-webkit-mask-box-image-width": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-width"
+        }
+      ]
+    },
+    "border-image": {
+      "type": "Group",
+      "combinator": "||",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-source"
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Property",
+              "name": "border-image-slice"
+            },
+            {
+              "type": "Multiplier",
+              "min": 0,
+              "max": 1,
+              "comma": false,
+              "term": {
+                "type": "Group",
+                "combinator": "|",
+                "disallowEmpty": false,
+                "terms": [
+                  {
+                    "type": "Group",
+                    "combinator": " ",
+                    "disallowEmpty": false,
+                    "terms": [
+                      {
+                        "type": "Token",
+                        "value": "/"
+                      },
+                      {
+                        "type": "Property",
+                        "name": "border-image-width"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Group",
+                    "combinator": " ",
+                    "disallowEmpty": false,
+                    "terms": [
+                      {
+                        "type": "Token",
+                        "value": "/"
+                      },
+                      {
+                        "type": "Multiplier",
+                        "min": 0,
+                        "max": 1,
+                        "comma": false,
+                        "term": {
+                          "type": "Property",
+                          "name": "border-image-width"
+                        }
+                      },
+                      {
+                        "type": "Token",
+                        "value": "/"
+                      },
+                      {
+                        "type": "Property",
+                        "name": "border-image-outset"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "Property",
+          "name": "border-image-repeat"
+        }
+      ]
+    },
+    "border-image-outset": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 4,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "length"
+              },
+              {
+                "type": "Type",
+                "name": "number"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "border-image-width": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 4,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "length-percentage"
+              },
+              {
+                "type": "Type",
+                "name": "number"
+              },
+              {
+                "type": "Keyword",
+                "name": "auto"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "columns": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Group",
+          "combinator": "||",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Property",
+              "name": "column-width"
+            },
+            {
+              "type": "Property",
+              "name": "column-count"
+            }
+          ]
+        },
+        {
+          "type": "Multiplier",
+          "min": 0,
+          "max": 1,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": " ",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Token",
+                "value": "/"
+              },
+              {
+                "type": "Property",
+                "name": "column-height"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "flex": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "none"
+        },
+        {
+          "type": "Group",
+          "combinator": "||",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Group",
+              "combinator": " ",
+              "disallowEmpty": false,
+              "terms": [
+                {
+                  "type": "Property",
+                  "name": "flex-grow"
+                },
+                {
+                  "type": "Multiplier",
+                  "min": 0,
+                  "max": 1,
+                  "comma": false,
+                  "term": {
+                    "type": "Property",
+                    "name": "flex-shrink"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "Property",
+              "name": "flex-basis"
+            }
+          ]
+        }
+      ]
+    },
+    "font": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Multiplier",
+              "min": 0,
+              "max": 1,
+              "comma": false,
+              "term": {
+                "type": "Group",
+                "combinator": "||",
+                "disallowEmpty": false,
+                "terms": [
+                  {
+                    "type": "Property",
+                    "name": "font-style"
+                  },
+                  {
+                    "type": "Type",
+                    "name": "font-variant-css2"
+                  },
+                  {
+                    "type": "Property",
+                    "name": "font-weight"
+                  },
+                  {
+                    "type": "Type",
+                    "name": "font-width-css3"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Property",
+              "name": "font-size"
+            },
+            {
+              "type": "Multiplier",
+              "min": 0,
+              "max": 1,
+              "comma": false,
+              "term": {
+                "type": "Group",
+                "combinator": " ",
+                "disallowEmpty": false,
+                "terms": [
+                  {
+                    "type": "Token",
+                    "value": "/"
+                  },
+                  {
+                    "type": "Property",
+                    "name": "line-height"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Multiplier",
+              "min": 1,
+              "max": 0,
+              "comma": true,
+              "term": {
+                "type": "Property",
+                "name": "font-family"
+              }
+            }
+          ]
+        },
+        {
+          "type": "Type",
+          "name": "system-font-family-name"
+        }
+      ]
+    },
+    "line-height": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "normal"
+        },
+        {
+          "type": "Type",
+          "name": "number"
+        },
+        {
+          "type": "Type",
+          "name": "length-percentage"
+        }
+      ]
+    },
+    "mask-border": {
+      "type": "Group",
+      "combinator": "||",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "mask-border-source"
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Property",
+              "name": "mask-border-slice"
+            },
+            {
+              "type": "Multiplier",
+              "min": 0,
+              "max": 1,
+              "comma": false,
+              "term": {
+                "type": "Group",
+                "combinator": " ",
+                "disallowEmpty": false,
+                "terms": [
+                  {
+                    "type": "Token",
+                    "value": "/"
+                  },
+                  {
+                    "type": "Multiplier",
+                    "min": 0,
+                    "max": 1,
+                    "comma": false,
+                    "term": {
+                      "type": "Property",
+                      "name": "mask-border-width"
+                    }
+                  },
+                  {
+                    "type": "Multiplier",
+                    "min": 0,
+                    "max": 1,
+                    "comma": false,
+                    "term": {
+                      "type": "Group",
+                      "combinator": " ",
+                      "disallowEmpty": false,
+                      "terms": [
+                        {
+                          "type": "Token",
+                          "value": "/"
+                        },
+                        {
+                          "type": "Property",
+                          "name": "mask-border-outset"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "Property",
+          "name": "mask-border-repeat"
+        },
+        {
+          "type": "Property",
+          "name": "mask-border-mode"
+        }
+      ]
+    },
+    "mask-border-outset": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-outset"
+        }
+      ]
+    },
+    "mask-border-width": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-width"
+        }
+      ]
+    },
+    "stroke-dasharray": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "none"
+        },
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 0,
+          "comma": true,
+          "term": {
+            "type": "Multiplier",
+            "min": 1,
+            "max": 0,
+            "comma": false,
+            "term": {
+              "type": "Group",
+              "combinator": "|",
+              "disallowEmpty": false,
+              "terms": [
+                {
+                  "type": "Type",
+                  "name": "length-percentage"
+                },
+                {
+                  "type": "Type",
+                  "name": "number"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "stroke-dashoffset": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "length-percentage"
+        },
+        {
+          "type": "Type",
+          "name": "number"
+        }
+      ]
+    },
+    "stroke-width": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 0,
+          "comma": true,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "length-percentage"
+              },
+              {
+                "type": "Type",
+                "name": "line-width"
+              },
+              {
+                "type": "Type",
+                "name": "number"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "tab-size": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "number"
+        },
+        {
+          "type": "Type",
+          "name": "length"
+        }
+      ]
+    }
+  },
+  "references": {
+    "<'border-image-outset'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 4,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "length"
+              },
+              {
+                "type": "Type",
+                "name": "number"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "<'border-image-repeat'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 2,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Keyword",
+                "name": "stretch"
+              },
+              {
+                "type": "Keyword",
+                "name": "repeat"
+              },
+              {
+                "type": "Keyword",
+                "name": "round"
+              },
+              {
+                "type": "Keyword",
+                "name": "space"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "<'border-image-slice'>": {
+      "type": "Group",
+      "combinator": "&&",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 4,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "number"
+              },
+              {
+                "type": "Type",
+                "name": "percentage"
+              }
+            ]
+          }
+        },
+        {
+          "type": "Multiplier",
+          "min": 0,
+          "max": 1,
+          "comma": false,
+          "term": {
+            "type": "Keyword",
+            "name": "fill"
+          }
+        }
+      ]
+    },
+    "<'border-image-source'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "none"
+        },
+        {
+          "type": "Type",
+          "name": "image"
+        }
+      ]
+    },
+    "<'border-image-width'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 4,
+          "comma": false,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "length-percentage"
+              },
+              {
+                "type": "Type",
+                "name": "number"
+              },
+              {
+                "type": "Keyword",
+                "name": "auto"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "<'column-count'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "auto"
+        },
+        {
+          "type": "Type",
+          "name": "integer"
+        }
+      ]
+    },
+    "<'column-height'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "auto"
+        },
+        {
+          "type": "Type",
+          "name": "length"
+        }
+      ]
+    },
+    "<'column-width'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "auto"
+        },
+        {
+          "type": "Type",
+          "name": "box-size"
+        },
+        {
+          "type": "Keyword",
+          "name": "auto"
+        },
+        {
+          "type": "Type",
+          "name": "box-size"
+        }
+      ]
+    },
+    "<'flex-basis'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "content"
+        },
+        {
+          "type": "Property",
+          "name": "width"
+        }
+      ]
+    },
+    "<'flex-grow'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "number"
+        }
+      ]
+    },
+    "<'flex-shrink'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "number"
+        }
+      ]
+    },
+    "<'font-family'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 0,
+          "comma": true,
+          "term": {
+            "type": "Group",
+            "combinator": "|",
+            "disallowEmpty": false,
+            "terms": [
+              {
+                "type": "Type",
+                "name": "font-family-name"
+              },
+              {
+                "type": "Type",
+                "name": "generic-font-family"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "<'font-size'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "absolute-size"
+        },
+        {
+          "type": "Type",
+          "name": "relative-size"
+        },
+        {
+          "type": "Type",
+          "name": "length-percentage"
+        },
+        {
+          "type": "Keyword",
+          "name": "math"
+        }
+      ]
+    },
+    "<'font-style'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "normal"
+        },
+        {
+          "type": "Keyword",
+          "name": "italic"
+        },
+        {
+          "type": "Keyword",
+          "name": "left"
+        },
+        {
+          "type": "Keyword",
+          "name": "right"
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Keyword",
+              "name": "oblique"
+            },
+            {
+              "type": "Multiplier",
+              "min": 0,
+              "max": 1,
+              "comma": false,
+              "term": {
+                "type": "Type",
+                "name": "angle"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "<'font-weight'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "font-weight-absolute"
+        },
+        {
+          "type": "Keyword",
+          "name": "bolder"
+        },
+        {
+          "type": "Keyword",
+          "name": "lighter"
+        }
+      ]
+    },
+    "<'line-height'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "normal"
+        },
+        {
+          "type": "Type",
+          "name": "number"
+        },
+        {
+          "type": "Type",
+          "name": "length-percentage"
+        }
+      ]
+    },
+    "<'mask-border-mode'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "luminance"
+        },
+        {
+          "type": "Keyword",
+          "name": "alpha"
+        }
+      ]
+    },
+    "<'mask-border-outset'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-outset"
+        }
+      ]
+    },
+    "<'mask-border-repeat'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-repeat"
+        }
+      ]
+    },
+    "<'mask-border-slice'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-slice"
+        }
+      ]
+    },
+    "<'mask-border-source'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-source"
+        }
+      ]
+    },
+    "<'mask-border-width'>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Property",
+          "name": "border-image-width"
+        }
+      ]
+    },
+    "<'width'>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "auto"
+        },
+        {
+          "type": "Type",
+          "name": "box-size"
+        },
+        {
+          "type": "Type",
+          "name": "anchor-size()"
+        }
+      ]
+    },
+    "<absolute-size>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "xx-small"
+        },
+        {
+          "type": "Keyword",
+          "name": "x-small"
+        },
+        {
+          "type": "Keyword",
+          "name": "small"
+        },
+        {
+          "type": "Keyword",
+          "name": "medium"
+        },
+        {
+          "type": "Keyword",
+          "name": "large"
+        },
+        {
+          "type": "Keyword",
+          "name": "x-large"
+        },
+        {
+          "type": "Keyword",
+          "name": "xx-large"
+        },
+        {
+          "type": "Keyword",
+          "name": "xxx-large"
+        }
+      ]
+    },
+    "<box-size>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "length-percentage"
+        },
+        {
+          "type": "Keyword",
+          "name": "stretch"
+        },
+        {
+          "type": "Keyword",
+          "name": "contain"
+        },
+        {
+          "type": "Keyword",
+          "name": "min-content"
+        },
+        {
+          "type": "Keyword",
+          "name": "max-content"
+        },
+        {
+          "type": "Keyword",
+          "name": "fit-content"
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Function",
+              "name": "stretch"
+            }
+          ]
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Function",
+              "name": "fit-content"
+            }
+          ]
+        },
+        {
+          "type": "Type",
+          "name": "calc-size()"
+        }
+      ]
+    },
+    "<font-family-name>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "string"
+        },
+        {
+          "type": "Multiplier",
+          "min": 1,
+          "max": 0,
+          "comma": false,
+          "term": {
+            "type": "Type",
+            "name": "custom-ident"
+          }
+        }
+      ]
+    },
+    "<font-variant-css2>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "normal"
+        },
+        {
+          "type": "Keyword",
+          "name": "small-caps"
+        }
+      ]
+    },
+    "<font-weight-absolute>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "normal"
+        },
+        {
+          "type": "Keyword",
+          "name": "bold"
+        },
+        {
+          "type": "Type",
+          "name": "number"
+        }
+      ]
+    },
+    "<font-width-css3>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "normal"
+        },
+        {
+          "type": "Keyword",
+          "name": "ultra-condensed"
+        },
+        {
+          "type": "Keyword",
+          "name": "extra-condensed"
+        },
+        {
+          "type": "Keyword",
+          "name": "condensed"
+        },
+        {
+          "type": "Keyword",
+          "name": "semi-condensed"
+        },
+        {
+          "type": "Keyword",
+          "name": "semi-expanded"
+        },
+        {
+          "type": "Keyword",
+          "name": "expanded"
+        },
+        {
+          "type": "Keyword",
+          "name": "extra-expanded"
+        },
+        {
+          "type": "Keyword",
+          "name": "ultra-expanded"
+        }
+      ]
+    },
+    "<generic-font-complete>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "serif"
+        },
+        {
+          "type": "Keyword",
+          "name": "sans-serif"
+        },
+        {
+          "type": "Keyword",
+          "name": "system-ui"
+        },
+        {
+          "type": "Keyword",
+          "name": "cursive"
+        },
+        {
+          "type": "Keyword",
+          "name": "fantasy"
+        },
+        {
+          "type": "Keyword",
+          "name": "math"
+        },
+        {
+          "type": "Keyword",
+          "name": "monospace"
+        }
+      ]
+    },
+    "<generic-font-family>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "generic-font-script-specific"
+        },
+        {
+          "type": "Type",
+          "name": "generic-font-complete"
+        },
+        {
+          "type": "Type",
+          "name": "generic-font-incomplete"
+        }
+      ]
+    },
+    "<generic-font-incomplete>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "ui-serif"
+        },
+        {
+          "type": "Keyword",
+          "name": "ui-sans-serif"
+        },
+        {
+          "type": "Keyword",
+          "name": "ui-monospace"
+        },
+        {
+          "type": "Keyword",
+          "name": "ui-rounded"
+        }
+      ]
+    },
+    "<generic-font-script-specific>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Function",
+              "name": "generic"
+            }
+          ]
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Function",
+              "name": "generic"
+            }
+          ]
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Function",
+              "name": "generic"
+            }
+          ]
+        },
+        {
+          "type": "Group",
+          "combinator": " ",
+          "disallowEmpty": false,
+          "terms": [
+            {
+              "type": "Function",
+              "name": "generic"
+            }
+          ]
+        }
+      ]
+    },
+    "<gradient>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "linear-gradient()"
+        },
+        {
+          "type": "Type",
+          "name": "repeating-linear-gradient()"
+        },
+        {
+          "type": "Type",
+          "name": "radial-gradient()"
+        },
+        {
+          "type": "Type",
+          "name": "repeating-radial-gradient()"
+        },
+        {
+          "type": "Type",
+          "name": "conic-gradient()"
+        },
+        {
+          "type": "Type",
+          "name": "repeating-conic-gradient()"
+        }
+      ]
+    },
+    "<image>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "url"
+        },
+        {
+          "type": "Type",
+          "name": "image()"
+        },
+        {
+          "type": "Type",
+          "name": "image-set()"
+        },
+        {
+          "type": "Type",
+          "name": "cross-fade()"
+        },
+        {
+          "type": "Type",
+          "name": "element()"
+        },
+        {
+          "type": "Type",
+          "name": "gradient"
+        }
+      ]
+    },
+    "<integer>": {
+      "type": "Group",
+      "combinator": " ",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "number-token"
+        }
+      ]
+    },
+    "<length-percentage>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "length"
+        },
+        {
+          "type": "Type",
+          "name": "percentage"
+        }
+      ]
+    },
+    "<line-width>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "length"
+        },
+        {
+          "type": "Keyword",
+          "name": "hairline"
+        },
+        {
+          "type": "Keyword",
+          "name": "thin"
+        },
+        {
+          "type": "Keyword",
+          "name": "medium"
+        },
+        {
+          "type": "Keyword",
+          "name": "thick"
+        }
+      ]
+    },
+    "<relative-size>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "larger"
+        },
+        {
+          "type": "Keyword",
+          "name": "smaller"
+        }
+      ]
+    },
+    "<system-font-family-name>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Keyword",
+          "name": "caption"
+        },
+        {
+          "type": "Keyword",
+          "name": "icon"
+        },
+        {
+          "type": "Keyword",
+          "name": "menu"
+        },
+        {
+          "type": "Keyword",
+          "name": "message-box"
+        },
+        {
+          "type": "Keyword",
+          "name": "small-caption"
+        },
+        {
+          "type": "Keyword",
+          "name": "status-bar"
+        }
+      ]
+    },
+    "<url>": {
+      "type": "Group",
+      "combinator": "|",
+      "disallowEmpty": false,
+      "terms": [
+        {
+          "type": "Type",
+          "name": "url()"
+        },
+        {
+          "type": "Type",
+          "name": "src()"
+        }
+      ]
+    }
+  }
+}

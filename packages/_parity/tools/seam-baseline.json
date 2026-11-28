@@ -16,7 +16,7 @@
     "diagnostics": []
   },
   "inline-transform-multiply": {
-    "css": "@layer anm-global, anm-base, anm-variants, anm-compounds, anm-states, anm-system, anm-custom;\n\n@layer anm-variants {\n  @layer standalone, composed;\n  @layer composed {\n  }\n}\n\n@layer anm-custom {\n  .animus-uc-541450bd {\n    width: 16;\n  }\n}\n\n",
+    "css": "@layer anm-global, anm-base, anm-variants, anm-compounds, anm-states, anm-system, anm-custom;\n\n@layer anm-variants {\n  @layer standalone, composed;\n  @layer composed {\n  }\n}\n\n@layer anm-custom {\n  .animus-uc-541450bd {\n    width: 16px;\n  }\n}\n\n",
     "diagnostics": []
   },
   "integer-no-transform": {
@@ -335,7 +335,7 @@
     ]
   },
   "throwing-transform": {
-    "css": "@layer anm-global, anm-base, anm-variants, anm-compounds, anm-states, anm-system, anm-custom;\n\n@layer anm-variants {\n  @layer standalone, composed;\n  @layer composed {\n  }\n}\n\n@layer anm-custom {\n  .animus-uc-01558b3e {\n    width: 4;\n  }\n}\n\n",
+    "css": "@layer anm-global, anm-base, anm-variants, anm-compounds, anm-states, anm-system, anm-custom;\n\n@layer anm-variants {\n  @layer standalone, composed;\n  @layer composed {\n  }\n}\n\n@layer anm-custom {\n  .animus-uc-01558b3e {\n    width: 4px;\n  }\n}\n\n",
     "diagnostics": [
       {
         "code": "animus.transform.threw",

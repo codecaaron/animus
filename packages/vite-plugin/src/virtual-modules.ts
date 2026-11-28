@@ -132,6 +132,7 @@ export function loadVirtualModule(
 import css from '${VIRTUAL_COMPONENTS_ID}';
 
 const GLOBAL_KEY = '__animus_sheet_${sheetHash}__';
+const named = (text) => text + '\\n/*# sourceURL=animus-components.css */';
 let sheet = globalThis[GLOBAL_KEY] || null;
 
 // Server evaluation is a no-op: only the browser pass owns a document.
@@ -142,7 +143,7 @@ if (typeof document !== 'undefined') {
       globalThis[GLOBAL_KEY] = sheet;
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
-    sheet.replaceSync(css);
+    sheet.replaceSync(named(css));
   } else {
     let el = document.querySelector('style[data-animus-components="${sheetHash}"]');
     if (!el) {
@@ -150,7 +151,7 @@ if (typeof document !== 'undefined') {
       el.setAttribute('data-animus-components', '${sheetHash}');
       document.head.appendChild(el);
     }
-    el.textContent = css;
+    el.textContent = named(css);
   }
 }
 
@@ -159,10 +160,10 @@ if (import.meta.hot) {
     // The server module runner has a hot channel too, but owns no document.
     if (typeof document === 'undefined') return;
     if (sheet) {
-      sheet.replaceSync(newModule.default);
+      sheet.replaceSync(named(newModule.default));
     } else {
       const el = document.querySelector('style[data-animus-components="${sheetHash}"]');
-      if (el) el.textContent = newModule.default;
+      if (el) el.textContent = named(newModule.default);
     }
   });
 }

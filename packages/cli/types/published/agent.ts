@@ -16,13 +16,16 @@ import type {
   DescribedColorModes,
   DescribedComponent,
   DescribedCondition,
+  DescribedDeclarationScale,
   DescribedGroup,
   DescribedKeyframes,
+  DescribedPositionTry,
   DescribedProp,
   DescribedScale,
   DescribedSelector,
   DescribedToken,
   DescribedVariant,
+  DescribedViewTransition,
 } from '@animus-ui/cli';
 import type {
   JsonBlock,
@@ -40,12 +43,15 @@ export type _Describe = [
       | 'breakpoints'
       | 'colorModes'
       | 'scales'
+      | 'declarationScales'
       | 'contextualVariables'
       | 'groups'
       | 'props'
       | 'selectors'
       | 'conditions'
       | 'keyframes'
+      | 'positionTries'
+      | 'viewTransitions'
       | 'components'
     >
   >,
@@ -59,7 +65,35 @@ export type _Describe = [
   Assert<Equal<AnimusDescription['selectors'], DescribedSelector[]>>,
   Assert<Equal<AnimusDescription['conditions'], DescribedCondition[]>>,
   Assert<Equal<AnimusDescription['keyframes'], DescribedKeyframes[]>>,
+  Assert<
+    Equal<AnimusDescription['declarationScales'], DescribedDeclarationScale[]>
+  >,
+  Assert<Equal<AnimusDescription['positionTries'], DescribedPositionTry[]>>,
+  Assert<
+    Equal<AnimusDescription['viewTransitions'], DescribedViewTransition[]>
+  >,
   Assert<Equal<AnimusDescription['components'], DescribedComponent[]>>,
+  Assert<Equal<keyof DescribedDeclarationScale, 'name' | 'members' | 'values'>>,
+  Assert<
+    Equal<
+      DescribedDeclarationScale['values'],
+      Record<string, Record<string, string | number>>
+    >
+  >,
+  Assert<
+    Equal<
+      keyof DescribedPositionTry,
+      'reference' | 'collection' | 'key' | 'name' | 'descriptors'
+    >
+  >,
+  Assert<Equal<DescribedPositionTry['descriptors'], JsonBlock>>,
+  Assert<
+    Equal<
+      keyof DescribedViewTransition,
+      'reference' | 'collection' | 'key' | 'name' | 'slots'
+    >
+  >,
+  Assert<Equal<DescribedViewTransition['slots'], Record<string, JsonBlock>>>,
   Assert<Equal<keyof DescribedBreakpoint, 'name' | 'value'>>,
   Assert<
     Equal<

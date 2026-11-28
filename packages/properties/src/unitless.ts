@@ -1,39 +1,70 @@
-export const UNITLESS_PROPERTIES = new Set([
-  'animation-name',
+const SPECIFICATION_UNITLESS_PROPERTIES = [
+  '-webkit-animation',
+  '-webkit-animation-iteration-count',
+  '-webkit-flex',
+  '-webkit-flex-grow',
+  '-webkit-flex-shrink',
+  '-webkit-line-clamp',
+  '-webkit-mask-box-image',
+  '-webkit-mask-box-image-outset',
+  '-webkit-mask-box-image-slice',
+  '-webkit-mask-box-image-width',
+  '-webkit-order',
+  'animation',
   'animation-iteration-count',
   'aspect-ratio',
+  'bookmark-level',
+  'border-image',
   'border-image-outset',
   'border-image-slice',
   'border-image-width',
-  'box-flex',
-  'box-flex-group',
-  'box-ordinal-group',
   'column-count',
+  'column-span',
   'columns',
+  'counter-increment',
+  'counter-reset',
+  'counter-set',
+  'cursor',
+  'environment',
+  'environment-intensity',
+  'fill-opacity',
   'flex',
   'flex-grow',
-  'flex-negative',
-  'flex-order',
-  'flex-positive',
+  'flex-line-count',
   'flex-shrink',
-  'fill-opacity',
+  'float-defer',
   'flood-opacity',
+  'font',
+  'font-feature-settings',
+  'font-size-adjust',
+  'font-variation-settings',
   'font-weight',
+  'glyph-orientation-vertical',
   'grid-area',
   'grid-column',
   'grid-column-end',
-  'grid-column-span',
   'grid-column-start',
   'grid-row',
   'grid-row-end',
-  'grid-row-span',
   'grid-row-start',
+  'hyphenate-limit-chars',
+  'hyphenate-limit-lines',
+  'initial-letter',
   'line-clamp',
   'line-height',
+  'mask-border',
+  'mask-border-outset',
+  'mask-border-slice',
+  'mask-border-width',
+  'math-depth',
+  'max-lines',
   'opacity',
   'order',
   'orphans',
+  'reading-order',
+  'rotate',
   'scale',
+  'shape-image-threshold',
   'stop-opacity',
   'stroke-dasharray',
   'stroke-dashoffset',
@@ -41,9 +72,26 @@ export const UNITLESS_PROPERTIES = new Set([
   'stroke-opacity',
   'stroke-width',
   'tab-size',
+  'text-autospace-size',
+  'text-combine-upright',
+  'voice-balance',
+  'voice-family',
   'widows',
   'z-index',
   'zoom',
+] as const;
+
+export const UNITLESS_PROPERTIES = new Set<string>([
+  ...SPECIFICATION_UNITLESS_PROPERTIES,
+  'animation-name',
+  'box-flex',
+  'box-flex-group',
+  'box-ordinal-group',
+  'flex-negative',
+  'flex-order',
+  'flex-positive',
+  'grid-column-span',
+  'grid-row-span',
   '-moz-animation-iteration-count',
   '-moz-animation-name',
   '-moz-box-flex',
@@ -58,7 +106,6 @@ export const UNITLESS_PROPERTIES = new Set([
   '-o-animation-iteration-count',
   '-o-animation-name',
   '-o-tab-size',
-  '-webkit-animation-iteration-count',
   '-webkit-animation-name',
   '-webkit-border-image-slice',
   '-webkit-box-flex',
@@ -66,11 +113,6 @@ export const UNITLESS_PROPERTIES = new Set([
   '-webkit-box-ordinal-group',
   '-webkit-column-count',
   '-webkit-columns',
-  '-webkit-flex',
-  '-webkit-flex-grow',
-  '-webkit-flex-shrink',
-  '-webkit-line-clamp',
-  '-webkit-order',
 ]);
 
 export const VENDOR_PREFIXES: ReadonlyArray<readonly [string, string]> = [
@@ -100,4 +142,49 @@ for (const property of UNITLESS_PROPERTIES) {
 
 export function isUnitlessProperty(property: string): boolean {
   return UNITLESS_PROPERTY_SPELLINGS.has(property);
+}
+
+function continuesWord(char: string | undefined): boolean {
+  return char !== undefined && /[A-Za-z0-9_#+-]/.test(char);
+}
+
+function digitsFrom(value: string, from: number): number {
+  let end = from;
+  while (end < value.length && value[end] >= '0' && value[end] <= '9') end++;
+  return end - from;
+}
+
+export function withPixelUnits(value: string): string {
+  let out = '';
+  let from = 0;
+  let depth = 0;
+  let at = 0;
+  while (at < value.length) {
+    const char = value[at];
+    if (char === '(') {
+      depth++;
+    } else if (char === ')') {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0 && (char === '"' || char === "'")) {
+      at++;
+      while (at < value.length && value[at] !== char) {
+        at += value[at] === '\\' ? 2 : 1;
+      }
+    } else if (depth === 0 && !(at > 0 && continuesWord(value[at - 1]))) {
+      const sign = char === '-' || char === '+' ? 1 : 0;
+      const whole = digitsFrom(value, at + sign);
+      if (whole > 0) {
+        let end = at + sign + whole;
+        if (value[end] === '.') end += 1 + digitsFrom(value, end + 1);
+        if (!/[A-Za-z%]/.test(value[end] ?? '')) {
+          out += `${value.slice(from, end)}px`;
+          from = end;
+        }
+        at = end;
+        continue;
+      }
+    }
+    at++;
+  }
+  return out + value.slice(from);
 }

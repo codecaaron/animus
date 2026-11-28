@@ -620,7 +620,7 @@ describe('strict scale miss', () => {
     const missed = render(13);
     expect(missed.classes).toEqual(['animus-S-recover1']);
     expect(missed.dynamicStyle).toBeUndefined();
-    expect(render(0).dynamicStyle).toEqual({ '--animus-p': '0' });
+    expect(render(0).dynamicStyle).toEqual({ '--animus-p': '0px' });
   });
 
   test('warns once per rejected value across repeated renders', () => {
@@ -700,7 +700,7 @@ describe('strict scale miss', () => {
       ).dynamicStyle;
     for (const property of ['margin', 'padding', 'gap']) {
       expect(style(0, property), property).toEqual({ '--animus-p': '0px' });
-      expect(style('0', property), property).toEqual({ '--animus-p': '0' });
+      expect(style('0', property), property).toEqual({ '--animus-p': '0px' });
     }
     for (const property of [
       'gridTemplateRows',

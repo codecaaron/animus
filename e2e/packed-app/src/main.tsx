@@ -1,3 +1,5 @@
+/// <reference types="@animus-ui/vite-plugin/client" />
+
 import { StrictMode } from 'react';
 
 import { createRoot } from 'react-dom/client';

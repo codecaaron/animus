@@ -17,7 +17,6 @@ import {
   withoutLoweredFeatures,
   type UnsupportedFeature,
 } from './target-support';
-import { applyUnitFallback } from './unit-fallback';
 
 import type { FontPreloadEntry } from './core-options';
 import type { AnalyzeProjectInputs, EngineApi } from './engine-adapter';
@@ -74,7 +73,6 @@ export interface AnalysisOptions {
   loadExpander?: HostLoadExpander;
   gitSkip?: Pick<HostReadings, 'skipped' | 'missing'>;
   extraDiagnostics?: import('./manifest-diagnostics').ManifestDiagnostic[];
-  unitFallback?: (css: string) => string;
   kitDescriptors?: readonly KitDescriptorRecord[];
   targetSupport?: HostLightning;
 }
@@ -355,11 +353,10 @@ export function runProjectAnalysis(
       ...(manifest.diagnostics ?? []),
     ];
   }
-  const componentCss = (opts.unitFallback ?? applyUnitFallback)(manifest.css);
   const propertyDiagnostics = checkCustomProperties({
     system: opts.system,
     manifest,
-    componentCss,
+    componentCss: manifest.css,
     globalCss: manifest.sheets.global,
   });
   const prepend = [
@@ -385,7 +382,7 @@ export function runProjectAnalysis(
     manifestJson: publishedJson,
     fullManifestJson: fullJson ?? (() => publishedJson),
     globalCss: manifest.sheets.global,
-    componentCss,
+    componentCss: manifest.css,
     inputs,
     timings: { serializeMs, extractMs, parseMs, engine, probeEvidenceMs },
   };

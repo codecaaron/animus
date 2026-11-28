@@ -39,14 +39,19 @@ export type {
   DescribedColorModes,
   DescribedComponent,
   DescribedCondition,
+  DescribedDeclarationScale,
   DescribedGroup,
   DescribedKeyframes,
+  DescribedPositionTry,
   DescribedProp,
   DescribedScale,
   DescribedSelector,
   DescribedToken,
   DescribedVariant,
+  DescribedViewTransition,
 } from './describe';
+export { defineConfig } from './config';
+export type { AnimusCliConfig, CliNamespaceOptions } from './config';
 export type {
   CheckDiagnostic,
   CheckedComponent,
@@ -82,10 +87,11 @@ Usage:
                               promoted to --out only when every check passes
   animus describe [opts]      Print the design system as one JSON document
                               (the AnimusDescription type): tokens with
-                              values and CSS variables, color modes, props,
-                              groups, selector and condition aliases,
-                              keyframes, and each component's element,
-                              variants, states and prop groups
+                              values and CSS variables, declaration scales,
+                              color modes, props, groups, selector and
+                              condition aliases, keyframes, position-try
+                              rules, view transitions, and each component's
+                              element, variants, states and prop groups
   animus check <file...> [opts]
                               Analyse the named sources against the system
                               without building or writing anything, and

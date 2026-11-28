@@ -17,7 +17,7 @@ describe('css keywords', () => {
     );
   });
 
-  test('the extractor table matches the public strict-type contract', () => {
+  test('the extractor keyword table matches the generator', () => {
     expect(JSON.parse(readFileSync(KEYWORD_FILE, 'utf8'))).toEqual(derived);
   });
 

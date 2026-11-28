@@ -1,5 +1,3 @@
-import type { LiteralPaths } from '../theme/flattenScale';
-
 export type { CSSObject } from './shared';
 
 export interface BaseTheme {}
@@ -18,6 +16,7 @@ export type ThemeStructuralKey =
   | 'modeBases'
   | '__emitted'
   | '__declarationScales'
+  | '__colorModes'
   | 'manifest'
   | 'serialize'
   | 'varRef';
@@ -53,10 +52,11 @@ export type EmittedScales<T> = T extends { __emitted: [infer E extends string] }
       ? 'colors'
       : never;
 
-export type EmittedTokenPaths<T> = keyof LiteralPaths<
-  Pick<TokenScales<T>, EmittedScales<T>>,
-  '.'
->;
+export type EmittedTokenPaths<T> = {
+  [
+    Scale in EmittedScales<T>
+  ]: `${Scale & string}.${keyof TokenScales<T>[Scale] & (string | number)}`;
+}[EmittedScales<T>];
 
 export type ScaleTokenRef<E extends string> =
   `${string}{${E}.${string}}${string}`;
@@ -80,22 +80,33 @@ export interface SystemPreferenceConfig {
   dark: string;
 }
 
+export type ColorSchemeClassification =
+  | 'light'
+  | 'dark'
+  | 'normal'
+  | 'only light'
+  | 'only dark';
+
 export type BrowserColorSchemeConfig = Record<
   string,
-  'light' | 'dark' | 'normal'
+  ColorSchemeClassification
 >;
 
-export interface ColorModeOptions<Config, Inherited extends string = never> {
+export interface ColorModeOptions<
+  Config,
+  Inherited extends string = never,
+  Based extends keyof Config & string = keyof Config & string,
+> {
   systemPreference?: {
     light: keyof Config & string;
     dark: keyof Config & string;
   };
   browserColorScheme?: Partial<
-    Record<keyof Config & string, 'light' | 'dark' | 'normal'>
+    Record<keyof Config & string, ColorSchemeClassification>
   >;
-  basedOn?: Partial<
-    Record<keyof Config & string, (keyof Config & string) | Inherited>
-  >;
+  basedOn?: {
+    [Mode in Based]?: (keyof Config & string) | Inherited;
+  };
 }
 
 export interface SerializedTheme {

@@ -8,6 +8,7 @@ import {
   BrowserColorSchemeConfig,
   ColorModeOptions,
   ContextualVarRegistration,
+  ColorSchemeClassification,
   CSSColorValue,
   ModeAliasDefinition,
   SerializedTheme,
@@ -90,6 +91,24 @@ function isValidCSSColor(value: unknown): boolean {
   return false;
 }
 
+function modeTargetProblem(
+  nestedColors: Record<string, unknown>,
+  target: string
+): string | undefined {
+  if (isLiteralColor(target)) return undefined;
+  if (target.split('.').slice(1).includes('_')) {
+    return `spells a group default as '._' — address it by the group's name ('${target.split('._')[0]}')`;
+  }
+  const value = walkDotPath(nestedColors, target);
+  if (typeof value === 'string') return undefined;
+  if (isObject(value)) {
+    return typeof (value as Record<string, unknown>)._ === 'string'
+      ? undefined
+      : 'names a colour group with no `_` default';
+  }
+  return 'is not a colour in the palette';
+}
+
 function validateModeAliases(
   modeName: string,
   aliases: Record<string, unknown>,
@@ -98,34 +117,13 @@ function validateModeAliases(
   prefix: string
 ): void {
   for (const [key, value] of Object.entries(aliases)) {
-    const aliasPath = prefix ? `${prefix}.${key}` : key;
-    if (key === '_') {
-      if (typeof value === 'string') {
-        if (
-          !isLiteralColor(value) &&
-          walkDotPath(nestedColors, value) === undefined
-        ) {
-          throw new Error(
-            `addColorModes: mode '${modeName}' references unknown color '${value}' for alias '${prefix || key}'. ` +
-              `Available colors: ${flatColorKeys.slice(0, 10).join(', ')}${flatColorKeys.length > 10 ? ', ...' : ''}`
-          );
-        }
-      } else if (isObject(value)) {
-        validateModeAliases(
-          modeName,
-          value as Record<string, unknown>,
-          nestedColors,
-          flatColorKeys,
-          prefix
-        );
-      }
-    } else if (typeof value === 'string') {
-      if (
-        !isLiteralColor(value) &&
-        walkDotPath(nestedColors, value) === undefined
-      ) {
+    const aliasPath =
+      key === '_' ? prefix || key : prefix ? `${prefix}.${key}` : key;
+    if (typeof value === 'string') {
+      const problem = modeTargetProblem(nestedColors, value);
+      if (problem !== undefined) {
         throw new Error(
-          `addColorModes: mode '${modeName}' references unknown color '${value}' for alias '${aliasPath}'. ` +
+          `addColorModes: mode '${modeName}' alias '${aliasPath}' targets '${value}', which ${problem}. ` +
             `Available colors: ${flatColorKeys.slice(0, 10).join(', ')}${flatColorKeys.length > 10 ? ', ...' : ''}`
         );
       }
@@ -135,7 +133,7 @@ function validateModeAliases(
         value as Record<string, unknown>,
         nestedColors,
         flatColorKeys,
-        aliasPath
+        key === '_' ? prefix : aliasPath
       );
     }
   }
@@ -152,6 +150,7 @@ const RESERVED_THEME_KEY_LIST = [
   'modeBases',
   '__emitted',
   '__declarationScales',
+  '__colorModes',
   'manifest',
   'serialize',
   'varRef',
@@ -160,7 +159,15 @@ const RESERVED_THEME_KEYS: ReadonlySet<string> = new Set(
   RESERVED_THEME_KEY_LIST
 );
 
-const COLOR_SCHEME_VALUES = new Set(['light', 'dark', 'normal']);
+const COLOR_SCHEME_AXES: Readonly<
+  Record<ColorSchemeClassification, 'light' | 'dark' | 'normal'>
+> = {
+  light: 'light',
+  dark: 'dark',
+  normal: 'normal',
+  'only light': 'light',
+  'only dark': 'dark',
+};
 
 const MAPPING_FORCED_SCHEMES = [
   ['light', 'light'],
@@ -195,15 +202,23 @@ function resolveColorModeOptions(
   systemPreference: SystemPreferenceConfig | undefined,
   suppliedBrowserColorScheme: BrowserColorSchemeConfig | undefined
 ): BrowserColorSchemeConfig | undefined {
-  let browserColorScheme = suppliedBrowserColorScheme;
-  if (browserColorScheme && systemPreference) {
-    const forced: BrowserColorSchemeConfig = {};
+  const forced: BrowserColorSchemeConfig = {};
+  if (systemPreference && systemPreference.light !== systemPreference.dark) {
     for (const [axis, scheme] of MAPPING_FORCED_SCHEMES) {
       const modeName = systemPreference[axis];
       if (typeof modeName === 'string') forced[modeName] = scheme;
     }
-    browserColorScheme = { ...forced, ...suppliedBrowserColorScheme };
   }
+  const browserColorScheme = suppliedBrowserColorScheme
+    ? { ...forced, ...suppliedBrowserColorScheme }
+    : Object.keys(forced).length > 0
+      ? {
+          ...Object.fromEntries(
+            modeNames.map((modeName) => [modeName, 'normal' as const])
+          ),
+          ...forced,
+        }
+      : undefined;
   const available = `Available modes: ${modeNames.join(', ')}`;
   const declared = new Set(modeNames);
 
@@ -236,27 +251,29 @@ function resolveColorModeOptions(
         `addColorModes: browserColorScheme references unknown mode '${modeName}'. ${available}`
       );
     }
-    if (!COLOR_SCHEME_VALUES.has(value)) {
+    if (!Object.prototype.hasOwnProperty.call(COLOR_SCHEME_AXES, value)) {
       throw new Error(
-        `addColorModes: browserColorScheme['${modeName}'] must be 'light', 'dark', or 'normal', got ${JSON.stringify(value)}.`
+        `addColorModes: browserColorScheme['${modeName}'] must be 'light', 'dark', 'normal', 'only light', or 'only dark', got ${JSON.stringify(value)}.`
       );
     }
   }
 
-  for (const modeName of modeNames) {
-    if (!(modeName in browserColorScheme)) {
-      throw new Error(
-        `addColorModes: browserColorScheme must classify every declared mode — mode '${modeName}' is unclassified. ${available}`
-      );
+  if (suppliedBrowserColorScheme) {
+    for (const modeName of modeNames) {
+      if (!(modeName in browserColorScheme)) {
+        throw new Error(
+          `addColorModes: browserColorScheme must classify every declared mode — mode '${modeName}' is unclassified. ${available}`
+        );
+      }
     }
   }
 
   if (!systemPreference) return browserColorScheme;
 
   for (const [axis, expected] of MAPPING_FORCED_SCHEMES) {
-    const modeName = systemPreference[axis];
+    const modeName: string = systemPreference[axis];
     const classification = browserColorScheme[modeName];
-    if (classification !== expected) {
+    if (COLOR_SCHEME_AXES[classification] !== expected) {
       throw new Error(
         `addColorModes: browserColorScheme conflicts with systemPreference — mode '${modeName}' is mapped to the OS ${axis} preference but classified '${classification}'; expected '${expected}'.`
       );
@@ -355,10 +372,6 @@ type ContextualVarNames<Vars> = {
 
 type ThemeScaleKeys<T> = Exclude<keyof T & string, ThemeStructuralKey>;
 
-type FoldedDefault<Key extends string> = Key extends `${infer Parent}._`
-  ? Parent
-  : never;
-
 type VarRefPath<Theme> = {
   [
     Scale in Exclude<ThemeScaleKeys<Theme>, `_${string}`>
@@ -367,13 +380,7 @@ type VarRefPath<Theme> = {
     : Theme[Scale] extends readonly unknown[]
       ? never
       : Theme[Scale] extends object
-        ? `${Scale}.${
-            | (keyof Theme[Scale] & (string | number))
-            | (Theme extends { readonly __emitted: infer Emitted }
-                ? Scale extends keyof Emitted
-                  ? FoldedDefault<keyof Theme[Scale] & string>
-                  : never
-                : never)}`
+        ? `${Scale}.${keyof Theme[Scale] & (string | number)}`
         : never;
 }[Exclude<ThemeScaleKeys<Theme>, `_${string}`>];
 
@@ -387,7 +394,7 @@ type ColorPathOf<T, ModeAliases extends string = never> = T extends {
           ? `${Key}`
           : Colors[Key] extends `var(--${string})`
             ? never
-            : `${Key}` | FoldedDefault<`${Key}`>;
+            : `${Key}`;
     }[keyof Colors & (string | number)]
   : never;
 
@@ -407,9 +414,33 @@ type ModeAliasCheck<Aliases, Target> = {
       : Target;
 };
 
-type ModeConfigCheck<Config, Target> = {
-  [Mode in keyof Config]: ModeAliasCheck<Config[Mode], Target>;
-};
+type AliasKeysOf<Aliases> = keyof LiteralPaths<WidenModeAliases<Aliases>> &
+  string;
+
+type ModeAliasKeys<Config> = {
+  [Mode in keyof Config]: AliasKeysOf<Config[Mode]>;
+}[keyof Config];
+
+type UncoveredAliases<Aliases, Inherited extends string> = Exclude<
+  Inherited,
+  AliasKeysOf<Aliases>
+>;
+
+type ModeConfigCheck<
+  Config,
+  Target,
+  Exempt extends string,
+  Inherited extends string,
+> = [Inherited] extends [never]
+  ? { [Mode in keyof Config]: ModeAliasCheck<Config[Mode], Target> }
+  : {
+      [Mode in keyof Config]: ModeAliasCheck<Config[Mode], Target> &
+        (Mode extends Exempt
+          ? unknown
+          : {
+              [Alias in UncoveredAliases<Config[Mode], Inherited>]: Target;
+            });
+    };
 
 type WidenModeAliases<Aliases> = {
   [Key in keyof Aliases]: Aliases[Key] extends string
@@ -430,10 +461,16 @@ type ThemeVarRef = {
   ): string | undefined;
 };
 
-type BuiltTheme<T, Emitted extends EmittedNames> = {
+type BuiltTheme<
+  T,
+  Emitted extends EmittedNames,
+  Modes extends string,
+  ModeAliases extends string,
+> = {
   [K in keyof T]: T[K];
 } & {
   readonly __emitted: AsEmittedSet<Emitted>;
+  readonly __colorModes: { readonly [Mode in Modes]: ModeAliases };
   manifest: ThemeManifest;
   serialize(): SerializedTheme;
 } & ThemeVarRef;
@@ -603,7 +640,12 @@ type ThemeSourceOf<Source> = Source extends {
       : Record<never, never>
   : Source;
 
-type ThemeBoundaryKey = '__emitted' | 'manifest' | 'serialize' | 'varRef';
+type ThemeBoundaryKey =
+  | '__emitted'
+  | '__colorModes'
+  | 'manifest'
+  | 'serialize'
+  | 'varRef';
 
 type ThemeDataOf<Source> = {
   [
@@ -661,6 +703,21 @@ type ExtendedThemeSourceOf<Source> = Source extends {
       ? TokensHalf
       : Record<never, never>
   : Source;
+
+type ColorModesOf<Source> = 0 extends 1 & Source
+  ? Record<string, never>
+  : Source extends { readonly __colorModes: infer Set extends object }
+    ? Set
+    : string extends keyof Source
+      ? Record<string, never>
+      : Source extends { readonly modes: infer Declared extends object }
+        ? Record<keyof Declared & string, never>
+        : Record<string, never>;
+
+type InheritedModesOf<Source> = keyof ColorModesOf<Source> & string;
+
+type InheritedAliasesOf<Source> =
+  ColorModesOf<Source>[keyof ColorModesOf<Source>] & string;
 
 declare const THEME_STAGE_BRAND: unique symbol;
 
@@ -736,6 +793,7 @@ export class ThemeBuilder<
   Stage extends ThemeBuilderStage = 'inherit',
   Modes extends string = string,
   ModeAliases extends string = never,
+  InheritedAliases extends string = never,
 > {
   declare readonly [THEME_STAGE_BRAND]?: Stage;
 
@@ -757,9 +815,14 @@ export class ThemeBuilder<
     type Merged = OrderedOmit<T, 'breakpoints'> &
       Record<'breakpoints', { [K in keyof BP]: BP[K] }>;
     type Next = { [K in keyof Merged]: Merged[K] };
-    return new ThemeBuilder<Next, Emitted, 'extend', Modes, ModeAliases>(
-      copyState(this._state, nextTheme)
-    );
+    return new ThemeBuilder<
+      Next,
+      Emitted,
+      'extend',
+      Modes,
+      ModeAliases,
+      InheritedAliases
+    >(copyState(this._state, nextTheme));
   }
 
   /** @deprecated Use `extend(source)` — the source seeds the base, local wins. */
@@ -791,7 +854,9 @@ export class ThemeBuilder<
       >,
       WithEmitted<Emitted, EmittedThemeScalesOf<ThemeSourceOf<Source>>>,
       Stage,
-      string
+      Modes | InheritedModesOf<ThemeSourceOf<Source>>,
+      ModeAliases | InheritedAliasesOf<ThemeSourceOf<Source>>,
+      InheritedAliases
     >(copyState(this._state, nextTheme));
     next._state.declarationScales = overlayDeclarationScales(
       this._state.declarationScales,
@@ -807,7 +872,14 @@ export class ThemeBuilder<
   }
 
   extend<Source extends object>(
-    this: ThemeBuilder<T, Emitted, 'inherit', Modes, ModeAliases>,
+    this: ThemeBuilder<
+      T,
+      Emitted,
+      'inherit',
+      Modes,
+      ModeAliases,
+      InheritedAliases
+    >,
     source: Source
   ): ThemeBuilder<
     WithDeclarationScales<
@@ -819,7 +891,9 @@ export class ThemeBuilder<
     >,
     WithEmitted<Emitted, EmittedThemeScalesOf<ExtendedThemeSourceOf<Source>>>,
     'inherit',
-    string
+    Modes | InheritedModesOf<ExtendedThemeSourceOf<Source>>,
+    ModeAliases | InheritedAliasesOf<ExtendedThemeSourceOf<Source>>,
+    InheritedAliases | InheritedAliasesOf<ExtendedThemeSourceOf<Source>>
   > {
     const themeHalf: Record<string, unknown> = isLibraryBundle(source)
       ? (((source as { theme?: unknown }).theme ??
@@ -897,7 +971,9 @@ export class ThemeBuilder<
       >,
       WithEmitted<Emitted, EmittedThemeScalesOf<ExtendedThemeSourceOf<Source>>>,
       'inherit',
-      string
+      Modes | InheritedModesOf<ExtendedThemeSourceOf<Source>>,
+      ModeAliases | InheritedAliasesOf<ExtendedThemeSourceOf<Source>>,
+      InheritedAliases | InheritedAliasesOf<ExtendedThemeSourceOf<Source>>
     >(copyState(this._state, nextTheme));
     next._state.extendProvenance = provenance;
     next._state.extendCount = sourceIndex;
@@ -967,7 +1043,8 @@ export class ThemeBuilder<
       WithEmitted<Emitted, Record<'colors', true>>,
       'extend',
       Modes,
-      ModeAliases
+      ModeAliases,
+      InheritedAliases
     >(copyState(this._state, nextTheme));
     next._state.emittedScales.add('colors');
     return next;
@@ -978,20 +1055,24 @@ export class ThemeBuilder<
       string,
       ModeAliasTree<ColorPathOf<T, ModeAliases> | LiteralColor | (string & {})>
     >,
-    AliasKeys extends LiteralPaths<
-      WidenModeAliases<Config[keyof Config]>,
-      '.',
-      '_'
-    > = LiteralPaths<WidenModeAliases<Config[keyof Config]>, '.', '_'>,
+    AliasKeys extends string = ModeAliasKeys<Config>,
+    Based extends keyof Config & string = never,
   >(
     initialMode: (keyof Config & string) | Modes,
     modeConfig: Config extends ModeConfigCheck<
       Config,
-      ColorPathOf<T, ModeAliases> | LiteralColor
+      ColorPathOf<T, ModeAliases> | LiteralColor,
+      Modes | Based,
+      InheritedAliases
     >
       ? Config
-      : ModeConfigCheck<Config, ColorPathOf<T, ModeAliases> | LiteralColor>,
-    options?: ColorModeOptions<Config, Modes>
+      : ModeConfigCheck<
+          Config,
+          ColorPathOf<T, ModeAliases> | LiteralColor,
+          Modes | Based,
+          InheritedAliases
+        >,
+    options?: ColorModeOptions<Config, Modes, Based>
   ) {
     const nestedColors = (this._state.theme.colors || {}) as Record<
       string,
@@ -1005,6 +1086,11 @@ export class ThemeBuilder<
     const modeNames = Object.keys({ ...existingModes, ...modeConfig });
 
     validateReservedModeNames(modeNames);
+    if (!modeNames.includes(initialMode)) {
+      throw new Error(
+        `addColorModes: initial mode '${initialMode}' is not a declared mode. Available modes: ${modeNames.join(', ')}`
+      );
+    }
 
     for (const [modeName, modeAliases] of Object.entries(modeConfig)) {
       validateModeAliases(
@@ -1040,7 +1126,7 @@ export class ThemeBuilder<
     });
 
     type ColorsWithModes = (T extends { colors: infer C } ? C : unknown) &
-      AliasKeys;
+      Record<AliasKeys, string>;
     type Merged = OrderedOmit<T, 'colors'> & Record<'colors', ColorsWithModes>;
     type Next = { [K in keyof Merged]: Merged[K] };
     return new ThemeBuilder<
@@ -1048,7 +1134,8 @@ export class ThemeBuilder<
       Emitted,
       'extend',
       Modes | (keyof Config & string),
-      ModeAliases | (keyof AliasKeys & string)
+      ModeAliases | AliasKeys,
+      InheritedAliases
     >(copyState(this._state, nextTheme));
   }
 
@@ -1101,7 +1188,8 @@ export class ThemeBuilder<
       NextEmitted,
       'extend',
       Modes,
-      ModeAliases
+      ModeAliases,
+      InheritedAliases
     >(copyState(this._state, nextTheme));
     if (emit) next._state.emittedScales.add(name);
     if (replace && isObject(prior)) {
@@ -1155,9 +1243,14 @@ export class ThemeBuilder<
       OrderedOmit<T, '__declarationScales'> &
         Record<'__declarationScales', NextScales>
     >;
-    const next = new ThemeBuilder<Next, Emitted, 'extend', Modes, ModeAliases>(
-      copyState(this._state, this._state.theme)
-    );
+    const next = new ThemeBuilder<
+      Next,
+      Emitted,
+      'extend',
+      Modes,
+      ModeAliases,
+      InheritedAliases
+    >(copyState(this._state, this._state.theme));
     const merged = replace
       ? records
       : { ...next._state.declarationScales[name], ...records };
@@ -1197,7 +1290,8 @@ export class ThemeBuilder<
       Emitted,
       'extend',
       Modes,
-      ModeAliases
+      ModeAliases,
+      InheritedAliases
     >(copyState(this._state, this._state.theme));
     const source: PropertySource = { method: 'declareContextualVars' };
     for (const [scale, names] of Object.entries(vars)) {
@@ -1232,12 +1326,17 @@ export class ThemeBuilder<
     });
     type NextScale = Flatten<MergeRecord<T[Key], ReturnType<Fn>>>;
     type Next = Flatten<OrderedOmit<T, Key> & Record<Key, NextScale>>;
-    return new ThemeBuilder<Next, Emitted, 'extend', Modes, ModeAliases>(
-      copyState(this._state, nextTheme)
-    );
+    return new ThemeBuilder<
+      Next,
+      Emitted,
+      'extend',
+      Modes,
+      ModeAliases,
+      InheritedAliases
+    >(copyState(this._state, nextTheme));
   }
 
-  build(): BuiltTheme<T, Emitted> {
+  build(): BuiltTheme<T, Emitted, Modes, ModeAliases> {
     const theme = deepCopyPlain(this._state.theme) as Record<string, unknown>;
     const emittedScales = this._state.emittedScales;
 
@@ -1472,14 +1571,15 @@ export class ThemeBuilder<
         const scaleObj = theme[scale];
         if (!isObject(scaleObj)) return undefined;
         const val = walkDotPath(scaleObj as Record<string, unknown>, key);
-        return val !== undefined ? String(val) : undefined;
+        const leaf = isObject(val) ? (val as Record<string, unknown>)._ : val;
+        return leaf !== undefined ? String(leaf) : undefined;
       },
       enumerable: false,
       configurable: false,
       writable: false,
     });
 
-    return theme as BuiltTheme<T, Emitted>;
+    return theme as BuiltTheme<T, Emitted, Modes, ModeAliases>;
   }
 }
 

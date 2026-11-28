@@ -2091,13 +2091,14 @@ const varRefNested = createTheme()
   .addColors({ gray: { _: '#888', 500: '#555' } })
   .build();
 void varRefNested.varRef('colors.gray');
+// @ts-expect-error
 void varRefNested.varRef('colors.gray._');
 void varRefNested.varRef('colors.gray.500');
 const varRefRaw = createTheme()
   .addScale({ name: 'space', values: { inset: { _: '1px', lg: '2px' } } })
   .build();
-void varRefRaw.varRef('space.inset._');
 // @ts-expect-error
+void varRefRaw.varRef('space.inset._');
 void varRefRaw.varRef('space.inset');
 const varRefLibrary = createTheme()
   .addScale({ name: 'space', values: { 8: '0.5rem' } })

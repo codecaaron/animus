@@ -22,12 +22,15 @@ export interface AnimusDescription {
   breakpoints: DescribedBreakpoint[];
   colorModes: DescribedColorModes | null;
   scales: DescribedScale[];
+  declarationScales: DescribedDeclarationScale[];
   contextualVariables: string[];
   groups: DescribedGroup[];
   props: DescribedProp[];
   selectors: DescribedSelector[];
   conditions: DescribedCondition[];
   keyframes: DescribedKeyframes[];
+  positionTries: DescribedPositionTry[];
+  viewTransitions: DescribedViewTransition[];
   components: DescribedComponent[];
 }
 
@@ -54,6 +57,12 @@ export interface DescribedToken {
   value: string;
   cssVariable: string | null;
   modes: Record<string, string> | null;
+}
+
+export interface DescribedDeclarationScale {
+  name: string;
+  members: string[];
+  values: Record<string, Record<string, string | number>>;
 }
 
 export interface DescribedGroup {
@@ -91,6 +100,22 @@ export interface DescribedKeyframes {
   frames: Record<string, JsonBlock>;
 }
 
+export interface DescribedPositionTry {
+  reference: string;
+  collection: string;
+  key: string;
+  name: string;
+  descriptors: JsonBlock;
+}
+
+export interface DescribedViewTransition {
+  reference: string;
+  collection: string;
+  key: string;
+  name: string;
+  slots: Record<string, JsonBlock>;
+}
+
 export interface DescribedVariant {
   prop: string;
   options: string[];
@@ -123,6 +148,11 @@ interface PropConfigEntry {
   strict?: boolean;
   negative?: boolean;
   transform?: string;
+}
+
+interface DeclarationScaleEntry {
+  members: string[];
+  values: Record<string, Record<string, string | number>>;
 }
 
 interface ConditionAlias {
@@ -176,6 +206,26 @@ function describeScales(
     scales: [...byScale].map(([name, tokens]) => ({ name, tokens })),
     breakpoints,
   };
+}
+
+type RegisteredReference = 'reference' | 'collection' | 'key';
+
+function describeRegistered<
+  Described extends Record<RegisteredReference, string>,
+>(json: string | undefined): Described[] {
+  return Object.entries(
+    parseRecord<Record<string, Omit<Described, RegisteredReference>>>(json)
+  ).flatMap(([collection, entries]) =>
+    Object.entries(entries).map(
+      ([key, entry]) =>
+        ({
+          reference: `${collection}.${key}`,
+          collection,
+          key,
+          ...entry,
+        }) as Described
+    )
+  );
 }
 
 function describeProps(
@@ -401,6 +451,13 @@ export function describeSystem(
             systemPreference: colorModes.systemPreference,
           },
     scales,
+    declarationScales: Object.entries(
+      parseRecord<DeclarationScaleEntry>(system.declarationScalesJson)
+    ).map(([name, scale]) => ({
+      name,
+      members: scale.members,
+      values: scale.values,
+    })),
     contextualVariables: system.contextualProperties ?? [],
     groups: Object.entries(registry).map(([name, props]) => ({ name, props })),
     props: describeProps(system, registry),
@@ -422,6 +479,12 @@ export function describeSystem(
         name,
         frames,
       })
+    ),
+    positionTries: describeRegistered<DescribedPositionTry>(
+      system.positionTryJson
+    ),
+    viewTransitions: describeRegistered<DescribedViewTransition>(
+      system.viewTransitionsJson
     ),
     components: describeComponents(analysed, registry),
   };
