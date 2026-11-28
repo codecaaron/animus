@@ -13,9 +13,6 @@ const SPECIFICATION_ZERO_LENGTH_PROPERTIES = [
   'columnRuleInsetJunctionStart',
   'columnRuleInsetStart',
   'fitTolerance',
-  'gridColumnGap',
-  'gridGap',
-  'gridRowGap',
   'rowRuleInset',
   'rowRuleInsetCap',
   'rowRuleInsetCapEnd',
@@ -39,7 +36,6 @@ const SPECIFICATION_ZERO_LENGTH_PROPERTIES = [
   'timelineTriggerActiveRange',
   'timelineTriggerActiveRangeEnd',
   'timelineTriggerActiveRangeStart',
-  'timelineTriggerRange',
 ] as const;
 
 export const ZERO_LENGTH_PROPERTIES = [

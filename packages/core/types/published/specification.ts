@@ -23,7 +23,7 @@ export const specified = ds.styles({
 export const keywords = flow.styles({
   wrapping: 'nowrap',
   reading: 'source-order',
-  markers: 'tabs',
+  markers: 'after',
   fold: 'auto',
   corners: 'bevel',
 });

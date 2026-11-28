@@ -1,5 +1,14 @@
 import { type CssProperties } from './css-properties';
 
+type VariableReference<Overrides> = [Overrides] extends [never]
+  ? never
+  : `var(--${string}`;
+
+type Properties<Overrides> = CssProperties<
+  Overrides,
+  VariableReference<Overrides>
+>;
+
 type SizeProperties =
   | 'left'
   | 'right'
@@ -20,20 +29,20 @@ type SizeValues =
 
 type SizeGlobals<Overrides> = {
   [K in Extract<keyof CssProperties, SizeProperties>]?:
-    | CssProperties<Overrides>[K]
+    | Properties<Overrides>[K]
     | SizeValues
     | (number & {});
 };
 
 type FontSizeGlobals<Overrides> = {
   fontSize?:
-    | CssProperties<Overrides>['fontSize']
+    | Properties<Overrides>['fontSize']
     | ([Overrides] extends [never] ? never : number & {});
 };
 
 export interface PropertyTypes<Overrides = (string & {}) | 0>
   extends
-    Omit<CssProperties<Overrides>, keyof SizeGlobals<Overrides> | 'fontSize'>,
+    Omit<Properties<Overrides>, keyof SizeGlobals<Overrides> | 'fontSize'>,
     SizeGlobals<Overrides>,
     FontSizeGlobals<Overrides> {
   none?: never;

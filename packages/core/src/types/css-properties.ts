@@ -7,7 +7,10 @@ export type Globals =
   | 'revert-layer'
   | 'unset';
 
-export interface CssProperties<Overrides = (string & {}) | 0> {
+export interface CssProperties<
+  Overrides = (string & {}) | 0,
+  Variable = never,
+> {
   MozAnimation?:
     | Globals
     | 'alternate'
@@ -76,123 +79,23 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   MozAppearance?:
     | Globals
-    | '-moz-mac-unified-toolbar'
-    | '-moz-win-borderless-glass'
-    | '-moz-win-browsertabbar-toolbox'
-    | '-moz-win-communications-toolbox'
-    | '-moz-win-communicationstext'
-    | '-moz-win-exclude-glass'
-    | '-moz-win-glass'
-    | '-moz-win-media-toolbox'
-    | '-moz-win-mediatext'
-    | '-moz-window-button-box'
-    | '-moz-window-button-box-maximized'
-    | '-moz-window-button-close'
-    | '-moz-window-button-maximize'
-    | '-moz-window-button-minimize'
-    | '-moz-window-button-restore'
-    | '-moz-window-frame-bottom'
-    | '-moz-window-frame-left'
-    | '-moz-window-frame-right'
-    | '-moz-window-titlebar'
-    | '-moz-window-titlebar-maximized'
     | 'auto'
     | 'base-select'
     | 'button'
-    | 'button-arrow-down'
-    | 'button-arrow-next'
-    | 'button-arrow-previous'
-    | 'button-arrow-up'
-    | 'button-bevel'
-    | 'button-focus'
-    | 'caret'
     | 'checkbox'
-    | 'checkbox-container'
-    | 'checkbox-label'
-    | 'checkmenuitem'
-    | 'dualbutton'
-    | 'groupbox'
     | 'listbox'
-    | 'listitem'
-    | 'menuarrow'
-    | 'menubar'
-    | 'menucheckbox'
-    | 'menuimage'
-    | 'menuitem'
-    | 'menuitemtext'
     | 'menulist'
     | 'menulist-button'
-    | 'menulist-text'
-    | 'menulist-textfield'
-    | 'menupopup'
-    | 'menuradio'
-    | 'menuseparator'
     | 'meter'
-    | 'meterbar'
-    | 'meterchunk'
     | 'none'
     | 'progress-bar'
-    | 'progressbar'
-    | 'progressbar-vertical'
-    | 'progresschunk'
-    | 'progresschunk-vertical'
     | 'radio'
-    | 'radio-container'
-    | 'radio-label'
-    | 'radiomenuitem'
-    | 'range'
-    | 'range-thumb'
-    | 'resizer'
-    | 'resizerpanel'
-    | 'scale-horizontal'
-    | 'scale-vertical'
-    | 'scalethumb-horizontal'
-    | 'scalethumb-vertical'
-    | 'scalethumbend'
-    | 'scalethumbstart'
-    | 'scalethumbtick'
-    | 'scrollbarbutton-down'
-    | 'scrollbarbutton-left'
-    | 'scrollbarbutton-right'
-    | 'scrollbarbutton-up'
-    | 'scrollbarthumb-horizontal'
-    | 'scrollbarthumb-vertical'
-    | 'scrollbartrack-horizontal'
-    | 'scrollbartrack-vertical'
     | 'searchfield'
-    | 'separator'
-    | 'sheet'
-    | 'spinner'
-    | 'spinner-downbutton'
-    | 'spinner-textfield'
-    | 'spinner-upbutton'
-    | 'splitter'
-    | 'statusbar'
-    | 'statusbarpanel'
-    | 'tab'
-    | 'tab-scroll-arrow-back'
-    | 'tab-scroll-arrow-forward'
-    | 'tabpanel'
-    | 'tabpanels'
     | 'textarea'
     | 'textfield'
-    | 'textfield-multiline'
-    | 'toolbar'
-    | 'toolbarbutton'
-    | 'toolbarbutton-dropdown'
-    | 'toolbargripper'
-    | 'toolbox'
-    | 'tooltip'
-    | 'treeheader'
-    | 'treeheadercell'
-    | 'treeheadersortarrow'
-    | 'treeitem'
-    | 'treeline'
-    | 'treetwisty'
-    | 'treetwistyopen'
-    | 'treeview'
+    | Variable
     | undefined;
-  MozBackfaceVisibility?: Globals | 'hidden' | 'visible' | undefined;
+  MozBackfaceVisibility?: Globals | 'hidden' | 'visible' | Variable | undefined;
   MozBorderEndColor?:
     | Globals
     | 'currentColor'
@@ -211,6 +114,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   MozBorderEndWidth?:
     | Globals
@@ -218,9 +122,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   MozBorderImage?:
     | Globals
+    | 'fill'
     | 'none'
     | 'repeat'
     | 'round'
@@ -247,6 +153,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   MozBoxAlign?:
     | Globals
@@ -255,8 +162,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'end'
     | 'start'
     | 'stretch'
+    | Variable
     | undefined;
-  MozBoxDirection?: Globals | 'normal' | 'reverse' | undefined;
+  MozBoxDirection?: Globals | 'normal' | 'reverse' | Variable | undefined;
   MozBoxFlex?: Globals | (number & {}) | (string & {}) | undefined;
   MozBoxOrdinalGroup?: Globals | (number & {}) | (string & {}) | undefined;
   MozBoxOrient?:
@@ -265,31 +173,62 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'horizontal'
     | 'inline-axis'
     | 'vertical'
+    | Variable
     | undefined;
-  MozBoxPack?: Globals | 'center' | 'end' | 'justify' | 'start' | undefined;
-  MozBoxSizing?: Globals | 'border-box' | 'content-box' | undefined;
+  MozBoxPack?:
+    | Globals
+    | 'center'
+    | 'end'
+    | 'justify'
+    | 'start'
+    | Variable
+    | undefined;
+  MozBoxSizing?: Globals | 'border-box' | 'content-box' | Variable | undefined;
   MozColumnRule?:
     | Globals
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -483,7 +422,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'thin'
     | (string & {})
     | undefined;
-  MozColumnWidth?: Globals | Overrides | 'auto' | undefined;
+  MozColumnWidth?: Globals | Overrides | 'auto' | Variable | undefined;
   MozColumns?:
     | Globals
     | Overrides
@@ -497,11 +436,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'content-box'
     | 'margin-box'
     | 'padding-box'
+    | Variable
     | undefined;
   MozFontFeatureSettings?: Globals | 'normal' | (string & {}) | undefined;
   MozFontLanguageOverride?: Globals | 'normal' | (string & {}) | undefined;
   MozForceBrokenImageIcon?: Globals | (number & {}) | (string & {}) | undefined;
-  MozHyphens?: Globals | 'auto' | 'manual' | 'none' | undefined;
+  MozHyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
   MozMarginEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   MozMarginStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   MozOrient?:
@@ -510,11 +450,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'horizontal'
     | 'inline'
     | 'vertical'
+    | Variable
     | undefined;
-  MozOsxFontSmoothing?: Globals | 'auto' | 'grayscale' | undefined;
+  MozOsxFontSmoothing?: Globals | 'auto' | 'grayscale' | Variable | undefined;
   MozPaddingEnd?: Globals | Overrides | (string & {}) | undefined;
   MozPaddingStart?: Globals | Overrides | (string & {}) | undefined;
-  MozPerspective?: Globals | Overrides | 'none' | undefined;
+  MozPerspective?: Globals | Overrides | 'none' | Variable | undefined;
   MozPerspectiveOrigin?:
     | Globals
     | Overrides
@@ -529,7 +470,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'y-start'
     | (string & {})
     | undefined;
-  MozTabSize?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
+  MozTabSize?:
+    | Globals
+    | Overrides
+    | 'length'
+    | (number & {})
+    | (string & {})
+    | undefined;
   MozTextSizeAdjust?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   MozTransform?: Globals | 'none' | (string & {}) | undefined;
   MozTransformOrigin?:
@@ -542,7 +489,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'top'
     | (string & {})
     | undefined;
-  MozTransformStyle?: Globals | 'flat' | 'preserve-3d' | undefined;
+  MozTransformStyle?: Globals | 'flat' | 'preserve-3d' | Variable | undefined;
   MozTransition?:
     | Globals
     | 'all'
@@ -560,12 +507,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   MozUserSelect?:
     | Globals
-    | '-moz-none'
     | 'all'
     | 'auto'
-    | 'contain'
     | 'none'
     | 'text'
+    | Variable
     | undefined;
   WebkitAlignContent?:
     | Globals
@@ -577,11 +523,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'flow-end'
     | 'flow-start'
     | 'normal'
+    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitAlignItems?:
@@ -595,10 +543,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'flow-end'
     | 'flow-start'
     | 'normal'
+    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitAlignSelf?:
@@ -613,10 +563,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'flow-end'
     | 'flow-start'
     | 'normal'
+    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitAnimation?:
@@ -692,74 +644,35 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'auto'
     | 'base-select'
     | 'button'
-    | 'button-bevel'
-    | 'caps-lock-indicator'
-    | 'caret'
     | 'checkbox'
-    | 'default-button'
-    | 'inner-spin-button'
     | 'listbox'
-    | 'listitem'
-    | 'media-controls-background'
-    | 'media-controls-fullscreen-background'
-    | 'media-current-time-display'
-    | 'media-enter-fullscreen-button'
-    | 'media-exit-fullscreen-button'
-    | 'media-fullscreen-button'
-    | 'media-mute-button'
-    | 'media-overlay-play-button'
-    | 'media-play-button'
-    | 'media-seek-back-button'
-    | 'media-seek-forward-button'
-    | 'media-slider'
-    | 'media-sliderthumb'
-    | 'media-time-remaining-display'
-    | 'media-toggle-closed-captions-button'
-    | 'media-volume-slider'
-    | 'media-volume-slider-container'
-    | 'media-volume-sliderthumb'
     | 'menulist'
     | 'menulist-button'
-    | 'menulist-text'
-    | 'menulist-textfield'
     | 'meter'
     | 'none'
     | 'progress-bar'
-    | 'progress-bar-value'
     | 'push-button'
     | 'radio'
-    | 'scrollbarbutton-down'
-    | 'scrollbarbutton-left'
-    | 'scrollbarbutton-right'
-    | 'scrollbarbutton-up'
-    | 'scrollbargripper-horizontal'
-    | 'scrollbargripper-vertical'
-    | 'scrollbarthumb-horizontal'
-    | 'scrollbarthumb-vertical'
-    | 'scrollbartrack-horizontal'
-    | 'scrollbartrack-vertical'
     | 'searchfield'
-    | 'searchfield-cancel-button'
-    | 'searchfield-decoration'
-    | 'searchfield-results-button'
-    | 'searchfield-results-decoration'
     | 'slider-horizontal'
     | 'slider-vertical'
-    | 'sliderthumb-horizontal'
-    | 'sliderthumb-vertical'
     | 'square-button'
     | 'textarea'
     | 'textfield'
+    | Variable
     | undefined;
   WebkitBackdropFilter?: Globals | 'none' | (string & {}) | undefined;
-  WebkitBackfaceVisibility?: Globals | 'hidden' | 'visible' | undefined;
+  WebkitBackfaceVisibility?:
+    | Globals
+    | 'hidden'
+    | 'visible'
+    | Variable
+    | undefined;
   WebkitBackgroundClip?:
     | Globals
-    | 'border'
+    | 'border-area'
     | 'border-box'
-    | 'content'
     | 'content-box'
-    | 'padding'
     | 'padding-box'
     | 'text'
     | (string & {})
@@ -784,23 +697,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -966,6 +902,34 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  WebkitBorderBeforeColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  WebkitBorderBeforeStyle?:
+    | Globals
+    | 'dashed'
+    | 'dotted'
+    | 'double'
+    | 'groove'
+    | 'hidden'
+    | 'inset'
+    | 'none'
+    | 'outset'
+    | 'ridge'
+    | 'solid'
+    | (string & {})
+    | undefined;
+  WebkitBorderBeforeWidth?:
+    | Globals
+    | Overrides
+    | 'medium'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   WebkitBorderBottomLeftRadius?:
     | Globals
     | Overrides
@@ -979,6 +943,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitBorderHorizontalSpacing?: Globals | (string & {}) | undefined;
   WebkitBorderImage?:
     | Globals
+    | 'fill'
     | 'none'
     | 'repeat'
     | 'round'
@@ -987,7 +952,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  WebkitBorderImageSlice?: Globals | (number & {}) | (string & {}) | undefined;
   WebkitBorderRadius?: Globals | Overrides | (string & {}) | undefined;
   WebkitBorderTopLeftRadius?: Globals | Overrides | (string & {}) | undefined;
   WebkitBorderTopRightRadius?: Globals | Overrides | (string & {}) | undefined;
@@ -999,12 +963,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'end'
     | 'start'
     | 'stretch'
+    | Variable
     | undefined;
-  WebkitBoxDecorationBreak?: Globals | 'clone' | 'slice' | undefined;
-  WebkitBoxDirection?: Globals | 'normal' | 'reverse' | undefined;
+  WebkitBoxDecorationBreak?: Globals | 'clone' | 'slice' | Variable | undefined;
+  WebkitBoxDirection?: Globals | 'normal' | 'reverse' | Variable | undefined;
   WebkitBoxFlex?: Globals | (number & {}) | (string & {}) | undefined;
   WebkitBoxFlexGroup?: Globals | (number & {}) | (string & {}) | undefined;
-  WebkitBoxLines?: Globals | 'multiple' | 'single' | undefined;
+  WebkitBoxLines?: Globals | 'multiple' | 'single' | Variable | undefined;
   WebkitBoxOrdinalGroup?: Globals | (number & {}) | (string & {}) | undefined;
   WebkitBoxOrient?:
     | Globals
@@ -1012,8 +977,16 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'horizontal'
     | 'inline-axis'
     | 'vertical'
+    | Variable
     | undefined;
-  WebkitBoxPack?: Globals | 'center' | 'end' | 'justify' | 'start' | undefined;
+  WebkitBoxPack?:
+    | Globals
+    | 'center'
+    | 'end'
+    | 'justify'
+    | 'start'
+    | Variable
+    | undefined;
   WebkitBoxReflect?:
     | Globals
     | Overrides
@@ -1024,7 +997,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   WebkitBoxShadow?: Globals | 'none' | (string & {}) | undefined;
-  WebkitBoxSizing?: Globals | 'border-box' | 'content-box' | undefined;
+  WebkitBoxSizing?:
+    | Globals
+    | 'border-box'
+    | 'content-box'
+    | Variable
+    | undefined;
   WebkitClipPath?:
     | Globals
     | 'border-box'
@@ -1038,39 +1016,62 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   WebkitColumnAxis?: Globals | (string & {}) | undefined;
-  WebkitColumnBreakAfter?: Globals | 'always' | 'auto' | 'avoid' | undefined;
-  WebkitColumnBreakBefore?: Globals | 'always' | 'auto' | 'avoid' | undefined;
-  WebkitColumnBreakInside?: Globals | 'always' | 'auto' | 'avoid' | undefined;
+  WebkitColumnBreakAfter?: Globals | (string & {}) | undefined;
+  WebkitColumnBreakBefore?: Globals | (string & {}) | undefined;
+  WebkitColumnBreakInside?: Globals | (string & {}) | undefined;
   WebkitColumnCount?:
     | Globals
     | 'auto'
     | (number & {})
     | (string & {})
     | undefined;
-  WebkitColumnFill?: Globals | 'auto' | 'balance' | undefined;
+  WebkitColumnFill?: Globals | 'auto' | 'balance' | Variable | undefined;
   WebkitColumnProgression?: Globals | (string & {}) | undefined;
   WebkitColumnRule?:
     | Globals
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -1264,8 +1265,8 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'thin'
     | (string & {})
     | undefined;
-  WebkitColumnSpan?: Globals | 'all' | 'none' | undefined;
-  WebkitColumnWidth?: Globals | Overrides | 'auto' | undefined;
+  WebkitColumnSpan?: Globals | 'all' | 'none' | Variable | undefined;
+  WebkitColumnWidth?: Globals | Overrides | 'auto' | Variable | undefined;
   WebkitColumns?:
     | Globals
     | Overrides
@@ -1278,21 +1279,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitFlex?:
     | Globals
     | Overrides
-    | '-moz-available'
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'content'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'none'
     | 'stretch'
     | (number & {})
@@ -1301,22 +1292,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitFlexBasis?:
     | Globals
     | Overrides
-    | '-moz-available'
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
     | '-webkit-auto'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'content'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -1326,6 +1307,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'column-reverse'
     | 'row'
     | 'row-reverse'
+    | Variable
     | undefined;
   WebkitFlexFlow?:
     | Globals
@@ -1347,29 +1329,23 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'nowrap'
     | 'wrap'
     | 'wrap-reverse'
+    | Variable
     | undefined;
   WebkitFontFeatureSettings?: Globals | 'normal' | (string & {}) | undefined;
-  WebkitFontKerning?: Globals | 'auto' | 'none' | 'normal' | undefined;
+  WebkitFontKerning?:
+    | Globals
+    | 'auto'
+    | 'none'
+    | 'normal'
+    | Variable
+    | undefined;
   WebkitFontSmoothing?:
     | Globals
     | 'antialiased'
     | 'auto'
     | 'none'
     | 'subpixel-antialiased'
-    | undefined;
-  WebkitFontVariantLigatures?:
-    | Globals
-    | 'common-ligatures'
-    | 'contextual'
-    | 'discretionary-ligatures'
-    | 'historical-ligatures'
-    | 'no-common-ligatures'
-    | 'no-contextual'
-    | 'no-discretionary-ligatures'
-    | 'no-historical-ligatures'
-    | 'none'
-    | 'normal'
-    | (string & {})
+    | Variable
     | undefined;
   WebkitHyphenateCharacter?: Globals | 'auto' | (string & {}) | undefined;
   WebkitHyphenateLimitAfter?: Globals | (string & {}) | undefined;
@@ -1380,7 +1356,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  WebkitHyphens?: Globals | 'auto' | 'manual' | 'none' | undefined;
+  WebkitHyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
   WebkitInitialLetter?:
     | Globals
     | 'normal'
@@ -1398,11 +1374,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'left'
     | 'normal'
     | 'right'
+    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitLineAlign?: Globals | (string & {}) | undefined;
@@ -1414,6 +1392,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'loose'
     | 'normal'
     | 'strict'
+    | Variable
     | undefined;
   WebkitLineClamp?:
     | Globals
@@ -1424,8 +1403,27 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitLineGrid?: Globals | (string & {}) | undefined;
   WebkitLineSnap?: Globals | (string & {}) | undefined;
   WebkitLocale?: Globals | (string & {}) | undefined;
-  WebkitLogicalHeight?: Globals | (string & {}) | undefined;
-  WebkitLogicalWidth?: Globals | (string & {}) | undefined;
+  WebkitLogicalHeight?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | (string & {})
+    | undefined;
+  WebkitLogicalWidth?:
+    | Globals
+    | Overrides
+    | '-webkit-fill-available'
+    | 'auto'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | (string & {})
+    | undefined;
   WebkitMarginAfter?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   WebkitMarginBefore?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   WebkitMarginEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
@@ -1604,36 +1602,15 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   WebkitMaskSourceType?: Globals | (string & {}) | undefined;
-  WebkitMaxInlineSize?:
-    | Globals
-    | Overrides
-    | '-moz-available'
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
-    | 'fit-content'
-    | 'intrinsic'
-    | 'max-content'
-    | 'min-content'
-    | 'min-intrinsic'
-    | 'none'
-    | 'stretch'
-    | (string & {})
-    | undefined;
   WebkitMaxLogicalHeight?: Globals | (string & {}) | undefined;
   WebkitMaxLogicalWidth?: Globals | (string & {}) | undefined;
   WebkitMinLogicalHeight?: Globals | (string & {}) | undefined;
   WebkitMinLogicalWidth?: Globals | (string & {}) | undefined;
   WebkitNbspMode?: Globals | (string & {}) | undefined;
   WebkitOrder?: Globals | (number & {}) | (string & {}) | undefined;
-  WebkitOverflowScrolling?: Globals | 'auto' | 'touch' | undefined;
   WebkitPaddingEnd?: Globals | Overrides | (string & {}) | undefined;
   WebkitPaddingStart?: Globals | Overrides | (string & {}) | undefined;
-  WebkitPerspective?: Globals | Overrides | 'none' | undefined;
+  WebkitPerspective?: Globals | Overrides | 'none' | Variable | undefined;
   WebkitPerspectiveOrigin?:
     | Globals
     | Overrides
@@ -1650,7 +1627,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   WebkitPerspectiveOriginX?: Globals | (string & {}) | undefined;
   WebkitPerspectiveOriginY?: Globals | (string & {}) | undefined;
-  WebkitPrintColorAdjust?: Globals | 'economy' | 'exact' | undefined;
+  WebkitPrintColorAdjust?: Globals | 'economy' | 'exact' | Variable | undefined;
   WebkitRtlOrdering?: Globals | (string & {}) | undefined;
   WebkitRubyPosition?:
     | Globals
@@ -1660,17 +1637,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'under'
     | (string & {})
     | undefined;
-  WebkitScrollSnapType?:
-    | Globals
-    | 'block'
-    | 'both'
-    | 'inline'
-    | 'none'
-    | 'pair'
-    | 'x'
-    | 'y'
-    | (string & {})
-    | undefined;
   WebkitShapeMargin?: Globals | Overrides | (string & {}) | undefined;
   WebkitTapHighlightColor?:
     | Globals
@@ -1678,7 +1644,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'transparent'
     | (string & {})
     | undefined;
-  WebkitTextCombine?: Globals | (string & {}) | undefined;
+  WebkitTextCombine?: Globals | 'horizontal' | 'none' | Variable | undefined;
   WebkitTextDecorationColor?:
     | Globals
     | 'currentColor'
@@ -1699,13 +1665,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitTextDecorationSkip?:
     | Globals
     | 'auto'
-    | 'box-decoration'
-    | 'edges'
-    | 'leading-spaces'
     | 'none'
-    | 'objects'
-    | 'spaces'
-    | 'trailing-spaces'
     | (string & {})
     | undefined;
   WebkitTextDecorationStyle?:
@@ -1715,29 +1675,53 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'double'
     | 'solid'
     | 'wavy'
+    | Variable
     | undefined;
   WebkitTextDecorationsInEffect?: Globals | (string & {}) | undefined;
   WebkitTextEmphasis?:
     | Globals
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -1907,7 +1891,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitTextEmphasisPosition?:
     | Globals
     | 'auto'
+    | 'left'
     | 'over'
+    | 'right'
     | 'under'
     | (string & {})
     | undefined;
@@ -1935,37 +1921,55 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'sideways'
     | 'sideways-right'
     | 'upright'
+    | Variable
     | undefined;
-  WebkitTextSecurity?:
-    | Globals
-    | 'circle'
-    | 'disc'
-    | 'none'
-    | 'square'
-    | undefined;
+  WebkitTextSecurity?: Globals | (string & {}) | undefined;
   WebkitTextSizeAdjust?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   WebkitTextStroke?:
     | Globals
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -2124,7 +2128,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'transparent'
     | (string & {})
     | undefined;
-  WebkitTextStrokeWidth?: Globals | Overrides | undefined;
+  WebkitTextStrokeWidth?: Globals | Overrides | Variable | undefined;
   WebkitTextUnderlinePosition?:
     | Globals
     | 'auto'
@@ -2135,7 +2139,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   WebkitTextZoom?: Globals | (string & {}) | undefined;
-  WebkitTouchCallout?: Globals | 'default' | 'none' | undefined;
+  WebkitTouchCallout?: Globals | 'default' | 'none' | Variable | undefined;
   WebkitTransform?: Globals | 'none' | (string & {}) | undefined;
   WebkitTransformOrigin?:
     | Globals
@@ -2150,7 +2154,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   WebkitTransformOriginX?: Globals | (string & {}) | undefined;
   WebkitTransformOriginY?: Globals | (string & {}) | undefined;
   WebkitTransformOriginZ?: Globals | (string & {}) | undefined;
-  WebkitTransformStyle?: Globals | 'flat' | 'preserve-3d' | undefined;
+  WebkitTransformStyle?:
+    | Globals
+    | 'flat'
+    | 'preserve-3d'
+    | Variable
+    | undefined;
   WebkitTransition?:
     | Globals
     | 'all'
@@ -2185,34 +2194,33 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'step-start'
     | (string & {})
     | undefined;
-  WebkitUserDrag?: Globals | 'auto' | 'element' | 'none' | undefined;
+  WebkitUserDrag?: Globals | (string & {}) | undefined;
   WebkitUserModify?:
     | Globals
     | 'read-only'
     | 'read-write'
     | 'read-write-plaintext-only'
+    | Variable
     | undefined;
   WebkitUserSelect?:
     | Globals
     | 'all'
     | 'auto'
-    | 'contain'
     | 'none'
     | 'text'
+    | Variable
     | undefined;
   WebkitWritingMode?:
     | Globals
     | 'horizontal-tb'
     | 'lr'
-    | 'lr-tb'
     | 'rl'
-    | 'rl-tb'
     | 'sideways-lr'
     | 'sideways-rl'
     | 'tb'
-    | 'tb-rl'
     | 'vertical-lr'
     | 'vertical-rl'
+    | Variable
     | undefined;
   accentColor?:
     | Globals
@@ -2231,11 +2239,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'flow-end'
     | 'flow-start'
     | 'normal'
+    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   alignItems?:
@@ -2249,10 +2259,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'flow-end'
     | 'flow-start'
     | 'normal'
+    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   alignSelf?:
@@ -2267,19 +2279,18 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'flow-end'
     | 'flow-start'
     | 'normal'
+    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   alignmentBaseline?:
     | Globals
-    | 'after-edge'
     | 'alphabetic'
-    | 'auto'
     | 'baseline'
-    | 'before-edge'
     | 'central'
     | 'hanging'
     | 'ideographic'
@@ -2289,8 +2300,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'text-before-edge'
     | 'text-bottom'
     | 'text-top'
+    | Variable
     | undefined;
-  all?: Globals | undefined;
+  all?: Globals | Variable | undefined;
   anchorName?: Globals | 'none' | (string & {}) | undefined;
   anchorScope?: Globals | 'all' | 'none' | (string & {}) | undefined;
   animation?:
@@ -2420,32 +2432,56 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'searchfield'
     | 'textarea'
     | 'textfield'
+    | Variable
     | undefined;
   aspectRatio?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   backdropFilter?: Globals | 'none' | (string & {}) | undefined;
-  backfaceVisibility?: Globals | 'hidden' | 'visible' | undefined;
+  backfaceVisibility?: Globals | 'hidden' | 'visible' | Variable | undefined;
   background?:
     | Globals
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -2733,27 +2769,19 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'sub'
     | 'super'
     | 'top'
-    | (number & {})
     | (string & {})
     | undefined;
-  baselineSource?: Globals | 'auto' | 'first' | 'last' | undefined;
+  baselineSource?: Globals | 'auto' | 'first' | 'last' | Variable | undefined;
   blockSize?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -2762,23 +2790,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -2949,23 +3000,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -3142,23 +3216,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -3342,6 +3439,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderBlockEndWidth?:
     | Globals
@@ -3349,29 +3447,53 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderBlockStart?:
     | Globals
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -3555,6 +3677,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderBlockStartWidth?:
     | Globals
@@ -3562,6 +3685,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderBlockStyle?:
     | Globals
@@ -3590,23 +3714,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -3792,6 +3939,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderBottomWidth?:
     | Globals
@@ -3799,8 +3947,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
-  borderCollapse?: Globals | 'collapse' | 'separate' | undefined;
+  borderCollapse?: Globals | 'collapse' | 'separate' | Variable | undefined;
   borderColor?:
     | Globals
     | 'currentColor'
@@ -3811,6 +3960,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   borderEndStartRadius?: Globals | Overrides | (string & {}) | undefined;
   borderImage?:
     | Globals
+    | 'fill'
     | 'none'
     | 'repeat'
     | 'round'
@@ -3847,23 +3997,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -4040,23 +4213,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -4240,6 +4436,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderInlineEndWidth?:
     | Globals
@@ -4247,29 +4444,53 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderInlineStart?:
     | Globals
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -4453,6 +4674,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderInlineStartWidth?:
     | Globals
@@ -4460,6 +4682,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderInlineStyle?:
     | Globals
@@ -4488,23 +4711,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -4688,6 +4934,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderLeftWidth?:
     | Globals
@@ -4695,6 +4942,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderRadius?: Globals | Overrides | (string & {}) | undefined;
   borderRight?:
@@ -4702,23 +4950,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -4902,6 +5173,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderRightWidth?:
     | Globals
@@ -4909,6 +5181,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderShape?: Globals | 'none' | (string & {}) | undefined;
   borderSpacing?: Globals | Overrides | (string & {}) | undefined;
@@ -4933,23 +5206,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -5135,6 +5431,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
   borderTopWidth?:
     | Globals
@@ -5142,6 +5439,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'medium'
     | 'thick'
     | 'thin'
+    | Variable
     | undefined;
   borderWidth?:
     | Globals
@@ -5152,42 +5450,38 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   bottom?: Globals | Overrides | 'auto' | (string & {}) | undefined;
-  boxDecorationBreak?: Globals | 'clone' | 'slice' | undefined;
+  boxDecorationBreak?: Globals | 'clone' | 'slice' | Variable | undefined;
   boxShadow?: Globals | 'none' | (string & {}) | undefined;
-  boxSizing?: Globals | 'border-box' | 'content-box' | undefined;
+  boxSizing?: Globals | 'border-box' | 'content-box' | Variable | undefined;
   breakAfter?:
     | Globals
-    | 'all'
     | 'always'
     | 'auto'
     | 'avoid'
     | 'avoid-column'
     | 'avoid-page'
-    | 'avoid-region'
     | 'column'
     | 'left'
     | 'page'
     | 'recto'
-    | 'region'
     | 'right'
     | 'verso'
+    | Variable
     | undefined;
   breakBefore?:
     | Globals
-    | 'all'
     | 'always'
     | 'auto'
     | 'avoid'
     | 'avoid-column'
     | 'avoid-page'
-    | 'avoid-region'
     | 'column'
     | 'left'
     | 'page'
     | 'recto'
-    | 'region'
     | 'right'
     | 'verso'
+    | Variable
     | undefined;
   breakInside?:
     | Globals
@@ -5195,12 +5489,88 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'avoid'
     | 'avoid-column'
     | 'avoid-page'
-    | 'avoid-region'
+    | Variable
     | undefined;
-  bufferedRendering?: Globals | 'auto' | 'dynamic' | 'static' | undefined;
-  captionSide?: Globals | 'bottom' | 'top' | undefined;
-  caret?:
+  bufferedRendering?: Globals | 'auto' | 'static' | Variable | undefined;
+  captionSide?: Globals | 'bottom' | 'top' | Variable | undefined;
+  caretAnimation?: Globals | 'auto' | 'manual' | Variable | undefined;
+  caretColor?:
     | Globals
+    | 'auto'
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  caretShape?:
+    | Globals
+    | 'auto'
+    | 'bar'
+    | 'block'
+    | 'underscore'
+    | Variable
+    | undefined;
+  clear?:
+    | Globals
+    | 'both'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'none'
+    | 'right'
+    | Variable
+    | undefined;
+  clip?: Globals | 'auto' | (string & {}) | undefined;
+  clipPath?:
+    | Globals
+    | 'border-box'
+    | 'content-box'
+    | 'fill-box'
+    | 'margin-box'
+    | 'none'
+    | 'padding-box'
+    | 'stroke-box'
+    | 'view-box'
+    | (string & {})
+    | undefined;
+  clipRule?: Globals | 'evenodd' | 'nonzero' | Variable | undefined;
+  color?: Globals | 'currentColor' | 'transparent' | (string & {}) | undefined;
+  colorAdjust?: Globals | 'economy' | 'exact' | Variable | undefined;
+  colorInterpolation?:
+    | Globals
+    | 'auto'
+    | 'linearRGB'
+    | 'sRGB'
+    | Variable
+    | undefined;
+  colorInterpolationFilters?:
+    | Globals
+    | 'auto'
+    | 'linearRGB'
+    | 'sRGB'
+    | Variable
+    | undefined;
+  colorRendering?:
+    | Globals
+    | 'auto'
+    | 'optimizeQuality'
+    | 'optimizeSpeed'
+    | Variable
+    | undefined;
+  colorScheme?:
+    | Globals
+    | 'dark'
+    | 'light'
+    | 'normal'
+    | 'only'
+    | (string & {})
+    | undefined;
+  columnCount?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
+  columnFill?: Globals | 'auto' | 'balance' | Variable | undefined;
+  columnGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
+  columnHeight?: Globals | Overrides | 'auto' | Variable | undefined;
+  columnRule?:
+    | Globals
+    | Overrides
     | 'AccentColor'
     | 'AccentColorText'
     | 'ActiveBorder'
@@ -5243,243 +5613,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'Window'
     | 'WindowFrame'
     | 'WindowText'
-    | 'aliceblue'
-    | 'antiquewhite'
-    | 'aqua'
-    | 'aquamarine'
-    | 'auto'
-    | 'azure'
-    | 'bar'
-    | 'beige'
-    | 'bisque'
-    | 'black'
-    | 'blanchedalmond'
-    | 'block'
-    | 'blue'
-    | 'blueviolet'
-    | 'brown'
-    | 'burlywood'
-    | 'cadetblue'
-    | 'chartreuse'
-    | 'chocolate'
-    | 'coral'
-    | 'cornflowerblue'
-    | 'cornsilk'
-    | 'crimson'
-    | 'currentColor'
-    | 'cyan'
-    | 'darkblue'
-    | 'darkcyan'
-    | 'darkgoldenrod'
-    | 'darkgray'
-    | 'darkgreen'
-    | 'darkgrey'
-    | 'darkkhaki'
-    | 'darkmagenta'
-    | 'darkolivegreen'
-    | 'darkorange'
-    | 'darkorchid'
-    | 'darkred'
-    | 'darksalmon'
-    | 'darkseagreen'
-    | 'darkslateblue'
-    | 'darkslategray'
-    | 'darkslategrey'
-    | 'darkturquoise'
-    | 'darkviolet'
-    | 'deeppink'
-    | 'deepskyblue'
-    | 'dimgray'
-    | 'dimgrey'
-    | 'dodgerblue'
-    | 'firebrick'
-    | 'floralwhite'
-    | 'forestgreen'
-    | 'fuchsia'
-    | 'gainsboro'
-    | 'ghostwhite'
-    | 'gold'
-    | 'goldenrod'
-    | 'gray'
-    | 'green'
-    | 'greenyellow'
-    | 'grey'
-    | 'honeydew'
-    | 'hotpink'
-    | 'indianred'
-    | 'indigo'
-    | 'ivory'
-    | 'khaki'
-    | 'lavender'
-    | 'lavenderblush'
-    | 'lawngreen'
-    | 'lemonchiffon'
-    | 'lightblue'
-    | 'lightcoral'
-    | 'lightcyan'
-    | 'lightgoldenrodyellow'
-    | 'lightgray'
-    | 'lightgreen'
-    | 'lightgrey'
-    | 'lightpink'
-    | 'lightsalmon'
-    | 'lightseagreen'
-    | 'lightskyblue'
-    | 'lightslategray'
-    | 'lightslategrey'
-    | 'lightsteelblue'
-    | 'lightyellow'
-    | 'lime'
-    | 'limegreen'
-    | 'linen'
-    | 'magenta'
-    | 'manual'
-    | 'maroon'
-    | 'mediumaquamarine'
-    | 'mediumblue'
-    | 'mediumorchid'
-    | 'mediumpurple'
-    | 'mediumseagreen'
-    | 'mediumslateblue'
-    | 'mediumspringgreen'
-    | 'mediumturquoise'
-    | 'mediumvioletred'
-    | 'midnightblue'
-    | 'mintcream'
-    | 'mistyrose'
-    | 'moccasin'
-    | 'navajowhite'
-    | 'navy'
-    | 'oldlace'
-    | 'olive'
-    | 'olivedrab'
-    | 'orange'
-    | 'orangered'
-    | 'orchid'
-    | 'palegoldenrod'
-    | 'palegreen'
-    | 'paleturquoise'
-    | 'palevioletred'
-    | 'papayawhip'
-    | 'peachpuff'
-    | 'peru'
-    | 'pink'
-    | 'plum'
-    | 'powderblue'
-    | 'purple'
-    | 'rebeccapurple'
-    | 'red'
-    | 'rosybrown'
-    | 'royalblue'
-    | 'saddlebrown'
-    | 'salmon'
-    | 'sandybrown'
-    | 'seagreen'
-    | 'seashell'
-    | 'sienna'
-    | 'silver'
-    | 'skyblue'
-    | 'slateblue'
-    | 'slategray'
-    | 'slategrey'
-    | 'snow'
-    | 'springgreen'
-    | 'steelblue'
-    | 'tan'
-    | 'teal'
-    | 'thistle'
-    | 'tomato'
-    | 'transparent'
-    | 'turquoise'
-    | 'underscore'
-    | 'violet'
-    | 'wheat'
-    | 'white'
-    | 'whitesmoke'
-    | 'yellow'
-    | 'yellowgreen'
-    | (string & {})
-    | undefined;
-  caretAnimation?: Globals | 'auto' | 'manual' | undefined;
-  caretColor?:
-    | Globals
-    | 'auto'
-    | 'currentColor'
-    | 'transparent'
-    | (string & {})
-    | undefined;
-  caretShape?: Globals | 'auto' | 'bar' | 'block' | 'underscore' | undefined;
-  clear?:
-    | Globals
-    | 'both'
-    | 'inline-end'
-    | 'inline-start'
-    | 'left'
-    | 'none'
-    | 'right'
-    | undefined;
-  clip?: Globals | 'auto' | (string & {}) | undefined;
-  clipPath?:
-    | Globals
-    | 'border-box'
-    | 'content-box'
-    | 'fill-box'
-    | 'margin-box'
-    | 'none'
-    | 'padding-box'
-    | 'stroke-box'
-    | 'view-box'
-    | (string & {})
-    | undefined;
-  clipRule?: Globals | 'evenodd' | 'nonzero' | undefined;
-  color?: Globals | 'currentColor' | 'transparent' | (string & {}) | undefined;
-  colorAdjust?: Globals | 'economy' | 'exact' | undefined;
-  colorInterpolation?: Globals | 'auto' | 'linearRGB' | 'sRGB' | undefined;
-  colorInterpolationFilters?:
-    | Globals
-    | 'auto'
-    | 'linearRGB'
-    | 'sRGB'
-    | undefined;
-  colorRendering?:
-    | Globals
-    | 'auto'
-    | 'optimizeQuality'
-    | 'optimizeSpeed'
-    | undefined;
-  colorScheme?:
-    | Globals
-    | 'dark'
-    | 'light'
-    | 'normal'
-    | (string & {})
-    | undefined;
-  columnCount?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
-  columnFill?: Globals | 'auto' | 'balance' | undefined;
-  columnGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
-  columnHeight?: Globals | Overrides | 'auto' | undefined;
-  columnRule?:
-    | Globals
-    | Overrides
-    | 'AccentColor'
-    | 'AccentColorText'
-    | 'ActiveText'
-    | 'ButtonBorder'
-    | 'ButtonFace'
-    | 'ButtonText'
-    | 'Canvas'
-    | 'CanvasText'
-    | 'Field'
-    | 'FieldText'
-    | 'GrayText'
-    | 'Highlight'
-    | 'HighlightText'
-    | 'LinkText'
-    | 'Mark'
-    | 'MarkText'
-    | 'SelectedItem'
-    | 'SelectedItemText'
-    | 'VisitedText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -5645,7 +5778,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'yellowgreen'
     | (string & {})
     | undefined;
-  columnRuleBreak?: Globals | 'intersection' | 'none' | 'normal' | undefined;
+  columnRuleBreak?:
+    | Globals
+    | 'intersection'
+    | 'none'
+    | 'normal'
+    | Variable
+    | undefined;
   columnRuleColor?:
     | Globals
     | 'currentColor'
@@ -5726,6 +5865,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'around'
     | 'between'
     | 'normal'
+    | Variable
     | undefined;
   columnRuleWidth?:
     | Globals
@@ -5735,9 +5875,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'thin'
     | (string & {})
     | undefined;
-  columnSpan?: Globals | 'all' | 'none' | undefined;
-  columnWidth?: Globals | Overrides | 'auto' | undefined;
-  columnWrap?: Globals | 'auto' | 'nowrap' | 'wrap' | undefined;
+  columnSpan?: Globals | 'all' | 'none' | Variable | undefined;
+  columnWidth?: Globals | Overrides | 'auto' | Variable | undefined;
+  columnWrap?: Globals | 'auto' | 'nowrap' | 'wrap' | Variable | undefined;
   columns?:
     | Globals
     | Overrides
@@ -5787,7 +5927,15 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'none'
     | (string & {})
     | undefined;
-  container?: Globals | 'none' | (string & {}) | undefined;
+  container?:
+    | Globals
+    | 'inline-size'
+    | 'none'
+    | 'normal'
+    | 'scroll-state'
+    | 'size'
+    | (string & {})
+    | undefined;
   containerName?: Globals | 'none' | (string & {}) | undefined;
   containerType?:
     | Globals
@@ -5800,7 +5948,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   content?:
     | Globals
     | 'close-quote'
-    | 'contents'
     | 'no-close-quote'
     | 'no-open-quote'
     | 'none'
@@ -5808,7 +5955,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'open-quote'
     | (string & {})
     | undefined;
-  contentVisibility?: Globals | 'auto' | 'hidden' | 'visible' | undefined;
+  contentVisibility?:
+    | Globals
+    | 'auto'
+    | 'hidden'
+    | 'visible'
+    | Variable
+    | undefined;
   cornerBlockEndShape?:
     | Globals
     | 'bevel'
@@ -5979,16 +6132,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'squircle'
     | (string & {})
     | undefined;
-  counterIncrement?: Globals | 'none' | (string & {}) | undefined;
-  counterReset?: Globals | 'none' | (string & {}) | undefined;
-  counterSet?: Globals | 'none' | (string & {}) | undefined;
-  cue?: Globals | 'none' | (string & {}) | undefined;
-  cueAfter?: Globals | 'none' | (string & {}) | undefined;
-  cueBefore?: Globals | 'none' | (string & {}) | undefined;
+  counterIncrement?: Globals | 'list-item' | 'none' | (string & {}) | undefined;
+  counterReset?: Globals | 'list-item' | 'none' | (string & {}) | undefined;
+  counterSet?: Globals | 'list-item' | 'none' | (string & {}) | undefined;
   cursor?:
     | Globals
     | '-moz-grab'
-    | '-moz-grabbing'
     | '-moz-zoom-in'
     | '-moz-zoom-out'
     | '-webkit-grab'
@@ -6008,7 +6157,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'ew-resize'
     | 'grab'
     | 'grabbing'
-    | 'hand'
     | 'help'
     | 'move'
     | 'n-resize'
@@ -6037,18 +6185,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   cx?: Globals | Overrides | (string & {}) | undefined;
   cy?: Globals | Overrides | (string & {}) | undefined;
   d?: Globals | 'none' | (string & {}) | undefined;
-  direction?: Globals | 'ltr' | 'rtl' | undefined;
+  direction?: Globals | 'ltr' | 'rtl' | Variable | undefined;
   display?:
     | Globals
-    | '-moz-box'
-    | '-moz-inline-box'
-    | '-moz-inline-stack'
     | '-ms-grid'
-    | '-ms-inline-flexbox'
     | '-ms-inline-grid'
-    | '-webkit-box'
     | '-webkit-flex'
-    | '-webkit-inline-box'
     | '-webkit-inline-flex'
     | 'block'
     | 'contents'
@@ -6062,7 +6204,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'inline-flex'
     | 'inline-grid'
     | 'inline-grid-lanes'
-    | 'inline-list-item'
     | 'inline-table'
     | 'list-item'
     | 'math'
@@ -6093,13 +6234,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'ideographic'
     | 'mathematical'
     | 'middle'
-    | 'no-change'
-    | 'reset-size'
-    | 'text-after-edge'
-    | 'text-before-edge'
     | 'text-bottom'
     | 'text-top'
-    | 'use-script'
+    | Variable
     | undefined;
   dynamicRangeLimit?:
     | Globals
@@ -6108,8 +6245,8 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'standard'
     | (string & {})
     | undefined;
-  emptyCells?: Globals | 'hide' | 'show' | undefined;
-  fieldSizing?: Globals | 'content' | 'fixed' | undefined;
+  emptyCells?: Globals | 'hide' | 'show' | Variable | undefined;
+  fieldSizing?: Globals | 'content' | 'fixed' | Variable | undefined;
   fill?:
     | Globals
     | 'context-fill'
@@ -6120,7 +6257,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   fillOpacity?: Globals | (number & {}) | (string & {}) | undefined;
-  fillRule?: Globals | 'evenodd' | 'nonzero' | undefined;
+  fillRule?: Globals | 'evenodd' | 'nonzero' | Variable | undefined;
   filter?: Globals | 'none' | (string & {}) | undefined;
   fitTolerance?:
     | Globals
@@ -6132,21 +6269,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   flex?:
     | Globals
     | Overrides
-    | '-moz-available'
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'content'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'none'
     | 'stretch'
     | (number & {})
@@ -6155,22 +6282,15 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   flexBasis?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-auto'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'content'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -6180,6 +6300,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'column-reverse'
     | 'row'
     | 'row-reverse'
+    | Variable
     | undefined;
   flexFlow?:
     | Globals
@@ -6202,6 +6323,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'nowrap'
     | 'wrap'
     | 'wrap-reverse'
+    | Variable
     | undefined;
   float?:
     | Globals
@@ -6210,6 +6332,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'left'
     | 'none'
     | 'right'
+    | Variable
     | undefined;
   floodColor?:
     | Globals
@@ -6227,18 +6350,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   font?:
     | Globals
-    | '-apple-system-body'
-    | '-apple-system-caption1'
-    | '-apple-system-caption2'
-    | '-apple-system-footnote'
-    | '-apple-system-headline'
-    | '-apple-system-short-body'
-    | '-apple-system-short-caption1'
-    | '-apple-system-short-footnote'
-    | '-apple-system-short-headline'
-    | '-apple-system-short-subheadline'
-    | '-apple-system-subheadline'
-    | '-apple-system-tall-body'
     | 'caption'
     | 'icon'
     | 'menu'
@@ -6250,8 +6361,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   fontFamily?:
     | Globals
     | '-apple-system'
-    | 'BlinkMacSystemFont'
     | 'cursive'
+    | 'emoji'
+    | 'fangsong'
     | 'fantasy'
     | 'math'
     | 'monospace'
@@ -6265,9 +6377,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   fontFeatureSettings?: Globals | 'normal' | (string & {}) | undefined;
-  fontKerning?: Globals | 'auto' | 'none' | 'normal' | undefined;
+  fontKerning?: Globals | 'auto' | 'none' | 'normal' | Variable | undefined;
   fontLanguageOverride?: Globals | 'normal' | (string & {}) | undefined;
-  fontOpticalSizing?: Globals | 'auto' | 'none' | undefined;
+  fontOpticalSizing?: Globals | 'auto' | 'none' | Variable | undefined;
   fontPalette?:
     | Globals
     | 'dark'
@@ -6305,6 +6417,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'extra-condensed'
     | 'extra-expanded'
     | 'normal'
+    | 'percentage'
     | 'semi-condensed'
     | 'semi-expanded'
     | 'ultra-condensed'
@@ -6327,10 +6440,16 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'weight'
     | (string & {})
     | undefined;
-  fontSynthesisPosition?: Globals | 'auto' | 'none' | undefined;
-  fontSynthesisSmallCaps?: Globals | 'auto' | 'none' | undefined;
-  fontSynthesisStyle?: Globals | 'auto' | 'none' | 'oblique-only' | undefined;
-  fontSynthesisWeight?: Globals | 'auto' | 'none' | undefined;
+  fontSynthesisPosition?: Globals | 'auto' | 'none' | Variable | undefined;
+  fontSynthesisSmallCaps?: Globals | 'auto' | 'none' | Variable | undefined;
+  fontSynthesisStyle?:
+    | Globals
+    | 'auto'
+    | 'none'
+    | 'oblique-only'
+    | Variable
+    | undefined;
+  fontSynthesisWeight?: Globals | 'auto' | 'none' | Variable | undefined;
   fontVariant?:
     | Globals
     | 'all-petite-caps'
@@ -6389,6 +6508,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'small-caps'
     | 'titling-caps'
     | 'unicase'
+    | Variable
     | undefined;
   fontVariantEastAsian?:
     | Globals
@@ -6410,6 +6530,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'normal'
     | 'text'
     | 'unicode'
+    | Variable
     | undefined;
   fontVariantLigatures?:
     | Globals
@@ -6438,7 +6559,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'tabular-nums'
     | (string & {})
     | undefined;
-  fontVariantPosition?: Globals | 'normal' | 'sub' | 'super' | undefined;
+  fontVariantPosition?:
+    | Globals
+    | 'normal'
+    | 'sub'
+    | 'super'
+    | Variable
+    | undefined;
   fontVariationSettings?: Globals | 'normal' | (string & {}) | undefined;
   fontWeight?:
     | Globals
@@ -6446,6 +6573,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'bolder'
     | 'lighter'
     | 'normal'
+    | 'number'
     | (number & {})
     | (string & {})
     | undefined;
@@ -6456,6 +6584,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'extra-condensed'
     | 'extra-expanded'
     | 'normal'
+    | 'percentage'
     | 'semi-condensed'
     | 'semi-expanded'
     | 'ultra-condensed'
@@ -6467,6 +6596,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'auto'
     | 'none'
     | 'preserve-parent-color'
+    | Variable
     | undefined;
   frameSizing?:
     | Globals
@@ -6475,6 +6605,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'content-height'
     | 'content-inline-size'
     | 'content-width'
+    | Variable
     | undefined;
   gap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
   glyphOrientationVertical?:
@@ -6510,17 +6641,14 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   gridColumn?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   gridColumnEnd?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
-  gridColumnGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
   gridColumnStart?:
     | Globals
     | 'auto'
     | (number & {})
     | (string & {})
     | undefined;
-  gridGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
   gridRow?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   gridRowEnd?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
-  gridRowGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
   gridRowStart?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   gridTemplate?: Globals | 'none' | (string & {}) | undefined;
   gridTemplateAreas?: Globals | 'none' | (string & {}) | undefined;
@@ -6556,20 +6684,15 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   height?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
     | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -6586,7 +6709,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  hyphens?: Globals | 'auto' | 'manual' | 'none' | undefined;
+  hyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
   imageOrientation?:
     | Globals
     | 'flip'
@@ -6600,12 +6723,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | '-webkit-optimize-contrast'
     | 'auto'
     | 'crisp-edges'
-    | 'optimizeQuality'
     | 'optimizeSpeed'
     | 'pixelated'
     | 'smooth'
+    | Variable
     | undefined;
-  imageResolution?: Globals | 'from-image' | (string & {}) | undefined;
   imeMode?:
     | Globals
     | 'active'
@@ -6613,6 +6735,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'disabled'
     | 'inactive'
     | 'normal'
+    | Variable
     | undefined;
   initialLetter?:
     | Globals
@@ -6620,32 +6743,17 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  initialLetterAlign?:
-    | Globals
-    | 'alphabetic'
-    | 'auto'
-    | 'border-box'
-    | 'hanging'
-    | 'ideographic'
-    | 'leading'
-    | undefined;
   inlineSize?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -6656,12 +6764,17 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   insetInline?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetInlineEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetInlineStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
-  interactivity?: Globals | 'auto' | 'inert' | undefined;
+  interactivity?: Globals | 'auto' | 'inert' | Variable | undefined;
   interestDelay?: Globals | 'normal' | (string & {}) | undefined;
   interestDelayEnd?: Globals | 'normal' | (string & {}) | undefined;
   interestDelayStart?: Globals | 'normal' | (string & {}) | undefined;
-  interpolateSize?: Globals | 'allow-keywords' | 'numeric-only' | undefined;
-  isolation?: Globals | 'auto' | 'isolate' | undefined;
+  interpolateSize?:
+    | Globals
+    | 'allow-keywords'
+    | 'numeric-only'
+    | Variable
+    | undefined;
+  isolation?: Globals | 'auto' | 'isolate' | Variable | undefined;
   justifyContent?:
     | Globals
     | 'center'
@@ -6673,11 +6786,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'left'
     | 'normal'
     | 'right'
+    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
+    | 'unsafe'
     | (string & {})
     | undefined;
   justifyItems?:
@@ -6721,7 +6836,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   left?: Globals | Overrides | 'auto' | (string & {}) | undefined;
-  letterSpacing?: Globals | Overrides | 'normal' | undefined;
+  letterSpacing?: Globals | Overrides | 'normal' | Variable | undefined;
   lightingColor?:
     | Globals
     | 'currentColor'
@@ -6735,13 +6850,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'loose'
     | 'normal'
     | 'strict'
-    | undefined;
-  lineClamp?:
-    | Globals
-    | 'auto'
-    | 'none'
-    | (number & {})
-    | (string & {})
+    | Variable
     | undefined;
   lineHeight?:
     | Globals
@@ -6750,7 +6859,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  lineHeightStep?: Globals | Overrides | undefined;
   listStyle?:
     | Globals
     | 'inside'
@@ -6759,8 +6867,16 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   listStyleImage?: Globals | 'none' | (string & {}) | undefined;
-  listStylePosition?: Globals | 'inside' | 'outside' | undefined;
-  listStyleType?: Globals | 'none' | (string & {}) | undefined;
+  listStylePosition?: Globals | 'inside' | 'outside' | Variable | undefined;
+  listStyleType?:
+    | Globals
+    | 'disc'
+    | 'disclosure-closed'
+    | 'disclosure-open'
+    | 'none'
+    | 'square'
+    | (string & {})
+    | undefined;
   margin?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginBlock?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginBlockEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
@@ -6774,12 +6890,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   marginTop?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginTrim?:
     | Globals
-    | 'all'
     | 'block'
     | 'block-end'
     | 'block-start'
-    | 'in-flow'
     | 'none'
+    | Variable
     | undefined;
   marker?: Globals | 'none' | (string & {}) | undefined;
   markerEnd?: Globals | 'none' | (string & {}) | undefined;
@@ -6833,7 +6948,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  maskBorderMode?: Globals | 'alpha' | 'luminance' | undefined;
   maskBorderOutset?:
     | Globals
     | Overrides
@@ -6859,12 +6973,15 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   maskClip?:
     | Globals
+    | 'border'
     | 'border-box'
     | 'content-box'
     | 'fill-box'
     | 'no-clip'
+    | 'padding'
     | 'padding-box'
     | 'stroke-box'
+    | 'text'
     | 'view-box'
     | (string & {})
     | undefined;
@@ -6886,9 +7003,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   maskOrigin?:
     | Globals
+    | '-webkit-border'
+    | '-webkit-padding'
+    | 'border'
     | 'border-box'
     | 'content-box'
     | 'fill-box'
+    | 'padding'
     | 'padding-box'
     | 'stroke-box'
     | 'view-box'
@@ -6926,26 +7047,19 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'cover'
     | (string & {})
     | undefined;
-  maskType?: Globals | 'alpha' | 'luminance' | undefined;
+  maskType?: Globals | 'alpha' | 'luminance' | Variable | undefined;
   mathDepth?: Globals | 'auto-add' | (number & {}) | (string & {}) | undefined;
-  mathShift?: Globals | 'compact' | 'normal' | undefined;
-  mathStyle?: Globals | 'compact' | 'normal' | undefined;
+  mathShift?: Globals | 'compact' | 'normal' | Variable | undefined;
+  mathStyle?: Globals | 'compact' | 'normal' | Variable | undefined;
   maxBlockSize?:
     | Globals
     | Overrides
-    | '-moz-available'
-    | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'none'
     | 'stretch'
     | (string & {})
@@ -6953,7 +7067,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   maxHeight?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
@@ -6965,7 +7078,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'none'
     | 'stretch'
     | (string & {})
@@ -6973,28 +7085,20 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   maxInlineSize?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'none'
     | 'stretch'
     | (string & {})
     | undefined;
-  maxLines?: Globals | 'none' | (number & {}) | (string & {}) | undefined;
   maxWidth?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
@@ -7006,7 +7110,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'none'
     | 'stretch'
     | (string & {})
@@ -7014,27 +7117,19 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   minBlockSize?:
     | Globals
     | Overrides
-    | '-moz-available'
-    | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
   minHeight?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
@@ -7047,34 +7142,26 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
   minInlineSize?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
   minWidth?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
@@ -7111,48 +7198,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'saturation'
     | 'screen'
     | 'soft-light'
-    | undefined;
-  motion?:
-    | Globals
-    | Overrides
-    | 'auto'
-    | 'border-box'
-    | 'bottom'
-    | 'center'
-    | 'content-box'
-    | 'fill-box'
-    | 'left'
-    | 'none'
-    | 'normal'
-    | 'padding-box'
-    | 'right'
-    | 'stroke-box'
-    | 'top'
-    | 'view-box'
-    | 'x-end'
-    | 'x-start'
-    | 'y-end'
-    | 'y-start'
-    | (string & {})
-    | undefined;
-  motionDistance?: Globals | Overrides | (string & {}) | undefined;
-  motionPath?:
-    | Globals
-    | 'border-box'
-    | 'content-box'
-    | 'fill-box'
-    | 'none'
-    | 'padding-box'
-    | 'stroke-box'
-    | 'view-box'
-    | (string & {})
-    | undefined;
-  motionRotation?: Globals | 'auto' | 'reverse' | (string & {}) | undefined;
-  msHighContrastAdjust?:
-    | Globals
-    | 'auto'
-    | 'none'
-    | 'preserve-parent-color'
+    | Variable
     | undefined;
   objectFit?:
     | Globals
@@ -7161,6 +7207,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'fill'
     | 'none'
     | 'scale-down'
+    | Variable
     | undefined;
   objectPosition?:
     | Globals
@@ -7187,6 +7234,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'content-box'
     | 'fill-box'
     | 'left'
+    | 'margin-box'
     | 'none'
     | 'normal'
     | 'padding-box'
@@ -7221,6 +7269,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'border-box'
     | 'content-box'
     | 'fill-box'
+    | 'margin-box'
     | 'none'
     | 'padding-box'
     | 'stroke-box'
@@ -7244,7 +7293,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   offsetRotate?: Globals | 'auto' | 'reverse' | (string & {}) | undefined;
-  offsetRotation?: Globals | 'auto' | 'reverse' | (string & {}) | undefined;
   opacity?: Globals | (number & {}) | (string & {}) | undefined;
   order?: Globals | (number & {}) | (string & {}) | undefined;
   orphans?: Globals | (number & {}) | (string & {}) | undefined;
@@ -7253,23 +7301,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -7442,7 +7513,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'transparent'
     | (string & {})
     | undefined;
-  outlineOffset?: Globals | Overrides | 'inset' | undefined;
+  outlineOffset?: Globals | Overrides | 'inset' | Variable | undefined;
   outlineStyle?:
     | Globals
     | 'auto'
@@ -7455,8 +7526,16 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'outset'
     | 'ridge'
     | 'solid'
+    | Variable
     | undefined;
-  outlineWidth?: Globals | Overrides | 'medium' | 'thick' | 'thin' | undefined;
+  outlineWidth?:
+    | Globals
+    | Overrides
+    | 'medium'
+    | 'thick'
+    | 'thin'
+    | Variable
+    | undefined;
   overflow?:
     | Globals
     | 'auto'
@@ -7467,19 +7546,16 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'visible'
     | (string & {})
     | undefined;
-  overflowAnchor?: Globals | 'auto' | 'none' | undefined;
+  overflowAnchor?: Globals | 'auto' | 'none' | Variable | undefined;
   overflowBlock?:
     | Globals
-    | '-moz-hidden-unscrollable'
-    | '-moz-scrollbars-horizontal'
-    | '-moz-scrollbars-none'
-    | '-moz-scrollbars-vertical'
     | 'auto'
     | 'clip'
     | 'hidden'
     | 'overlay'
     | 'scroll'
     | 'visible'
+    | Variable
     | undefined;
   overflowClipMargin?:
     | Globals
@@ -7491,18 +7567,21 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   overflowInline?:
     | Globals
-    | '-moz-hidden-unscrollable'
-    | '-moz-scrollbars-horizontal'
-    | '-moz-scrollbars-none'
-    | '-moz-scrollbars-vertical'
     | 'auto'
     | 'clip'
     | 'hidden'
     | 'overlay'
     | 'scroll'
     | 'visible'
+    | Variable
     | undefined;
-  overflowWrap?: Globals | 'anywhere' | 'break-word' | 'normal' | undefined;
+  overflowWrap?:
+    | Globals
+    | 'anywhere'
+    | 'break-word'
+    | 'normal'
+    | Variable
+    | undefined;
   overflowX?:
     | Globals
     | 'auto'
@@ -7511,6 +7590,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'overlay'
     | 'scroll'
     | 'visible'
+    | Variable
     | undefined;
   overflowY?:
     | Globals
@@ -7520,8 +7600,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'overlay'
     | 'scroll'
     | 'visible'
+    | Variable
     | undefined;
-  overlay?: Globals | 'auto' | 'none' | undefined;
+  overlay?: Globals | 'auto' | 'none' | Variable | undefined;
   overscrollBehavior?:
     | Globals
     | 'auto'
@@ -7536,6 +7617,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'chain'
     | 'contain'
     | 'none'
+    | Variable
     | undefined;
   overscrollBehaviorInline?:
     | Globals
@@ -7543,6 +7625,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'chain'
     | 'contain'
     | 'none'
+    | Variable
     | undefined;
   overscrollBehaviorX?:
     | Globals
@@ -7550,6 +7633,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'chain'
     | 'contain'
     | 'none'
+    | Variable
     | undefined;
   overscrollBehaviorY?:
     | Globals
@@ -7557,6 +7641,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'chain'
     | 'contain'
     | 'none'
+    | Variable
     | undefined;
   padding?: Globals | Overrides | (string & {}) | undefined;
   paddingBlock?: Globals | Overrides | (string & {}) | undefined;
@@ -7576,9 +7661,8 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'auto'
     | 'avoid'
     | 'left'
-    | 'recto'
     | 'right'
-    | 'verso'
+    | Variable
     | undefined;
   pageBreakBefore?:
     | Globals
@@ -7586,11 +7670,10 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'auto'
     | 'avoid'
     | 'left'
-    | 'recto'
     | 'right'
-    | 'verso'
+    | Variable
     | undefined;
-  pageBreakInside?: Globals | 'auto' | 'avoid' | undefined;
+  pageBreakInside?: Globals | 'auto' | 'avoid' | Variable | undefined;
   paintOrder?:
     | Globals
     | 'fill'
@@ -7599,37 +7682,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'stroke'
     | (string & {})
     | undefined;
-  pause?:
-    | Globals
-    | 'medium'
-    | 'none'
-    | 'strong'
-    | 'weak'
-    | 'x-strong'
-    | 'x-weak'
-    | (string & {})
-    | undefined;
-  pauseAfter?:
-    | Globals
-    | 'medium'
-    | 'none'
-    | 'strong'
-    | 'weak'
-    | 'x-strong'
-    | 'x-weak'
-    | (string & {})
-    | undefined;
-  pauseBefore?:
-    | Globals
-    | 'medium'
-    | 'none'
-    | 'strong'
-    | 'weak'
-    | 'x-strong'
-    | 'x-weak'
-    | (string & {})
-    | undefined;
-  perspective?: Globals | Overrides | 'none' | undefined;
+  perspective?: Globals | Overrides | 'none' | Variable | undefined;
   perspectiveOrigin?:
     | Globals
     | Overrides
@@ -7709,6 +7762,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'visibleFill'
     | 'visiblePainted'
     | 'visibleStroke'
+    | Variable
     | undefined;
   position?:
     | Globals
@@ -7718,29 +7772,26 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'relative'
     | 'static'
     | 'sticky'
+    | Variable
     | undefined;
   positionAnchor?:
     | Globals
     | 'auto'
-    | 'match-parent'
     | 'none'
     | 'normal'
     | (string & {})
     | undefined;
   positionArea?:
     | Globals
-    | 'back'
     | 'block-end'
     | 'block-start'
     | 'bottom'
     | 'center'
     | 'end'
-    | 'front'
     | 'inline-end'
     | 'inline-start'
     | 'left'
     | 'none'
-    | 'origin'
     | 'right'
     | 'self-block-end'
     | 'self-block-start'
@@ -7753,12 +7804,10 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'self-y-end'
     | 'self-y-start'
     | 'span-all'
-    | 'span-back'
     | 'span-block-end'
     | 'span-block-start'
     | 'span-bottom'
     | 'span-end'
-    | 'span-front'
     | 'span-inline-end'
     | 'span-inline-start'
     | 'span-left'
@@ -7938,6 +7987,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'most-inline-size'
     | 'most-width'
     | 'normal'
+    | Variable
     | undefined;
   positionVisibility?:
     | Globals
@@ -7949,7 +7999,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'no-overflow'
     | (string & {})
     | undefined;
-  printColorAdjust?: Globals | 'economy' | 'exact' | undefined;
+  printColorAdjust?: Globals | 'economy' | 'exact' | Variable | undefined;
   quotes?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   r?: Globals | Overrides | (string & {}) | undefined;
   readingFlow?:
@@ -7961,6 +8011,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'grid-rows'
     | 'normal'
     | 'source-order'
+    | Variable
     | undefined;
   readingOrder?: Globals | (number & {}) | (string & {}) | undefined;
   resize?:
@@ -7971,36 +8022,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'inline'
     | 'none'
     | 'vertical'
-    | undefined;
-  rest?:
-    | Globals
-    | 'medium'
-    | 'none'
-    | 'strong'
-    | 'weak'
-    | 'x-strong'
-    | 'x-weak'
-    | (string & {})
-    | undefined;
-  restAfter?:
-    | Globals
-    | 'medium'
-    | 'none'
-    | 'strong'
-    | 'weak'
-    | 'x-strong'
-    | 'x-weak'
-    | (string & {})
-    | undefined;
-  restBefore?:
-    | Globals
-    | 'medium'
-    | 'none'
-    | 'strong'
-    | 'weak'
-    | 'x-strong'
-    | 'x-weak'
-    | (string & {})
+    | Variable
     | undefined;
   right?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   rotate?: Globals | 'none' | (string & {}) | undefined;
@@ -8216,7 +8238,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'yellowgreen'
     | (string & {})
     | undefined;
-  rowRuleBreak?: Globals | 'intersection' | 'none' | 'normal' | undefined;
+  rowRuleBreak?:
+    | Globals
+    | 'intersection'
+    | 'none'
+    | 'normal'
+    | Variable
+    | undefined;
   rowRuleColor?:
     | Globals
     | 'currentColor'
@@ -8297,6 +8325,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'around'
     | 'between'
     | 'normal'
+    | Variable
     | undefined;
   rowRuleWidth?:
     | Globals
@@ -8313,9 +8342,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'space-around'
     | 'space-between'
     | 'start'
+    | Variable
     | undefined;
-  rubyMerge?: Globals | 'auto' | 'collapse' | 'merge' | 'separate' | undefined;
-  rubyOverhang?: Globals | 'auto' | 'none' | 'spaces' | undefined;
+  rubyOverhang?: Globals | 'auto' | 'none' | 'spaces' | Variable | undefined;
   rubyPosition?:
     | Globals
     | 'alternate'
@@ -8535,7 +8564,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'yellowgreen'
     | (string & {})
     | undefined;
-  ruleBreak?: Globals | 'intersection' | 'none' | 'normal' | undefined;
+  ruleBreak?:
+    | Globals
+    | 'intersection'
+    | 'none'
+    | 'normal'
+    | Variable
+    | undefined;
   ruleColor?:
     | Globals
     | 'currentColor'
@@ -8567,7 +8602,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'overlap-join'
     | (string & {})
     | undefined;
-  ruleOverlap?: Globals | 'column-over-row' | 'row-over-column' | undefined;
+  ruleOverlap?:
+    | Globals
+    | 'column-over-row'
+    | 'row-over-column'
+    | Variable
+    | undefined;
   ruleStyle?:
     | Globals
     | 'dashed'
@@ -8588,6 +8628,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'around'
     | 'between'
     | 'normal'
+    | Variable
     | undefined;
   ruleWidth?:
     | Globals
@@ -8601,27 +8642,25 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   rx?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   ry?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   scale?: Globals | 'none' | (number & {}) | (string & {}) | undefined;
-  scrollAxisLock?: Globals | 'auto' | 'none' | undefined;
-  scrollBehavior?: Globals | 'auto' | 'smooth' | undefined;
-  scrollInitialTarget?: Globals | 'nearest' | 'none' | undefined;
+  scrollAxisLock?: Globals | 'auto' | 'none' | Variable | undefined;
+  scrollBehavior?: Globals | 'auto' | 'smooth' | Variable | undefined;
+  scrollInitialTarget?: Globals | 'nearest' | 'none' | Variable | undefined;
   scrollMargin?: Globals | Overrides | (string & {}) | undefined;
   scrollMarginBlock?: Globals | Overrides | (string & {}) | undefined;
-  scrollMarginBlockEnd?: Globals | Overrides | undefined;
-  scrollMarginBlockStart?: Globals | Overrides | undefined;
-  scrollMarginBottom?: Globals | Overrides | undefined;
+  scrollMarginBlockEnd?: Globals | Overrides | Variable | undefined;
+  scrollMarginBlockStart?: Globals | Overrides | Variable | undefined;
+  scrollMarginBottom?: Globals | Overrides | Variable | undefined;
   scrollMarginInline?: Globals | Overrides | (string & {}) | undefined;
-  scrollMarginInlineEnd?: Globals | Overrides | undefined;
-  scrollMarginInlineStart?: Globals | Overrides | undefined;
-  scrollMarginLeft?: Globals | Overrides | undefined;
-  scrollMarginRight?: Globals | Overrides | undefined;
-  scrollMarginTop?: Globals | Overrides | undefined;
+  scrollMarginInlineEnd?: Globals | Overrides | Variable | undefined;
+  scrollMarginInlineStart?: Globals | Overrides | Variable | undefined;
+  scrollMarginLeft?: Globals | Overrides | Variable | undefined;
+  scrollMarginRight?: Globals | Overrides | Variable | undefined;
+  scrollMarginTop?: Globals | Overrides | Variable | undefined;
   scrollMarkerGroup?:
     | Globals
     | 'after'
     | 'before'
-    | 'links'
     | 'none'
-    | 'tabs'
     | (string & {})
     | undefined;
   scrollPadding?: Globals | Overrides | 'auto' | (string & {}) | undefined;
@@ -8674,11 +8713,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   scrollSnapMargin?: Globals | Overrides | (string & {}) | undefined;
-  scrollSnapMarginBottom?: Globals | Overrides | undefined;
-  scrollSnapMarginLeft?: Globals | Overrides | undefined;
-  scrollSnapMarginRight?: Globals | Overrides | undefined;
-  scrollSnapMarginTop?: Globals | Overrides | undefined;
-  scrollSnapStop?: Globals | 'always' | 'normal' | undefined;
+  scrollSnapMarginBottom?: Globals | Overrides | Variable | undefined;
+  scrollSnapMarginLeft?: Globals | Overrides | Variable | undefined;
+  scrollSnapMarginRight?: Globals | Overrides | Variable | undefined;
+  scrollSnapMarginTop?: Globals | Overrides | Variable | undefined;
+  scrollSnapStop?: Globals | 'always' | 'normal' | Variable | undefined;
   scrollSnapType?:
     | Globals
     | 'block'
@@ -8690,7 +8729,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'y'
     | (string & {})
     | undefined;
-  scrollTargetGroup?: Globals | 'auto' | 'none' | undefined;
+  scrollTargetGroup?: Globals | 'auto' | 'none' | Variable | undefined;
   scrollTimeline?: Globals | 'none' | (string & {}) | undefined;
   scrollTimelineAxis?:
     | Globals
@@ -8709,7 +8748,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   scrollbarGutter?: Globals | 'auto' | 'stable' | (string & {}) | undefined;
-  scrollbarWidth?: Globals | 'auto' | 'none' | 'thin' | undefined;
+  scrollbarWidth?: Globals | 'auto' | 'none' | 'thin' | Variable | undefined;
   shapeImageThreshold?: Globals | (number & {}) | (string & {}) | undefined;
   shapeMargin?: Globals | Overrides | (string & {}) | undefined;
   shapeOutside?:
@@ -8727,8 +8766,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'crispEdges'
     | 'geometricPrecision'
     | 'optimizeSpeed'
+    | Variable
     | undefined;
-  speak?: Globals | 'always' | 'auto' | 'never' | undefined;
+  speak?: Globals | 'none' | 'normal' | 'spell-out' | Variable | undefined;
   speakAs?:
     | Globals
     | 'digits'
@@ -8773,18 +8813,21 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (number & {})
     | (string & {})
     | undefined;
-  strokeLinecap?: Globals | 'butt' | 'round' | 'square' | undefined;
-  strokeLinejoin?: Globals | 'bevel' | 'miter' | 'round' | undefined;
+  strokeLinecap?: Globals | 'butt' | 'round' | 'square' | Variable | undefined;
+  strokeLinejoin?: Globals | 'bevel' | 'miter' | 'round' | Variable | undefined;
   strokeMiterlimit?: Globals | (number & {}) | (string & {}) | undefined;
   strokeOpacity?: Globals | (number & {}) | (string & {}) | undefined;
   strokeWidth?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
-  tabSize?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
-  tableLayout?: Globals | 'auto' | 'fixed' | undefined;
+  tabSize?:
+    | Globals
+    | Overrides
+    | 'length'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  tableLayout?: Globals | 'auto' | 'fixed' | Variable | undefined;
   textAlign?:
     | Globals
-    | '-khtml-center'
-    | '-khtml-left'
-    | '-khtml-right'
     | '-moz-center'
     | '-moz-left'
     | '-moz-right'
@@ -8799,6 +8842,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'match-parent'
     | 'right'
     | 'start'
+    | Variable
     | undefined;
   textAlignLast?:
     | Globals
@@ -8810,8 +8854,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'match-parent'
     | 'right'
     | 'start'
+    | Variable
     | undefined;
-  textAnchor?: Globals | 'end' | 'middle' | 'start' | undefined;
+  textAnchor?: Globals | 'end' | 'middle' | 'start' | Variable | undefined;
   textAutospace?:
     | Globals
     | 'auto'
@@ -8820,12 +8865,11 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'insert'
     | 'no-autospace'
     | 'normal'
-    | 'punctuation'
-    | 'replace'
     | (string & {})
     | undefined;
   textBox?:
     | Globals
+    | 'alphabetic'
     | 'auto'
     | 'cap'
     | 'ex'
@@ -8841,6 +8885,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | undefined;
   textBoxEdge?:
     | Globals
+    | 'alphabetic'
     | 'auto'
     | 'cap'
     | 'ex'
@@ -8855,6 +8900,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'trim-both'
     | 'trim-end'
     | 'trim-start'
+    | Variable
     | undefined;
   textCombineUpright?:
     | Globals
@@ -8868,23 +8914,46 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Overrides
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -9074,19 +9143,14 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'underline'
     | (string & {})
     | undefined;
-  textDecorationSkip?:
+  textDecorationSkip?: Globals | 'auto' | 'none' | (string & {}) | undefined;
+  textDecorationSkipInk?:
     | Globals
+    | 'all'
     | 'auto'
-    | 'box-decoration'
-    | 'edges'
-    | 'leading-spaces'
     | 'none'
-    | 'objects'
-    | 'spaces'
-    | 'trailing-spaces'
-    | (string & {})
+    | Variable
     | undefined;
-  textDecorationSkipInk?: Globals | 'all' | 'auto' | 'none' | undefined;
   textDecorationSkipSpaces?:
     | Globals
     | 'all'
@@ -9102,35 +9166,60 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'double'
     | 'solid'
     | 'wavy'
+    | Variable
     | undefined;
   textDecorationThickness?:
     | Globals
     | Overrides
     | 'auto'
     | 'from-font'
+    | 'percentage'
     | (string & {})
     | undefined;
   textEmphasis?:
     | Globals
     | 'AccentColor'
     | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
     | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
     | 'ButtonBorder'
     | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
     | 'ButtonText'
     | 'Canvas'
     | 'CanvasText'
+    | 'CaptionText'
     | 'Field'
     | 'FieldText'
     | 'GrayText'
     | 'Highlight'
     | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
     | 'LinkText'
     | 'Mark'
     | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
     | 'SelectedItem'
     | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
     | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
     | 'aliceblue'
     | 'antiquewhite'
     | 'aqua'
@@ -9300,7 +9389,9 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   textEmphasisPosition?:
     | Globals
     | 'auto'
+    | 'left'
     | 'over'
+    | 'right'
     | 'under'
     | (string & {})
     | undefined;
@@ -9316,17 +9407,32 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'triangle'
     | (string & {})
     | undefined;
-  textFit?: Globals | 'grow' | 'none' | 'shrink' | (string & {}) | undefined;
-  textIndent?: Globals | Overrides | (string & {}) | undefined;
+  textFit?:
+    | Globals
+    | 'consistent'
+    | 'grow'
+    | 'none'
+    | 'per-line'
+    | 'per-line-all'
+    | 'percentage'
+    | 'shrink'
+    | (string & {})
+    | undefined;
+  textIndent?:
+    | Globals
+    | Overrides
+    | 'each-line'
+    | 'hanging'
+    | (string & {})
+    | undefined;
   textJustify?:
     | Globals
     | 'auto'
     | 'distribute'
     | 'inter-character'
     | 'inter-word'
-    | 'no-compress'
     | 'none'
-    | 'ruby'
+    | Variable
     | undefined;
   textOrientation?:
     | Globals
@@ -9334,6 +9440,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'sideways'
     | 'sideways-right'
     | 'upright'
+    | Variable
     | undefined;
   textOverflow?: Globals | 'clip' | 'ellipsis' | (string & {}) | undefined;
   textRendering?:
@@ -9342,24 +9449,17 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'geometricPrecision'
     | 'optimizeLegibility'
     | 'optimizeSpeed'
+    | Variable
     | undefined;
   textShadow?: Globals | 'none' | (string & {}) | undefined;
   textSizeAdjust?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   textSpacingTrim?:
     | Globals
-    | 'allow-end'
-    | 'auto'
     | 'normal'
-    | 'space-adjacent'
     | 'space-all'
-    | 'space-end'
     | 'space-first'
-    | 'space-start'
-    | 'trim-adjacent'
-    | 'trim-all'
-    | 'trim-both'
-    | 'trim-end'
     | 'trim-start'
+    | Variable
     | undefined;
   textTransform?:
     | Globals
@@ -9376,6 +9476,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | Globals
     | Overrides
     | 'auto'
+    | 'percentage'
     | (string & {})
     | undefined;
   textUnderlinePosition?:
@@ -9397,17 +9498,23 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'wrap'
     | (string & {})
     | undefined;
-  textWrapMode?: Globals | 'nowrap' | 'wrap' | undefined;
+  textWrapMode?: Globals | 'nowrap' | 'wrap' | Variable | undefined;
   textWrapStyle?:
     | Globals
     | 'auto'
-    | 'avoid-short-last-line'
     | 'balance'
     | 'pretty'
     | 'stable'
+    | Variable
     | undefined;
   timelineScope?: Globals | 'all' | 'none' | (string & {}) | undefined;
-  timelineTrigger?: Globals | 'none' | (string & {}) | undefined;
+  timelineTrigger?:
+    | Globals
+    | 'auto'
+    | 'none'
+    | 'normal'
+    | (string & {})
+    | undefined;
   timelineTriggerActivationRange?:
     | Globals
     | Overrides
@@ -9448,18 +9555,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | (string & {})
     | undefined;
   timelineTriggerName?: Globals | 'none' | (string & {}) | undefined;
-  timelineTriggerRange?:
-    | Globals
-    | Overrides
-    | 'contain'
-    | 'cover'
-    | 'entry'
-    | 'entry-crossing'
-    | 'exit'
-    | 'exit-crossing'
-    | 'normal'
-    | (string & {})
-    | undefined;
   timelineTriggerSource?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   top?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   touchAction?:
@@ -9484,6 +9579,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'fill-box'
     | 'stroke-box'
     | 'view-box'
+    | Variable
     | undefined;
   transformOrigin?:
     | Globals
@@ -9495,7 +9591,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'top'
     | (string & {})
     | undefined;
-  transformStyle?: Globals | 'flat' | 'preserve-3d' | undefined;
+  transformStyle?: Globals | 'flat' | 'preserve-3d' | Variable | undefined;
   transition?:
     | Globals
     | 'all'
@@ -9535,9 +9631,6 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   triggerScope?: Globals | 'all' | 'none' | (string & {}) | undefined;
   unicodeBidi?:
     | Globals
-    | '-moz-isolate'
-    | '-moz-isolate-override'
-    | '-moz-plaintext'
     | '-webkit-isolate'
     | '-webkit-isolate-override'
     | '-webkit-plaintext'
@@ -9547,23 +9640,17 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'isolate-override'
     | 'normal'
     | 'plaintext'
+    | Variable
     | undefined;
   userSelect?:
     | Globals
     | 'all'
     | 'auto'
-    | 'contain'
     | 'none'
     | 'text'
+    | Variable
     | undefined;
-  vectorEffect?:
-    | Globals
-    | 'fixed-position'
-    | 'non-rotation'
-    | 'non-scaling-size'
-    | 'non-scaling-stroke'
-    | 'none'
-    | undefined;
+  vectorEffect?: Globals | 'non-scaling-stroke' | 'none' | Variable | undefined;
   verticalAlign?:
     | Globals
     | Overrides
@@ -9610,72 +9697,13 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'none'
     | (string & {})
     | undefined;
-  viewTransitionScope?: Globals | 'all' | 'none' | undefined;
-  visibility?: Globals | 'collapse' | 'hidden' | 'visible' | undefined;
-  voiceBalance?:
+  viewTransitionScope?: Globals | 'all' | 'none' | Variable | undefined;
+  visibility?:
     | Globals
-    | 'center'
-    | 'left'
-    | 'leftwards'
-    | 'right'
-    | 'rightwards'
-    | (number & {})
-    | (string & {})
-    | undefined;
-  voiceDuration?: Globals | 'auto' | (string & {}) | undefined;
-  voiceFamily?:
-    | Globals
-    | 'female'
-    | 'male'
-    | 'neutral'
-    | 'preserve'
-    | (string & {})
-    | undefined;
-  voicePitch?:
-    | Globals
-    | 'high'
-    | 'low'
-    | 'medium'
-    | 'x-high'
-    | 'x-low'
-    | (string & {})
-    | undefined;
-  voiceRange?:
-    | Globals
-    | 'high'
-    | 'low'
-    | 'medium'
-    | 'x-high'
-    | 'x-low'
-    | (string & {})
-    | undefined;
-  voiceRate?:
-    | Globals
-    | 'fast'
-    | 'medium'
-    | 'normal'
-    | 'slow'
-    | 'x-fast'
-    | 'x-slow'
-    | (string & {})
-    | undefined;
-  voiceStress?:
-    | Globals
-    | 'moderate'
-    | 'none'
-    | 'normal'
-    | 'reduced'
-    | 'strong'
-    | undefined;
-  voiceVolume?:
-    | Globals
-    | 'loud'
-    | 'medium'
-    | 'silent'
-    | 'soft'
-    | 'x-loud'
-    | 'x-soft'
-    | (string & {})
+    | 'collapse'
+    | 'hidden'
+    | 'visible'
+    | Variable
     | undefined;
   whiteSpace?:
     | Globals
@@ -9703,6 +9731,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'preserve'
     | 'preserve-breaks'
     | 'preserve-spaces'
+    | Variable
     | undefined;
   whiteSpaceTrim?:
     | Globals
@@ -9716,14 +9745,12 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
   width?:
     | Globals
     | Overrides
-    | '-moz-available'
     | '-moz-fit-content'
     | '-moz-max-content'
     | '-moz-min-content'
     | '-webkit-fill-available'
     | '-webkit-fit-content'
     | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
     | 'fit-content'
     | 'intrinsic'
@@ -9740,7 +9767,7 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'scroll-position'
     | (string & {})
     | undefined;
-  windowDrag?: Globals | 'move' | 'none' | undefined;
+  windowDrag?: Globals | 'move' | 'none' | Variable | undefined;
   wordBreak?:
     | Globals
     | 'auto-phrase'
@@ -9748,32 +9775,31 @@ export interface CssProperties<Overrides = (string & {}) | 0> {
     | 'break-word'
     | 'keep-all'
     | 'normal'
+    | Variable
     | undefined;
-  wordSpacing?: Globals | Overrides | 'normal' | undefined;
-  wordWrap?: Globals | 'anywhere' | 'break-word' | 'normal' | undefined;
-  wrapInside?: Globals | 'auto' | 'avoid' | undefined;
+  wordSpacing?: Globals | Overrides | 'normal' | Variable | undefined;
+  wordWrap?:
+    | Globals
+    | 'anywhere'
+    | 'break-word'
+    | 'normal'
+    | Variable
+    | undefined;
+  wrapInside?: Globals | 'auto' | 'avoid' | Variable | undefined;
   writingMode?:
     | Globals
     | 'horizontal-tb'
     | 'lr'
-    | 'lr-tb'
     | 'rl'
-    | 'rl-tb'
     | 'sideways-lr'
     | 'sideways-rl'
     | 'tb'
-    | 'tb-rl'
     | 'vertical-lr'
     | 'vertical-rl'
+    | Variable
     | undefined;
   x?: Globals | Overrides | (string & {}) | undefined;
   y?: Globals | Overrides | (string & {}) | undefined;
   zIndex?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
-  zoom?:
-    | Globals
-    | 'normal'
-    | 'reset'
-    | (number & {})
-    | (string & {})
-    | undefined;
+  zoom?: Globals | 'normal' | (number & {}) | (string & {}) | undefined;
 }

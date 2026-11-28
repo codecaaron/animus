@@ -1,6 +1,7 @@
-import { definitionSyntax, lexer, type DSNode } from 'css-tree';
+import { definitionSyntax, type DSNode } from 'css-tree';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +15,7 @@ interface SpecificationFeature {
 interface SpecificationCss {
   properties: SpecificationFeature[];
   types: SpecificationFeature[];
+  functions: SpecificationFeature[];
 }
 
 interface ValueSyntax {
@@ -53,6 +55,51 @@ const BASE_TYPES = new Map<string, ValueSyntax>([
   ['number', NUMBER],
   ['integer', NUMBER],
 ]);
+
+const UNDEFINED_TYPE_REFERENCES: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    [
+      '@webref/css',
+      [
+        'age',
+        'angle',
+        'animation-action',
+        'custom-ident',
+        'dashed-ident',
+        'decibel',
+        'flex',
+        'frequency',
+        'gender',
+        'hex-color',
+        'id',
+        'marker-ref',
+        'resolution',
+        'semitones',
+        'string',
+        'target-name',
+        'time',
+        'timeline-range-center-subject',
+        'url-set',
+        'voice-family-name',
+      ],
+    ],
+    [
+      'mdn-data',
+      [
+        'angle',
+        'autospace',
+        'custom-ident',
+        'dashed-ident',
+        'flex',
+        'hex-color',
+        'string',
+        'time',
+        'url',
+        'x',
+        'y',
+      ],
+    ],
+  ]);
 
 const NUMERIC_KEYWORD = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
 
@@ -121,6 +168,7 @@ interface Grammar {
 }
 
 function syntaxSummaries(
+  source: string,
   definition: (key: string) => DSNode | undefined,
   opaque: ReadonlySet<string> = new Set()
 ): (key: string) => ValueSyntax {
@@ -130,12 +178,21 @@ function syntaxSummaries(
     if (known) return known;
     resolved.set(key, OPAQUE);
     const node = definition(key);
-    const syntax =
-      node !== undefined
-        ? summarize(node)
-        : key === '<timeline-range-name>'
-          ? OPEN
-          : FOREIGN;
+    let syntax: ValueSyntax;
+    if (node !== undefined) {
+      syntax = summarize(node);
+    } else if (key === '<timeline-range-name>') {
+      syntax = OPEN;
+    } else if (
+      key.endsWith('()>') ||
+      UNDEFINED_TYPE_REFERENCES.get(source)?.includes(key.slice(1, -1))
+    ) {
+      syntax = FOREIGN;
+    } else {
+      throw new Error(
+        `css-keywords: ${source} has no grammar for ${key}; list it in UNDEFINED_TYPE_REFERENCES only if the source references it without defining it`
+      );
+    }
     resolved.set(key, syntax);
     return syntax;
   };
@@ -197,31 +254,67 @@ function valueSyntaxes(
   for (const property of css.properties) {
     sources.set(`<'${property.name}'>`, property.syntax);
   }
-  const reference = syntaxSummaries((key) => {
-    const source = sources.get(key);
-    return source === undefined ? undefined : definitionSyntax.parse(source);
-  }, opaque);
+  const reference = syntaxSummaries(
+    '@webref/css',
+    (key) => {
+      const source = sources.get(key);
+      return source === undefined ? undefined : definitionSyntax.parse(source);
+    },
+    opaque
+  );
   return { css, sources, syntaxOf: (property) => reference(`<'${property}'>`) };
+}
+
+interface MdnSyntaxes {
+  properties: Record<string, { syntax: string }>;
+  types: Record<string, { syntax: string }>;
+}
+
+let mdnCache: MdnSyntaxes | undefined;
+
+function mdnSyntaxes(): MdnSyntaxes {
+  if (mdnCache) return mdnCache;
+  const fromCssTree = createRequire(
+    fileURLToPath(import.meta.resolve('css-tree'))
+  );
+  const read = (file: string): Record<string, { syntax: string }> =>
+    JSON.parse(
+      readFileSync(fromCssTree.resolve(`mdn-data/css/${file}`), 'utf8')
+    );
+  const mdn = {
+    properties: read('properties.json'),
+    types: read('syntaxes.json'),
+  };
+  if (Object.keys(mdn.properties).length === 0) {
+    throw new Error('css-keywords: mdn-data lists no properties');
+  }
+  mdnCache = mdn;
+  return mdn;
 }
 
 function establishedSyntaxes(
   opaque: ReadonlySet<string> = new Set()
 ): (property: string) => ValueSyntax | undefined {
-  const reference = syntaxSummaries((key) => {
-    const property = /^<'(.*)'>$/.exec(key)?.[1];
-    const type = /^<(.*)>$/.exec(key)?.[1];
-    const found =
-      property !== undefined
-        ? lexer.getProperty(property)
-        : type !== undefined
-          ? lexer.getType(type)
-          : undefined;
-    return found?.syntax ?? undefined;
-  }, opaque);
+  const { properties, types } = mdnSyntaxes();
+  const reference = syntaxSummaries(
+    'mdn-data',
+    (key) => {
+      const property = /^<'(.*)'>$/.exec(key)?.[1];
+      const type = /^<(.*)>$/.exec(key)?.[1];
+      const syntax =
+        property !== undefined
+          ? properties[property]?.syntax
+          : type !== undefined
+            ? types[type]?.syntax
+            : undefined;
+      return syntax === undefined ? undefined : definitionSyntax.parse(syntax);
+    },
+    opaque
+  );
   return (property) =>
-    lexer.getProperty(property)?.syntax
-      ? reference(`<'${property}'>`)
-      : undefined;
+    properties[property] === undefined
+      ? undefined
+      : reference(`<'${property}'>`);
 }
 
 let grammar: Grammar | undefined;
@@ -260,25 +353,6 @@ interface WebFeatures {
 }
 
 const SHIPPED_PROPERTY = /^css\.properties\.([a-z-]+)$/;
-
-let baselines: ReadonlyMap<string, string | false | undefined> | undefined;
-
-function widelyAvailable(property: string): boolean {
-  baselines ??= new Map(
-    Object.values(
-      packageJson<WebFeatures>(import.meta.resolve('web-features/data.json'))
-        .features
-    ).flatMap((feature) =>
-      Object.entries(feature.status?.by_compat_key ?? {}).map(
-        ([key, status]): [string, string | false | undefined] => [
-          key,
-          status.baseline,
-        ]
-      )
-    )
-  );
-  return baselines.get(`css.properties.${property}`) === 'high';
-}
 
 function shippedPropertyNames(): ReadonlySet<string> {
   const { features } = packageJson<WebFeatures>(
@@ -340,12 +414,6 @@ function shipsUnderItsName(statement: SupportStatement): boolean {
   );
 }
 
-function statementsOf(feature: CompatFeature | undefined): SupportStatement[] {
-  return Object.values(feature?.__compat?.support ?? {}).flatMap((support) =>
-    [support].flat()
-  );
-}
-
 let currentBrowsers: ReadonlySet<string> | undefined;
 
 function currentStatements(
@@ -374,12 +442,105 @@ function valueStatus(property: string, keyword: string): ValueStatus {
     | CompatFeature
     | undefined;
   if (value?.__compat === undefined) return 'unrecorded';
-  return statementsOf(value).some(shipsUnderItsName) ? 'shipped' : 'unshipped';
+  return currentStatements(value).some(shipsUnderItsName)
+    ? 'shipped'
+    : 'unshipped';
 }
 
 const VENDOR = /^-(webkit|moz|ms|o)-(.+)$/;
 
-const IN_USE = new Set(['-webkit-overflow-scrolling']);
+const DATA_SILENT_BROWSER_VERIFIED_PROPERTIES: ReadonlyMap<string, string> =
+  new Map([
+    ['-webkit-border-before-color', 'border-block-start-color'],
+    ['-webkit-border-before-style', 'border-block-start-style'],
+    ['-webkit-border-before-width', 'border-block-start-width'],
+    ['-webkit-font-smoothing', '-webkit-font-smoothing'],
+    ['-webkit-logical-height', 'block-size'],
+    ['-webkit-logical-width', 'inline-size'],
+  ]);
+
+const TIMELINE_RANGE_NAMES = [
+  'contain',
+  'cover',
+  'entry',
+  'entry-crossing',
+  'exit',
+  'exit-crossing',
+];
+
+const DATA_SILENT_BROWSER_VERIFIED_KEYWORDS: ReadonlyMap<
+  string,
+  readonly string[]
+> = new Map([
+  [
+    '-webkit-appearance',
+    [
+      '-apple-pay-button',
+      'push-button',
+      'slider-horizontal',
+      'slider-vertical',
+      'square-button',
+    ],
+  ],
+  ['-webkit-mask', ['border', 'content', 'padding', 'text']],
+  [
+    '-webkit-mask-composite',
+    [
+      'clear',
+      'copy',
+      'destination-atop',
+      'destination-in',
+      'destination-out',
+      'destination-over',
+      'source-atop',
+      'source-in',
+      'source-out',
+      'source-over',
+      'xor',
+    ],
+  ],
+  [
+    '-webkit-font-smoothing',
+    ['antialiased', 'auto', 'none', 'subpixel-antialiased'],
+  ],
+  ['-webkit-text-combine', ['horizontal', 'none']],
+  ['animation-range', TIMELINE_RANGE_NAMES],
+  ['animation-range-end', TIMELINE_RANGE_NAMES],
+  ['animation-range-start', TIMELINE_RANGE_NAMES],
+  ['color-rendering', ['optimizeQuality']],
+  ['font-family', ['emoji', 'fangsong']],
+  ['speak', ['none', 'normal', 'spell-out']],
+  ['zoom', ['normal']],
+]);
+
+const MDN_DOCUMENTED_FIREFOX_ONLY_PROPERTIES: ReadonlyMap<
+  string,
+  readonly string[]
+> = new Map([['-moz-osx-font-smoothing', ['auto', 'grayscale']]]);
+
+const BROWSER_REJECTED_PROPERTIES: ReadonlySet<string> = new Set([
+  '-ms-high-contrast-adjust',
+  '-webkit-border-image-slice',
+  '-webkit-font-variant-ligatures',
+  '-webkit-max-inline-size',
+  '-webkit-scroll-snap-type',
+  'motion',
+  'motion-distance',
+  'motion-path',
+  'motion-rotation',
+  'offset-rotation',
+]);
+
+const BROWSER_REJECTED_KEYWORDS: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    ['break-after', ['all', 'avoid-region', 'region']],
+    ['break-before', ['all', 'avoid-region', 'region']],
+    ['break-inside', ['avoid-region']],
+    ['speak', ['always', 'auto', 'never']],
+    ['stroke-linejoin', ['arcs']],
+    ['text-align', ['-khtml-center', '-khtml-left', '-khtml-right']],
+    ['vector-effect', ['fixed-position', 'non-rotation', 'non-scaling-size']],
+  ]);
 
 const STAYS_CLOSED: ReadonlySet<string> = new Set([
   'color-interpolation',
@@ -396,12 +557,6 @@ const STAYS_CLOSED: ReadonlySet<string> = new Set([
   'text-justify',
   'text-spacing-trim',
   'word-spacing',
-]);
-
-const NON_STANDARD: ReadonlySet<string> = new Set([
-  '-non-standard-color',
-  '-non-standard-image-rendering',
-  '-non-standard-overflow',
 ]);
 
 const COLOUR_KEYWORDS = ['currentColor', 'transparent'];
@@ -490,18 +645,27 @@ function isColourKey(key: string): boolean {
   );
 }
 
-function vendorValues(property: string, keywords: readonly string[]): string[] {
+function vendorValues(
+  name: string,
+  property: string,
+  keywords: readonly string[]
+): string[] {
   const values = compatData().css.properties[property] ?? {};
+  const own = VENDOR.exec(name)?.[1];
+  const matches = (spelling: string) => {
+    const vendor = VENDOR.exec(spelling)?.[1];
+    return own === undefined || vendor === undefined || vendor === own;
+  };
   return keywords.flatMap((keyword) =>
-    currentStatements(values[keyword] as CompatFeature | undefined).flatMap(
-      (statement) => [
+    currentStatements(values[keyword] as CompatFeature | undefined)
+      .flatMap((statement) => [
         ...(statement.prefix ? [`${statement.prefix}${keyword}`] : []),
         ...(statement.alternative_name &&
         IDENTIFIER.test(statement.alternative_name)
           ? [statement.alternative_name]
           : []),
-      ]
-    )
+      ])
+      .filter(matches)
   );
 }
 
@@ -511,18 +675,45 @@ interface PropertyVocabulary {
   keywords: string[];
   length: boolean;
   numeric: boolean;
+  unitless: boolean;
   open: boolean;
 }
 
-function lexerPropertyNames(): string[] {
-  const dump = lexer.dump();
-  return typeof dump === 'object' &&
-    dump !== null &&
-    'properties' in dump &&
-    typeof dump.properties === 'object' &&
-    dump.properties !== null
-    ? Object.keys(dump.properties)
-    : [];
+let grammarKeywords: ReadonlySet<string> | undefined;
+
+function keywordsInAnyGrammar(): ReadonlySet<string> {
+  if (grammarKeywords) return grammarKeywords;
+  const found = new Set<string>();
+  const visit = (node: DSNode) => {
+    if (node.type === 'Keyword') found.add(node.name);
+    if (node.type === 'Multiplier') visit(node.term);
+    if (node.type === 'Group') node.terms.forEach(visit);
+  };
+  const { css } = specificationGrammar();
+  const { properties, types } = mdnSyntaxes();
+  for (const syntax of [
+    ...css.properties.map((property) => property.syntax),
+    ...css.types.map((type) => type.syntax),
+    ...Object.values(properties).map((entry) => entry.syntax),
+    ...Object.values(types).map((entry) => entry.syntax),
+  ]) {
+    if (syntax !== undefined) visit(definitionSyntax.parse(syntax));
+  }
+  grammarKeywords = found;
+  return found;
+}
+
+function recordedValues(property: string): string[] {
+  const keywords = keywordsInAnyGrammar();
+  const functions = new Set(
+    specificationGrammar().css.functions.map(({ name }) =>
+      name.replace(/\(\)$/, '')
+    )
+  );
+  return Object.keys(compatData().css.properties[property] ?? {}).filter(
+    (value) =>
+      value !== '__compat' && keywords.has(value) && !functions.has(value)
+  );
 }
 
 let vocabularyCache: PropertyVocabulary[] | undefined;
@@ -535,15 +726,13 @@ function propertyVocabulary(): PropertyVocabulary[] {
   );
   const current = valueSyntaxes(css).syntaxOf;
   const currentColourless = valueSyntaxes(css, new Set(['color'])).syntaxOf;
-  const established = establishedSyntaxes(NON_STANDARD);
-  const engineSpecific = establishedSyntaxes(new Set(['-non-standard-color']));
-  const establishedColourless = establishedSyntaxes(
-    new Set(['color', ...NON_STANDARD])
-  );
+  const established = establishedSyntaxes();
+  const establishedColourless = establishedSyntaxes(new Set(['color']));
   const shipped = shippedPropertyNames();
   const names = new Set([
     ...webref.keys(),
-    ...lexerPropertyNames(),
+    ...Object.keys(mdnSyntaxes().properties),
+    ...DATA_SILENT_BROWSER_VERIFIED_PROPERTIES.keys(),
     ...Object.entries(compatData().css.properties).flatMap(
       ([property, entry]) => [
         property,
@@ -558,11 +747,16 @@ function propertyVocabulary(): PropertyVocabulary[] {
   for (const name of [...names].sort()) {
     if (!/^-?[a-z][a-z-]*$/.test(name) || name === 'custom-property') continue;
     const feature = webref.get(name);
-    const origin = originOf(name, feature?.legacyAliasOf);
-    const included = feature
-      ? origin.ships || shipped.has(name) || established(name) !== undefined
-      : origin.ships || IN_USE.has(name);
-    if (!included) continue;
+    if (BROWSER_REJECTED_PROPERTIES.has(name)) continue;
+    const firefoxOnly = MDN_DOCUMENTED_FIREFOX_ONLY_PROPERTIES.get(name);
+    const verified =
+      DATA_SILENT_BROWSER_VERIFIED_PROPERTIES.get(name) ??
+      (firefoxOnly === undefined ? undefined : name);
+    const origin =
+      verified === undefined
+        ? originOf(name, feature?.legacyAliasOf)
+        : { ships: true, base: verified };
+    if (!origin.ships && !shipped.has(name)) continue;
     const key = feature ? styleKey(feature) : camelKey(name);
     if (entries.has(key)) continue;
     const grammarName = [name, origin.base].find(
@@ -584,43 +778,37 @@ function propertyVocabulary(): PropertyVocabulary[] {
     const candidates = new Set([
       ...(own?.keywords ?? []),
       ...(mdn?.keywords ?? []),
-      ...(colour || establishedName === undefined
-        ? []
-        : (engineSpecific(establishedName)?.keywords ?? [])),
+      ...recordedValues(origin.base),
     ]);
-    const recent = !widelyAvailable(origin.base);
     let keywords = [...candidates].filter((keyword) => {
       if (!IDENTIFIER.test(keyword)) return false;
       const status = valueStatus(origin.base, keyword);
+      if (status !== 'unrecorded') return status === 'shipped';
       return (
-        status === 'shipped' ||
-        (status === 'unrecorded' &&
-          (mdn === undefined || mdn.keywords.has(keyword) || recent))
+        (own !== undefined || mdn !== undefined) &&
+        (own?.keywords.has(keyword) ?? true) &&
+        (mdn?.keywords.has(keyword) ?? true)
       );
     });
-    let open: boolean;
-    if (own === undefined && mdn === undefined) {
-      const values = compatData().css.properties[origin.base] ?? {};
-      keywords = Object.keys(values).filter(
-        (value) =>
-          value !== '__compat' &&
-          IDENTIFIER.test(value) &&
-          valueStatus(origin.base, value) === 'shipped'
-      );
-      open = keywords.length === 0;
-    } else {
-      open =
-        !STAYS_CLOSED.has(origin.base) &&
-        Boolean(own?.open || mdn?.open || (mdn ?? own)?.numeric);
-      keywords.push(...vendorValues(origin.base, keywords));
-    }
+    keywords.push(...vendorValues(name, origin.base, [...candidates]));
+    keywords.push(
+      ...(DATA_SILENT_BROWSER_VERIFIED_KEYWORDS.get(name) ?? []),
+      ...(firefoxOnly ?? [])
+    );
+    const rejected = new Set(BROWSER_REJECTED_KEYWORDS.get(origin.base) ?? []);
+    keywords = keywords.filter((keyword) => !rejected.has(keyword));
+    const open =
+      colour ||
+      (own === undefined && mdn === undefined
+        ? keywords.length === 0
+        : !STAYS_CLOSED.has(origin.base) &&
+          Boolean(own?.open || mdn?.open || (mdn ?? own)?.numeric));
     if (colour) {
       keywords = [
         ...COLOUR_KEYWORDS,
         ...(key === 'fill' || key === 'stroke' ? PAINT_KEYWORDS : []),
         ...keywords,
       ];
-      open = true;
     }
     const spelled = new Set<string>(GLOBALS);
     keywords = keywords.filter((keyword) => {
@@ -637,6 +825,7 @@ function propertyVocabulary(): PropertyVocabulary[] {
       numeric: Boolean(
         (mdn ?? own)?.numeric || (own?.numeric && mdn?.open !== false)
       ),
+      unitless: Boolean(own?.number || mdn?.number),
       open,
     });
   }
@@ -720,7 +909,7 @@ export function renderPropertyTypes(): string {
         ...(length ? ['Overrides'] : []),
         ...keywords.map(quoted),
         ...(numeric ? ['(number & {})'] : []),
-        ...(open ? ['(string & {})'] : []),
+        ...(open ? ['(string & {})'] : ['Variable']),
         'undefined',
       ].join(' | ')};`
   );
@@ -728,7 +917,7 @@ export function renderPropertyTypes(): string {
     '/* oxlint-disable anti-slop/no-shape-in-symbol-names */',
     `export type Globals = ${GLOBALS.map(quoted).join(' | ')};`,
     '',
-    'export interface CssProperties<Overrides = (string & {}) | 0> {',
+    'export interface CssProperties<Overrides = (string & {}) | 0, Variable = never> {',
     ...members,
     '}',
     '',
@@ -771,14 +960,18 @@ function withConstant(file: string, name: string, items: string[]): string {
 }
 
 export function renderUnitless(): string {
-  const unitless = specificationGrammar()
-    .css.properties.filter(takesNumbers)
-    .map(({ name }) => name)
-    .sort();
+  const unitless = new Set([
+    ...specificationGrammar()
+      .css.properties.filter(takesNumbers)
+      .map(({ name }) => name),
+    ...propertyVocabulary()
+      .filter((entry) => entry.unitless)
+      .map(({ name }) => name),
+  ]);
   return withConstant(
     UNITLESS_FILE,
     'SPECIFICATION_UNITLESS_PROPERTIES',
-    unitless
+    [...unitless].sort()
   );
 }
 
@@ -792,8 +985,8 @@ export function renderZeroLengths(): string {
     [...(kept ?? '').matchAll(/'(\w+)'/g)].map((match) => match[1])
   );
   const zeroLengths = css.properties
-    .filter(({ name }) => {
-      if (!included.has(name)) return false;
+    .filter(({ name, syntax: source }) => {
+      if (!included.has(name) || source === undefined) return false;
       const syntax = syntaxOf(name);
       return syntax.length && !syntax.number && !syntax.foreign;
     })
