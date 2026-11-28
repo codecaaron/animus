@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ─── Set every publishable package to a release version ───────────
-#
-# The release job runs this on the tag's version before packing, and
-# verify:packed runs it on copies of the manifests to prove the rewrite
-# leaves no internal edge behind. Each package's version becomes
-# <version>, and every `workspace:*` specifier becomes <version> in every
-# block an internal edge can live in. bun pm pack would otherwise resolve
-# a remaining `workspace:*` from the lockfile's (stale) version.
-#
-# Usage:
-#   bash scripts/set-release-version.sh <version> [<root>]
-#
-# <root> holds packages/<name>/package.json; default: the repository.
-
 VERSION="${1:?usage: set-release-version.sh <version> [<root>]}"
 ROOT="${2:-$(cd "$(dirname "$0")/.." && pwd)}"
 PKGS=(properties core react effect-ui extract layergate vite-plugin next-plugin cli unplugin)

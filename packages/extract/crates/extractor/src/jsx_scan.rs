@@ -1,6 +1,3 @@
-//! JSX usage scan: system prop usages, variant/state usage, and compose()
-//! families, read from the stored AST without adding a parse.
-
 use serde_json::Value;
 
 mod compose;
@@ -27,13 +24,9 @@ pub struct SystemPropUsage {
     pub value: Value,
     #[allow(dead_code)]
     pub binding: String,
-    /// Each use that writes the value: its byte offset and the binding it
-    /// renders.
     pub uses: Vec<(u32, String)>,
 }
 
-/// Records a written value once per key, with every use that writes it
-/// once: both branches of `{...(c ? { p: 1 } : { p: 1 })}` are one use.
 pub(crate) fn record_written(
     usages: &mut Vec<SystemPropUsage>,
     recorded: &mut rustc_hash::FxHashMap<String, usize>,
@@ -59,8 +52,6 @@ pub(crate) fn record_written(
 pub struct DynamicPropUsage {
     pub prop_name: String,
     pub binding: String,
-    /// The attribute that writes the runtime value, where one does: the
-    /// first site the scan reads for this binding and prop.
     #[serde(skip)]
     pub at: Option<u32>,
 }

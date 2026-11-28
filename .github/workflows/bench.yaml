@@ -1,16 +1,5 @@
 name: Bench
 
-# Manual speed-gate runs that never publish: builds each listed commit's
-# Linux x64 binary and dists in turn and runs that commit's verify:bench
-# against the pinned reference release, all on one runner, so commits are
-# compared on the same hardware; a commit older than verify:bench is measured
-# with this workflow's harness. Each commit's receipt is uploaded under
-# its position and ref, so a ref may repeat as a drift control. With
-# `profile`, each commit's binary keeps its symbols and its large-closure
-# load is also profiled, and those reports are uploaded beside its receipt.
-# `cpu` and `attempts` start several runners and measure only on those with
-# the named CPU, since ubuntu-latest does not choose the processor.
-
 on:
   workflow_dispatch:
     inputs:
@@ -104,18 +93,12 @@ jobs:
             n=$((n + 1))
             echo "::group::$ref"
             git checkout --force --quiet "$ref"
-            # Each ref installs from its own lockfile into empty node_modules:
-            # bun keeps an earlier ref's packages as "no changes". The reference
-            # tarballs and cargo targets carry over.
             git clean -ffdxq -e .bench -e target
             if [ ! -f scripts/bench/run.ts ]; then
-              # Older than verify:bench: measured with this workflow's harness.
               git checkout "$GITHUB_SHA" -- scripts/bench scripts/consumers/measure.ts
             fi
             bun install
             (
-              # A ref from before the v2 naming retired keeps its crate in
-              # crates/extract-v2.
               crate=packages/extract/crates/extractor
               [ -f "$crate/Cargo.toml" ] || crate=packages/extract/crates/extract-v2
               cd "$crate"

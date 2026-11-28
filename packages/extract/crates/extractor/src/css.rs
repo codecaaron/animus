@@ -1,6 +1,3 @@
-//! `@layer`-structured CSS generation with deterministic ordering: sorted
-//! component ids, sorted declarations, topological cascade ranks.
-
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
@@ -14,9 +11,6 @@ use serde_json::Value;
 use crate::declarations::{breakpoint_of, record_key, DeclarationBinding, DeclarationNames};
 use crate::theme::{AuthoredOrigin, Condition, ConditionedGroup, CssDeclaration, PropConfigMap, ResolveContext, ResolvedStyles, SelectorGroup, Suppliers, TransformFailure, TransformFailureSink, first_top_level_branch, is_responsive_value, resolve_styles, split_top_level_commas, unresolved_alias_spans};
 
-/// The unitless property names, the style-key vendor prefixes and the
-/// single-length properties of `@animus-ui/properties`, written by
-/// `packages/extract/scripts/property-table.ts`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PropertyTable {
@@ -30,21 +24,14 @@ static PROPERTY_TABLE: LazyLock<PropertyTable> = LazyLock::new(|| {
         .expect("property_table.json is generated valid JSON")
 });
 
-/// Whether a strict scale on `property`, a style key, admits zero beside its
-/// keys: only where the property's value is a single length.
 pub(crate) fn is_zero_length_property(property: &str) -> bool {
     PROPERTY_TABLE.zero_lengths.contains(property)
 }
 
-/// The CSS property a style key names: a custom property
-/// (`--leadingVisual-size`) exactly as written, a vendor-prefixed key
-/// (`WebkitLineClamp`, `msFlex`) with its leading hyphen, and any other
-/// camelCase key hyphenated.
 pub(crate) fn css_property_name(key: &str) -> String {
     if key.starts_with("--") {
         return key.to_string();
     }
-    // A key's name depends on the key and the property table alone.
     thread_local! {
         static NAMES: std::cell::RefCell<rustc_hash::FxHashMap<String, String>> = Default::default();
     }
@@ -54,7 +41,6 @@ pub(crate) fn css_property_name(key: &str) -> String {
     let name = uncached_css_property_name(key);
     NAMES.with(|names| {
         let mut names = names.borrow_mut();
-        // A long-lived process sees ever more keys: start over at a bound.
         if names.len() >= 4096 {
             names.clear();
         }
@@ -74,9 +60,6 @@ fn uncached_css_property_name(key: &str) -> String {
     }
 }
 
-/// A camelCase name with each capital but a leading one lowercased behind a
-/// hyphen: the rest of a property key, and generated variable and class
-/// name segments (`--animus-gutter`), which are not property names.
 pub(crate) fn hyphenated(s: &str) -> String {
     let mut result = String::with_capacity(s.len() + 4);
     for (i, ch) in s.chars().enumerate() {
@@ -92,13 +75,6 @@ pub(crate) fn hyphenated(s: &str) -> String {
     result
 }
 
-/// A prop or member name as a runtime slot-name segment: injective, and
-/// ended by `_`, its only `_`, so nothing appended after it (`--keep`,
-/// `-{breakpoint}`, a member or a key) makes two slots' names equal. A name
-/// of ASCII letters and digits reads as its kebab spelling, with a leading
-/// hyphen when it starts uppercase (`stackSm` → `stack-sm_`, `WebkitBoxFlex`
-/// → `-webkit-box-flex_`); any other name is `--` and the hex of its UTF-8
-/// bytes (`a-b` → `--612d62_`).
 pub fn slot_segment(name: &str) -> String {
     let mut segment = String::with_capacity(name.len() + 4);
     if is_plain_name(name) {
@@ -118,24 +94,15 @@ pub fn slot_segment(name: &str) -> String {
     segment
 }
 
-/// Compound `index`'s class under the component class `class`, which the
-/// runtime derives the same way, so a config omits it wherever it equals this.
 pub fn compound_class(class: &str, index: usize) -> String {
     format!("{class}--compound-{index}")
 }
 
-/// A value prop's slot variable and slot class under `scope` (empty for a
-/// system prop's). The runtime derives the same pair from the scope a config
-/// ships, so a config omits the pair wherever it equals this one.
 pub fn slot_names(prefix: &str, prop: &str, scope: &str) -> (String, String) {
     let segment = slot_segment(prop);
     (format!("--{prefix}-{segment}{scope}"), format!("{prefix}-dyn-{segment}{scope}"))
 }
 
-/// A component's binding as the slot-name segment after its prop's: as
-/// written when it is ASCII letters and digits (`Button` → `Button_`), and
-/// otherwise as `slot_segment` writes such a name (`Track$1` →
-/// `--547261636b2431_`).
 pub fn binding_segment(binding: &str) -> String {
     if is_plain_name(binding) { format!("{binding}_") } else { slot_segment(binding) }
 }
@@ -158,8 +125,6 @@ pub struct CssSheets {
 }
 
 impl CssSheets {
-    /// The sheet holding a layer's block; `None` for a layer the engine
-    /// writes no sheet for.
     pub fn of_layer(&self, layer: &str) -> Option<&String> {
         [
             ("global", &self.global),
@@ -185,12 +150,8 @@ pub struct PerComponentSheets {
     pub compounds: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub states: Option<String>,
-    /// Rules a compose family emits for this child slot, in the variants
-    /// layer's `composed` sublayer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub composed_variants: Option<String>,
-    /// Rules a compose family emits for this child slot, after the flat
-    /// compound rules.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub composed_compounds: Option<String>,
 }
@@ -306,19 +267,12 @@ pub struct ComponentCss {
     pub class_name: String,
     pub base: Option<ResolvedStyles>,
     pub variants: Vec<VariantCss>,
-    /// The order the variant rules are written in, as (axis, option), with
-    /// `None` for the axis's default rule; empty for each axis's options
-    /// then its default, in `variants` order. An extension sets it: what it
-    /// inherits unchanged keeps its parent's order, and what it adds or
-    /// changes follows.
     pub variant_order: Vec<(String, Option<String>)>,
     pub compounds: Vec<ResolvedStyles>,
     pub states: Vec<(String, ResolvedStyles)>,
 }
 
 impl ComponentCss {
-    /// The variant rules in the order they are written: each rule's
-    /// selector class and styles.
     pub fn variant_rules(&self) -> Vec<(String, &ResolvedStyles)> {
         self.ordered_variant_rules()
             .into_iter()
@@ -329,14 +283,10 @@ impl ComponentCss {
             .collect()
     }
 
-    /// Each variant rule in the order it is written: its axis, its option
-    /// (`None` for the axis's default rule) and its styles.
     pub fn ordered_variant_rules(&self) -> Vec<(&VariantCss, Option<&str>, &ResolvedStyles)> {
         let natural = natural_variant_order(&self.variants);
         let mut written: FxHashSet<(&str, Option<&str>)> = FxHashSet::default();
         let mut rules = Vec::new();
-        // An entry no longer present (a pruned option) writes nothing, and
-        // a rule the order leaves out still follows, in `variants` order.
         for (prop, option) in self.variant_order.iter().chain(&natural) {
             let Some(variant) = self.variants.iter().find(|variant| variant.prop == *prop) else { continue };
             let Some((name, styles)) = (match option {
@@ -355,7 +305,6 @@ impl ComponentCss {
     }
 }
 
-/// Each axis's options, then its default rule, in `variants` order.
 pub fn natural_variant_order(variants: &[VariantCss]) -> Vec<(String, Option<String>)> {
     variants
         .iter()
@@ -376,14 +325,8 @@ pub struct VariantCss {
     pub default_option: Option<String>,
 }
 
-/// Layers are namespaced under `anm-` so they cannot collide with another
-/// framework's layer names; a dash (not a dot) keeps the layers flat.
 const LAYER_PREFIX: &str = "anm";
 
-/// `.{class}` with the class name serialized as a CSS identifier, so a
-/// binding (`trackClass$1`) or option name (`md:flex-row`) holding a
-/// character CSS reads as syntax stays one class: the element's class
-/// attribute carries the raw name. Plain names come back unchanged.
 fn class_selector(class: &str) -> String {
     let mut selector = String::with_capacity(class.len() + 1);
     selector.push('.');
@@ -412,9 +355,6 @@ pub fn wrap_layer(name: &str, content: &str) -> String {
     format!("@layer {} {{\n{}}}\n", layer_name(name), content)
 }
 
-/// The cascade layer order, outermost first. Its one definition is
-/// `ANIMUS_LAYERS` in `packages/extract/pipeline/assemble-stylesheet.ts`;
-/// `packages/extract/scripts/layer-order.ts --write` writes it here.
 pub fn layer_order() -> &'static [String] {
     static ORDER: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     ORDER.get_or_init(|| {
@@ -422,19 +362,15 @@ pub fn layer_order() -> &'static [String] {
     })
 }
 
-/// The leading statement that fixes the layer order before any block.
 fn layer_declaration() -> String {
     format!("@layer {};", layer_order().join(", "))
 }
 
-/// `components` arrive in emission order, each with its `file::binding` id.
 pub fn generate_css_sheets_ordered(
     components: &[(String, ComponentCss)],
     breakpoints: &BreakpointMap,
 ) -> (CssSheets, CssFragmentStore) {
     let mut fragments = CssFragmentStore::new();
-    // Copies of one definition share a class and prune alike: the first
-    // writes their CSS.
     let mut written: FxHashSet<&str> = FxHashSet::default();
 
     for (id, component) in components {
@@ -659,8 +595,6 @@ fn write_condition_block(
     if declarations.is_empty() {
         return;
     }
-    // A scope's start names each rule's own selector, so each inner selector
-    // takes a wrapper of its own, and within it the rule is the scope root.
     let subjects: Vec<Option<&String>> = if group.conditions.iter().any(crate::theme::Condition::is_scope) {
         inner_selectors.iter().map(Some).collect()
     } else {
@@ -704,12 +638,10 @@ fn write_condition_block(
 
 pub struct ComposeFamilyRef<'a> {
     pub root_class: &'a str,
-    pub child_slots: Vec<(&'a str, &'a str)>, // (binding_name, class_name)
+    pub child_slots: Vec<(&'a str, &'a str)>,
     pub shared_keys: &'a [String],
 }
 
-/// Composed variant rules per child slot, as (child class, rules), in
-/// emission order.
 pub fn generate_composed_variant_css<'a>(
     families: &[ComposeFamilyRef<'a>],
     components: &[ComponentCss],
@@ -730,12 +662,6 @@ pub fn generate_composed_variant_css<'a>(
                 continue;
             };
 
-            // The shared axes' rules follow the child's own rule order, so an
-            // extension's own options win inside the family as they do
-            // outside it. The root's default selects one of the child's
-            // options, so its rule closes the run of that axis's rules that
-            // holds the option, wherever the child's own default rule sits:
-            // within a run only one rule can apply.
             let mut output = String::new();
             let mut pending: Option<(&str, &ResolvedStyles)> = None;
             let rules = child_css
@@ -822,7 +748,6 @@ fn write_composed_default_inheritance_rule(
     );
 }
 
-/// One rule of a style block, with the declarations it writes.
 enum StyleRule<'a> {
     Plain(&'a [CssDeclaration]),
     Selector(&'a str, Cow<'a, [CssDeclaration]>),
@@ -831,10 +756,6 @@ enum StyleRule<'a> {
     Conditioned(&'a ConditionedGroup, Cow<'a, [CssDeclaration]>),
 }
 
-/// A style block's rules for each of `selectors`: its own declarations, its
-/// selector groups ranked, its breakpoints by width, then its conditions,
-/// except that the rules of its selector and at-rule keys, raw or aliases,
-/// keep their authored order (`authored_emission_order`).
 fn write_style_rules(
     output: &mut String,
     selectors: &[String],
@@ -926,9 +847,6 @@ fn write_style_rule(output: &mut String, selectors: &[String], rule: &StyleRule,
     }
 }
 
-/// A group's declarations by the authored key that wrote each last. A group
-/// one key wrote stays whole; one that several keys share splits, so each
-/// writer's declarations keep that writer's slot.
 pub(crate) fn supplied_parts<'a>(
     declarations: &'a [CssDeclaration],
     suppliers: &'a Suppliers,
@@ -950,10 +868,6 @@ pub(crate) fn supplied_parts<'a>(
         .collect()
 }
 
-/// The order a block's rules are written in, as indexes into their default
-/// order. In each source block, the rules its selector and at-rule keys
-/// produced trade the slots they fill by default, sorted by their keys'
-/// authored positions. Declarations and breakpoints keep their slots.
 pub(crate) fn authored_emission_order(origins: &[Option<&AuthoredOrigin>]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..origins.len()).collect();
     let blocks: BTreeSet<usize> = origins.iter().flatten().map(|origin| origin.block).collect();
@@ -975,11 +889,6 @@ pub type CompoundConfig = (CompoundConditions, String);
 
 pub type CompoundConditionMap<'a> = FxHashMap<&'a str, &'a [CompoundConfig]>;
 
-/// `compound_conditions` aligns positionally with `ComponentCss::compounds`.
-/// Returns compounds-layer content per child slot, as (child class, rules),
-/// with no layer wrapper; flat rules precede.
-/// A child's runtime writes classes for its own props only, so the shared half
-/// of a compound must chain on the root class or the rule never activates.
 pub fn generate_composed_compound_css<'a>(
     families: &[ComposeFamilyRef<'a>],
     components: &[ComponentCss],
@@ -1095,8 +1004,6 @@ fn composed_compound_selector(
     ))
 }
 
-/// Bare class for one value, `:is(…)` for several: `:is()` takes its most
-/// specific argument's specificity, so both forms cost one class.
 fn compound_axis_group(alternatives: &[String]) -> String {
     match alternatives {
         [only] => only.clone(),
@@ -1104,8 +1011,6 @@ fn compound_axis_group(alternatives: &[String]) -> String {
     }
 }
 
-/// A pruned shared-key option would drop its `:not(…)` and let the ancestor
-/// form match a slot it must lose to; the reconciler keeps them all marked.
 fn declared_options<'a>(css: &'a ComponentCss, prop: &str) -> &'a [(String, ResolvedStyles)] {
     css.variants
         .iter()
@@ -1185,10 +1090,6 @@ pub fn serialize_value_key(value: &Value) -> String {
     }
 }
 
-/// A callback-bound prop's static key, which keeps the authored type: a
-/// string is its JSON literal, a number its decimal text, and a responsive
-/// value `{…}` holds its `"breakpoint":key` entries in key order, so no two
-/// values share a key. Must stay in step with the runtime's `typedValueKey`.
 pub fn typed_value_key(value: &Value) -> String {
     let quote = |text: &str| serde_json::to_string(text).unwrap_or_default();
     match value {
@@ -1206,12 +1107,6 @@ pub fn typed_value_key(value: &Value) -> String {
     }
 }
 
-/// Whether the runtime derives the build's lookup key from this literal:
-/// a string free of escapes and entities, a boolean, a number both print
-/// with the same digits (the build switches to exponents below 1e-5), or a
-/// responsive object of those. The untyped key joins `key:value` pairs
-/// sorted as text, which orders a key before its extension (`sm2` before
-/// `sm`) unlike the runtime's key sort, so it admits no such pair.
 fn runtime_derives_key(value: &Value, typed: bool) -> bool {
     let scalar = |value: &Value| match value {
         Value::Bool(_) => true,
@@ -1339,14 +1234,9 @@ fn write_utility_rule(
 
 type UtilityClassMap = HashMap<String, HashMap<String, String>>;
 
-/// Utility class namespaces, one per cascade layer: a class defined in both
-/// layers would carry custom-layer precedence onto every system consumer.
-/// Both sort after `dcl`/`dyn`, so the layer's name tie-break is unchanged.
 const SYSTEM_UTILITY_NAMESPACE: &str = "u";
 const CUSTOM_UTILITY_NAMESPACE: &str = "uc";
 
-/// One utility class per distinct canonical CSS within a layer; the class
-/// map records which class a `(prop, value)` usage resolved to.
 fn add_utility_class(
     usage: &UtilityInput,
     ctx: &ResolveContext,
@@ -1357,11 +1247,8 @@ fn add_utility_class(
     value_key: fn(&Value) -> String,
 ) {
     let style_obj = serde_json::json!({ &usage.prop_name: usage.value.clone() });
-    // A usage value is no style block, so it reports no dropped key.
     let usage_ctx = ResolveContext { dropped_keys: None, ..*ctx };
     let mut resolved = resolve_styles(&style_obj, &usage_ctx, true);
-    // An alias that names no token was reported at the usage; its
-    // declaration is dropped, as in a style object.
     resolved.retain_declarations(|declaration| unresolved_alias_spans(&declaration.value).is_empty());
 
     debug_assert!(
@@ -1382,8 +1269,6 @@ fn add_utility_class(
     }
 }
 
-/// How a layer's utility classes are named: `{prefix}-{namespace}-{hash}`,
-/// or short under the prefix production names classes short with.
 #[derive(Clone, Copy)]
 struct UtilityNaming<'a> {
     class_prefix: &'a str,
@@ -1403,8 +1288,6 @@ impl UtilityNaming<'_> {
     }
 }
 
-/// The layer's class for `resolved`, shared by every usage with the same
-/// canonical CSS; `None` when it declares nothing.
 fn intern_utility_class(
     resolved: ResolvedStyles,
     seen: &mut FxHashMap<String, (String, ResolvedStyles)>,
@@ -1420,17 +1303,11 @@ fn intern_utility_class(
     Some(entry.0.clone())
 }
 
-/// The CSS-wide keywords, which a literal value applies to its property as
-/// written: no transform sees one.
 pub const CSS_WIDE_KEYWORDS: [&str; 5] = ["initial", "inherit", "unset", "revert", "revert-layer"];
 
-/// Rule kinds within one condition of a layer: declaration consuming rules
-/// precede atomic rules, so a same-condition atomic outranks a declaration.
 const DECLARATION_RULE: u8 = 0;
 const ATOMIC_RULE: u8 = 1;
 
-/// Each rule orders by its readable name, which a short utility name keeps
-/// as its key, so the cascade is the same under either.
 fn render_utility_layer(
     seen: FxHashMap<String, (String, ResolvedStyles)>,
     breakpoints: &BreakpointMap,
@@ -1459,7 +1336,6 @@ fn render_utility_layer(
         return css;
     }
     writeln!(css, "@layer {} {{", layer_name).unwrap();
-    // Binding classes declare only variables, so their position is inert.
     css.push_str(&binding_classes);
     let bp_order = |s: &ResolvedStyles| -> u32 {
         if !s.declarations.is_empty() { return 0; }
@@ -1468,12 +1344,6 @@ fn render_utility_layer(
         }
         0
     };
-    // A rule precedes every rule whose properties its own contain, so a
-    // longhand beats each shorthand that resets it on the same element
-    // (`utility_rule_key`; the border sides precede its aspects). The
-    // condition, then the rule kind, order the rest: a breakpoint
-    // declaration still follows a base atomic rule. The prop-order file
-    // ranks system props by the same key (`authoring_rank`).
     entries.sort_by_cached_key(|(kind, key, _, styles)| {
         let declarations = match styles.breakpoint_groups().next() {
             Some((_, decls)) if styles.declarations.is_empty() => decls,
@@ -1489,10 +1359,6 @@ fn render_utility_layer(
     css
 }
 
-/// One consuming rule per member and condition: the base rule, and per
-/// breakpoint a rule its media query gates. An unset variable reads as
-/// `revert-layer`, so a value without a base key adopts an ancestor's shared
-/// members or else leaves lower layers in force.
 fn declaration_consuming_rules(
     declarations: &DeclarationUsage,
     breakpoints: &BreakpointMap,
@@ -1529,9 +1395,6 @@ fn declaration_consuming_rules(
     rules
 }
 
-/// The classes declaring member variables for the keys literal usages
-/// select. A breakpoint's binding class needs no media wrapper: only that
-/// breakpoint's consuming rule reads its variables.
 fn render_binding_classes(declarations: &DeclarationUsage, class_prefix: &str) -> String {
     let mut css = String::new();
     for used in declarations.props.values() {
@@ -1554,8 +1417,6 @@ fn render_binding_classes(declarations: &DeclarationUsage, class_prefix: &str) -
     css
 }
 
-/// The resolved system utility classes; their layer renders once the variable
-/// slots joining it are decided, which can depend on the class map.
 pub struct ResolvedUtilities {
     seen: FxHashMap<String, (String, ResolvedStyles)>,
     class_map: UtilityClassMap,
@@ -1564,8 +1425,6 @@ pub struct ResolvedUtilities {
     class_prefix: String,
 }
 
-/// The declaration props a layer renders consuming rules for, keyed by
-/// consuming class, which carries the prop and its declaring identity.
 #[derive(Default)]
 pub struct DeclarationUsage {
     pub props: BTreeMap<String, DeclarationUse>,
@@ -1574,11 +1433,9 @@ pub struct DeclarationUsage {
 pub struct DeclarationUse {
     pub prop: String,
     pub binding: Arc<DeclarationBinding>,
-    /// The `(key, breakpoint)` binding classes literal usages apply.
     pub keys: BoundKeys,
 }
 
-/// `(key, breakpoint)` pairs; `None` is the base.
 pub type BoundKeys = BTreeSet<(String, Option<String>)>;
 
 impl DeclarationUsage {
@@ -1591,27 +1448,22 @@ impl DeclarationUsage {
         })
     }
 
-    /// Adds a runtime slot's consuming rules, which bind no key statically.
     pub fn consume(&mut self, class_prefix: &str, prop: &str, binding: &Arc<DeclarationBinding>) {
         self.entry(class_prefix, prop, binding);
     }
 }
 
-/// The value key function for a prop whose keys are typed or not.
 fn value_key(typed: bool) -> fn(&Value) -> String {
     if typed { typed_value_key } else { serialize_value_key }
 }
 
 impl ResolvedUtilities {
-    /// Whether `value` of `prop` has a class the runtime finds under its key.
     pub fn has_class(&self, prop: &str, value: &Value) -> bool {
         let typed = self.typed.contains(prop);
         runtime_derives_key(value, typed)
             && self.class_map.get(prop).is_some_and(|classes| classes.contains_key(&value_key(typed)(value)))
     }
 
-    /// The system props whose keys are typed, which the runtime reads as one
-    /// list to key its lookups.
     pub fn typed_props(&self) -> &BTreeSet<String> {
         &self.typed
     }
@@ -1620,8 +1472,6 @@ impl ResolvedUtilities {
         !self.declarations.props.is_empty()
     }
 
-    /// `runtime_declarations` are the declaration props with a runtime slot,
-    /// whose consuming rules render whether or not a literal binds a key.
     pub fn render(
         mut self,
         breakpoints: &BreakpointMap,
@@ -1643,8 +1493,6 @@ impl ResolvedUtilities {
     }
 }
 
-/// A literal declaration value's classes: the consuming classes it activates
-/// and one binding class per entry. A key outside the scale gets no class.
 fn add_declaration_class(
     usage: &UtilityInput,
     binding: &Arc<DeclarationBinding>,
@@ -1717,16 +1565,12 @@ pub fn resolve_utility_classes(
     ResolvedUtilities { seen, class_map, typed, declarations, class_prefix: class_prefix.to_string() }
 }
 
-/// Custom utility CSS, each usage resolved through its owning component's own
-/// custom configuration; the class maps are keyed by that component.
 pub struct CustomUtilityOutput {
     pub css: String,
     pub class_map: HashMap<String, UtilityClassMap>,
-    /// Per component, the callback props whose class map keys are typed.
     pub typed: HashMap<String, BTreeSet<String>>,
 }
 
-/// The resolved custom utility classes, rendered like `ResolvedUtilities`.
 pub struct ResolvedCustomUtilities {
     seen: FxHashMap<String, (String, ResolvedStyles)>,
     class_map: HashMap<String, UtilityClassMap>,
@@ -1736,8 +1580,6 @@ pub struct ResolvedCustomUtilities {
 }
 
 impl ResolvedCustomUtilities {
-    /// Whether `value` of `owner`'s `prop` has a class the runtime finds under
-    /// its key, typed for a callback prop.
     pub fn has_class(&self, owner: &str, prop: &str, value: &Value) -> bool {
         let typed = self.typed.get(owner).is_some_and(|props| props.contains(prop));
         runtime_derives_key(value, typed)
@@ -1789,7 +1631,6 @@ pub fn resolve_custom_prop_classes(
         let Some(config) = configs.get(owner.as_str()) else {
             continue;
         };
-        // Each usage's failures reach `resolved` with its owner.
         let failures = TransformFailureSink::default();
         let owner_ctx = ResolveContext {
             config,
@@ -1821,15 +1662,10 @@ pub fn resolve_custom_prop_classes(
     ResolvedCustomUtilities { seen, class_map, typed, declarations, class_prefix: class_prefix.to_string() }
 }
 
-/// Whether CSS post-processing leaves a bare number on `css_property`
-/// unitless: the shared table's unitless properties.
 pub(crate) fn is_unitless_css_property(css_property: &str) -> bool {
     PROPERTY_TABLE.unitless.contains(css_property)
 }
 
-/// Whether CSS post-processing would append `px` to `value` on
-/// `css_property`, as the pipeline's unit fallback does to a bare number
-/// outside parentheses.
 pub(crate) fn unit_fallback_rewrites(value: &str, css_property: &str) -> bool {
     if is_unitless_css_property(css_property) || css_property.starts_with("--") {
         return false;
@@ -1854,7 +1690,6 @@ pub(crate) fn unit_fallback_rewrites(value: &str, css_property: &str) -> bool {
             }
             _ if i > 0 && continues_word(bytes[i - 1]) => {}
             _ => {
-                // `[+-]?\d+\.?\d*`, kept as authored only before a letter or `%`.
                 let sign = usize::from(matches!(bytes[i], b'-' | b'+'));
                 let digits = |from: usize| bytes[from..].iter().take_while(|b| b.is_ascii_digit()).count();
                 let whole = digits(i + sign);
@@ -1878,12 +1713,8 @@ pub(crate) fn unit_fallback_rewrites(value: &str, css_property: &str) -> bool {
 
 use crate::dynamic_meta::DynamicPropMeta;
 
-/// The conditions each slot variable's rules serve: `_` for the base and a
-/// breakpoint's name for its own. A variable without an entry serves every
-/// condition.
 pub type SlotConditions = HashMap<String, BTreeSet<String>>;
 
-/// Whether the rules of slot variable `var` serve `condition`.
 fn slot_serves(conditions: &SlotConditions, var: &str, condition: &str) -> bool {
     conditions.get(var).is_none_or(|served| served.contains(condition))
 }
@@ -1898,8 +1729,6 @@ pub fn build_variable_slot_entries(
     let mut sorted_bps: Vec<(&String, &u32)> = breakpoints.breakpoints.iter().collect();
     sorted_bps.sort_by_key(|(_, px)| *px);
 
-    // A declaration prop's consuming rules render in the declaration band,
-    // and props sharing a slot (`share_slots`) render it once.
     let mut rendered = FxHashSet::default();
     for meta in dynamic_props.values().filter_map(DynamicPropMeta::value) {
         if !rendered.insert(meta.slot_class.as_str()) {
@@ -1922,9 +1751,6 @@ pub fn build_variable_slot_entries(
             }
             declarations
         };
-        // A prop with `current_var` writes it as its static path does, and a
-        // second slot leaves it alone for a value that reads it, which would
-        // otherwise make the variable cyclic.
         let slots: &[(String, bool)] = &match meta.current_var {
             Some(_) => vec![(meta.slot_class.clone(), true), (format!("{}--keep", meta.slot_class), false)],
             None => vec![(meta.slot_class.clone(), false)],
@@ -1940,8 +1766,6 @@ pub fn build_variable_slot_entries(
                 entries.push((slot_class.clone(), styles, css_property.clone()));
             }
 
-            // One class per breakpoint: the runtime applies only the breakpoints
-            // the callsite provides, so unset ones cannot leak into the cascade.
             for (bp_name, _) in sorted_bps.iter().filter(|(bp_name, _)| serves(bp_name)) {
                 let bp_var = breakpoint_var(&meta.var_name, bp_name);
                 let bp_styles = ResolvedStyles {
@@ -1960,18 +1784,10 @@ pub fn build_variable_slot_entries(
     entries
 }
 
-/// The variable a slot's breakpoint class reads, and the runtime writes.
 fn breakpoint_var(var_name: &str, breakpoint: &str) -> String {
     format!("{var_name}-{breakpoint}")
 }
 
-/// `@property` rules registering every variable a value slot reads, its base
-/// and each breakpoint's, as non-inheriting: a parent's runtime value never
-/// reaches a descendant, and recalculation skips them. Each reader is the
-/// slot's own rule, on the element that carries both its class and the
-/// inline variable. A declaration prop's member variables, which a
-/// descendant reads, and a `current_var` stay unregistered. A browser
-/// without `@property` ignores the rules and inherits as before.
 pub fn slot_property_registrations<'a>(
     metas: impl IntoIterator<Item = &'a DynamicPropMeta>,
     breakpoints: &BreakpointMap,

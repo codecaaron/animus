@@ -1,9 +1,3 @@
-//! `transform` references in `.props()` configs. A reference is kept as
-//! authored and delivered in its own module, so only its binding is
-//! resolved — through module-local aliases and analyzed imports and named
-//! re-exports — and nothing is evaluated here; resolution also names the
-//! function it reaches, which extraction may evaluate once admitted.
-
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
@@ -21,9 +15,6 @@ use crate::analyze_css::{resolve_import_source, CssInputs};
 use crate::transforms::CallbackDefinition;
 use crate::usage_facts::{is_animus_system_specifier, ExportFact, ImportFact};
 
-/// The analyzed modules a reference may resolve through. Specifiers resolve
-/// as every other cross-file fact does: relative paths, path aliases and the
-/// package map, landing only on modules in this set.
 pub(crate) struct TransformReferences<'s> {
     modules: BTreeMap<String, Module<'s>>,
     inputs: &'s CssInputs,
@@ -62,12 +53,6 @@ impl<'s> TransformReferences<'s> {
         );
     }
 
-    /// `Ok` when `name`, read in `file`, reaches a supported callable: an
-    /// unreassigned function declaration, or a `const` (or `export default`
-    /// expression) that is a function expression, a `createTransform` call
-    /// or an alias of either, through imports and named re-exports of
-    /// analyzed modules. `Err` carries the attributable reason it is not
-    /// supported.
     pub(crate) fn resolve(&self, file: &str, name: &str) -> Result<Resolved, String> {
         let mut seen = Visited::default();
         self.origin(file, name, &mut seen)
@@ -86,7 +71,6 @@ impl<'s> TransformReferences<'s> {
                 Anonymous::Other => Err(Unsupported::at(&file, "default", UNRESOLVED_VALUE)),
             },
             Origin::Declared { file, name } => {
-                // `initializer` reports a cycle before following an alias.
                 seen.declarations.insert((file.clone(), name.clone()));
                 match self.modules[&file].binding(&name) {
                     Ok(Binding::Function(function)) => {
@@ -99,8 +83,6 @@ impl<'s> TransformReferences<'s> {
         }
     }
 
-    /// The definition `binding` of `file` declares with `function`, a
-    /// function node of that module.
     fn definition(
         &self,
         file: &str,
@@ -118,8 +100,6 @@ impl<'s> TransformReferences<'s> {
         }
     }
 
-    /// A `const` initializer, or the anonymous `export default` expression
-    /// when `owner` is `None`.
     fn initializer(
         &self,
         file: &str,
@@ -145,7 +125,6 @@ impl<'s> TransformReferences<'s> {
                 if matches!(&call.callee, Expression::Identifier(callee)
                     if self.is_create_transform(file, &callee.name)) =>
             {
-                // A static name labels diagnostics; the binding stays the identity.
                 let name = match call.arguments.first() {
                     Some(Argument::StringLiteral(literal)) if let Some(name) = literal.value.as_str() => name,
                     _ => at,
@@ -166,8 +145,6 @@ impl<'s> TransformReferences<'s> {
         }
     }
 
-    /// Whether `callee` in `file` is `createTransform` from the Animus
-    /// system package, directly or through analyzed re-exports.
     fn is_create_transform(&self, file: &str, callee: &str) -> bool {
         matches!(
             self.origin(file, callee, &mut Visited::default()),
@@ -175,12 +152,10 @@ impl<'s> TransformReferences<'s> {
         )
     }
 
-    /// The shared host functions `file` binds at top level.
     pub(crate) fn host_bindings(&self, file: &str) -> Vec<&'static str> {
         self.modules[file].host_bindings()
     }
 
-    /// Where `name`, read in `file`, is declared.
     fn origin(&self, file: &str, name: &str, seen: &mut Visited) -> Result<Origin<'s>, Unsupported> {
         let Some(module) = self.modules.get(file) else {
             return Err(Unsupported::at(file, name, "is not in an analyzed module"));
@@ -196,7 +171,6 @@ impl<'s> TransformReferences<'s> {
         }
     }
 
-    /// The origin of `imported` from `specifier`, read in `file` as `name`.
     fn follow(
         &self,
         file: &str,
@@ -218,13 +192,11 @@ impl<'s> TransformReferences<'s> {
         self.exported(target, imported.to_string(), seen)
     }
 
-    /// The analyzed module `specifier` names from `file`.
     fn landing(&self, file: &str, specifier: &str) -> Option<String> {
         resolve_import_source(file, specifier, &self.modules, self.inputs)
             .filter(|target| self.modules.contains_key(target))
     }
 
-    /// The origin of the export `exported` of `file`.
     fn exported(
         &self,
         file: String,
@@ -264,13 +236,11 @@ impl<'s> Module<'s> {
             .get_or_init(|| SemanticBuilder::new().build(self.program).semantic.into_scoping())
     }
 
-    /// The shared host functions this module declares or imports at top level.
     fn host_bindings(&self) -> Vec<&'static str> {
         animus_system_loader::executor::shared_host_globals()
             .iter()
             .copied()
             .filter(|name| {
-                // An identifier may spell the name with `\u` escapes.
                 let text = self.program.source_text;
                 (text.contains(name) || text.contains("\\u"))
                     && self.scoping().get_root_binding((*name).into()).is_some()
@@ -278,7 +248,6 @@ impl<'s> Module<'s> {
             .collect()
     }
 
-    /// One top-level binding, or the unsupported detail.
     fn binding(&self, name: &str) -> Result<Binding<'s>, &'static str> {
         let scoping = self.scoping();
         let Some(symbol) = scoping.get_root_binding(name.into()) else {
@@ -306,7 +275,6 @@ impl<'s> Module<'s> {
         self.const_initializer(name).map(Binding::Const).ok_or(UNRESOLVED_VALUE)
     }
 
-    /// The top-level function declaration of `name`, exported or not.
     fn function_declaration(&self, name: &str) -> Option<&'s Function<'s>> {
         self.program.body.iter().find_map(|stmt| {
             let function = match stmt {
@@ -325,8 +293,6 @@ impl<'s> Module<'s> {
         })
     }
 
-    /// The initializer of a top-level `const name = …`; `None` for a
-    /// destructured binding.
     fn const_initializer(&self, name: &str) -> Option<&'s Expression<'s>> {
         self.program.body.iter().find_map(|stmt| {
             let decl = match stmt {
@@ -347,9 +313,6 @@ impl<'s> Module<'s> {
         })
     }
 
-    /// Exported declarations that export facts do not record: destructured
-    /// `export const`, `export function`, `class` and `enum`, and `export
-    /// default`.
     fn exported_declaration(&self, file: &str, exported: &str) -> Option<Origin<'s>> {
         let declared = |name: &str| Origin::Declared {
             file: file.to_string(),
@@ -388,14 +351,12 @@ impl<'s> Module<'s> {
         })
     }
 
-    /// An unnamed `export * from`, whose names are not followed.
     fn has_star_export(&self) -> bool {
         self.program.body.iter().any(
             |stmt| matches!(stmt, Statement::ExportAllDeclaration(all) if all.exported.is_none()),
         )
     }
 
-    /// `export * as exported from …`.
     fn namespace_reexport(&self, exported: &str) -> bool {
         self.program.body.iter().any(|stmt| {
             matches!(stmt, Statement::ExportAllDeclaration(all)
@@ -404,15 +365,11 @@ impl<'s> Module<'s> {
     }
 }
 
-/// The `createTransform` declaration a reference reaches, as `(file, binding)`.
 type Created = Option<(String, String)>;
 
-/// What a supported reference reaches.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Resolved {
     pub(crate) created: Created,
-    /// The function the reference binds; `None` for a `createTransform`
-    /// whose callback is not a function expression.
     pub(crate) definition: Option<CallbackDefinition>,
 }
 
@@ -426,17 +383,12 @@ impl Resolved {
 }
 
 enum Origin<'s> {
-    /// A top-level binding of `file` that is not an import.
     Declared { file: String, name: String },
-    /// The system package's export `imported`; `stop` is why it is not a
-    /// referenceable callback.
     System { imported: String, stop: Unsupported },
-    /// An `export default` without a binding of its own.
     Default { file: String, kind: Anonymous<'s> },
 }
 
 enum Anonymous<'s> {
-    /// `export default function () {}`.
     Function(&'s Function<'s>),
     Expression(&'s Expression<'s>),
     Other,
@@ -453,7 +405,6 @@ struct Visited {
     exports: FxHashSet<(String, String)>,
 }
 
-/// Where resolution stopped: the module, the name read there and why.
 struct Unsupported {
     file: String,
     name: String,

@@ -1,10 +1,5 @@
-//! Source-text surgery: consumed-import stripping and directive-prologue
-//! placement. The line-based quirks are the contract, pinned by the tests.
-
 use crate::facts::DirectivePrologueFact;
 
-/// Remove import lines whose source is consumed and whose bindings were all
-/// extracted.
 pub fn strip_consumed_imports(
     source: &str,
     consumed_sources: &[&str],
@@ -13,8 +8,6 @@ pub fn strip_consumed_imports(
     strip_consumed_imports_with_removals(source, consumed_sources, extracted_bindings).0
 }
 
-/// The strip plus the byte ranges removed from its input; the ranges are
-/// observation-only and do not affect the output.
 pub fn strip_consumed_imports_with_removals(
     source: &str,
     consumed_sources: &[&str],
@@ -74,8 +67,6 @@ fn leading_line_terminator_len(source: &str) -> usize {
     }
 }
 
-/// Split a post-strip source into directive prologue and body. The whole
-/// prologue stays above injected imports; one blank line after it is cut.
 pub fn directive_prefix_and_body(
     result: String,
     needs_use_client: bool,
@@ -102,8 +93,6 @@ pub fn directive_prefix_and_body(
     }
 }
 
-/// Parse a single-line `import { a, b as c } from 's'`; a multi-line import
-/// never matches. Returns the imported names (left of `as`) and the source.
 fn parse_named_import(line: &str) -> Option<(Vec<String>, String)> {
     let rest = line.strip_prefix("import")?.trim_start();
     let brace_start = rest.find('{')?;
@@ -128,8 +117,6 @@ fn parse_named_import(line: &str) -> Option<(Vec<String>, String)> {
     Some((bindings, spec[1..end].to_string()))
 }
 
-/// Removal spans over the original source: a line goes when it parses as a
-/// named import from a consumed source and all its names were extracted.
 pub fn consumed_import_removals(
     source: &str,
     consumed_sources: &[&str],
@@ -147,7 +134,6 @@ pub fn consumed_import_removals(
                         .iter()
                         .all(|b| extracted_bindings.contains(&b.as_str()))
                 {
-                    // Include the line's newline when it has one.
                     let end = if offset + line_len < source.len() {
                         offset + line_len + 1
                     } else {
@@ -162,8 +148,6 @@ pub fn consumed_import_removals(
     out
 }
 
-/// Prepend text plus the spans it replaces. An existing prologue, comments
-/// included, stays above the injected imports; one blank line after it is cut.
 pub fn directive_and_imports(
     source: &str,
     import_lines: &str,

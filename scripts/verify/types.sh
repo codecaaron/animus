@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# verify:types — type-contract tests, in two halves.
-#
-# Source: packages/<name>/types/source/tsconfig.test-d.json reads ../../src/**.
-#
-# Published declarations: consumer fixtures import the packages as a consumer
-# does, so they resolve through each package's exports to its built dist
-# declarations. Each project compiles under consumer-strict options on the
-# repo's TypeScript and on 5.9, the oldest TypeScript Animus supports
-# (packages/_typescript-5.9 installs it), and pins exact public types: a type
-# that widens, erases or overflows (TS2590) fails here.
-# Needs a fresh `vp run build:ts`.
-#
-# Packet contracts: packages/cli/published compiles a fixture against the
-# built system declarations and checks that `animus types alias` produces a
-# packet that type-checks as the ordinary declarations do, and never
-# promotes after a failed producer.
-
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
@@ -25,8 +8,6 @@ source "$ROOT/scripts/verify/_preconditions.sh"
 
 require_bun_install
 
-# The bindings' type tests read core through its built declarations, so the
-# freshness checks come first.
 require_fresh_package_dist core
 require_fresh_package_dist react
 require_fresh_package_dist effect-ui
@@ -50,10 +31,6 @@ case "$(node "$TS59" --version)" in
     ;;
 esac
 
-# check_published <label> <project tsconfig> <package>...
-# Compiles the project and reads its file list. Fails when it has errors,
-# when a named package resolves to anything but its dist declarations, or
-# when a fixture beside the tsconfig is not in the program.
 check_published() {
   local label="$1" project="$2"
   shift 2
@@ -86,7 +63,6 @@ check_published() {
   return "$failed"
 }
 
-# Each project and compiler runs in parallel; a failure prints its own report.
 PROJECTS=(
   "packages/core/types/published/tsconfig.json core"
   "packages/core/types/published/tsconfig.exact.json core"

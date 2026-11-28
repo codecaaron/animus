@@ -27,27 +27,19 @@ pub struct ValuePropMeta {
     pub negative: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
-    /// The keywords a strict prop admits beside its tokens; empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<String>,
-    /// The bound transform's readable name, for diagnostics.
     pub transform_name: Option<String>,
-    /// The runtime registry key of the bound definition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transform_id: Option<String>,
     pub transform_fn_source: Option<String>,
-    /// BTreeMap: serialization order must be deterministic.
     pub scale_values: BTreeMap<String, Value>,
-    /// The custom property a write of the prop also sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_var: Option<String>,
-    /// See `DynamicPropMeta::set_production_conditions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production_conditions: Option<Vec<String>>,
-    /// Every property the prop writes is registered with a numeric syntax,
-    /// so a number needs no unit and the development runtime does not warn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub declared_numeric: bool,
     #[serde(default, skip_serializing_if = "TableKeys::is_empty")]
@@ -60,22 +52,16 @@ pub struct DeclarationPropMeta {
     pub kind: &'static str,
     pub slot_class: String,
     pub member_vars: BTreeMap<String, String>,
-    /// Scale key → member → CSS value, as the binding classes declare them.
     pub declaration_scale_values: BTreeMap<String, BTreeMap<String, String>>,
-    /// See `DynamicPropMeta::set_production_conditions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production_conditions: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "TableKeys::is_empty")]
     pub tables: TableKeys,
 }
 
-/// The keys under which a runtime config's tables sit in the shared
-/// `animusTables` export, set only by `RuntimeTables::intern`. A config
-/// references a keyed table and inlines one without a key.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TableKeys {
-    /// The named scale the values come from, the key `intern` prefers.
     #[serde(skip)]
     pub scale_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,11 +78,6 @@ impl TableKeys {
     }
 }
 
-/// The tables every runtime config shares, shipped once in the
-/// system-props module: scale values by scale name, a strict prop's keywords
-/// by property, and declaration records by declaration scale. A name, not a
-/// position, keys each, so adding a component leaves every other config's
-/// reference, and the chunk holding it, unchanged.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeTables {
@@ -106,8 +87,6 @@ pub struct RuntimeTables {
 }
 
 impl RuntimeTables {
-    /// Files `meta`'s tables here and records their keys on it. A named
-    /// scale is filed under its name, an inline one under its content hash.
     pub fn intern(&mut self, meta: &mut DynamicPropMeta) {
         match meta {
             DynamicPropMeta::Value(meta) => {
@@ -135,8 +114,6 @@ impl RuntimeTables {
     }
 }
 
-/// The key `table` is filed under; `None`, leaving it inline, when that key
-/// already holds other content.
 pub(crate) fn file<T: Clone + PartialEq + Serialize>(
     tables: &mut BTreeMap<String, T>,
     name: Option<String>,
@@ -202,8 +179,6 @@ impl DynamicPropMeta {
         })
     }
 
-    /// A declaration prop's runtime entry: its consuming class, each member's
-    /// variable and every key's record.
     pub fn declarations(class_prefix: &str, prop_name: &str, binding: &DeclarationBinding) -> Self {
         let names = DeclarationNames::of(class_prefix, prop_name, binding);
         Self::Declarations(DeclarationPropMeta {
@@ -220,10 +195,6 @@ impl DynamicPropMeta {
         })
     }
 
-    /// Development only: the conditions (`_` for the base) at which a
-    /// production build keeps this prop's slot, empty when it keeps none;
-    /// `None` when it keeps every one. The development runtime warns when a
-    /// value reaches a condition production prunes.
     pub fn set_production_conditions(&mut self, conditions: Option<Vec<String>>) {
         match self {
             Self::Value(meta) => meta.production_conditions = conditions,
@@ -231,7 +202,6 @@ impl DynamicPropMeta {
         }
     }
 
-    /// Where the runtime config's tables sit in `animusTables`.
     pub fn tables(&self) -> &TableKeys {
         match self {
             Self::Value(meta) => &meta.tables,
@@ -248,8 +218,6 @@ impl DynamicPropMeta {
 }
 
 impl ValuePropMeta {
-    /// What a slot rule depends on: the properties it writes, the current
-    /// variable it also sets, and the transform the runtime applies first.
     fn slot_key(&self) -> (&[String], Option<&str>, [Option<&str>; 3]) {
         let destination = if self.properties.is_empty() {
             std::slice::from_ref(&self.property)
@@ -265,10 +233,6 @@ impl ValuePropMeta {
     }
 }
 
-/// Props alike in what a slot rule depends on share one slot variable and
-/// rule, as `h` and `height` do: each takes the slot of the first by name.
-/// The runtime resolves a value through the prop's own metadata, and of two
-/// writes to one element the later-defined prop's wins.
 pub fn share_slots(metas: &mut HashMap<String, DynamicPropMeta>) {
     let mut props: Vec<&String> = metas.keys().collect();
     props.sort();
@@ -291,9 +255,6 @@ pub fn share_slots(metas: &mut HashMap<String, DynamicPropMeta>) {
     }
 }
 
-/// Each named scale's `scale_values`, read off the theme once per analysis
-/// however many props name it: a named scale's entries depend on its name,
-/// the theme and the contextual variables alone.
 #[derive(Default)]
 pub struct ScaleValues(std::cell::RefCell<rustc_hash::FxHashMap<String, BTreeMap<String, Value>>>);
 
@@ -311,8 +272,6 @@ impl ScaleValues {
     }
 }
 
-/// Keep named and inline scale entries identical for system and custom slots.
-/// A named scale's contextual variables are tokens that resolve to themselves.
 fn scale_values(
     config: &PropConfig,
     theme: &FlatTheme,
@@ -330,7 +289,6 @@ fn scale_values(
                     .entry(var.name.clone())
                     .or_insert_with(|| Value::String(contextual_var_reference(&var.var)));
             }
-            // A final spelling still resolves, after every declared name.
             for var in vars {
                 values
                     .entry(var.var.clone())
@@ -340,7 +298,6 @@ fn scale_values(
         }
         Some(Value::Object(values)) => {
             values.iter().map(|(key, value)| {
-                // Transforms must receive the authored number before unit fallback.
                 let value = if value.is_string() || value.is_number() {
                     value.clone()
                 } else {
@@ -349,7 +306,6 @@ fn scale_values(
                 (key.clone(), value)
             }).collect()
         }
-        // An array scale's entries are their own CSS values.
         Some(Value::Array(values)) => {
             values.iter().filter_map(|value| match value {
                 Value::String(text) => Some((text.clone(), value.clone())),

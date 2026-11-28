@@ -1,5 +1,3 @@
-//! Engine-neutral TypeScript system-module loader.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
@@ -26,7 +24,6 @@ pub use kit_source::{declares_kit_source, resolve_kit_source_root, KitSourceRoot
 use executor::{shared_host_globals, Realm};
 use serde::{Deserialize, Serialize};
 
-/// Serialized system configuration returned by `load_system_module()`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemConfig {
     pub prop_config: String,
@@ -35,93 +32,42 @@ pub struct SystemConfig {
     pub variable_map_json: String,
     pub variable_css: String,
     pub contextual_vars_json: String,
-    /// Declaration scales from the built theme's `serialize()`, tagged
-    /// `{ scale: { kind, members, values } }`; `None` when it has none.
     pub declaration_scales_json: Option<String>,
-    /// One record per declared custom property from the built theme's
-    /// `serialize()`, sorted by name; `None` when it declares none.
     pub property_records_json: Option<String>,
     pub selector_aliases: Option<String>,
     pub selector_order: Option<String>,
-    /// Condition alias map JSON: alias → `{ value, order, kind }`.
-    /// `None` when the system registers no condition aliases.
     pub condition_aliases: Option<String>,
-    /// Transform source texts by definition key (`{ transformId: sourceText }`
-    /// JSON): the only channel for configured transforms; `None` for an older build.
     pub transform_sources: Option<String>,
-    /// Binding evidence by the same keys (`{ transformId: { hostGlobals:
-    /// [names] } | { rejection: reason } }` JSON), from the authored
-    /// callable's own function in its module: which of `btoa`/`atob` it reads
-    /// as the host function, or a rejection. A source reading neither name is
-    /// rejected only when a reference is shown bound outside the callable;
-    /// inconclusive evidence leaves it `{ hostGlobals: [] }`, which is not
-    /// proof that it reads no outer binding. A reason completes "its callable
-    /// …". `None` without sources.
     pub transform_provenance: Option<String>,
     pub global_style_blocks: Option<String>,
-    /// Keyframe collections from the sealed registration record, shaped
-    /// `{ exportName: { keyName: { name, frames } } }`; nothing is scanned.
     pub keyframes_blocks: Option<String>,
-    /// Position-try collections from the sealed registration record, shaped
-    /// `{ exportName: { keyName: { name, descriptors } } }`.
     pub position_try_blocks: Option<String>,
-    /// View-transition collections from the sealed registration record,
-    /// shaped `{ exportName: { keyName: { name, slots } } }`.
     pub view_transition_blocks: Option<String>,
-    /// Coded witness entries from the sealed registration record, as one JSON
-    /// array — the host shims console away, so this is the only channel.
     pub vocabulary_witnesses: Option<String>,
-    /// Sorted canonical paths of every file the load read: each module it
-    /// ran, routed through or audited, entry included and runtime stubs
-    /// excluded, and each `package.json` it consulted; plugins use it as the
-    /// reload set.
     pub dependencies: Vec<String>,
-    /// Paths the resolution looked for and found absent, ahead of the file
-    /// it chose, sorted: creating one changes what the system loads.
     pub missing: Vec<String>,
-    /// Built-theme token paths, `{ modulePath: { exportName: [paths] } }`,
-    /// keyed like `dependencies`. `None` when no module exports a built theme.
     pub source_theme_manifests: Option<String>,
-    /// The load's own findings, as one JSON array of [`LoadFinding`]s: each
-    /// registration in owned code the system does not reach, which the load
-    /// did not apply. `None` when there are none.
     pub load_findings_json: Option<String>,
-    /// What the system read that differs from one load to the next (`Date.now`,
-    /// `Date()`, `new Date()`, `Math.random`, `performance.…`), sorted:
-    /// another load of the same files may build another system, so a host
-    /// must not reuse this one. Empty when it read none.
     pub volatile: Vec<String>,
-    /// Each path a resolution named that a link led elsewhere, by the real
-    /// path it reached, the entry included: retargeting the link changes
-    /// what the system loads.
     pub links: BTreeMap<String, String>,
 }
 
-/// A registration the load found in owned code it did not run.
 pub const REGISTRATION_UNREACHED: &str = "animus.system.registration-unreached";
-/// A call that may be a registration the load did not run, unproved.
 pub const REGISTRATION_UNPROVED: &str = "animus.system.registration-unproved";
-/// Owned code the load could not audit for registrations.
 pub const AUDIT_INCOMPLETE: &str = "animus.system.audit-incomplete";
 
-/// One finding about code a load did not run, located in its source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadFinding {
     pub code: &'static str,
-    /// `error` for a proved omission, which fails a strict build; `warn`
-    /// otherwise. Each is reported as a warning by default.
     pub severity: &'static str,
     pub file: String,
     pub line: usize,
     pub column: usize,
-    /// The registration as written, `registerGlobalStyles`, or empty.
     pub method: String,
     pub reason: String,
 }
 
-/// Strip TypeScript types from a complete module, preserving imports,
-/// exports, and every other runtime construct.
 pub fn strip_typescript_module(source: &str, file_path: &str) -> Result<String, String> {
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(Path::new(file_path))
@@ -148,21 +94,11 @@ pub fn strip_typescript_module(source: &str, file_path: &str) -> Result<String, 
     Ok(codegen.build(&program).code)
 }
 
-/// What a resolution resolves under (pipeline spec §2.2): the host's export
-/// conditions, in its order, the session root's declared workspace
-/// packages, by name, at their canonical directories, and the host's
-/// extension order (A2), through which every relative and package-entry
-/// probe reads candidates; the built-in policy where no host resolves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolutionContext {
     pub conditions: Vec<String>,
     pub workspaces: BTreeMap<String, PathBuf>,
     pub extensions: resolution::ExtensionPolicy,
-    /// The instance the host resolves each kit to, by package name, at its
-    /// real directory: a package named here is that directory from every
-    /// importer, so the system evaluates the kit the bundle renders (A3).
-    /// Only kits; the entry inside the instance is still the loader's own
-    /// selection.
     pub instances: BTreeMap<String, PathBuf>,
 }
 
@@ -177,10 +113,6 @@ impl Default for ResolutionContext {
     }
 }
 
-/// Resolve a bare specifier to an absolute file path and the `package.json`
-/// that selected it. Resolution chain: `exports` (a kit's `animus` source
-/// condition, else the host's `conditions`, `import` and `default`) →
-/// `module` → `main`.
 pub fn resolve_bare_specifier(
     specifier: &str,
     from_dir: &str,
@@ -189,8 +121,6 @@ pub fn resolve_bare_specifier(
     resolve_bare_specifier_observed(specifier, from_dir, context, &mut LoadReads::default())
 }
 
-/// [`resolve_bare_specifier`], recording in `reads` each path it read or
-/// looked for as it probed, whether or not the resolution succeeds.
 pub fn resolve_bare_specifier_observed(
     specifier: &str,
     from_dir: &str,
@@ -202,13 +132,6 @@ pub fn resolve_bare_specifier_observed(
     select_package_entry_observed(pkg_json_path, subpath, context, specifier, true, reads)
 }
 
-/// The file the package whose manifest is `pkg_json_path` names for
-/// `subpath`, as Node's ESM resolver selects it, a kit's source first:
-/// `exports` alone where it exists (its valid `animus` target, else the
-/// first of `conditions`, `import` and `default` in the object's order);
-/// otherwise `module`, `main` and a root `index`, or the subpath, as files or
-/// directories through the extension policy. Every path that resolves a
-/// package's entry goes through it.
 fn select_package_entry(
     pkg_json_path: PathBuf,
     subpath: &str,
@@ -219,8 +142,6 @@ fn select_package_entry(
     select_package_entry_observed(pkg_json_path, subpath, context, specifier, source_first, &mut LoadReads::default())
 }
 
-/// [`select_package_entry`], recording the manifest it reads (before it is
-/// parsed) and each entry candidate it found absent.
 fn select_package_entry_observed(
     pkg_json_path: PathBuf,
     subpath: &str,
@@ -235,9 +156,6 @@ fn select_package_entry_observed(
         .parent()
         .ok_or_else(|| format!("invalid package.json path: {:?}", pkg_json_path))?;
 
-    // A package directory without a manifest is still a package, as Node's
-    // resolver reads it: nothing in `exports`, `module` or `main`, so its
-    // root `index`.
     let pkg_json: serde_json::Value = match fs::read_to_string(&pkg_json_path) {
         Ok(pkg_json_str) => serde_json::from_str(&pkg_json_str)
             .map_err(|e| format!("failed to parse {:?}: {}", pkg_json_path, e))?,
@@ -247,15 +165,9 @@ fn select_package_entry_observed(
 
     if let Some(exports) = pkg_json.get("exports") {
         let export_key = if subpath.is_empty() { "." } else { subpath };
-        // A source target that is missing or differs from its file only in
-        // case, which discovery reports, falls back to the runtime entry; a
-        // runtime target differing only in case names no file.
         let facets: &[bool] = if source_first { &[true, false] } else { &[false] };
         for &source in facets {
             if let Some(resolved) = resolve_exports_entry(exports, export_key, source, conditions) {
-                // Node reads a target as a URL and decodes its escapes; each
-                // decoding rule is another way to name a file Node refuses,
-                // so an escape is refused, loudly, where Node may load it.
                 if resolved.contains('%') {
                     return Err(format!(
                         "could not resolve '{specifier}': {pkg_json_path:?} exports {resolved:?} for \
@@ -263,8 +175,6 @@ fn select_package_entry_observed(
                          specifier without '%'"
                     ));
                 }
-                // `..` taken back lexically, as Node resolves a target: the
-                // path checked is the path opened.
                 let abs_path = resolution::lexical(&pkg_dir.join(&resolved)).to_string_lossy().to_string();
                 let seen = resolution::see_within(pkg_dir, &abs_path);
                 if seen == resolution::Seen::Missing {
@@ -284,23 +194,12 @@ fn select_package_entry_observed(
                 }
             }
         }
-        // `exports` answers alone, as Node reads it: a blocked or unmatched
-        // export never falls back to `module` or `main`.
         return Err(format!(
             "could not resolve '{}': {:?} exports no file for '{}' under the conditions {:?}",
             specifier, pkg_json_path, export_key, conditions
         ));
     }
 
-    // A package without `exports`: `module`, then `main`, each as a file or
-    // a directory's index through the extension policy, then an `index` at
-    // its root, as Node's legacy resolution reads them; a subpath names a
-    // file or directory in the package.
-    // The first entry the filesystem answers, even under another case, ends
-    // the selection. An entry's `..` is taken back lexically, as Node
-    // resolves it, so the file checked is the file opened.
-    // Each probe records the candidates it found absent ahead of the one it
-    // took, all of them when it took none.
     let mut probe = |entry: &str| {
         let base = resolution::lexical(&pkg_dir.join(entry)).to_string_lossy().to_string();
         let probed = context.extensions.probe(&base, |candidate| resolution::see_within(pkg_dir, candidate));
@@ -345,8 +244,6 @@ fn select_package_entry_observed(
     }
 }
 
-/// A bare specifier split into its package (`@scope/name` or `name`) and
-/// the subpath after it, with its leading `/`.
 pub fn split_specifier(specifier: &str) -> (&str, &str) {
     if specifier.starts_with('@') {
         if let Some(first_slash) = specifier.find('/') {
@@ -365,38 +262,26 @@ pub fn split_specifier(specifier: &str) -> (&str, &str) {
     }
 }
 
-/// The directory of the package `pkg_name` as the loader locates it from
-/// `start_dir`: the first `node_modules/<pkg_name>` directory up the tree,
-/// as Node's resolver finds it; else the declared workspace of that name, as
-/// for a workspace package nothing links there.
 pub fn locate_package(pkg_name: &str, start_dir: &str, context: &ResolutionContext) -> Result<PathBuf, String> {
     locate_package_observed(pkg_name, start_dir, context, &mut LoadReads::default())
 }
 
-/// The packages a system and its components are authored against: the
-/// framework-neutral core, and each binding over it.
 pub const ANIMUS_PACKAGES: [&str; 3] = ["@animus-ui/core", "@animus-ui/react", "@animus-ui/effect-ui"];
 
-/// Whether `name` is one of [`ANIMUS_PACKAGES`].
 pub fn is_animus_package(name: &str) -> bool {
     ANIMUS_PACKAGES.contains(&name)
 }
 
-/// Whether `spec` names one of [`ANIMUS_PACKAGES`] or a subpath of one.
 pub fn is_animus_specifier(spec: &str) -> bool {
     is_animus_package(split_specifier(spec).0)
 }
 
-/// [`locate_package`], recording each `node_modules/<pkg>` it found absent
-/// before the one it took: a package installed there would win.
 fn locate_package_observed(
     pkg_name: &str,
     start_dir: &str,
     context: &ResolutionContext,
     reads: &mut LoadReads,
 ) -> Result<PathBuf, String> {
-    // Animus's own package is never redirected: a host alias of it must
-    // not change which system package evaluates.
     if let Some(instance) = context
         .instances
         .get(pkg_name)
@@ -438,8 +323,6 @@ fn resolve_exports_entry(
         format!("./{}", key)
     };
 
-    // With no `.` keys, as Node reads it, `exports` is the root's target and
-    // exports nothing else.
     let has_subpaths = exports
         .as_object()
         .is_some_and(|map| map.keys().any(|key| key.starts_with('.')));
@@ -450,8 +333,6 @@ fn resolve_exports_entry(
             .map(|target| target_path(&target));
     }
 
-    // An exact key answers alone: a declared key whose target resolves to
-    // nothing is a blocked subpath, not an invitation to try the patterns.
     if let Some(entry) = exports.get(&lookup_key) {
         return resolve_condition_value(entry, source, conditions).map(|target| target_path(&target));
     }
@@ -459,8 +340,6 @@ fn resolve_exports_entry(
     resolve_exports_pattern(exports.as_object()?, &lookup_key, source, conditions)
 }
 
-/// Node's pattern specificity: the longest literal prefix before `*` wins,
-/// ties broken by the longest suffix; the match replaces every `*`.
 fn resolve_exports_pattern(
     exports: &serde_json::Map<String, serde_json::Value>,
     lookup_key: &str,
@@ -471,8 +350,6 @@ fn resolve_exports_pattern(
     Some(target_path(&resolve_condition_value(value, source, conditions)?.replace('*', matched)))
 }
 
-/// The `exports` pattern Node selects for `lookup_key`, with the part its
-/// `*` matches; none where no pattern matches or Node refuses the match.
 fn best_exports_pattern<'e, 'k>(
     exports: &'e serde_json::Map<String, serde_json::Value>,
     lookup_key: &'k str,
@@ -512,28 +389,16 @@ fn best_exports_pattern<'e, 'k>(
     Some((value, matched))
 }
 
-/// The path an `exports` target names, read as Node reads a URL: a raw
-/// backslash is a `/`. A target holding a percent-escape is refused where
-/// the entry is selected (`select_package_entry`).
 fn target_path(target: &str) -> String {
     target.replace('\\', "/")
 }
 
-/// Whether Node refuses a pattern's match (`ERR_INVALID_MODULE_SPECIFIER`):
-/// a segment that is `.`, `..` or `node_modules`, in any case. A
-/// percent-encoded one is refused with every escape. An empty segment
-/// loads (only deprecated, DEP0166).
 fn refused_pattern_match(matched: &str) -> bool {
     matched
         .split(['/', '\\'])
         .any(|segment| matches!(segment.to_ascii_lowercase().as_str(), "." | ".." | "node_modules"))
 }
 
-/// With `source`, a kit's `animus` condition, its original source, which
-/// discovery redirects every host to, comes first. Otherwise the first key,
-/// in the object's order as Node and the host match it, that is one of the
-/// host's `conditions`, `import` or `default` and resolves; a matched `null`
-/// blocks the export.
 fn resolve_condition_value(
     value: &serde_json::Value,
     source: bool,
@@ -545,9 +410,6 @@ fn resolve_condition_value(
     }
 }
 
-/// A conditional target as Node resolves it: a matched `null` blocks
-/// resolution, while a nested object that matches no condition lets the
-/// next key try.
 enum Target {
     Found(String),
     Blocked,
@@ -557,9 +419,7 @@ enum Target {
 fn condition_target(value: &serde_json::Value, source: bool, conditions: &[String]) -> Target {
     match value {
         serde_json::Value::String(target) if valid_package_target(target) => Target::Found(target.clone()),
-        // Node refuses a target that leaves the package.
         serde_json::Value::String(_) | serde_json::Value::Null => Target::Blocked,
-        // Fallbacks: the first target that resolves.
         serde_json::Value::Array(targets) => {
             let mut blocked = false;
             for target in targets {
@@ -572,8 +432,6 @@ fn condition_target(value: &serde_json::Value, source: bool, conditions: &[Strin
             if blocked { Target::Blocked } else { Target::Unmatched }
         }
         serde_json::Value::Object(obj) => {
-            // A kit's source counts only where it is a valid target; otherwise
-            // its runtime conditions answer, and discovery reports the source.
             let animus = obj
                 .get("animus")
                 .filter(|_| source)
@@ -593,10 +451,6 @@ fn condition_target(value: &serde_json::Value, source: bool, conditions: &[Strin
     }
 }
 
-/// A package target Node accepts: relative to the package root (`./`), with
-/// no `.`, `..` or `node_modules` segment after it
-/// (`ERR_INVALID_PACKAGE_TARGET`). An empty segment loads. Discovery reads
-/// a kit's source targets by the same rule (`isPackageTarget`).
 fn valid_package_target(target: &str) -> bool {
     target.starts_with("./")
         && !target
@@ -605,11 +459,6 @@ fn valid_package_target(target: &str) -> bool {
             .any(|segment| segment == "." || segment == ".." || segment.eq_ignore_ascii_case("node_modules"))
 }
 
-/// `specifier` resolved from `from_dir` as the system loader resolves its
-/// imports: a relative or absolute path through the extension policy, or a
-/// package through its manifest (`resolve_bare_specifier`). The file's real
-/// path, with that of the `package.json` that selected it for a package;
-/// otherwise why it names no file.
 pub fn resolve_specifier(
     specifier: &str,
     from_dir: &str,
@@ -630,15 +479,12 @@ pub fn resolve_specifier(
     }
 }
 
-/// [`resolution::real_path`], as the string the loader keys modules by.
 fn real_path_string(path: PathBuf) -> String {
     resolution::real_path(path).to_string_lossy().to_string()
 }
 
-/// Why a relative specifier resolved to no file.
 enum RelativeMiss {
     Absent,
-    /// A file differs from it only in case: never resolved, never absent.
     CaseMismatch(String),
 }
 
@@ -647,9 +493,6 @@ fn resolve_relative(
     specifier: &str,
     policy: &resolution::ExtensionPolicy,
 ) -> Result<String, RelativeMiss> {
-    // Appended, not replaced: `./tokens.theme` names `tokens.theme.ts`. `..`
-    // is taken back lexically, as Node resolves it, so the file checked is
-    // the file opened.
     let target = resolution::lexical(&base_dir.join(specifier)).to_string_lossy().to_string();
     match policy.probe(&target, |candidate| resolution::see_within(base_dir, candidate)) {
         resolution::Probe::Found(path) => Ok(path),
@@ -669,10 +512,6 @@ fn module_export_name(name: &oxc::ast::ast::ModuleExportName<'_>) -> String {
     name.name().to_string()
 }
 
-/// The specifier an import or re-export names. One holding a lone surrogate
-/// names no file: it is kept as a leading NUL and its escaped text, which no
-/// path holds and no two such specifiers share, so it resolves to nothing and
-/// the load fails where any unresolvable import does.
 pub fn specifier_text(value: oxc::str::JSStr<'_>) -> std::borrow::Cow<'_, str> {
     match value.as_str() {
         Some(specifier) => std::borrow::Cow::Borrowed(specifier),
@@ -703,10 +542,6 @@ fn stub_key(specifier: &str) -> String {
     format!("__stub__/{}", specifier)
 }
 
-/// Escape for a SINGLE-quoted JS literal. Every registry write and lookup
-/// must use it, or an apostrophe in a path kills the whole bundle.
-/// Backslash is replaced first; the reverse order would re-escape the
-/// backslashes this function just added.
 fn js_quoted(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
@@ -743,8 +578,6 @@ fn has_esm_syntax(source: &str, file_path: &str) -> bool {
     })
 }
 
-/// The bundle rewrites ESM into functions, so a CJS body would evaluate against
-/// an undefined `module`/`require` and fail far from its cause.
 fn looks_like_commonjs(source: &str, file_path: &str) -> bool {
     if has_esm_syntax(source, file_path) {
         return false;
@@ -752,25 +585,14 @@ fn looks_like_commonjs(source: &str, file_path: &str) -> bool {
     source.contains("module.exports") || source.contains("require(")
 }
 
-/// The files a system load read or looked for, kept even when the load
-/// fails: what must be watched for a retry to see the fix.
 #[derive(Default)]
 pub struct LoadReads {
-    /// Modules read or attempted, and each `package.json` that selected one.
     pub read: BTreeSet<String>,
-    /// Paths looked for and found absent, ahead of the file chosen: creating
-    /// one changes what the system loads.
     pub missing: BTreeSet<String>,
-    /// What the load found in owned code it did not run.
     pub findings: Vec<LoadFinding>,
-    /// Each path a resolution named that a link led elsewhere, by the real
-    /// path it reached: retargeting the link changes what the system loads.
     pub links: BTreeMap<String, String>,
 }
 
-
-/// The relative candidates the extension policy tries before `resolved`, or
-/// every candidate when nothing resolved.
 fn absent_relative_candidates(
     base_dir: &Path,
     specifier: &str,
@@ -781,11 +603,6 @@ fn absent_relative_candidates(
     policy.candidates(&target).into_iter().take_while(|candidate| Some(candidate.as_str()) != resolved).collect()
 }
 
-
-/// The names a TypeScript module exports as types only: `export interface`,
-/// `export type`, and their re-exports. The strip erases them, so a
-/// re-export or import of one that omits `type` finds no binding at link
-/// time, where a bundler without isolated modules accepts it.
 fn type_only_export_names(source: &str, file_path: &str) -> FxHashSet<String> {
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(Path::new(file_path)).unwrap_or_else(|_| SourceType::ts().with_module(true));
@@ -803,12 +620,8 @@ fn type_only_export_names(source: &str, file_path: &str) -> FxHashSet<String> {
         .collect()
 }
 
-/// Marker emitted before each module; bundle-line-to-module
-/// attribution keys off it.
 const MODULE_MARKER_PREFIX: &str = "// __module__: ";
 
-/// `Context::full` installs ECMAScript intrinsics only — with no host
-/// `console`, one top-level `console.log` would abort the whole load.
 const CONSOLE_SHIM: &str = "globalThis.console = globalThis.console || (function(){\n\
 const noop = function(){};\n\
 return { log: noop, warn: noop, error: noop, info: noop, debug: noop, trace: noop, \
@@ -816,29 +629,17 @@ dir: noop, group: noop, groupEnd: noop, table: noop, assert: noop, count: noop, 
 time: noop, timeEnd: noop, timeLog: noop };\n\
 })();\n";
 
-/// The bundle evaluates as one script, so a QuickJS backtrace names only a
-/// bundle line; these fields map it back to a module and the stubs in force.
 #[derive(Default)]
 struct BundleLayout {
     module_starts: Vec<(usize, String)>,
     stub_specifiers: Vec<String>,
-    /// Byte range of each real module's rewritten text in the bundle.
     module_spans: Vec<(usize, usize, String)>,
-    /// The bundle range of each reference to an imported binding, and the
-    /// local name the module refers to it by.
     import_refs: Vec<(usize, usize, String)>,
-    /// Every module the load read, run or routed, in evaluation order.
     read_order: Vec<String>,
-    /// Each module's export names its export object does not hold, that read
-    /// a module that runs: the name, then the module and export it reads. A
-    /// routed module never runs, and a retained one holds only its own and
-    /// the asked names, so what such an export holds is read from the module
-    /// it reads.
     routed_reads: FxHashMap<String, Vec<(String, String, String)>>,
 }
 
 impl BundleLayout {
-    /// Module owning a 1-based bundle line — the last marker at or before it.
     fn module_for_line(&self, line: usize) -> Option<&str> {
         self.module_starts
             .iter()
@@ -848,8 +649,6 @@ impl BundleLayout {
     }
 }
 
-/// Convert byte offsets into 1-based line numbers. Offsets must ascend —
-/// the cursor never rewinds.
 fn offsets_to_line_numbers(bundle: &str, offsets: Vec<(usize, String)>) -> Vec<(usize, String)> {
     let bytes = bundle.as_bytes();
     let mut cursor = 0usize;
@@ -869,36 +668,11 @@ fn offsets_to_line_numbers(bundle: &str, offsets: Vec<(usize, String)>) -> Vec<(
         .collect()
 }
 
-/// Generated structure (see `linked`):
-/// ```js
-/// globalThis.console = globalThis.console || ...;  // host shim
-/// const __modules = {};
-/// // the `linked::PRELUDE` helpers
-/// // __module__: __stub__/react
-/// (function(){ const __exports = {}; ... __modules['__stub__/react'] = __exports; })();
-/// // every module's export object, in evaluation order, by its place among
-/// // the sorted paths and its key (length-prefixed fields)
-/// __modules['#register']([1,0], '15:/path/to/dep.js15:/path/to/mod.js');
-/// // __module__: /path/to/mod.js
-/// __modules['#run'][0] = (function*(){
-/// Object.defineProperty(__modules['#'][0], 'name', { enumerable: true, get: () => name });
-/// __modules['#reads'](__modules['#'][0], '...');  // getters reading other modules
-/// yield;
-/// ... })();
-/// __modules['#run'][0].next();
-/// __modules['#run'][1].next();  // each module's body, in evaluation order
-/// ```
-/// Every module's export object exists first, so the content scans that walk
-/// `__modules` meet modules in the order they ran. Each module then runs to
-/// its `yield` to link, defining its export getters; then each finishes in
-/// evaluation order. The returned [`BundleLayout`] attributes an eval failure
-/// to its module.
 fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLayout), String> {
     let bounded::Selection { specifier_map, retained: source_map, stub_exports, entry: entry_path, .. } =
         selection;
     let mut bundle =
         String::with_capacity(source_map.values().map(|s| s.len()).sum::<usize>() + 4096);
-    // (byte offset of the marker, module label) — ascending by construction.
     let mut marker_offsets: Vec<(usize, String)> = Vec::new();
 
     bundle.push_str(CONSOLE_SHIM);
@@ -906,8 +680,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
     bundle.push_str(linked::PRELUDE);
     bundle.push('\n');
 
-    // Stub modules first, emitted in sorted key order (and with sorted export
-    // names) so the same inputs always produce the same bytes.
     let mut stub_modules: Vec<(&String, &FxHashSet<String>)> = stub_exports.iter().collect();
     stub_modules.sort_by(|a, b| a.0.cmp(b.0));
 
@@ -946,7 +718,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
         };
         modules.insert((*path).clone(), module);
     }
-    // Each module's own export names: the getters its object always has.
     let local_names = |module: &linked::LinkedModule| -> FxHashSet<String> {
         module
             .exports
@@ -956,8 +727,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
             .collect()
     };
     let linker = linked::Linker::with_routes(&modules, &routed, stub_exports);
-    // A retained module's object holds its own exports and the names asked
-    // of it, so an import of any other name reads where its route ends.
     let own: FxHashMap<String, FxHashSet<String>> =
         modules.iter().map(|(path, module)| (path.clone(), local_names(module))).collect();
     let retarget = |from: &str, name: &str| {
@@ -976,9 +745,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
     for module in modules.values_mut() {
         module.render(&refs, &retarget);
     }
-    // Evaluation order follows every request of every module read, routed
-    // ones included, so a module behind a barrel runs where the barrel's
-    // order puts it; only retained modules run.
     let requests: FxHashMap<String, Vec<String>> =
         modules.iter().chain(routed.iter()).map(|(path, module)| (path.clone(), module.requests.clone())).collect();
     let read_order = linked::evaluation_order(&requests, entry_path);
@@ -1009,9 +775,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
         .collect();
     let generator = |module: &str| format!("__modules['#run'][{}]", refs[module]);
 
-    // The global-style and theme scans walk `__modules` in this order. Each
-    // module object is also listed, by its place among the sorted paths, in
-    // `__modules['#']`, which no scan enumerates.
     bundle.push_str("Object.defineProperty(__modules, '#', { value: [] });\n");
     let mut keys = String::new();
     for path in &order {
@@ -1032,10 +795,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
             generator(path),
         );
         bundle.push_str(&module.link);
-        // The module's own scope declares nothing the loader adds, so any
-        // name but `__modules` is the module's to declare. Getters are
-        // defined in the namespace's order; a run of those that read another
-        // module is written as data.
         let exports = linked::module_ref(&refs, path);
         let mut reads = linked::ModuleReads::default();
         let asked = selection.asked.get(*path);
@@ -1083,8 +842,6 @@ fn build_bundle(selection: &bounded::Selection<'_>) -> Result<(String, BundleLay
     ))
 }
 
-/// Line of the innermost bundle frame: rquickjs names the script
-/// `eval_script`, so frames read `at <eval> (eval_script:42[:col])`.
 fn bundle_line_from_stack(stack: &str) -> Option<usize> {
     let marker = format!("{BUNDLE_SCRIPT}:");
     let start = stack.find(&marker)? + marker.len();
@@ -1143,7 +900,6 @@ fn execute_bundle(
 ) -> Result<SystemConfig, String> {
     let realm = Realm::fresh(None)?;
     realm.with(|ctx| {
-        // Compiled before any module runs, so its getters are the pristine ones.
         let authored_probe: Function = ctx
             .eval(AUTHORED_CALLABLE_PROBE.as_bytes())
             .map_err(|e| format!("authored-callable probe failed to compile: {}", e))?;
@@ -1158,8 +914,6 @@ fn execute_bundle(
                 .map_err(|e| format!("global origins failed to install: {e}"))?;
         }
 
-        // The lookup takes the same escape the registration used, so the two
-        // keys still match.
         let access_script = format!("__modules['{}']", js_quoted(entry_path));
         let namespace: Object = ctx
             .eval(access_script.as_bytes())
@@ -1175,12 +929,6 @@ fn execute_bundle(
     })
 }
 
-/// The scanned theme manifests with each export the scan could not see
-/// added, in the order the load read the modules: a routed module never
-/// runs, and a retained one's object holds only its own and the asked names,
-/// so each other export holding a built theme holds what the export it
-/// reads holds. A module's names are in code-unit order, as its namespace
-/// lists them.
 fn with_routed_themes(scanned: &str, layout: &BundleLayout) -> String {
     let Ok(serde_json::Value::Object(scanned)) = serde_json::from_str::<serde_json::Value>(scanned) else {
         return scanned.to_string();
@@ -1209,8 +957,6 @@ fn with_routed_themes(scanned: &str, layout: &BundleLayout) -> String {
     serde_json::Value::Object(manifests).to_string()
 }
 
-/// Walk the already-evaluated module registry for built-theme token paths —
-/// no further evaluation, resolution, or filesystem access.
 fn extract_source_theme_manifests(ctx: &rquickjs::Ctx<'_>) -> Option<String> {
     let script = r#"(() => {
   const out = {};
@@ -1269,8 +1015,6 @@ fn extract_system_config<'js>(
     export_name: Option<&str>,
     provenance: impl FnOnce(&Object<'js>, &str) -> Result<String, String>,
 ) -> Result<SystemConfig, String> {
-    // Two distinct `.toConfig()` exports fail the load: an enumeration-order
-    // first-pick could silently load a system with no registrations.
     let system_obj = if let Some(name) = export_name {
         namespace
             .get::<_, Object>(name)
@@ -1338,8 +1082,6 @@ fn extract_system_config<'js>(
         .map(|sources| provenance(&config_obj, sources))
         .transpose()?;
 
-    // `theme` and `tokens` may both be exported only when they are the SAME
-    // object; identity is reference equality, never serialized output.
     let theme_export = namespace.get::<_, Object>("theme").ok();
     let tokens_export = namespace.get::<_, Object>("tokens").ok();
 
@@ -1361,8 +1103,6 @@ fn extract_system_config<'js>(
         }
     }
 
-    // An unbuilt ThemeBuilder fails loud: falling through to `tokens` would
-    // extract a configuration the author never edited.
     let is_theme_builder = |obj: &Object<'_>| {
         obj.get::<_, Function>("build").is_ok() && obj.get::<_, Function>("addScale").is_ok()
     };
@@ -1424,8 +1164,6 @@ fn extract_system_config<'js>(
     let declaration_scales_json: Option<String> = serialized.get("declarationScalesJson").ok();
     let property_records_json: Option<String> = serialized.get("propertyRecordsJson").ok();
 
-    // The registration record is the only source for keyframe and global-style
-    // collections; an exported-but-unregistered value does not carry.
     if system_obj
         .get::<_, Function>("getVocabularyRecord")
         .is_err()
@@ -1465,31 +1203,15 @@ fn extract_system_config<'js>(
         position_try_blocks,
         view_transition_blocks,
         vocabulary_witnesses,
-        // Populated by load_system_module from the resolved module graph;
-        // execute_bundle only sees the assembled bundle text.
         dependencies: Vec::new(),
         missing: Vec::new(),
-        // Populated by execute_bundle after config extraction (the registry
-        // walk needs the live rquickjs context, not the namespace alone).
         source_theme_manifests: None,
         load_findings_json: None,
-        // Populated by execute_bundle once the system is read.
         volatile: Vec::new(),
-        // Populated by load_system_module from the resolved module graph.
         links: BTreeMap::new(),
     })
 }
 
-/// Records each read whose value differs from one load to the next: a call
-/// of `Date.now`, `Date()` or `new Date()` with no argument, of any function
-/// on `performance` or of `Math.random`, and a read of a clock value on
-/// `performance` (`timeOrigin`). Installed before any module runs, and
-/// invisible to reflection: each replaced function keeps its name, length,
-/// attributes and native source text, `performance` keeps every key and
-/// descriptor, and `Date` stays the constructor of every date. Reading a
-/// clock value's descriptor records it too, as `Object.keys(performance)`
-/// does: the trap cannot tell a descriptor read for its enumerability from
-/// one for its value. Evaluates to the function that lists what was read.
 const VOLATILE_TRAP: &str = r#"(() => {
     const read = new Set();
     // A callable proxy of a native function keeps its name, length and
@@ -1542,9 +1264,6 @@ const VOLATILE_TRAP: &str = r#"(() => {
     return () => [...read].sort();
 })()"#;
 
-/// Reads, for each configured transform, the authored callable an Animus
-/// forwarder links under a registry symbol: its position and text, through
-/// getters captured before any module ran. Nothing is called.
 const AUTHORED_CALLABLE_PROBE: &str = r#"(() => {
   const link = Symbol.for('animus.transform.authored');
   const proto = Function.prototype;
@@ -1575,10 +1294,8 @@ const AUTHORED_CALLABLE_PROBE: &str = r#"(() => {
   };
 })()"#;
 
-/// The script name rquickjs gives the bundle in positions and backtraces.
 const BUNDLE_SCRIPT: &str = "eval_script";
 
-/// Where the authored callable's function starts in the bundle.
 #[derive(serde::Deserialize)]
 struct AuthoredPosition {
     file: Option<String>,
@@ -1587,20 +1304,11 @@ struct AuthoredPosition {
     text: String,
 }
 
-/// Why an authored callable's bindings cannot be admitted.
 enum BindingFailure {
-    /// A reference inside the callable resolves to a binding outside it: the
-    /// first, and each read of an import through the bundle's module cell
-    /// when every read of the cell is one.
     Captured { reason: String, import_reads: Vec<String> },
-    /// The callable's function or a host read could not be established.
     Inconclusive(String),
 }
 
-/// Per-definition binding evidence for `transformSources`, each definition
-/// located through its own authored callable. A definition that may read
-/// `btoa` or `atob` is rejected on any failure; any other is rejected only
-/// for a binding shown captured, and otherwise keeps its text admission.
 fn transform_provenance<'js>(
     config: &Object<'js>,
     authored_probe: &Function<'js>,
@@ -1647,8 +1355,6 @@ fn transform_provenance<'js>(
     Ok(serde_json::Value::Object(out).to_string())
 }
 
-/// Whether `source` reads `btoa` or `atob` unbound, as the extractor's
-/// admission decides; text that does not parse is assumed to.
 fn reads_shared_host_name(source: &str) -> bool {
     let wrapper = format!("const __configured = ({source});");
     let allocator = Allocator::default();
@@ -1661,8 +1367,6 @@ fn reads_shared_host_name(source: &str) -> bool {
     shared_host_globals().iter().any(|name| unresolved.contains_key(*name))
 }
 
-/// The probe's view of each candidate's authored callable, `None` when its
-/// forwarder carries no link.
 fn authored_positions<'js>(
     config: &Object<'js>,
     authored_probe: &Function<'js>,
@@ -1676,14 +1380,6 @@ fn authored_positions<'js>(
     serde_json::from_str(&positions).map_err(|e| format!("authored-callable probe returned malformed JSON: {}", e))
 }
 
-/// The shared host names the authored function reads as the host's, or why
-/// its bindings cannot be admitted: the position must start exactly that
-/// function of a bundled module and its text must be the configured source;
-/// a reference resolving to a binding outside the function, or reading an
-/// imported binding, is captured, and each import read is named when the
-/// module cell is read for nothing else; and
-/// every `btoa` or `atob` it reads must be unbound in a module without
-/// direct eval.
 fn host_binding_evidence(
     position: &AuthoredPosition,
     source: &str,
@@ -1696,7 +1392,6 @@ fn host_binding_evidence(
     if position.text != source {
         return Err(inconclusive("has text that differs from its configured source".to_string()));
     }
-    // QuickJS columns count UTF-8 bytes from 1; lines break only at `\n`.
     let offset = match (position.file.as_deref(), position.line, position.column) {
         (Some(file), Some(line), Some(column)) if file == BUNDLE_SCRIPT && line >= 1 && column >= 1 => {
             line_starts.get(line - 1).map(|start| start + column - 1)
@@ -1731,10 +1426,7 @@ fn host_binding_evidence(
     let mut unproven = None;
     let mut captured: Option<String> = None;
     let mut import_reads: Vec<String> = Vec::new();
-    // Whether the callable reads the bundle's module cell other than to read
-    // an import: then the cell's reads are not all imports.
     let mut cell_read_otherwise = false;
-    // Nodes come in source order, so the first captured name is reported.
     for node in semantic.nodes().iter() {
         let AstKind::IdentifierReference(reference) = node.kind() else { continue };
         if !span.contains_inclusive(reference.span) {
@@ -1748,8 +1440,6 @@ fn host_binding_evidence(
                 cell_read_otherwise |= name == "__modules";
                 captured.get_or_insert_with(|| format!("reads '{name}' declared in {module} outside the callback"));
             }
-            // The bundle refers to an imported binding through its module's
-            // cell, within the range the rewrite recorded for that read.
             None if name == "__modules" => {
                 let at = start + reference.span.start as usize;
                 let imported = layout.import_refs.iter().find(|(from, to, _)| (*from..*to).contains(&at));
@@ -1800,8 +1490,6 @@ fn find_exports_with_method<'js>(
     found
 }
 
-/// The record's collections, as JSON, and its coded witness array; each
-/// `None` when empty.
 struct VocabularyWires {
     keyframes_blocks: Option<String>,
     position_try_blocks: Option<String>,
@@ -1810,8 +1498,6 @@ struct VocabularyWires {
     vocabulary_witnesses: Option<String>,
 }
 
-/// Insertion order is preserved end to end: `Object.fromEntries` plus
-/// `JSON.stringify` in the context, `preserve_order` on the Rust side.
 fn extract_vocabulary_record<'js>(
     ctx: &rquickjs::Ctx<'js>,
     system_obj: &Object<'js>,
@@ -1906,7 +1592,6 @@ fn extract_vocabulary_record<'js>(
         }
         _ => None,
     };
-    // A collection the record holds none of is absent.
     let collection = |key: &str| {
         let held = parsed.get(key).filter(|v| v.as_object().is_some_and(|entries| !entries.is_empty()))?;
         Some(serde_json::to_string(held).unwrap_or_default())
@@ -1928,8 +1613,6 @@ fn list_export_keys(namespace: &Object<'_>) -> Vec<String> {
     keys
 }
 
-/// Load a system module and return its serialized configuration, resolving
-/// its imports under `context`.
 pub fn load_system_module(
     system_path: &str,
     root_dir: &str,
@@ -1939,8 +1622,6 @@ pub fn load_system_module(
     load_system_module_reading(system_path, root_dir, export_name, context, &mut LoadReads::default())
 }
 
-/// [`load_system_module`], recording in `reads` what the load read and
-/// looked for, which a failed load leaves for its caller to watch.
 pub fn load_system_module_reading(
     system_path: &str,
     root_dir: &str,
@@ -1952,9 +1633,6 @@ pub fn load_system_module_reading(
         .map_err(|e| format!("failed to canonicalize '{}': {}", system_path, e))?
         .to_string_lossy()
         .to_string();
-    // One load reads each directory's listing once: the exact-case check
-    // otherwise lists a directory again for every candidate in it. The pass
-    // may run the selection twice, so each run records its reads afresh.
     let arena = Allocator::default();
     let (selected, selecting) = resolution::with_listing_cache(|| {
         let mut loader = bounded::Loader::new(context, &arena);
@@ -1976,8 +1654,6 @@ pub fn load_system_module_reading(
         .global_style_blocks
         .map(|blocks| sources_relative_to(&blocks, root_dir));
 
-    // Every file the load read: a change to any of them can change what
-    // the system reaches or how its routes resolve.
     config.dependencies = reads.read.iter().cloned().collect();
     config.missing = reads.missing.iter().cloned().collect();
     config.links = reads.links.clone();
@@ -1987,8 +1663,6 @@ pub fn load_system_module_reading(
     Ok(config)
 }
 
-/// Each global style block's declaring `source` module, relative to the root
-/// when it lies under it, so diagnostics name it as they name source files.
 fn sources_relative_to(blocks: &str, root_dir: &str) -> String {
     let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(blocks) else {
         return blocks.to_string();
@@ -2010,14 +1684,10 @@ fn sources_relative_to(blocks: &str, root_dir: &str) -> String {
 mod tests {
     use super::*;
 
-    /// What `entry`'s imports reach, read without a system root, as a
-    /// load's selection reads it.
     fn reach(entry: &Path) -> Result<bounded::Selection<'static>, String> {
         reach_reading(entry).0
     }
 
-    /// [`reach`], with what it read and looked for, kept when it fails. Its
-    /// arena lives as long as the test process.
     fn reach_reading(entry: &Path) -> (Result<bounded::Selection<'static>, String>, LoadReads) {
         let context: &'static ResolutionContext = Box::leak(Box::default());
         let arena: &'static Allocator = Box::leak(Box::default());
@@ -2043,10 +1713,6 @@ mod tests {
         dir
     }
 
-    /// A relative import the evaluated module makes and that names no file
-    /// fails the crawl, naming it; an import only a type uses is erased with
-    /// it, so the module it names, and that module's own imports, are never
-    /// crawled.
     #[test]
     fn only_evaluated_imports_are_crawled_and_must_resolve() {
         let dir = scratch_dir("evaluated-imports");
@@ -2060,10 +1726,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// Host-binding evidence follows each definition's own authored callable,
-    /// located by its position: equal text in another module, a module or
-    /// factory binding, direct eval, a missing link or a runtime-built
-    /// function each decide only their own definition.
     #[test]
     fn transform_provenance_follows_each_authored_callable() {
         let dir = scratch_dir("transform-provenance");
@@ -2131,19 +1793,14 @@ mod tests {
         assert!(reason("built").contains("has no position"), "{}", reason("built"));
         assert!(reason("unlinked").contains("older than this extractor"), "{}", reason("unlinked"));
         assert!(reason("renamed").contains("differs from its configured source"), "{}", reason("renamed"));
-        // Any name bound outside the callable rejects it; without evidence a
-        // source reading neither host name keeps its text admission.
         assert!(reason("mathLocal").contains("reads 'Math' declared in"), "{}", reason("mathLocal"));
         assert!(reason("setImported").contains("reads 'Set' declared in"), "{}", reason("setImported"));
-        // An import read through the bundle's module cell is named as one; a
-        // `__modules` the module declares itself is no import.
         assert_eq!(provenance["setImported"]["importReads"], serde_json::json!([reason("setImported")]));
         assert!(reason("authored").contains("reads 'bias' declared in"), "{}", reason("authored"));
         assert!(provenance["authored"].get("importReads").is_none(), "{}", provenance["authored"]);
         assert_eq!(provenance["mathOwn"], serde_json::json!({ "hostGlobals": [] }));
         assert_eq!(provenance["mathGlobal"], serde_json::json!({ "hostGlobals": [] }));
         assert_eq!(provenance["mathUnlinked"], serde_json::json!({ "hostGlobals": [] }));
-        // Naming btoa in a string is not reading it.
         assert_eq!(provenance["namedUnlinked"], serde_json::json!({ "hostGlobals": [] }));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2228,15 +1885,9 @@ mod tests {
 
     #[test]
     fn a_systems_explicit_reexport_is_never_overridden_by_a_star() {
-        // Contract: an explicit export wins over a name `export *` brings in,
-        // whatever their order, as Node links them. A TypeScript type
-        // re-exported or imported without `type` links to nothing and fails
-        // nothing, as a bundler without isolated modules accepts it, and a
-        // module exporting only types loads.
         const PROTOCOL: &str = "export const ds = { toConfig: () => ({ propConfig: JSON.stringify(data), groupRegistry: '{}' }), \
              getVocabularyRecord: () => ({ version: 1, keyframes: [], globalStyles: [], collisions: [] }) };\n\
              export const theme = { serialize: () => ({ scalesJson: '{}', variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
-        /// A case's name, its files, and the loaded propConfig.
         type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a str);
         let cases: [Case; 4] = [
             (
@@ -2291,8 +1942,6 @@ mod tests {
 
     #[test]
     fn an_acyclic_namespace_lists_its_names_in_code_unit_order() {
-        // Node lists a module namespace's names in code-unit order, whatever
-        // order the module exported them in.
         let dir = scratch_dir("acyclic-namespace-order");
         write_fixture(
             &dir.join("entry.js"),
@@ -2316,24 +1965,11 @@ mod tests {
         );
     }
 
-    /// Contract: a system's module graph, with or without an import cycle,
-    /// loads as Node loads it. Each module evaluates once, after the modules
-    /// it imports outside its cycle. A hoisted function, an anonymous default function,
-    /// a namespace import and a name `export *` brings in are all readable
-    /// before their module evaluates, and every import, including one from
-    /// outside the cycle, reads the exporting binding live, `export *`
-    /// included when star exports form a cycle. An import of a name the
-    /// module does not export, or a re-export that resolves to no binding or
-    /// ambiguously, fails the load, naming the module. A write to an import
-    /// throws at the write, and the loader's default binding takes no name
-    /// the module uses.
     #[test]
     fn module_graphs_evaluate_with_node_semantics() {
         const PROTOCOL: &str = "export const ds = { toConfig: () => ({ propConfig: JSON.stringify(data), groupRegistry: '{}' }), \
              getVocabularyRecord: () => ({ version: 1, keyframes: [], globalStyles: [], collisions: [] }) };\n\
              export const theme = { serialize: () => ({ scalesJson: '{}', variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
-        /// A case's name, its modules, and the loaded propConfig or a part
-        /// of the load's error.
         type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], Result<&'a str, &'a str>);
         let cases: [Case; 19] = [
             (
@@ -2408,7 +2044,6 @@ mod tests {
                 Ok(r#"{"keys":["a","w","y","z"]}"#),
             ),
             (
-                // React's real exports hold no `x`, so Node takes b's.
                 "stub-star-yields-to-module",
                 &[
                     ("entry", "import { x } from './a.js';\nimport * as ns from './a.js';\nconst data = { x, keys: Object.keys(ns) };\n"),
@@ -2418,8 +2053,6 @@ mod tests {
                 Ok(r#"{"x":"b","keys":["x"]}"#),
             ),
             (
-                // React has `useState` and React DOM does not, so Node takes
-                // React's.
                 "stub-star-yields-to-stub",
                 &[
                     ("entry", "import { useState } from './a.js';\nimport { useState as direct } from 'react';\nconst data = { same: useState === direct };\n"),
@@ -2428,8 +2061,6 @@ mod tests {
                 Ok(r#"{"same":true}"#),
             ),
             (
-                // A write to an import reads and evaluates what it would
-                // write, then throws at the write.
                 "import-writes-throw-at-the-write",
                 &[
                     ("m", "export const log = [];\nexport let v = 0;\nexport let n = { valueOf() { log.push('valueOf'); return 1; } };\n"),
@@ -2459,8 +2090,6 @@ mod tests {
                 Ok(r#"{"seen":["written"],"thrown":"TypeError","one":1,"zero":0}"#),
             ),
             (
-                // The loader names a default export's binding itself, never
-                // taking a name the module declares.
                 "authored-default-name",
                 &[
                     ("b", "const __default = 4;\nexport default function () { return __default; }\n"),
@@ -2469,8 +2098,6 @@ mod tests {
                 Ok(r#"{"ok":7,"f":4,"name":"default"}"#),
             ),
             (
-                // An anonymous default function or class is named `default`;
-                // one with its own static `name` keeps it.
                 "anonymous-default-names",
                 &[
                     ("arrow", "export default () => 1;\n"),
@@ -2485,7 +2112,6 @@ mod tests {
                 Ok(r#"{"a":"default","f":"default","c":"default","n":"own","d":"default"}"#),
             ),
             (
-                // The loader declares nothing in a module's scope.
                 "authored-exports-name",
                 &[
                     ("exp", "const __exports = 7;\nexport const seen = __exports;\n"),
@@ -2791,9 +2417,6 @@ mod tests {
         );
     }
 
-    /// Contract: a package export resolves with the host's conditions, the
-    /// first matching key in the object's order winning as in Node and the
-    /// host, and the `package.json` that selected it is a reload dependency.
     #[test]
     fn exports_resolve_with_host_conditions_and_report_the_manifest() {
         let dir = scratch_dir("host-conditions");
@@ -2879,7 +2502,6 @@ mod tests {
             "export const base = { color: 'red' };\n",
         );
 
-        // A helper-built theme may hold anything, so the test names the system.
         let result = load_system_module(&entry.to_string_lossy(), &dir.to_string_lossy(), Some("system"), &ResolutionContext::default());
 
         let canonical_dir = fs::canonicalize(&dir).expect("canonicalize scratch dir");
@@ -2899,11 +2521,6 @@ mod tests {
         );
     }
 
-    /// Contract: a workspace package resolves the same for system evaluation
-    /// and analysis. A declared workspace that nothing links into
-    /// `node_modules` answers once the `node_modules` lookup misses: the
-    /// system that imports it loads it, and `resolve_specifier`, which the
-    /// session's package map reads, names the same file.
     #[test]
     fn unlinked_workspace_resolves_alike_for_evaluation_and_analysis() {
         let dir = scratch_dir("unlinked-workspace");
@@ -2932,8 +2549,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         assert!(undeclared.is_err(), "an undeclared, unlinked workspace names no package");
-        // An installed package directory without a manifest is still the
-        // package Node loads (its `index`), so the workspace never answers.
         let installed = scratch_dir("installed-without-manifest");
         write_fixture(&installed.join("node_modules/@probe/tokens/index.js"), "export const base = 'installed';\n");
         let installed_answer = resolve_specifier("@probe/tokens", &installed.to_string_lossy(), &context);
@@ -3101,8 +2716,6 @@ mod tests {
 
     #[test]
     fn asset_placeholder_survives_the_loader_round_trip() {
-        // The scratch dir holds no such font file: the placeholder bytes must
-        // carry through the record without any resolution attempt.
         let dir = scratch_dir("asset-placeholder");
         let entry = dir.join("entry.ts");
         write_fixture(
@@ -3142,13 +2755,6 @@ mod tests {
 
     #[test]
     fn a_systems_modules_evaluate_in_esm_order_and_global_styles_register_in_that_order() {
-        // Each module that runs registers a global style. Only the modules the
-        // system reaches run, in ECMA's evaluation order as Node and Bun run
-        // them: the entry reads `declared` through `a`'s star, so `c` runs, but
-        // `a` is only a route and never runs; it reads `y` through `b`, so `d`
-        // runs, then `b`, whose bare `import './x'` is not followed; then the
-        // entry. A block that `c` exports and `a` re-exports through its star
-        // is declared by `c`.
         let dir = scratch_dir("esm-order");
         let register = |name: &str| {
             format!("import {{ register }} from './registry';\nregister('{name}', {{ body: {{ color: '{name}' }} }});\n")
@@ -3209,8 +2815,6 @@ mod tests {
                styles: { body: { fontFamily: 'Mona Sans' } },\n\
              };\n",
         );
-        // The entry re-exports the block, and registration copies styles, as
-        // the system builder does; an inline block is exported by no module.
         write_fixture(
             &entry,
             "import { docsResources } from './styles/resources';\n\
@@ -3483,7 +3087,6 @@ mod tests {
 
     #[test]
     fn distinct_built_theme_exports_fail_naming_both() {
-        // Both exports serialize identically; identity, not output, decides.
         let dir = scratch_dir("theme-conflict");
         let entry = dir.join("entry.ts");
         write_fixture(
@@ -3680,11 +3283,6 @@ mod tests {
         );
     }
 
-    /// A load records what must be watched for its retry: the paths it
-    /// looked for ahead of each file it chose (never the winner), every
-    /// candidate of an import that names nothing, the nearer
-    /// `node_modules/<pkg>` directories a package resolution skipped, and
-    /// each file it read, even when it then fails.
     #[test]
     fn a_load_records_the_paths_it_looked_for_and_the_files_it_read() {
         let dir = scratch_dir("load-reads");

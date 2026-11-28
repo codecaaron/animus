@@ -1,27 +1,11 @@
-//! What the analysis knows of a value, and the certificate that a subject
-//! lies outside everything it cannot see.
-//!
-//! A value is `Exact`, one of a finite set, or `Uncertain` with the reasons
-//! and the region they may reach; no in-band sentinel stands in for either.
-//! A `FlowBuilder` only grows: it records each change the analysis sees,
-//! each opening it cannot close, and the names modules export objects
-//! under. `close()` turns it into `ValueEffects`, whose `covers()` answers
-//! whether a subject is provably untouched.
-
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The most atoms a region holds before it widens to `Top`.
 pub const REGION_ATOMS: usize = 64;
 
-/// The deepest path of a change Flow keeps: a deeper change collapses to the
-/// path above it, which reaches more. Where an object sits is never cut
-/// short, so a change that collapses above it reaches it whole.
 pub const PATH_DEPTH: usize = 8;
 
-/// The key of a member path that stands for every member: a computed key.
 pub const ANY_MEMBER: &str = "*";
 
-/// A module-scope binding's object, by its module and binding.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ObjectId {
     pub module: String,
@@ -34,64 +18,35 @@ impl ObjectId {
     }
 }
 
-/// Why an answer is uncertain. The list is closed: adding a reason is a
-/// change to the analysis contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ReasonId {
-    /// A source the analysis skipped or could not read.
     SkippedSource,
-    /// A specifier that resolved to nothing.
     UnresolvedSpecifier,
-    /// A runtime load whose modules the host did not expand.
     UnexpandedHostLoad,
-    /// An `export *` of a module the analysis cannot open.
     OpaqueStar,
-    /// A link bound the analysis reached.
     LinkBound,
-    /// A direct `eval`.
     DirectEval,
-    /// Code run from a string: indirect `eval`, `Function`, string timers.
     DynamicCode,
-    /// An operation the analysis does not model.
     OpaqueEffect,
-    /// A call of a function with no summary.
     UnsummarizedCallee,
-    /// A summary whose precondition the call does not meet.
     PreconditionUnmet,
-    /// A call the language makes implicitly.
     ImplicitInvocation,
-    /// A bound of the analysis itself, such as the region size.
     FlowBound,
-    /// A function the analysis does not admit.
     UnadmittedFunction,
-    /// What Lower's evaluation could not settle in a static value: a
-    /// computed key, a call or spread in a const, a captured `transform`.
     Unevaluated(crate::static_value::UnevaluatedKind),
-    /// A change Flow saw: a write, a write under an unknown key, an escape
-    /// or a rebind of the object at a path.
     Changed(ChangeKind),
 }
 
-/// One part of what an opening may reach.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RegionAtom {
-    /// One object.
     Object(ObjectId),
-    /// One object at and below a member path.
     Path(ObjectId, Vec<String>),
-    /// Every binding of one module's top-level scope.
     ScopeRegion(String),
-    /// Every object one module exports.
     ExportsOf(String),
-    /// Every object any module exports under one name.
     ExportedAs(String),
-    /// Every object any module exports.
     AllExports,
 }
 
-/// What an opening may reach: a non-empty set of at most `REGION_ATOMS`
-/// atoms, or everything. Only the constructors make one, so neither an
-/// empty set nor an over-bound one exists.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Region(Option<BTreeSet<RegionAtom>>);
 
@@ -100,8 +55,6 @@ impl Region {
         Region(Some(BTreeSet::from([atom])))
     }
 
-    /// The region of `atoms`, or everything past `REGION_ATOMS` of them;
-    /// `None` when there is none.
     pub fn atoms(atoms: impl IntoIterator<Item = RegionAtom>) -> Option<Self> {
         let atoms: BTreeSet<RegionAtom> = atoms.into_iter().collect();
         match atoms.len() {
@@ -111,7 +64,6 @@ impl Region {
         }
     }
 
-    /// Everything: the region a bound of the analysis widens to.
     pub fn top() -> Self {
         Region(None)
     }
@@ -120,7 +72,6 @@ impl Region {
         self.0.is_none()
     }
 
-    /// The atoms, or `None` for everything.
     pub fn as_atoms(&self) -> Option<&BTreeSet<RegionAtom>> {
         self.0.as_ref()
     }
@@ -136,9 +87,6 @@ impl Region {
     }
 }
 
-/// The reasons an answer is uncertain and the region they may reach. A
-/// reason always travels with its region, and a region that is everything
-/// always carries `FlowBound`, however it came to be everything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Uncertainty {
     reasons: BTreeSet<ReasonId>,
@@ -165,16 +113,12 @@ impl Uncertainty {
         &self.region
     }
 
-    /// The union of two uncertainties: associative, commutative and
-    /// idempotent.
     pub fn join(mut self, other: Uncertainty) -> Self {
         self.reasons.extend(other.reasons);
         Self::canonical(self.reasons, self.region.union(other.region))
     }
 }
 
-/// What the analysis knows of a value. It has no default and converts to
-/// nothing: every reader says what it does with each case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Known<T: Ord> {
     Exact(T),
@@ -182,66 +126,43 @@ pub enum Known<T: Ord> {
     Uncertain(Uncertainty),
 }
 
-/// How a change touches an object at its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChangeKind {
-    /// A write, delete or `defineProperty` of the member at the path.
     Write,
-    /// A write under a key the analysis cannot read, to the container at
-    /// the path.
     UnknownKeyWrite,
-    /// The value at the path reaches code the analysis does not follow,
-    /// which may change anything in or below it.
     Escape,
-    /// The binding that holds the object is assigned again.
     Rebind,
 }
 
-/// A change the analysis sees to an object at a member path (empty for the
-/// object itself), with the clause that says where: `preset is passed to
-/// decorate() in a.tsx on line 4`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub object: ObjectId,
     pub path: Vec<String>,
     pub kind: ChangeKind,
     pub cause: String,
-    /// When it was recorded, among changes and openings alike.
     order: usize,
 }
 
-/// Something the analysis cannot close, with what it may reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opening {
     pub reason: ReasonId,
     pub exposure: Region,
-    /// The clause that says where: `a.tsx loads './missing' at runtime`.
     pub site: String,
     order: usize,
 }
 
-/// Every opening of one analysis, in the order they were recorded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SemanticClosure {
     pub openings: Vec<Opening>,
 }
 
-/// A subject whose absence of effects a reader asks to rely on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AbsenceQuery {
-    /// Nothing changes the object at or below the member path.
     Stable(ObjectId, Vec<String>),
-    /// Nothing rebinds the member at the path: no write of it or of a
-    /// container on the way to it, no write under an unknown key and no
-    /// escape of a container on the way, and no reassignment of the
-    /// binding. A change strictly below the member leaves it.
     SlotNotWritten(ObjectId, Vec<String>),
-    /// No member slot of the object is rebound: what would rebind some
-    /// slot `SlotNotWritten` asks of, whichever member it is.
     SlotsNotWritten(ObjectId),
 }
 
-/// Why a subject is exposed: a change the analysis sees, or an opening.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Exposure<'e> {
     Changed(&'e Change),
@@ -249,8 +170,6 @@ pub enum Exposure<'e> {
 }
 
 impl Exposure<'_> {
-    /// What the exposure makes uncertain (spec §6.2 F1a): an opening's
-    /// reason and region, or a seen change at its object's path.
     pub fn uncertainty(&self) -> Uncertainty {
         match self {
             Exposure::Opened(opening) => Uncertainty::new(opening.reason, opening.exposure.clone()),
@@ -261,7 +180,6 @@ impl Exposure<'_> {
         }
     }
 
-    /// The clause that says what may reach the subject.
     pub fn cause(&self) -> &str {
         match self {
             Exposure::Changed(change) => &change.cause,
@@ -277,35 +195,24 @@ impl Exposure<'_> {
     }
 }
 
-/// The answer to an absence query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Coverage<'e> {
-    /// The subject lies outside every change and every opening.
     Disjoint,
-    /// What may reach it, in the order recorded.
     Exposed(Vec<Exposure<'e>>),
 }
 
-/// Objects that hold what other objects hold, or read from them: a change
-/// that may reach any of `from` may reach each of `to` at its path, said as
-/// `prefix` followed by the first such change's clause.
 #[derive(Debug, Clone)]
 struct Flow {
     to: Vec<(ObjectId, Vec<String>)>,
     from: Vec<(ObjectId, Vec<String>)>,
     prefix: String,
-    /// Whether `to` sits in `from` at its path, so a change below that
-    /// path reaches `to` as far below.
     held: bool,
 }
 
-/// The facts of one analysis as they are found. It only grows; it answers
-/// nothing until it is closed.
 #[derive(Debug, Default)]
 pub struct FlowBuilder {
     changes: Vec<Change>,
     openings: Vec<Opening>,
-    /// Each opening recorded, by reason, region and site.
     opened: rustc_hash::FxHashSet<(ReasonId, Region, String)>,
     flows: Vec<Flow>,
     exports: BTreeMap<ObjectId, BTreeSet<(String, String)>>,
@@ -317,7 +224,6 @@ impl FlowBuilder {
         Self::default()
     }
 
-    /// `module` exports `object` under `name`, itself or through re-exports.
     pub fn export(&mut self, object: ObjectId, module: &str, name: &str) {
         self.exports.entry(object).or_default().insert((module.to_string(), name.to_string()));
     }
@@ -327,9 +233,6 @@ impl FlowBuilder {
         self.recorded += 1;
     }
 
-    /// Something the analysis cannot close. A relation holds each opening
-    /// once: the same one recorded again, as a hand-on of a module says it
-    /// for each name the module exports, adds nothing.
     pub fn open(&mut self, reason: ReasonId, exposure: Region, site: String) {
         if !self.opened.insert((reason, exposure.clone(), site.clone())) {
             return;
@@ -338,27 +241,14 @@ impl FlowBuilder {
         self.recorded += 1;
     }
 
-    /// Whatever may change any of `from` at its path may change each of
-    /// `to` at its path: `to` holds or reads what `from` holds there, the
-    /// whole object at `[]` or a member's value below it. A change at a path
-    /// above, at or below `from`'s reaches it; a change beside it does not.
-    /// Its change is said as `prefix` followed by the clause of the first
-    /// change that reaches `from`.
     pub fn flow(&mut self, to: Vec<(ObjectId, Vec<String>)>, from: Vec<(ObjectId, Vec<String>)>, prefix: String) {
         self.flows.push(Flow { to, from, prefix, held: false });
     }
 
-    /// Each of `to` sits in each of `from` at its path: `from` holds it
-    /// there, by reference. A change of `from` at or above that path
-    /// reaches `to` at its own path; one below it reaches `to` as far
-    /// below its own path.
     pub fn hold(&mut self, to: Vec<(ObjectId, Vec<String>)>, from: Vec<(ObjectId, Vec<String>)>, prefix: String) {
         self.flows.push(Flow { to, from, prefix, held: true });
     }
 
-    /// The closed facts, with changes carried along every flow until none
-    /// adds one: each pass takes the flows in the order recorded, and an
-    /// object one flow changes is changed for the flows after it.
     pub fn close(self) -> ValueEffects {
         let mut effects = ValueEffects {
             changes: Vec::new(),
@@ -370,15 +260,10 @@ impl FlowBuilder {
         for change in self.changes {
             effects.add(change);
         }
-        // Closing only adds changes; the openings and exports are fixed when
-        // `effects` is built, so whether an opening reaches all of an object
-        // is asked once per object.
         let mut wholly_opened: rustc_hash::FxHashMap<&ObjectId, bool> = rustc_hash::FxHashMap::default();
         loop {
             let mut grew = false;
             for flow in &self.flows {
-                // Each change that reaches `from`, with how far below its
-                // path it lies when `to` is held there.
                 let reaching: Vec<(Vec<String>, ChangeKind, String)> = if flow.held {
                     flow.from
                         .iter()
@@ -388,8 +273,6 @@ impl FlowBuilder {
                     flow.from
                         .iter()
                         .find_map(|(object, at)| effects.first_cause(object, at))
-                        // What `to` read may be another value than the one
-                        // evaluated.
                         .map(|cause| (Vec::new(), ChangeKind::Rebind, cause))
                         .into_iter()
                         .collect()
@@ -402,9 +285,6 @@ impl FlowBuilder {
                         let mut path = at.clone();
                         path.extend(below.iter().cloned());
                         path.truncate(PATH_DEPTH);
-                        // An exposure of only part of the object, or of a
-                        // member apart from this one, leaves room for the
-                        // change the flow carries.
                         if !effects.changed_at(object, &path, kind) {
                             let order = effects.recorded;
                             effects.recorded += 1;
@@ -422,18 +302,14 @@ impl FlowBuilder {
     }
 }
 
-/// Whether `prefix` is `path` or a path above it.
 fn prefix_of(prefix: &[String], path: &[String]) -> bool {
     prefix.len() <= path.len() && prefix.iter().zip(path).all(|(a, b)| same_key(a, b))
 }
 
-/// Whether two member keys may name one member: the same key, or either
-/// standing for any member.
 fn same_key(a: &str, b: &str) -> bool {
     a == b || a == ANY_MEMBER || b == ANY_MEMBER
 }
 
-/// The closed facts of one analysis.
 #[derive(Debug)]
 pub struct ValueEffects {
     changes: Vec<Change>,
@@ -453,18 +329,11 @@ impl ValueEffects {
         self.changes.push(change);
     }
 
-    /// Whether an opening that reaches all of the object is recorded: one
-    /// that reaches its slots from above them.
     fn wholly_opened(&self, object: &ObjectId) -> bool {
         let exports = self.exports.get(object);
         self.closure.openings.iter().any(|opening| reaches(&opening.exposure, object, exports, &[], true))
     }
 
-    /// Whether a change of the object itself, or one at `at` or above that
-    /// says as much as one of `kind` there, is already recorded. Only a
-    /// computed key of the recorded change stands for any key, and an
-    /// escape, which a reader may drop where only a primitive sits, says
-    /// less than any other change.
     fn changed_at(&self, object: &ObjectId, at: &[String], kind: ChangeKind) -> bool {
         self.changed.get(object).into_iter().flatten().any(|&index| {
             let change = &self.changes[index];
@@ -475,10 +344,6 @@ impl ValueEffects {
         })
     }
 
-    /// Each change or opening that reaches the object at `at`, in order,
-    /// with the part of its path below `at` and its kind there: a change
-    /// below `at` is the same change of what sits there; one at or above it,
-    /// or an opening, may hand out what sits there whole.
     fn reaching(&self, object: &ObjectId, at: &[String]) -> Vec<(Vec<String>, ChangeKind, String)> {
         match self.covers(&AbsenceQuery::Stable(object.clone(), at.to_vec())) {
             Coverage::Disjoint => Vec::new(),
@@ -504,11 +369,7 @@ impl ValueEffects {
         }
     }
 
-    /// Whether a subject is provably untouched, or what may reach it.
     pub fn covers(&self, query: &AbsenceQuery) -> Coverage<'_> {
-        // Every slot is a one-member path; asking of all of them asks of the
-        // member each change or opening names, or of any member when it
-        // names none.
         let (object, path, slot, any_member) = match query {
             AbsenceQuery::Stable(object, path) => (object, path.as_slice(), false, false),
             AbsenceQuery::SlotNotWritten(object, path) => (object, path.as_slice(), true, false),
@@ -523,8 +384,6 @@ impl ValueEffects {
         };
         let counts = |change: &Change| {
             if !slot {
-                // A change at a path reaches every path it is a prefix of,
-                // and the paths that are prefixes of it.
                 return change.path.iter().zip(path).all(|(a, b)| same_key(a, b));
             }
             let path = slot_of(&change.path);
@@ -545,8 +404,6 @@ impl ValueEffects {
             .filter(|change| counts(change))
             .map(Exposure::Changed);
         let exports = self.exports.get(object);
-        // A region of part of the object reaches some slot when it is the
-        // whole object or one member: the slot of any member.
         let any_slot = if any_member { vec![ANY_MEMBER.to_string()] } else { Vec::new() };
         let opening_path = if any_member { &any_slot[..] } else { path };
         let opened = self
@@ -561,9 +418,6 @@ impl ValueEffects {
     }
 }
 
-/// Whether an opening's region reaches the object at the path: for a slot,
-/// a region of part of the object reaches it only at or above the slot.
-/// `exports` are the names the object is exported under.
 fn reaches(
     region: &Region,
     object: &ObjectId,

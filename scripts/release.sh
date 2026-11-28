@@ -1,35 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ─── Tag-only release for all publishable packages ────────────────
-#
-# Tags HEAD with the next version and pushes only the tag. HEAD must
-# already be origin's main: push main and let CI pass there first. The
-# tag's own run also gates publishing on every check job. The
-# version comes from origin's tags, never from a possibly stale local
-# list. CI's publish job sets every package version from the tag, so
-# no package.json is edited here.
-#
-# Usage:
-#   bun release <bump> [--channel <name>] [--dry-run]
-#
-# Bump types:
-#   patch | minor | major        → stable release
-#   prepatch | preminor | premajor → prerelease of next bump
-#   prerelease                   → increment prerelease counter
-#   graduate                     → strip prerelease suffix
-#
-# Examples:
-#   bun release patch            → 0.1.0 → 0.1.1
-#   bun release preminor         → 0.1.0 → 0.2.0-next.0
-#   bun release prerelease       → 0.2.0-next.0 → 0.2.0-next.1
-#   bun release graduate         → 0.2.0-next.3 → 0.2.0
-#   bun release premajor --channel beta  → 0.1.0 → 1.0.0-beta.0
-
 REMOTE="origin"
 DEFAULT_CHANNEL="next"
 
-# ─── Arg parsing ──────────────────────────────────────────────────
 BUMP=""
 CHANNEL="$DEFAULT_CHANNEL"
 DRY_RUN=false
@@ -48,7 +22,6 @@ if [[ -z "$BUMP" ]]; then
   exit 1
 fi
 
-# ─── Guard: must be on main, clean working tree ───────────────────
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [[ "$BRANCH" != "main" ]]; then
   echo "Error: releases must be cut from main (currently on '$BRANCH')"
@@ -60,7 +33,6 @@ if ! git diff --quiet HEAD; then
   exit 1
 fi
 
-# ─── Guard: HEAD must be origin's main ────────────────────────────
 if ! git fetch --tags "$REMOTE"; then
   echo "Error: could not fetch from $REMOTE"
   exit 1
@@ -74,7 +46,6 @@ if [[ "$HEAD_SHA" != "$REMOTE_MAIN_SHA" ]]; then
   exit 1
 fi
 
-# ─── Semver arithmetic ────────────────────────────────────────────
 parse_semver() {
   local ver="$1"
   local core="${ver%%-*}"
@@ -93,8 +64,6 @@ parse_semver() {
   fi
 }
 
-# Succeeds when $1 is a higher version than $2. A release outranks its
-# own prereleases.
 semver_gt() {
   parse_semver "$1"
   local a=("$MAJOR" "$MINOR" "$PATCH") a_id="$PRE_ID" a_num="$PRE_NUM"
@@ -116,7 +85,6 @@ semver_gt() {
   [[ "$a_id" > "$b_id" ]]
 }
 
-# ─── Resolve current version from origin's newest semver tag ──────
 if ! REMOTE_TAG_REFS=$(git ls-remote --tags --refs "$REMOTE" 'v*'); then
   echo "Error: could not list tags on $REMOTE"
   exit 1
@@ -146,7 +114,6 @@ parse_semver "$CURRENT"
 case "$BUMP" in
   patch)
     if [[ -n "$PRE_ID" ]]; then
-      # If already prerelease, patch just strips the pre (same as graduate)
       NEXT="$MAJOR.$MINOR.$PATCH"
     else
       NEXT="$MAJOR.$MINOR.$((PATCH + 1))"
@@ -221,7 +188,6 @@ if $DRY_RUN; then
   exit 0
 fi
 
-# ─── Tag, push ────────────────────────────────────────────────────
 git tag "$TAG"
 if ! git push "$REMOTE" "refs/tags/$TAG"; then
   git tag -d "$TAG" >/dev/null

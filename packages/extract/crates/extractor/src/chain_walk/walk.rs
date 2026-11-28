@@ -1,6 +1,3 @@
-//! The backward chain walk: find an `.asElement()`/`.asComponent()`/
-//! `.asClass()` terminal, then walk the member chain back to its root.
-
 use oxc::ast::ast::{
     BindingPattern, CallExpression, Declaration, Expression, IdentifierReference,
     ModuleExportName, Program, Statement, VariableDeclarationKind, VariableDeclarator,
@@ -18,26 +15,18 @@ use super::{
 const BAIL_METHODS: &[&str] = &[];
 pub(crate) const CHAIN_METHODS: &[&str] = &["styles", "variant", "compound", "states", "system", "props", "contract"];
 
-/// A walked declarator: an extractable-shaped chain, or a chain shape whose
-/// `Object.member` root the extractor does not support.
 enum WalkedChain {
     Chain(ChainDescriptor),
     MemberParent(MemberParentExtension, ChainDescriptor),
     MemberRooted(MemberRootedChain),
 }
 
-/// Top-level chain facts, including the unsupported shapes chain
-/// collection drops.
 pub struct WalkedProgram {
     pub chains: Vec<ChainDescriptor>,
-    /// Each member-parent extension, with the chain it walks.
     pub member_parents: Vec<(MemberParentExtension, ChainDescriptor)>,
     pub member_rooted: Vec<MemberRootedChain>,
-    /// Start offset of a terminal chain bound by `export default`.
     pub default_export: Option<u32>,
-    /// Chain-shaped calls outside every chain above.
     pub unwalked: Vec<UnwalkedChain>,
-    /// Builders chains may continue, in declaration order.
     pub staged_builders: Vec<StagedBuilder>,
 }
 
@@ -46,11 +35,6 @@ enum ChainRoot {
     Member { object: String, member: String },
 }
 
-/// Top-level `const` builders a later chain continues: name → (initializer,
-/// declaration statement span, whether it declares only this builder). A
-/// builder is builder stages on an identifier with no terminal, and no
-/// export names it. Every stage returns a new builder, so each chain from
-/// one builder starts from the same stages.
 type StagedBuilders<'p, 'a> = FxHashMap<&'p str, (&'p Expression<'a>, (u32, u32), bool)>;
 
 fn staged_builders<'p, 'a>(program: &'p Program<'a>) -> StagedBuilders<'p, 'a> {
@@ -93,8 +77,6 @@ fn staged_builders<'p, 'a>(program: &'p Program<'a>) -> StagedBuilders<'p, 'a> {
     builders
 }
 
-/// The builders in declaration order, with what deciding whether a
-/// replaced module still needs each declaration takes.
 fn staged_builder_facts(program: &Program<'_>, builders: &StagedBuilders<'_, '_>) -> Vec<StagedBuilder> {
     let mut references = References {
         counts: builders.keys().map(|name| (*name, 0)).collect(),
@@ -139,7 +121,6 @@ impl<'a> Visit<'a> for References<'_> {
     }
 }
 
-/// Builder stages (`extend()` included) on an identifier, with no terminal.
 fn is_builder_chain(expr: &Expression<'_>) -> bool {
     let mut current = expr;
     loop {
@@ -196,8 +177,6 @@ pub fn walk_program_facts(program: &Program<'_>) -> WalkedProgram {
     }
 }
 
-/// The chains a module's top-level declarations write, and the span of a
-/// default export that is one, recognised by their shape alone.
 struct DeclaredChains {
     chains: Vec<ChainDescriptor>,
     member_parents: Vec<(MemberParentExtension, ChainDescriptor)>,
@@ -221,16 +200,12 @@ fn declared_chains(program: &Program<'_>, builders: &StagedBuilders<'_, '_>) -> 
             Statement::VariableDeclaration(decl) => {
                 decl.declarations.iter().for_each(&mut record);
             }
-            // Chains bound by export default are not extracted; only their
-            // presence is recorded.
             Statement::ExportDefaultDeclaration(export) => {
                 if let Some(Expression::CallExpression(call)) = export
                     .declaration
                     .as_expression()
                     .map(unwrap_type_assertions)
                 {
-                    // Builders are not followed here: a default export is
-                    // only reported, never extracted.
                     if let Some(WalkedChain::Chain(_)) =
                         try_walk_chain(call, "default".to_string(), &StagedBuilders::default())
                     {
@@ -249,10 +224,6 @@ fn declared_chains(program: &Program<'_>, builders: &StagedBuilders<'_, '_>) -> 
     DeclaredChains { chains, member_parents, member_rooted, default_export_span }
 }
 
-/// Byte range of each argument an `.asComponent()` terminal of a top-level
-/// chain takes, with the chain's binding, read from the declarations alone.
-/// Whether the call is Animus's own is known only once the analysis decides
-/// which chains it replaces.
 pub fn wrapped_components(program: &Program<'_>) -> FxHashMap<(u32, u32), String> {
     let builders = staged_builders(program);
     let declared = declared_chains(program, &builders);
@@ -264,8 +235,6 @@ pub fn wrapped_components(program: &Program<'_>) -> FxHashMap<(u32, u32), String
         .collect()
 }
 
-/// The initializers of the builders a walked chain continued, directly or
-/// through another builder: their styles reach that chain's stylesheet.
 fn continued_builder_spans(
     chains: &[ChainDescriptor],
     staged: &[StagedBuilder],
@@ -289,8 +258,6 @@ fn continued_builder_spans(
         .collect()
 }
 
-/// Collects the outermost chain-shaped calls outside `taken`: the
-/// extractor never sees them, so they run the builder at runtime.
 struct UnwalkedChains {
     taken: Vec<(u32, u32)>,
     enclosing: Option<String>,
@@ -314,7 +281,6 @@ impl<'a> Visit<'a> for UnwalkedChains {
             start: span.start,
             root_bound_once: false,
         });
-        // The spine is this chain; only its arguments can hold another.
         let mut current = Some(call);
         while let Some(link) = current {
             for argument in &link.arguments {
@@ -330,7 +296,6 @@ impl<'a> Visit<'a> for UnwalkedChains {
     }
 }
 
-/// How many bindings of each name the program declares, at any depth.
 fn binding_counts(program: &Program<'_>) -> FxHashMap<String, usize> {
     struct Bindings(FxHashMap<String, usize>);
     impl<'a> Visit<'a> for Bindings {
@@ -343,9 +308,6 @@ fn binding_counts(program: &Program<'_>) -> FxHashMap<String, usize> {
     bindings.0
 }
 
-/// The root identifier and method names of a call built only from chain
-/// methods, `extend()` and terminals on an identifier. `extend` with
-/// arguments is the system and theme builders' merge, not a component's.
 fn chain_shape(call: &CallExpression<'_>) -> Option<(String, Vec<String>)> {
     let mut methods = Vec::new();
     let mut current = call;
@@ -369,7 +331,6 @@ fn chain_shape(call: &CallExpression<'_>) -> Option<(String, Vec<String>)> {
     }
 }
 
-/// The name a top-level statement declares, when it declares one.
 fn statement_binding(stmt: &Statement<'_>) -> Option<String> {
     let declaration = match stmt {
         Statement::ExportDeclaration(export) => &export.declaration,
@@ -394,7 +355,7 @@ fn try_extract_chain(
     let init = declarator.init.as_ref()?;
     let binding = match &declarator.id {
         BindingPattern::BindingIdentifier(id) => id.name.to_string(),
-        _ => return None, // destructuring bindings are not extracted
+        _ => return None,
     };
     let call = match unwrap_type_assertions(init) {
         Expression::CallExpression(call) => call.as_ref(),
@@ -403,7 +364,6 @@ fn try_extract_chain(
     try_walk_chain(call, binding, builders)
 }
 
-/// The terminal a builder method name ends a chain with.
 pub fn terminal_kind(method_name: &str) -> Option<TerminalKind> {
     match method_name {
         "asElement" => Some(TerminalKind::AsElement),
@@ -462,12 +422,8 @@ fn try_walk_chain(
         builders,
     )?;
 
-    // A member parent (`Object.member.extend()`) is walked like any other
-    // extension, and also kept as the member it reads.
     let (extends_from, member_parent) = match root {
         ChainRoot::Identifier(name) if has_extend_marker => (Some(name), None),
-        // Primary chain: the method pattern suffices, so any root name
-        // works (`animus.styles(...)`, custom instances).
         ChainRoot::Identifier(_) if !stages.is_empty() => (None, None),
         ChainRoot::Member { object, member } if has_extend_marker => (
             Some(format!("{object}.{member}")),
@@ -514,9 +470,6 @@ fn walk_chain_backwards(
     builders: &StagedBuilders<'_, '_>,
 ) -> Option<(u32, ChainRoot, Option<String>)> {
     match expr {
-        // A builder declared earlier continues into its own stages; the
-        // chain keeps its own span. Declarations only ever point back, so
-        // the walk ends. After `.extend()` the name is a parent component.
         Expression::Identifier(id) => match builders.get(id.name.as_str()) {
             Some(&(init, (_, declared_end), _))
                 if declared_end <= id.span.start && !*has_extend_marker =>
@@ -561,7 +514,6 @@ fn walk_chain_backwards(
                     }
                 }
                 if CHAIN_METHODS.contains(&method_name) || BAIL_METHODS.contains(&method_name) {
-                    // Zero-arg known methods record nothing and do not bail.
                     if let Some(arg_span) = first_arg_span(call) {
                         let second_arg_span = if method_name == "compound" {
                             second_arg_span_fn(call)
@@ -584,8 +536,6 @@ fn walk_chain_backwards(
 
             walk_chain_backwards(object, stages, extractable, bail_reason, has_extend_marker, builders)
         }
-        // A type assertion on the root (`(Base as any).extend()`) is erased:
-        // the root is the name, and the chain starts at the assertion.
         other => match unwrap_type_assertions(other) {
             name @ Expression::Identifier(_) => {
                 let (_, root, followed) =

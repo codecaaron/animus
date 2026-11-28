@@ -1,7 +1,3 @@
-//! Which binding an export of an analysed module names: each module's owned
-//! record of its runtime imports and exports, linked across the analysed
-//! set by the shared ECMA-262 table.
-
 use std::collections::BTreeMap;
 
 use animus_system_loader::module_table::{
@@ -21,37 +17,21 @@ use crate::loads::LoadTarget;
 use oxc::semantic::{Scoping, SemanticBuilder, SymbolId};
 use rustc_hash::FxHashSet;
 
-/// A module's record with its requests as written.
 pub type OwnedModuleRecord = ModuleRecord<LocalId, String>;
 
-/// One file's Lower output: its identity table, owned module record,
-/// module loads, parameter readings, how it runs code from a string or lets a
-/// loader escape, and
-/// the semantic build all but the loads were read from, which fact
-/// extraction reuses rather than building again.
 pub(crate) struct Lowered {
     pub(crate) scoping: Scoping,
     pub(crate) bindings: std::sync::Arc<BindingTable>,
     pub(crate) record: std::sync::Arc<OwnedModuleRecord>,
     pub(crate) loads: Vec<crate::loads::Load>,
-    /// How each of the module's functions treats an object passed to it.
     pub(crate) readings: crate::usage_facts::ParamReadings,
-    /// See `usage_facts::bounded_returns`.
     pub(crate) bounded_returns: std::sync::Arc<std::collections::BTreeSet<String>>,
-    /// How the module runs code from a string, if it does.
     pub(crate) dynamic_code: Option<&'static str>,
-    /// Whether the module may call `eval` directly (`StringCode`).
     pub(crate) direct_eval: bool,
-    /// See `StringCode::trusts_promise`.
     pub(crate) trusts_promise: bool,
-    /// See `StringCode::replaces_promise`.
     pub(crate) replaces_promise: bool,
-    /// See `StringCode::global_let_goes`.
     pub(crate) global_let_goes: Vec<String>,
-    /// How the module lets a loader escape, if it does.
     pub(crate) loader_escape: Option<&'static str>,
-    /// See `usage_facts::identity_records`; empty where direct eval can
-    /// reach any binding.
     pub(crate) identity_records: FxHashSet<SymbolId>,
 }
 
@@ -60,14 +40,10 @@ impl Lowered {
         Self::of_listed(ast).0
     }
 
-    /// `of`, with the computed loads a host expands, read in the same pass
-    /// as `loads` (`loads::collect_listed`).
     pub(crate) fn of_listed(ast: &crate::owned_ast::OwnedAst) -> (Self, Vec<crate::loads::HostLoad>) {
         Self::from_parts(ModuleId::new(&ast.path), ast.program(), ast.module_record())
     }
 
-    /// Lowers `program` with one semantic build. The table is read straight
-    /// after it, while the program's reference cells hold its numbering.
     fn from_parts(
         module: ModuleId,
         program: &Program<'_>,
@@ -105,9 +81,6 @@ impl Lowered {
     }
 }
 
-/// Copies the parser's record of `module`, whose text is `source`, leaving
-/// out type-only entries. Bindings are the table's; an entry whose binding a
-/// failed parse never declared is left out.
 pub(crate) fn copy_module_record(
     parsed: &ParsedRecord<'_>,
     bindings: &BindingTable,
@@ -142,19 +115,15 @@ pub(crate) fn copy_module_record(
         let Some(exported) = export_name(&entry.export_name) else { continue };
         match &entry.local_name {
             ExportLocalName::Name(local) => {
-                // `export { ns }` of `import * as ns` re-exports a namespace.
                 if let Some(import) = namespace_import(local.name.as_str()) {
                     record.namespace_exports.push((exported, import.request));
                 } else if let Some(binding) = bindings.module_binding(local.name.as_str()) {
-                    // A declared type exports nothing at runtime.
                     let declared = bindings.binding(binding);
                     if declared.value || declared.kind != BindingKind::Declared {
                         record.local_exports.push((exported, binding));
                     }
                 }
             }
-            // `export default` of an expression, or of an anonymous function
-            // or class, exports the module's default cell.
             ExportLocalName::Default(_) | ExportLocalName::Null if exported == "default" => {
                 if let Some(&cell) = record.default_cells.first() {
                     record.local_exports.push((exported, cell));
@@ -164,9 +133,6 @@ pub(crate) fn copy_module_record(
         }
     }
 
-    // The parser marks an exported import with the import's type-only flag,
-    // not the export's: `import { d } …; export { type d }` and
-    // `export type { d }` are type-only exports all the same.
     let type_only = type_only_export_specifiers(program);
     let exported_as_type = |entry: &ExportEntry<'_>| type_only.contains(&(entry.span.start, entry.span.end));
     for entry in parsed.indirect_export_entries.iter().filter(|entry| !entry.is_type && !exported_as_type(entry)) {
@@ -193,13 +159,6 @@ pub(crate) fn copy_module_record(
     record
 }
 
-/// The name an `export { x }` of an imported binding `x` re-exports, as
-/// ECMA's ParseModule reads it: the import's own name, `default` for a
-/// default import. The parser turns such an export into an indirect one
-/// carrying the import's statement span and, for a default import, its
-/// local name, so the export's own local name is read from the export
-/// specifier's span and matched to the import that declares it. `None` for
-/// an indirect export written with `from`.
 fn reexported_import(parsed: &ParsedRecord<'_>, entry: &ExportEntry<'_>, source: &str) -> Option<String> {
     if !parsed.import_entries.iter().any(|import| import.statement_span == entry.statement_span) {
         return None;
@@ -215,8 +174,6 @@ fn reexported_import(parsed: &ParsedRecord<'_>, entry: &ExportEntry<'_>, source:
     }
 }
 
-/// The spans of the export specifiers a local `export { … }` declares
-/// type-only: every specifier of `export type { … }`, and each `type x`.
 fn type_only_export_specifiers(program: &Program<'_>) -> FxHashSet<(u32, u32)> {
     let mut spans = FxHashSet::default();
     for statement in &program.body {
@@ -230,7 +187,6 @@ fn type_only_export_specifiers(program: &Program<'_>) -> FxHashSet<(u32, u32)> {
     spans
 }
 
-/// The position of `specifier` in `requests`, added when new.
 fn intern(requests: &mut Vec<String>, specifier: &str) -> RequestId {
     requests.iter().position(|known| known == specifier).unwrap_or_else(|| {
         requests.push(specifier.to_string());
@@ -246,19 +202,12 @@ fn export_name(name: &ExportExportName<'_>) -> Option<String> {
     }
 }
 
-/// What a specifier names, as the analysis resolves it.
 pub(crate) enum Named {
-    /// A module the analysis holds.
     Module(String),
-    /// A package the analysis does not hold: its entry's path, or the
-    /// specifier when it resolves to no file.
     Package(String),
-    /// A path, written or through an alias, that names no file the
-    /// analysis holds.
     Nothing,
 }
 
-/// What `specifier`, written in `path`, names.
 pub(crate) fn named<T>(path: &str, specifier: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -> Named {
     match resolve_import_source(path, specifier, files, inputs) {
         Some(target) if files.contains_key(&target) => Named::Module(target),
@@ -268,8 +217,6 @@ pub(crate) fn named<T>(path: &str, specifier: &str, files: &BTreeMap<String, T>,
     }
 }
 
-/// Whether `specifier` may start a published package's name: a lowercase
-/// letter or digit, or a scope (`@scope/`), a prefix of every name in it.
 fn names_a_package(specifier: &str) -> bool {
     let unscoped = |name: &str| name.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     match specifier.strip_prefix('@') {
@@ -278,18 +225,12 @@ fn names_a_package(specifier: &str) -> bool {
     }
 }
 
-/// Whether `specifier` names a file by its path rather than a package: a
-/// relative or absolute POSIX path, a Windows drive or UNC path, or a
-/// `file:` URL.
 fn names_a_path(specifier: &str) -> bool {
     let bytes = specifier.as_bytes();
     let drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\');
     specifier.starts_with('.') || specifier.starts_with('/') || specifier.starts_with('\\') || specifier.starts_with("file:") || drive
 }
 
-/// The specifiers that name a module built into Node 24, from
-/// `module.builtinModules` (`scripts/node-builtins.ts` writes the list); any
-/// `node:` specifier names one too. None imports a module the analysis holds.
 fn node_builtins() -> &'static FxHashSet<String> {
     static BUILTINS: std::sync::OnceLock<FxHashSet<String>> = std::sync::OnceLock::new();
     BUILTINS.get_or_init(|| {
@@ -297,31 +238,17 @@ fn node_builtins() -> &'static FxHashSet<String> {
     })
 }
 
-/// Whether `identity`, a package `Named` names, is a module built into
-/// Node.
 pub(crate) fn is_node_builtin(identity: &str) -> bool {
     identity.starts_with("node:") || node_builtins().contains(identity)
 }
 
-/// A module a load or re-export names that the analysis does not read and
-/// that may import modules the analysis holds, and so re-export any of
-/// their objects.
 pub(crate) enum Unread {
-    /// A package the analysis does not hold, other than one built into
-    /// Node.
     Package,
-    /// A package the host located: it reaches only these analysed modules
-    /// (spec §6.3). `local` for a workspace package or a local link or
-    /// copy, which reaches those of the packages it depends on.
     Reaches { reaches: Vec<String>, local: bool },
-    /// A path that names no file the analysis holds: one it excluded, one
-    /// generated later, or one in a language it does not read. A file the
-    /// host reads as an opaque value imports nothing.
     Missing,
 }
 
 impl Unread {
-    /// Why the module may re-export any analysed object, said as a clause.
     pub(crate) fn clause(&self) -> &'static str {
         match self {
             Unread::Package => "a package the analysis does not read may re-export any module",
@@ -335,7 +262,6 @@ impl Unread {
         }
     }
 
-    /// What the unread module is, as the warning naming its cost says.
     pub(crate) fn opened(&self) -> Opened {
         match self {
             Unread::Package => Opened::Package,
@@ -352,11 +278,6 @@ impl Unread {
     }
 }
 
-/// Records into `flow` what `module`'s loads may change, said the same way
-/// whichever relation records it: a namespace re-export, an import of a
-/// module the analysis cannot find, a runtime load, or code that can load
-/// any module. `hand_on` records what handing on an analysed module whole
-/// may change.
 pub(crate) fn record_module_openings(
     module: &str,
     ff: &FileFacts,
@@ -376,8 +297,6 @@ pub(crate) fn record_module_openings(
             hand_on(flow, &target, &format!("{module} re-exports {target} as the namespace {name}"));
         }
     }
-    // A module the analysis cannot find runs when this one loads it by
-    // declaration, bindings or not, and may re-export anything.
     for import in &ff.runtime_imports {
         let LoadTarget::Specifier(spec) = &import.target else { continue };
         if let Some(unread @ Unread::Missing) = unread_source(module, spec, files, inputs) {
@@ -386,9 +305,6 @@ pub(crate) fn record_module_openings(
             open_unread(flow, unread, &reason, inputs, opening, hand_on);
         }
     }
-    // A runtime load hands on every module it may load: the one a literal
-    // names, or each one a template, a context or a glob may reach, up to
-    // the bound. A glob of several patterns is one call: judged once.
     let mut calls = std::collections::BTreeSet::new();
     for load in &ff.module_loads {
         if !calls.insert(load.start) && !matches!(load.target, LoadTarget::Specifier(_)) {
@@ -417,46 +333,33 @@ pub(crate) fn record_module_openings(
             }
         }
     }
-    // Code from a string can `import()` any module and change what it
-    // exports.
     if let Some(how) = ff.dynamic_code {
         let reason = format!("{module} {how}, so code from a string can load and change any module");
         flow.open(ReasonId::DynamicCode, Region::of(RegionAtom::AllExports), reason);
     }
-    // An escaped loader can load any module under a name the analysis never
-    // sees.
     if let Some(how) = ff.loader_escape {
         let reason = format!("{module} {how}, so it can load any module and change what it exports");
         flow.open(ReasonId::OpaqueEffect, Region::of(RegionAtom::AllExports), reason);
     }
 }
 
-/// An opening of an unread module as its diagnostic names it: where a
-/// module reaches it, how, and what it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnreadOpening {
     pub module: String,
     pub line: Option<usize>,
-    /// Said of the unread module: `loads it at runtime with require()`.
     pub how: String,
     pub specifier: String,
     pub opened: Opened,
 }
 
-/// What an opening's unread module is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Opened {
-    /// A package the host did not locate.
     Package,
-    /// A package the host located: a local one (`true`), or one installed
-    /// from a registry.
     Located { local: bool },
-    /// A path that names no file the analysis holds.
     Missing,
 }
 
 impl Opened {
-    /// What the unread module is, said after its specifier.
     pub(crate) fn kind(self) -> &'static str {
         match self {
             Opened::Package => "is a package the analysis does not read",
@@ -472,7 +375,6 @@ impl UnreadOpening {
         UnreadOpening { module: module.to_string(), line, how, specifier: specifier.to_string(), opened }
     }
 
-    /// A write through `module`'s namespace import of the package.
     pub(crate) fn namespace_write(
         module: &str,
         line: Option<usize>,
@@ -484,9 +386,6 @@ impl UnreadOpening {
     }
 }
 
-/// Opens what an unread module may reach: any module, or for a package
-/// the host located, the modules it can reach, each handed on. The opening
-/// is noted, by `reason`, for the diagnostic that names what it cost.
 pub(crate) fn open_unread(
     flow: &mut FlowBuilder,
     unread: Unread,
@@ -510,8 +409,6 @@ pub(crate) fn open_unread(
     }
 }
 
-/// What `specifier`, written in `path`, names when the analysis does not
-/// read it and it may re-export analysed objects.
 pub(crate) fn unread_source<T>(
     path: &str,
     specifier: &str,
@@ -525,9 +422,6 @@ pub(crate) fn unread_source<T>(
     }
 }
 
-/// What the unread package `identity` may reach: nothing for one built into
-/// Node; for one the host located, the analysed modules it says it reaches
-/// and every module a bare specifier is an alias of; anything otherwise.
 pub(crate) fn unread_package<T>(identity: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -> Option<Unread> {
     if is_node_builtin(identity) {
         return None;
@@ -543,8 +437,6 @@ pub(crate) fn unread_package<T>(identity: &str, files: &BTreeMap<String, T>, inp
     Some(Unread::Reaches { reaches, local: located.local })
 }
 
-/// Whether an alias whose pattern a package's code may name, a
-/// published package's name, maps onto `file`.
 fn aliased_by_bare_specifier(file: &str, aliases: &[crate::analyze_css::AliasEntry]) -> bool {
     aliases.iter().any(|alias| {
         if !names_a_package(&alias.pattern) {
@@ -561,15 +453,9 @@ fn aliased_by_bare_specifier(file: &str, aliases: &[crate::analyze_css::AliasEnt
     })
 }
 
-/// Whether the host reads what `specifier`, written in `path`, names as an
-/// opaque value or through analysis children (spec §2.2 A8): an asset, a
-/// stylesheet, JSON, a file a query loads as a string, or an adapted
-/// original. Without the host's reading, a file is not opaque.
 fn host_reads_opaque(path: &str, specifier: &str, inputs: &CssInputs) -> bool {
     let base = crate::analyze_css::probe_base(path, specifier, inputs);
     let host = base.as_ref().and_then(|base| inputs.probe_evidence.as_ref()?.bases.get(base).cloned());
-    // One of the system's own modules, which the loader evaluated, is known:
-    // the file the host opens where it answers, the base where it does not.
     let known = match &host {
         Some(host) => crate::analyze_css::is_system_module(&host.candidate, inputs),
         None => base.as_deref().is_some_and(|base| crate::analyze_css::is_system_module(base, inputs)),
@@ -583,8 +469,6 @@ fn host_reads_opaque(path: &str, specifier: &str, inputs: &CssInputs) -> bool {
     )
 }
 
-/// Every analysed module's record, linked: modules in path order, each
-/// request resolved as the analysis resolves specifiers.
 pub struct ProjectLinks {
     table: ModuleTable<LocalId>,
     paths: Vec<String>,
@@ -596,8 +480,6 @@ impl ProjectLinks {
         Self::of_records(files, |ff| &ff.module_record, inputs)
     }
 
-    /// The links of each file's record, `record` reading it from the file's
-    /// entry.
     pub(crate) fn of_records<T>(
         files: &BTreeMap<String, T>,
         record: impl Fn(&T) -> &OwnedModuleRecord,
@@ -623,7 +505,6 @@ impl ProjectLinks {
         self.index.get(path).copied()
     }
 
-    /// Every analysed module, in path order.
     pub fn modules(&self) -> std::ops::Range<ModuleIndex> {
         0..self.paths.len()
     }
@@ -632,17 +513,13 @@ impl ProjectLinks {
         &self.paths[module]
     }
 
-    /// ResolveExport for export `name` of the module at `path`.
     pub fn resolve_export(&self, path: &str, name: &str) -> Option<ExportLookup<LocalId>> {
         Some(self.resolve_export_at(self.module(path)?, name))
     }
 
-    /// ResolveExport for export `name` of `module`.
     pub fn resolve_export_at(&self, module: ModuleIndex, name: &str) -> ExportLookup<LocalId> {
         self.table.resolve_export(module, name)
     }
-
-    // The table's own answers for `module`, as `ModuleTable` documents them.
 
     pub fn record(&self, module: ModuleIndex) -> &ModuleRecord<LocalId> {
         self.table.record(module)
@@ -668,10 +545,6 @@ impl ProjectLinks {
         self.table.namespace_members(module)
     }
 
-    /// The declaring module and binding export `name` of the module at
-    /// `path` resolves to. `None` for any other answer: absent, ambiguous,
-    /// open, a namespace, an export of a module outside the analysis, or a
-    /// module the analysis does not hold.
     pub fn declared(&self, path: &str, name: &str) -> Option<(ModuleIndex, LocalId)> {
         match self.resolve_export(path, name)? {
             ExportLookup::Resolved(Terminal::Local { module, binding }) => Some((module, binding)),
@@ -679,7 +552,6 @@ impl ProjectLinks {
         }
     }
 
-    /// The names `module` exports its binding `binding` as.
     pub fn exported_as(&self, module: ModuleIndex, binding: LocalId) -> impl Iterator<Item = &str> + '_ {
         let exports = &self.table.record(module).local_exports;
         exports.iter().filter(move |(_, exported)| *exported == binding).map(|(name, _)| name.as_str())

@@ -1,6 +1,3 @@
-//! Visit-based JSX scanner for system prop usages: opening elements match
-//! component bindings by name, and each active prop is recorded.
-
 use std::marker::PhantomData;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -14,8 +11,6 @@ use super::usage::resolve_jsx_member_expr;
 use super::value_eval::eval_jsx_attribute_value;
 use super::{record_written, CustomPropScanResult, DynamicPropUsage, PropValueResult, SystemPropUsage};
 
-/// Scan JSX for system prop usages. Static usages dedupe on prop and value,
-/// dynamic usages on binding and prop.
 pub fn scan_jsx<'a>(
     program: &Program<'a>,
     component_props: &FxHashMap<String, FxHashSet<String>>,
@@ -49,7 +44,6 @@ struct SystemPropScanner<'a, 'b> {
 }
 
 impl<'a> SystemPropScanner<'a, '_> {
-    /// Records one element's system props.
     fn record_element(&mut self, elem: &JSXOpeningElement<'a>) {
         let (tag, resolved_binding) = match &elem.name {
             JSXElementName::Identifier(id) => (id.name.as_str(), None),
@@ -129,7 +123,6 @@ impl<'a> SystemPropScanner<'a, '_> {
 impl<'a, 'b> Visit<'a> for SystemPropScanner<'a, 'b> {
     fn visit_jsx_opening_element(&mut self, elem: &JSXOpeningElement<'a>) {
         self.record_element(elem);
-        // An attribute value can hold JSX too, which is a use like a child.
         oxc::ast_visit::walk::walk_jsx_opening_element(self, elem);
     }
 }

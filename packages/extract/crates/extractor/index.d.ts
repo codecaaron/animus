@@ -3,85 +3,26 @@
 
 export declare class ExtractEngine {
   constructor(options?: EngineOptions | undefined | null)
-  /**
-   * Parses `file_entries_json` for the next `analyzePrepared`, and returns
-   * the files' input identity, the path each of their specifiers probes
-   * (`probe_base`), sorted, and their computed loads: the bases a session
-   * gathers host-candidate evidence for, and the loads it lists the
-   * host's expansions of (spec §6.3), which carry that identity.
-   */
   prepare(fileEntriesJson: string): string
-  /**
-   * The files the last `prepare` read: analyzes them, reading
-   * `probe_evidence_json`, the session's host-candidate evidence for this
-   * ingest generation, where given. The preparation is consumed; without
-   * one, it fails.
-   */
   analyzePrepared(probeEvidenceJson?: string | undefined | null): string
-  /**
-   * What each phase of the last `analyzePrepared` took, in milliseconds,
-   * as a JSON object in phase order, with its `prepare` first:
-   * `cssResolution` is the CSS resolution `rust-extract` holds. Hosts
-   * print it as timing; it is never part of the manifest.
-   */
   analysisTimings(): string
-  /**
-   * The full manifest of the last `analyzePrepared`: every section but
-   * `chainBindings`. A host that persists the manifest, and tooling, ask
-   * for it.
-   */
   fullManifestJson(): string
-  /**
-   * One section the host manifest leaves out (`fileFacts`, `crossFile`,
-   * `usageResidue` or `component_fragments`) of the last
-   * `analyzePrepared`, as JSON.
-   */
   manifestSection(name: string): string
   clearCache(): void
   get parseCount(): number
   transformFile(path: string): string
 }
 
-/**
- * JSON: `{ "selectors": { "_hover": "&:hover", … }, "conditions": {
- * "_print": { "value": "@media print", "order": 320, "kind": "media" }, … } }`,
- * the built-in aliases the system fingerprint leaves out unchanged.
- */
 export declare function builtInAliases(): string
 
-/**
- * The built-in extension policy, as JSON (`{ appended, nodeNext, alias }`):
- * the order in which a relative or aliased specifier's candidate files are
- * tried wherever a host names none.
- */
 export declare function builtInExtensionPolicy(): string
 
-/**
- * Whether the package at `package_dir` declares the kit source condition:
- * an `animus` key anywhere in its `exports`, valid or not, read from the
- * manifest alone.
- */
 export declare function declaresKitSource(packageDir: string): boolean
 
-/**
- * Every diagnostic code the engine emits, with the severity it carries, as
- * JSON: `{ "animus.chain.unextractable": "warn", … }`. Hosts check codes
- * against it instead of keeping a table of their own.
- */
 export declare function diagnosticCodes(): string
 
-/**
- * Chain discovery over a file set: one parse per file, then one walk per
- * stored AST.
- */
 export declare function discoverChains(fileEntriesJson: string): string
 
-/**
- * This build's identity: a digest of the sources compiled into it, the
- * system loader's included. Two binaries built from the same sources share
- * it; any source change gives another. A host cache keys on it, never on
- * the package version.
- */
 export declare function engineBuildId(): string
 
 export interface EngineOptions {
@@ -91,10 +32,6 @@ export interface EngineOptions {
   themeJson?: string
   variableMapJson?: string
   contextualVarsJson?: string
-  /**
-   * Declaration scales, `{ scale: { kind, members, values } }`; absent
-   * means none.
-   */
   declarationScalesJson?: string
   configJson?: string
   groupRegistryJson?: string
@@ -104,112 +41,36 @@ export interface EngineOptions {
   conditionAliasesJson?: string
   globalStyleBlocksJson?: string
   keyframesJson?: string
-  /**
-   * Position-try collections, `{ exportName: { key: { name, descriptors }
-   * } }`; absent means none.
-   */
   positionTryJson?: string
-  /**
-   * View-transition collections, `{ exportName: { key: { name, slots } }
-   * }`; absent means none.
-   */
   viewTransitionsJson?: string
   packageResolutionJson?: string
   pathAliasesJson?: string
   staticCssJson?: string
   externalDirsJson?: string
   devMode?: boolean
-  /**
-   * What the host knows about renders the analysis cannot see:
-   * `{ skippedSources, unbundledComputedImports, packageDirs }`, each
-   * optional.
-   */
   analysisContextJson?: string
-  /**
-   * Under a prefix, each name the theme generates and its final name,
-   * without `--`: authored component styles take the final names.
-   */
   generatedNamesJson?: string
-  /**
-   * The theme's property records (`name`, `syntax`, `registered`, …): a
-   * prop that writes only properties registered with a numeric syntax
-   * takes a number without a unit.
-   */
   propertyRecordsJson?: string
-  /**
-   * Production names components `{prefix}-{id}` and utilities
-   * `{prefix}_{id}`, short ids of what their names hash today, under this
-   * prefix: a letter, then letters and digits. Development keeps the
-   * readable names.
-   */
   shortClassPrefix?: string
-  /**
-   * Records what keeps each system slot open (`slot_provenance` in the
-   * manifest), which verbose output prints.
-   */
   slotProvenance?: boolean
 }
 
-/** Probe identity: proves the binary loads and its oxc linkage parses. */
 export declare function engineVersion(): string
 
-/**
- * Full per-file fact extraction, one parse per file. The store and its
- * ASTs drop on return: no `program()` read survives cross-file resolve.
- */
 export declare function extractFacts(fileEntriesJson: string): string
 
-/**
- * The facts source ingestion and package discovery read, one parse per
- * file: `extractFacts`'s wire without the statics, usage and object facts
- * it also computes (`facts::ModuleFacts`).
- */
 export declare function extractModuleFacts(fileEntriesJson: string): string
 
-/**
- * `fingerprint_file` of bytes already read, so a reader that keeps them
- * fingerprints exactly what it kept.
- */
 export declare function fingerprintBytes(bytes: Buffer): string
 
-/**
- * A fast fingerprint of the bytes at `path` (foldhash, 64 bits, hex), for
- * telling whether a file changed between watch passes in one process: no
- * security property, and no stability across versions. `None` where the
- * file cannot be read.
- */
 export declare function fingerprintFile(path: string): string | null
 
-/**
- * A failed load throws an `Error` carrying `dependencies` (the files it
- * read or attempted) and `missing` (the paths it looked for and found
- * absent), so the host watches them for the retry.
- */
 export declare function loadSystemModule(systemPath: string, rootDir: string, exportName?: string | undefined | null, conditions?: Array<string> | undefined | null, workspaces?: Record<string, string> | undefined | null, extensionPolicyJson?: string | undefined | null, instances?: Record<string, string> | undefined | null): NapiSystemConfig
 
-/**
- * The directory of the package `name` as the system loader locates it from
- * `from_dir` (the first `node_modules/<name>` up the tree, then the declared
- * `workspaces`), at its real path, as host resolvers report a linked
- * package; null where it locates none.
- */
 export declare function locatePackage(name: string, fromDir: string, workspaces?: Record<string, string> | undefined | null): string | null
 
-/**
- * Each file's run-time module specifiers: imports, re-exports and literal
- * `import()` calls that survive type stripping. With `path_aliases_json`,
- * each non-relative specifier a path alias names also maps to the path
- * analysis probes for it (`probe_base`'s `expand_alias`), so a host
- * comparison reads the analysis's own expansion. `{ "files": { path: [specifier, …] }, "bases": { path:
- * { specifier: base } } }`.
- */
 export declare function moduleSpecifiers(fileEntriesJson: string, pathAliasesJson?: string | undefined | null): string
 
-/**
- * How a probe of `candidates` ends, below `within` as [`see_file`] reads
- * it: `found` at `path`, `case-mismatch` at the first `candidate` the
- * filesystem opens only under another spelling (`actual`), or `absent`.
- */
 export interface NapiProbedFile {
   kind: string
   path?: string
@@ -217,23 +78,12 @@ export interface NapiProbedFile {
   actual?: string
 }
 
-/**
- * A specifier as the system loader resolves it: the real path of the file
- * it names, with that of the `package.json` that selected it for a
- * package, or why it names none.
- */
 export interface NapiResolvedSpecifier {
   path?: string
   manifest?: string
   unresolved?: string
 }
 
-/**
- * What the filesystem holds at `candidate`, spelled exactly below the
- * directory it shares with `within` (from the root when absent): `file`,
- * `case-only` with the spelling the filesystem reports (`actual`), or
- * `missing`.
- */
 export interface NapiSeenFile {
   kind: string
   actual?: string
@@ -246,136 +96,36 @@ export interface NapiSystemConfig {
   variableMapJson: string
   variableCss: string
   contextualVarsJson: string
-  /**
-   * Declaration scales JSON (`{ scale: { kind, members, values } }`);
-   * pass it as `declarationScalesJson`. Absent when the theme has none.
-   */
   declarationScalesJson?: string
-  /**
-   * Declared custom-property records JSON, sorted by name. Absent when
-   * the theme declares none.
-   */
   propertyRecordsJson?: string
   selectorAliases?: string
   selectorOrder?: string
-  /**
-   * Condition alias map JSON (the `conditionAliases` manifest field):
-   * alias → `{ value, order, kind }`. Absent when none are registered.
-   */
   conditionAliases?: string
-  /**
-   * Transform source texts by definition key (`{ transformId: sourceText }`
-   * JSON): the only channel by which configured transforms reach evaluation.
-   */
   transformSources?: string
-  /**
-   * Host-binding evidence by the same keys (`{ transformId: { hostGlobals:
-   * [names] } | { rejection: reason } }` JSON), from each configured
-   * transform's authored callable; pass it as `transformProvenanceJson`.
-   * A reason completes "its callable …".
-   */
   transformProvenance?: string
   globalStyleBlocks?: string
   keyframesBlocks?: string
-  /**
-   * Position-try collections (`{ exportName: { key: { name, descriptors }
-   * } }` JSON); pass it as `positionTryJson`. Absent when none are
-   * registered.
-   */
   positionTryBlocks?: string
-  /**
-   * View-transition collections (`{ exportName: { key: { name, slots } }
-   * }` JSON); pass it as `viewTransitionsJson`. Absent when none are
-   * registered.
-   */
   viewTransitionBlocks?: string
-  /**
-   * Vocabulary witnesses as a JSON array of coded entries; hosts surface
-   * each as a diagnostic keyed by its `code`. Absent when there are none.
-   */
   vocabularyWitnesses?: string
-  /**
-   * Canonical absolute paths of every module evaluated for the system, and
-   * of each `package.json` that selected one, sorted; the entry is
-   * included, runtime stubs are not.
-   */
   dependencies: Array<string>
-  /**
-   * Paths the resolution looked for and found absent, ahead of the file it
-   * chose, sorted: creating one changes what the system loads.
-   */
   missing?: Array<string>
-  /**
-   * Per-module built-theme token manifests, shaped
-   * `{ modulePath: { exportName: [token paths] } }`. Absent when none exist.
-   */
   sourceThemeManifests?: string
-  /**
-   * The load's own findings as one JSON array: each registration in owned
-   * code the system does not reach, which the load did not apply. Absent
-   * when there are none.
-   */
   loadFindingsJson?: string
-  /**
-   * What the system read that differs from one load to the next (the
-   * clock, `Math.random`), sorted: a host must not reuse this result.
-   * Absent when it read none.
-   */
   volatile?: Array<string>
-  /**
-   * Each path a resolution named that a link led elsewhere, by the real
-   * path it reached: retargeting the link changes what the system loads.
-   * Absent when no resolution passed through a link.
-   * Sorted by path, so the object's keys come in one order.
-   */
   links?: Record<string, string>
 }
 
-/**
- * What each file of a package the analysis does not read loads, so the
- * host can judge whether the package reaches only what its manifest
- * declares. A file may load any module through a computed load, code from
- * a string, an escaped loader, or a source that does not parse.
- */
 export declare function packageLoads(fileEntriesJson: string): string
 
 export declare function probeFile(candidates: Array<string>, within?: string | undefined | null): NapiProbedFile
 
-/**
- * A kit's source root (spec §2.2 A5), as JSON: the package located from
- * `from_dir` as the system loader locates it, the rule that chose the root
- * (`animus`, `source-exports`, `src` or `compiled`), its entries, its
- * invalid `animus` targets, and the runtime entry (`host_entry`, the file
- * the host resolves, where given); or `{ "unresolved": why }` where no host
- * imports the specifier. `package_dir` is the package discovery located,
- * where it located one.
- */
 export declare function resolveKitSourceRoot(specifier: string, fromDir: string, conditions?: Array<string> | undefined | null, workspaces?: Record<string, string> | undefined | null, extensionPolicyJson?: string | undefined | null, hostEntry?: string | undefined | null, packageDir?: string | undefined | null, sources?: Array<string> | undefined | null): string
 
-/**
- * Resolves `specifier` from `from_dir` as the system loader resolves its
- * imports, so a host lane can resolve a file or package the way a system's
- * evaluation does: a relative or absolute path through the extension
- * policy; a package through `exports` (its `animus` source condition, then
- * `conditions`, `import` and `default`), then `module`, then `main`.
- */
 export declare function resolveSpecifier(specifier: string, fromDir: string, conditions?: Array<string> | undefined | null, workspaces?: Record<string, string> | undefined | null, extensionPolicyJson?: string | undefined | null, instances?: Record<string, string> | undefined | null): NapiResolvedSpecifier
 
 export declare function seeFile(candidate: string, within?: string | undefined | null): NapiSeenFile
 
-/**
- * The files `base` can name, in the order the policy tries them
- * (`extension_policy_json`, the built-in one when absent): with `sources`,
- * only those extensions, and with `joined_index`, a base ending in `/`
- * names its index without another `/`.
- */
 export declare function specifierCandidates(base: string, extensionPolicyJson?: string | undefined | null, sources?: Array<string> | undefined | null, joinedIndex?: boolean | undefined | null): Array<string>
 
-/**
- * Which kits a system file's roots extend or include, from the engine's
- * own parse (`system_membership`). `inputs_json` is `{ system, files:
- * { path: source }, resolved: { "importer\0specifier": { file?, why?,
- * caseMismatch? } } }`; the result lists `needs` until every module its
- * identities follow is supplied.
- */
 export declare function systemMembership(inputsJson: string): string

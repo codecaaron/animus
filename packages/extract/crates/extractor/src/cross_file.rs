@@ -1,8 +1,3 @@
-//! Cross-file fact algebra: per-file facts in, project-level facts out,
-//! with no AST access anywhere.
-//! Alias augmentation is per file and one hop: re-exports are deliberately
-//! not followed, so a barrel's renamed export is not a rendered name.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
@@ -14,19 +9,11 @@ use crate::usage_facts::{TagFact, UsageFact};
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CrossFileFacts {
-    /// All extractable component binding names, project-wide.
     pub component_names: BTreeSet<String>,
-    /// Bindings whose chains terminate in `.asClass()`.
     pub class_resolvers: BTreeSet<String>,
-    /// The analysis's family member resolution: consuming file → member
-    /// tag as written there (`Panel.Body`, `ui.Card.Body`) → the component
-    /// its slot renders.
     pub member_bindings: BTreeMap<String, BTreeMap<String, String>>,
-    /// Rendered components, named as written at the use site (local alias).
     pub rendered_components: BTreeSet<String>,
-    /// binding → variant prop → option names.
     pub variant_options: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
-    /// binding → state names.
     pub state_names: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -34,7 +21,6 @@ pub struct CrossFileFacts {
 struct ComponentMetadata {
     component_names: BTreeSet<String>,
     class_resolvers: BTreeSet<String>,
-    /// Every compose slot binding; slots render unconditionally.
     slot_bindings: BTreeSet<String>,
     variant_options: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
     state_names: BTreeMap<String, BTreeSet<String>>,
@@ -121,7 +107,6 @@ fn collect_rendered_components(
     metadata: &ComponentMetadata,
 ) -> BTreeSet<String> {
     let mut rendered_components = metadata.class_resolvers.clone();
-    // asClass chains and every compose slot binding render unconditionally.
     rendered_components.extend(metadata.slot_bindings.iter().cloned());
 
     for file in files.values() {
@@ -151,8 +136,6 @@ fn augmented_component_names(
     augmented
 }
 
-/// A member tag renders a compose slot, which already renders
-/// unconditionally.
 fn rendered_component_for_usage<'a>(
     usage: &'a UsageFact,
     augmented: &'a BTreeSet<String>,
@@ -169,8 +152,6 @@ fn rendered_component_for_usage<'a>(
     }
 }
 
-/// `member_bindings` is the analysis's family member resolution, reported
-/// as it was used.
 pub fn resolve_cross_file(
     files: &BTreeMap<String, FileFacts>,
     member_bindings: BTreeMap<String, BTreeMap<String, String>>,

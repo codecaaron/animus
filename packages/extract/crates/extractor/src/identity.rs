@@ -1,12 +1,3 @@
-//! One owned identity for every binding and reference of a module, read from
-//! one semantic build. A module-scope binding is `Module`, a binding of any
-//! inner scope is `Nested`, and a name no binding declares is `Global`, so a
-//! parameter or block binding never reads as a module-scope name, and a
-//! shadowed `Object` or `React` never reads as the global one.
-//!
-//! Ordinals come from source order, never from the parser's numbering or the
-//! order files are analysed in, and no parser type leaves this module.
-
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -16,7 +7,6 @@ use oxc::semantic::{ScopeFlags, ScopeId as ParserScopeId, Scoping, SymbolId};
 use oxc::syntax::module_record::{ImportImportName, ModuleRecord};
 use rustc_hash::FxHashMap;
 
-/// A module, named by its path in the analysed set.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleId(Arc<str>);
 
@@ -30,8 +20,6 @@ impl ModuleId {
     }
 }
 
-/// A binding's ordinal in its module: declarations in source order, then the
-/// synthetic default cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LocalId(pub u32);
 
@@ -41,19 +29,15 @@ pub struct BindingId {
     pub local: LocalId,
 }
 
-/// A scope's ordinal in its module, in the order the source opens scopes;
-/// the module scope is 0.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ScopeId {
     pub module: ModuleId,
     pub ordinal: u32,
 }
 
-/// An operation site's ordinal in its module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SiteId(pub u32);
 
-/// A value an operation creates: its site and which of the site's results.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ValueId {
     pub module: ModuleId,
@@ -61,29 +45,22 @@ pub struct ValueId {
     pub result: u16,
 }
 
-/// The realm a global name is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Realm {
-    /// The global object every analysed module shares.
     Shared,
 }
 
-/// What a reference, or a binding, is.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Identity {
     Module(BindingId),
     Nested { scope: ScopeId, local: LocalId },
     Global { realm: Realm, name: String },
-    /// A key read from one frontend provider map. Reserved: no frontend
-    /// records provider sites yet.
     #[allow(dead_code)]
     Provided { scope: ScopeId, provider: ValueId, key: String },
-    /// A value with no binding. Reserved for the operation records.
     #[allow(dead_code)]
     Anonymous(ValueId),
 }
 
-/// The module binding an import declares, as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportBinding {
     Named { specifier: String, imported: String },
@@ -93,11 +70,8 @@ pub enum ImportBinding {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BindingKind {
-    /// Declared in the module's own source.
     Declared,
     Import(ImportBinding),
-    /// The cell `export default <expression>` writes once, when the module
-    /// evaluates; a later write to a binding it read leaves it unchanged.
     DefaultCell,
 }
 
@@ -105,60 +79,36 @@ pub enum BindingKind {
 pub struct Binding {
     pub name: String,
     pub span: (u32, u32),
-    /// `None` for the module scope.
     pub scope: Option<ScopeId>,
     pub kind: BindingKind,
-    /// Whether it holds a value at runtime: false for a type, an interface,
-    /// a namespace with no runtime member and an ambient (`declare`)
-    /// declaration.
     pub value: bool,
 }
 
-/// What the module exports as `default`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DefaultExport {
-    /// `export default <expression>`, `export default x` included: a
-    /// synthetic cell holding the value it had then, and the module binding
-    /// the expression names when it is one (through type assertions).
     Snapshot { cell: LocalId, of: Option<LocalId> },
-    /// `export { x as default }`: the live binding `x`.
     Alias(LocalId),
-    /// `export default function` or `class`: the declared binding, or a
-    /// synthetic cell when the declaration has no name.
     Declaration(LocalId),
 }
 
-/// Every binding and reference of one module, keyed by identity.
 #[derive(Debug)]
 pub struct BindingTable {
     pub module: ModuleId,
-    /// Indexed by `LocalId`.
     pub bindings: Vec<Binding>,
     module_names: FxHashMap<String, LocalId>,
-    /// The parser's import entries by local name. A parse that gave up keeps
-    /// the entries it read, with no binding for them.
     imports: FxHashMap<String, ImportBinding>,
-    /// Every identifier reference, in source order, by span.
     references: Vec<((u32, u32), Identity)>,
     pub default_export: Option<DefaultExport>,
 }
 
-/// What one module's binding table is prepared from: one parse and the one
-/// semantic build over it.
 pub(crate) struct IdentityInput<'s, 'a> {
     pub module: ModuleId,
     pub program: &'s Program<'a>,
     pub module_record: &'s ModuleRecord<'a>,
-    /// Built over `program` with nothing built over it since: the program's
-    /// reference cells hold this build's numbering, which `prepare` checks.
     pub scoping: &'s Scoping,
 }
 
 impl BindingTable {
-    /// Prepares the table. Panics when the build breaks its own invariants,
-    /// or the program's cells hold another build's numbering: two bindings
-    /// one name in one scope, two references at one span, a reference cell
-    /// naming another binding, or a reference the walk misses.
     pub(crate) fn prepare(input: IdentityInput<'_, '_>) -> Self {
         let IdentityInput { module, program, module_record, scoping } = input;
         let mut walk = SourceWalk { scoping, module: &module, scopes: FxHashMap::default(), references: Vec::new() };
@@ -191,11 +141,9 @@ impl BindingTable {
                 ImportImportName::Default(_) => ImportBinding::Default { specifier },
                 ImportImportName::NamespaceObject => ImportBinding::Namespace { specifier },
             };
-            // A repeated local keeps its first declaration, as lookups by name do.
             imports.entry(entry.local_name.name.to_string()).or_insert(binding);
         }
 
-        // Bindings in the order the source declares them.
         let mut symbols: Vec<SymbolId> = scoping.symbol_ids().collect();
         symbols.sort_by_key(|&symbol| {
             let span = scoping.symbol_span(symbol);
@@ -255,14 +203,11 @@ impl BindingTable {
         &self.bindings[local.0 as usize]
     }
 
-    /// Each `export default` cell, in binding order.
     pub fn default_cells(&self) -> impl Iterator<Item = LocalId> + '_ {
         let cells = self.bindings.iter().enumerate().filter(|(_, binding)| binding.kind == BindingKind::DefaultCell);
         cells.map(|(index, _)| local_id(index))
     }
 
-    /// The binding whose value `local` holds: for `export default X`'s
-    /// cell, X, whose object the cell shares; otherwise `local` itself.
     pub fn held(&self, local: LocalId) -> LocalId {
         match self.default_export {
             Some(DefaultExport::Snapshot { cell, of: Some(of) }) if cell == local => of,
@@ -270,17 +215,14 @@ impl BindingTable {
         }
     }
 
-    /// The module-scope binding `name` declares, if any.
     pub fn module_binding(&self, name: &str) -> Option<LocalId> {
         self.module_names.get(name).copied()
     }
 
-    /// The import that declares the module-scope `name`, if one does.
     pub fn module_import(&self, name: &str) -> Option<&ImportBinding> {
         self.imports.get(name)
     }
 
-    /// The identity of the identifier reference at `span`.
     pub fn reference(&self, span: (u32, u32)) -> Option<&Identity> {
         self.references
             .binary_search_by_key(&span, |(at, _)| *at)
@@ -293,14 +235,11 @@ fn local_id(index: usize) -> LocalId {
     LocalId(u32::try_from(index).expect("fewer than 2^32 bindings in one module"))
 }
 
-/// What an identifier reference reads, by the build's numbering.
 enum Read {
     Binding(SymbolId),
     Global(String),
 }
 
-/// Records each scope in the order the source opens it, and each identifier
-/// reference with what the build resolved it to.
 struct SourceWalk<'s> {
     scoping: &'s Scoping,
     module: &'s ModuleId,
@@ -330,7 +269,6 @@ impl<'a> Visit<'a> for SourceWalk<'_> {
     }
 }
 
-/// The module's default export, adding the synthetic cell one needs.
 fn default_export(
     program: &Program<'_>,
     module_names: &FxHashMap<String, LocalId>,
@@ -354,7 +292,6 @@ fn default_export(
                 let id = match &export.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(function) => function.id.as_ref(),
                     ExportDefaultDeclarationKind::ClassDeclaration(class) => class.id.as_ref(),
-                    // An interface is a type: no runtime default.
                     ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => return None,
                     _ => {
                         let named = export.declaration.as_expression().and_then(|expression| {
@@ -383,19 +320,12 @@ fn default_export(
     None
 }
 
-/// Whether `symbol` may hold anything but what its one declaration gives
-/// it: written, or declared as a runtime value more than once
-/// (`var p = {}; var p = q`, whose later initializer is no write). A type,
-/// an ambient declaration or an import sharing its name gives it nothing.
 pub(crate) fn reassigned(scoping: &Scoping, symbol: SymbolId) -> bool {
     use oxc::semantic::SymbolFlags;
     let runtime = |flags: SymbolFlags| flags.is_value() && !flags.is_ambient() && !flags.contains(SymbolFlags::Import);
     scoping.symbol_is_mutated(symbol) || scoping.symbol_redeclarations(symbol).iter().filter(|declaration| runtime(declaration.flags)).count() > 1
 }
 
-/// Whether `symbol` is a runtime value: a symbol's flags union its merged
-/// declarations, and it is one when any one of them is a runtime value
-/// declaration rather than an ambient one.
 pub(crate) fn runtime_value(scoping: &Scoping, symbol: SymbolId) -> bool {
     let runtime = |flags: oxc::semantic::SymbolFlags| flags.is_value() && !flags.is_ambient();
     runtime(scoping.symbol_flags(symbol)) || scoping.symbol_redeclarations(symbol).iter().any(|declaration| runtime(declaration.flags))

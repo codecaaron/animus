@@ -1,6 +1,3 @@
-//! Stage-argument evaluation into JSON values, with per-property skips for
-//! non-static values and captured `transform` functions.
-
 use oxc::ast::ast::{
     Argument, ArrayExpressionElement, Declaration, Expression, ObjectExpression, ObjectPropertyKind,
     Program, PropertyKey, PropertyKind, Statement, UnaryOperator, VariableDeclarationKind,
@@ -30,15 +27,9 @@ impl BailError {
 #[derive(Debug, Clone)]
 pub struct SkippedProperty {
     pub key: String,
-    /// What evaluation could not settle there.
     pub kind: UnevaluatedKind,
     pub reason: String,
-    /// Keys of the nested objects holding `key`, outermost first, relative
-    /// to the evaluated object; empty at its top level. A selector key can
-    /// itself contain a dot, so the keys stay apart.
     pub parent: Vec<String>,
-    /// Source span of what was skipped: the value, or the key when the key
-    /// itself is unsupported.
     pub span: Option<(u32, u32)>,
 }
 
@@ -50,8 +41,6 @@ pub const SELECTOR_UNSUPPORTED_SUBJECT: &str = "animus.selector.unsupported-subj
 
 pub const KEYFRAMES_UNREGISTERED_REFERENCE: &str = "animus.keyframes.unregistered-reference";
 
-/// A selector key whose `&` lies only in quoted text. An at-rule key is no
-/// selector, even with `&` in its prelude.
 pub(crate) fn unsupported_selector_key(key: &str) -> bool {
     !key.starts_with('@') && key.contains('&') && !crate::selector_subject::has_subject(key)
 }
@@ -95,8 +84,6 @@ fn eval_object_expr_scoped(
     let mut map = StaticValue::Object(Vec::new());
     let mut skipped = Vec::new();
     let mut captured = Vec::new();
-    // Keys a spread overwrote with an unevaluated node: each keeps its position
-    // until a later known write fills it, and is dropped if none does.
     let mut tombstones = FxHashSet::default();
 
     for prop_kind in &obj.properties {
@@ -110,15 +97,9 @@ fn eval_object_expr_scoped(
                 } else {
                     eval_property_key(&prop.key)?
                 };
-                // Eligibility is inherited by nested blocks, so only positions under
-                // `animationName`/`animation` mint the unregistered-reference code.
-                // `animation` is in because the shorthand can embed a keyframe name;
-                // the kebab spellings sit outside the typed keyframe surface.
                 let eligible = keyframes_eligible
                     || matches!(key.as_str(), "animationName" | "animation");
 
-                // Without a coded skip, theme resolution drops the rule
-                // silently.
                 if unsupported_selector_key(&key) {
                     skipped.push(unsupported_selector_skip(&key, prop.key.span()));
                     continue;
@@ -194,9 +175,6 @@ fn eval_object_expr_scoped(
                 }
             }
             ObjectPropertyKind::SpreadProperty(spread) => {
-                // A stable static object spreads in authored order: a later
-                // key overrides an earlier one and keeps its first position.
-                // A lost key overrides too, so no earlier value stands for it.
                 let mut spread_value = static_object_at(&spread.argument, static_values)?;
                 for (mut path, unevaluated) in take_unevaluated_segments(&mut spread_value) {
                     let key = path.pop().unwrap_or_default();
@@ -228,9 +206,6 @@ fn eval_object_expr_scoped(
     Ok((map, skipped, captured))
 }
 
-/// A computed key whose value is a constant string: a string or an
-/// expression-free template literal, or a static binding or member that
-/// holds a string. A key read from an unevaluated node bails with its reason.
 fn computed_key(
     key: &PropertyKey<'_>,
     static_values: Option<Statics<'_>>,
@@ -255,11 +230,6 @@ fn computed_key(
     }
 }
 
-/// The static value an identifier, or a member path from one, names:
-/// `preset`, `presets.pixel`, `presets['pixel']`. `None` for anything else,
-/// for an unsettled binding or a system function (`asset`,
-/// `firstThatWorks`), and for a member an
-/// unevaluated node stands for.
 pub(crate) fn static_path_value<'v>(expr: &Expression<'_>, static_values: Statics<'v>) -> Option<&'v StaticValue> {
     let member_of = |parent: &'v StaticValue, key: &str| {
         parent.get(key).filter(|value| !matches!(value, StaticValue::Unevaluated(_)))
@@ -284,9 +254,6 @@ pub(crate) fn static_path_value<'v>(expr: &Expression<'_>, static_values: Static
     }
 }
 
-/// The clause a diagnostic gives for an identifier or member path that
-/// names no static value: its binding is unsettled, or it meets an
-/// unevaluated node. Diagnostics only: no decision reads it.
 fn expression_clause<'v>(expr: &Expression<'_>, static_values: Statics<'v>) -> Option<&'v str> {
     match crate::chain_walk::unwrap_type_assertions(expr) {
         Expression::Identifier(ident) => uncertain_clause(static_values, ident.name.as_str(), &[]),
@@ -302,8 +269,6 @@ fn expression_clause<'v>(expr: &Expression<'_>, static_values: Statics<'v>) -> O
     }
 }
 
-/// The static object a spread argument names, or why it names none. An
-/// unsettled object names the use that may change it.
 fn static_object_at(
     expr: &Expression<'_>,
     static_values: Option<Statics<'_>>,
@@ -322,7 +287,6 @@ fn eval_property_key(key: &PropertyKey<'_>) -> Result<String, BailError> {
     match key {
         PropertyKey::StaticIdentifier(id) => Ok(id.name.to_string()),
         PropertyKey::StringLiteral(lit) => literal_string(lit).map(str::to_string).ok_or_else(lone_surrogate),
-        // The name a number writes, `String(n)`, where the walk can spell it.
         PropertyKey::NumericLiteral(lit) => {
             js_number_key(lit.value).ok_or_else(|| BailError::new(UnevaluatedKind::ComputedKey, "number key whose name the walk cannot spell"))
         }
@@ -345,9 +309,6 @@ pub(crate) fn eval_expression_with_statics(
     eval_expression_scoped(expr, skips, static_values, false)
 }
 
-/// A numeric literal's value, as JSON spells it: an integer where it is
-/// one, else a float. Infinity and NaN have no JSON spelling and no static
-/// value; JavaScript writes them as text no CSS value takes.
 pub(crate) fn json_number(value: f64) -> Option<serde_json::Number> {
     if !value.is_finite() {
         None
@@ -364,14 +325,10 @@ fn number(value: f64) -> Result<StaticValue, BailError> {
         .ok_or_else(|| BailError::new(UnevaluatedKind::Unsupported, "a number JavaScript writes as Infinity"))
 }
 
-/// A string literal's text as JavaScript holds it. One with a lone surrogate
-/// has none: no Rust string holds it, and no static text may stand for it.
 pub(crate) fn literal_string<'a>(literal: &oxc::ast::ast::StringLiteral<'a>) -> Option<&'a str> {
     literal.value.as_str()
 }
 
-/// A template element's cooked text, as `literal_string` reads a string's:
-/// none for one with a lone surrogate, or with an invalid escape.
 pub(crate) fn cooked_text<'a>(quasi: &oxc::ast::ast::TemplateElement<'a>) -> Option<&'a str> {
     quasi.value.cooked.and_then(oxc::str::JSStr::as_str)
 }
@@ -380,7 +337,6 @@ fn lone_surrogate() -> BailError {
     BailError::new(UnevaluatedKind::Unsupported, "a string with a lone surrogate")
 }
 
-/// A string literal's static value (`literal_string`).
 fn string_value(literal: &oxc::ast::ast::StringLiteral<'_>) -> Result<StaticValue, BailError> {
     literal_string(literal).map(|text| StaticValue::String(text.to_string())).ok_or_else(lone_surrogate)
 }
@@ -437,8 +393,6 @@ fn eval_expression_scoped(
         Expression::Identifier(ident) => {
             if let Some(sv) = static_values {
                 match static_value(sv, ident.name.as_str(), &[]) {
-                    // A static something may change before the read is no
-                    // value: the runtime reads whatever it holds then.
                     Some(Known::Finite(_) | Known::Uncertain(_)) => {
                         let clause = uncertain_clause(sv, ident.name.as_str(), &[]).unwrap_or_default();
                         return Err(BailError::new(
@@ -487,8 +441,6 @@ fn eval_expression_scoped(
     }
 }
 
-/// What kind of expression evaluation could not settle, by its form;
-/// `Unsupported` only where no specific kind applies.
 fn expression_kind(expr: &Expression<'_>) -> UnevaluatedKind {
     match crate::chain_walk::unwrap_type_assertions(expr) {
         Expression::BinaryExpression(_)
@@ -526,8 +478,6 @@ fn member_expression_skip_reason(
     };
     let base = ident.name.as_str();
     let named = format!("member expression '{base}.{property}' (non-static)");
-    // Callers without statics (array elements, module-statics collection)
-    // never reach manifest diagnostics, so keyframe advice is unactionable.
     let Some(sv) = static_values else {
         return format!("{named} — evaluated without extraction-time statics");
     };
@@ -592,7 +542,6 @@ pub struct VariantStageConfig {
     pub prop: String,
     pub default_variant: Option<String>,
     pub base: Option<StaticValue>,
-    /// The variants by name, in authored order.
     pub variants: StaticValue,
 }
 
@@ -605,7 +554,6 @@ pub fn parse_variant_arg(
     let mut base = None;
     let mut variants = StaticValue::Object(Vec::new());
     let mut all_skips = Vec::new();
-    // A skip says why its value names no static one where it can tell.
     let skip = |key: &str, kind: UnevaluatedKind, reason: &str, value: &Expression<'_>| SkippedProperty {
         key: key.to_string(),
         kind,
@@ -627,7 +575,6 @@ pub fn parse_variant_arg(
                 },
                 "defaultVariant" => match &p.value {
                     Expression::StringLiteral(lit) if let Some(text) = literal_string(lit) => default_variant = Some(text.to_string()),
-                    // A boolean variant's default names its key.
                     Expression::BooleanLiteral(lit) => default_variant = Some(lit.value.to_string()),
                     other => all_skips.push(skip(
                         "defaultVariant",
@@ -646,8 +593,6 @@ pub fn parse_variant_arg(
                         }));
                         base = Some(val);
                     } else {
-                        // A value that evaluates is no object; one that does
-                        // not keeps the kind evaluation gave it.
                         match eval_expression_with_statics(&p.value, &mut Vec::new(), static_values) {
                             Ok(object @ StaticValue::Object(_)) => base = Some(object),
                             evaluated => {
@@ -718,8 +663,6 @@ pub fn parse_variant_arg(
     ))
 }
 
-/// The variant config a static object holds, read as `parse_variant_arg`
-/// reads one written inline, or why it is not one.
 pub fn variant_config_of(value: &StaticValue) -> Result<VariantStageConfig, &'static str> {
     if !matches!(value, StaticValue::Object(_)) {
         return Err("it is not an object");
@@ -732,7 +675,6 @@ pub fn variant_config_of(value: &StaticValue) -> Result<VariantStageConfig, &'st
     let default_variant = match value.get("defaultVariant") {
         None => None,
         Some(StaticValue::String(name)) => Some(name.clone()),
-        // A boolean variant's default names its key.
         Some(StaticValue::Bool(flag)) => Some(flag.to_string()),
         Some(_) => return Err("its defaultVariant is not a static string"),
     };
@@ -778,14 +720,10 @@ pub fn collect_static_values(program: &Program<'_>, module: &str) -> FxHashMap<S
     collect_static_values_impl(program, module, false, false)
 }
 
-/// The static values of a file in an installed or external package, where a
-/// relative `asset()` specifier would resolve from the wrong origin.
 pub fn collect_package_static_values(program: &Program<'_>, module: &str) -> FxHashMap<String, StaticValue> {
     collect_static_values_impl(program, module, false, true)
 }
 
-/// Rejects partially evaluated objects, so an inferred JSX value set can
-/// never omit a runtime-reachable member.
 pub fn collect_complete_static_values(program: &Program<'_>, module: &str) -> FxHashMap<String, StaticValue> {
     collect_static_values_impl(program, module, true, false)
 }
@@ -796,7 +734,6 @@ fn collect_static_values_impl(
     require_complete: bool,
     in_package: bool,
 ) -> FxHashMap<String, StaticValue> {
-    // Style values may call `asset()`; JSX usage values never read it.
     let assets = if require_complete { FxHashMap::default() } else { system_function_bindings(program, in_package) };
     let mut values: FxHashMap<String, StaticValue> = assets.clone();
     let undefined_bound = !require_complete && module_binds(program, "undefined");
@@ -829,8 +766,6 @@ fn collect_static_values_impl(
             };
 
             if let Some(init) = &declarator.init {
-                // Style values read earlier consts, as source order runs them;
-                // JSX usage values keep reading literals only.
                 let scope = if require_complete { &assets } else { &values };
                 if let Some(val) = const_value(init, &name, Statics::of(scope, module), require_complete, undefined_bound) {
                     values.insert(name, val);
@@ -842,7 +777,6 @@ fn collect_static_values_impl(
     values
 }
 
-/// A const initializer's static value, reading `scope`.
 fn const_value(
     init: &Expression<'_>,
     name: &str,
@@ -868,10 +802,6 @@ fn const_value(
     }
 }
 
-/// The style value of module-scope const `name` when its initializer reads
-/// no other const, as every style value was read before const initializers
-/// read earlier consts. `None` when that initializer has no static value
-/// then: a spread, member or computed key of another const.
 pub(crate) fn pre_read_static(program: &Program<'_>, module: &str, name: &str, in_package: bool) -> Option<StaticValue> {
     let declarator = program.body.iter().find_map(|stmt| {
         let decl = match stmt {
@@ -897,12 +827,6 @@ struct LostValueSource<'s, 'a> {
     undefined_bound: bool,
 }
 
-/// Puts an unevaluated node where a const object holds what evaluation
-/// could not carry statically (a skipped key, or a captured `transform`
-/// callback, which only a `.props()` config loses), so whichever stage reads
-/// the const can report it. Stage readers take the nodes with
-/// `take_unevaluated` or `take_unevaluated_custom_props`; only serialized
-/// statics strip them silently. A member read of one is a miss.
 fn mark_lost_values(
     value: &mut StaticValue,
     source: &LostValueSource<'_, '_>,
@@ -922,10 +846,6 @@ fn mark_lost_values(
             marks.push((skip.parent.clone(), &skip.key, skip.kind, format!("{} in const '{}'", skip.reason, source.name)));
         }
     }
-    // Each object's lost keys, in order: a const may hold thousands of keys
-    // and lose many of them, and each object is indexed once for all of its
-    // own. Objects apart commute: a lost value is never an object, so one
-    // that replaces another's holder erases it whichever comes first.
     let mut held: Vec<(Vec<String>, Vec<LostKey<'_>>)> = Vec::new();
     let mut held_at: FxHashMap<Vec<String>, usize> = FxHashMap::default();
     for (parent, key, kind, clause) in marks {
@@ -940,11 +860,8 @@ fn mark_lost_values(
     }
 }
 
-/// A key a const lost, how, and the clause that says so.
 type LostKey<'a> = (&'a str, UnevaluatedKind, String);
 
-/// As `insert` of each key into the object at `parent`, `get_mut` by
-/// `get_mut`: in place where it has the key, else last.
 fn mark_lost_keys(value: &mut StaticValue, parent: &[String], keys: Vec<LostKey<'_>>) {
     let mut current = value;
     for segment in parent {
@@ -970,12 +887,6 @@ fn mark_lost_keys(value: &mut StaticValue, parent: &[String], keys: Vec<LostKey<
     }
 }
 
-/// A static binding some use may change before a style reads it: every
-/// read refuses, uncertain as Flow's `Stable` exposure of the binding says
-/// (`uncertainty`), and diagnostics name `reason`. `held` is the binding's
-/// `pre_read_static` value, which serialized facts carry. `openings` are
-/// the sites of every unread module's opening that may change it, the
-/// first of which `reason` names.
 #[derive(Debug, Clone)]
 pub(crate) struct Unsettled {
     pub(crate) reason: String,
@@ -985,19 +896,13 @@ pub(crate) struct Unsettled {
 }
 
 thread_local! {
-    /// The openings behind each read `uncertain_clause` refused since the
-    /// last `take_refusing_openings`.
     static REFUSING_OPENINGS: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
 }
 
-/// The sites of the openings behind every read refused since the last call,
-/// emptying the record: what a chain evaluated in between lost to them.
 pub(crate) fn take_refusing_openings() -> std::collections::BTreeSet<String> {
     REFUSING_OPENINGS.with(|openings| std::mem::take(&mut *openings.borrow_mut()))
 }
 
-/// The static values a reader sees in one module, with the bindings that
-/// are unsettled. Every read of a binding goes through `static_value`.
 #[derive(Clone, Copy)]
 pub struct Statics<'s> {
     values: &'s FxHashMap<String, StaticValue>,
@@ -1014,30 +919,24 @@ impl<'s> Statics<'s> {
         Self { values, unsettled: Some(unsettled), module }
     }
 
-    /// `module`'s static values, none of them unsettled.
     pub(crate) fn of(values: &'s FxHashMap<String, StaticValue>, module: &'s str) -> Self {
         Self { values, unsettled: None, module }
     }
 
-    /// Statics that read nothing, so they name no module.
     pub(crate) fn empty() -> Statics<'static> {
         static EMPTY: std::sync::OnceLock<FxHashMap<String, StaticValue>> = std::sync::OnceLock::new();
         Statics { values: EMPTY.get_or_init(FxHashMap::default), unsettled: None, module: "" }
     }
 
-    /// Whether `name` has a static value.
     pub(crate) fn contains(self, name: &str) -> bool {
         self.values.contains_key(name)
     }
 
-    /// Whether no binding has a static value.
     pub(crate) fn is_empty(self) -> bool {
         self.values.is_empty()
     }
 }
 
-/// The unevaluated node on `path` within `value`, with the path to it, if
-/// any; the path stops there, as a read does.
 fn unevaluated_on<'v>(value: &'v StaticValue, path: &[&str]) -> Option<(&'v Unevaluated, Vec<String>)> {
     let mut current = value;
     let mut at = Vec::new();
@@ -1054,13 +953,6 @@ fn unevaluated_on<'v>(value: &'v StaticValue, path: &[&str]) -> Option<(&'v Unev
     }
 }
 
-/// What binding `name` holds at member `path` (spec §6.2 F1a), or `None`
-/// for a binding with no static value or a path to no member. It is
-/// `Exact` only where evaluation settled every node on the path and Flow
-/// saw nothing that may change the binding. An unevaluated node is
-/// uncertain at its path in the binding's object; an unsettled binding as
-/// Flow's exposure of it says, joined with an unevaluated node of its held
-/// value.
 pub(crate) fn static_value<'s>(statics: Statics<'s>, name: &str, path: &[&str]) -> Option<Known<&'s StaticValue>> {
     let node = |unevaluated: &Unevaluated, at: Vec<String>| {
         Uncertainty::new(
@@ -1086,9 +978,6 @@ pub(crate) fn static_value<'s>(statics: Statics<'s>, name: &str, path: &[&str]) 
     Some(Known::Exact(current))
 }
 
-/// The clause a diagnostic gives where binding `name` at member `path` is
-/// uncertain: the unsettled binding's use, or the unevaluated node's
-/// clause. Diagnostics only: no decision reads it.
 pub(crate) fn uncertain_clause<'s>(statics: Statics<'s>, name: &str, path: &[&str]) -> Option<&'s str> {
     if let Some(unsettled) = statics.unsettled.and_then(|unsettled| unsettled.get(name)) {
         REFUSING_OPENINGS.with(|openings| openings.borrow_mut().extend(unsettled.openings.iter().cloned()));
@@ -1097,10 +986,6 @@ pub(crate) fn uncertain_clause<'s>(statics: Statics<'s>, name: &str, path: &[&st
     unevaluated_on(statics.values.get(name)?, path).map(|(unevaluated, _)| unevaluated.clause.as_str())
 }
 
-/// A static value as JSON, for a stage's config and serialized facts. The
-/// `asset` function is spelled as the object `{ "$animus.asset": scope }`,
-/// as those outputs carry it; no unevaluated node remains where JSON is
-/// written, since every reader takes them first.
 pub(crate) fn plain(value: &StaticValue) -> Value {
     match value {
         StaticValue::Null | StaticValue::Unevaluated(_) => Value::Null,
@@ -1123,36 +1008,22 @@ pub(crate) fn plain(value: &StaticValue) -> Value {
     }
 }
 
-/// How JSON spells the `defineVars` function from `@animus-ui/effect-ui`.
 const DEFINE_VARS_FUNCTION: &str = "$animus.defineVarsFunction";
 
-/// How JSON spells the `firstThatWorks` function, a local bound to
-/// `@animus-ui/react`'s `firstThatWorks`.
 const FIRST_THAT_WORKS_FUNCTION: &str = "$animus.firstThatWorksFunction";
 
-/// How a style value spells a `firstThatWorks(…)` call: the one key of an
-/// object holding its members, preferred first. No style key starts with `$`.
 pub(crate) const FIRST_THAT_WORKS: &str = "$animus.firstThatWorks";
 
-/// How JSON spells the `asset` function, a local bound to
-/// `@animus-ui/react`'s `asset`, by its scope: in a project file the host
-/// resolves a relative specifier as every relative `asset()` is resolved,
-/// from the project root; in a package file that would be the wrong origin.
 const ASSET_FUNCTION: &str = "$animus.asset";
 const ASSET_IN_PROJECT: &str = "project";
 const ASSET_IN_PACKAGE: &str = "package";
 
-/// The placeholder `asset()` returns: the host substitutes the resolved URL.
 pub(crate) const ASSET_PLACEHOLDER_PREFIX: &str = "animus-asset:";
 
-/// A specifier `asset()` resolves against the declaring file's directory.
 fn is_relative_specifier(specifier: &str) -> bool {
     specifier.starts_with("./") || specifier.starts_with("../")
 }
 
-/// A call through a local bound to a system function, or `.fallback(...)` on a
-/// static CSS custom property descriptor from `kitVars` / `defineVars`; `None`
-/// for any other call.
 fn eval_system_call(
     call: &oxc::ast::ast::CallExpression<'_>,
     skips: &mut Vec<SkippedProperty>,
@@ -1374,7 +1245,6 @@ fn kit_vars_static_value() -> StaticValue {
     ])
 }
 
-/// `asset('literal')`, as the placeholder it returns.
 fn eval_asset_call(call: &oxc::ast::ast::CallExpression<'_>, relative_allowed: bool) -> Result<StaticValue, BailError> {
     let [Argument::StringLiteral(specifier)] = call.arguments.as_slice() else {
         return Err(BailError::new(UnevaluatedKind::Call, "asset() of a non-literal specifier (non-static)"));
@@ -1388,8 +1258,6 @@ fn eval_asset_call(call: &oxc::ast::ast::CallExpression<'_>, relative_allowed: b
     Ok(StaticValue::String(format!("{ASSET_PLACEHOLDER_PREFIX}{specifier}")))
 }
 
-/// `firstThatWorks(…)`, as the members it falls back through: each a static
-/// string or number, two or more.
 fn eval_first_that_works_call(
     call: &oxc::ast::ast::CallExpression<'_>,
     skips: &mut Vec<SkippedProperty>,
@@ -1414,10 +1282,6 @@ fn eval_first_that_works_call(
     Ok(StaticValue::Object(vec![(FIRST_THAT_WORKS.to_string(), StaticValue::Array(members))]))
 }
 
-/// A template with no expression, or whose every expression is a static
-/// string or number, as JavaScript evaluates it: its cooked text, and each
-/// number as `String(n)` writes it. A text with no cooked value, or a number
-/// this may not print as JavaScript does, keeps the template non-static.
 fn eval_static_template(
     tpl: &oxc::ast::ast::TemplateLiteral<'_>,
     static_values: Option<Statics<'_>>,
@@ -1443,9 +1307,6 @@ fn eval_static_template(
     Some(StaticValue::String(text))
 }
 
-/// The name a property `key` writes, as `static_name` reads it but for a
-/// number, which writes its `String(n)` where `js_number_key` proves it:
-/// none where the walk cannot spell it, as for a key the code computes.
 pub(crate) fn property_name<'a>(key: &PropertyKey<'a>) -> Option<std::borrow::Cow<'a, str>> {
     match key {
         PropertyKey::NumericLiteral(number) => js_number_key(number.value).map(std::borrow::Cow::Owned),
@@ -1453,15 +1314,10 @@ pub(crate) fn property_name<'a>(key: &PropertyKey<'a>) -> Option<std::borrow::Co
     }
 }
 
-/// The property name a number key writes, JavaScript's `String(n)`, where
-/// `js_number_text` proves it (`0x10` writes `16`).
 pub(crate) fn js_number_key(value: f64) -> Option<String> {
     js_number_text(&json_number(value)?)
 }
 
-/// `number` as JavaScript's `String(n)` writes it, where its own text
-/// provably is that: an integer within ±2^53, or a finite fraction printed
-/// without an exponent that reads back as the same value.
 pub(crate) fn js_number_text(number: &serde_json::Number) -> Option<String> {
     const SAFE: u64 = 1 << 53;
     if let Some(integer) = number.as_i64() {
@@ -1475,8 +1331,6 @@ pub(crate) fn js_number_text(number: &serde_json::Number) -> Option<String> {
     (value.is_finite() && value.fract() != 0.0 && !text.contains(['e', 'E']) && text.parse::<f64>() == Ok(value)).then_some(text)
 }
 
-/// Whether a value holds an `asset()` placeholder with a relative
-/// specifier, which only its own file may use.
 pub(crate) fn carries_relative_asset(value: &StaticValue) -> bool {
     match value {
         StaticValue::String(text) => text
@@ -1488,9 +1342,6 @@ pub(crate) fn carries_relative_asset(value: &StaticValue) -> bool {
     }
 }
 
-/// The module's locals imported as `asset` or `firstThatWorks` from
-/// `@animus-ui/react`, bound to those functions; `asset` for a project or a
-/// package file.
 fn system_function_bindings(program: &Program<'_>, in_package: bool) -> FxHashMap<String, StaticValue> {
     let mut bindings = FxHashMap::default();
     for stmt in &program.body {
@@ -1516,8 +1367,6 @@ fn system_function_bindings(program: &Program<'_>, in_package: bool) -> FxHashMa
     bindings
 }
 
-/// What a `.props()` value lost through const configs, as `(prop, reason)`;
-/// `skipped` holds the losses inside a config, as per-property skips.
 #[derive(Default)]
 pub(crate) struct LostCustomProps {
     pub transforms: Vec<(String, String)>,
@@ -1525,9 +1374,6 @@ pub(crate) struct LostCustomProps {
     pub skipped: Vec<(String, String)>,
 }
 
-/// Takes the unevaluated top-level custom prop configs and their
-/// `transform` from a `.props()` value, then takes every other unevaluated
-/// node as a skip.
 pub(crate) fn take_unevaluated_custom_props(value: &mut StaticValue) -> LostCustomProps {
     let mut lost = LostCustomProps::default();
     if let Some(configs) = value.entries_mut() {
@@ -1546,8 +1392,6 @@ pub(crate) fn take_unevaluated_custom_props(value: &mut StaticValue) -> LostCust
                 .iter()
                 .position(|(key, value)| key == "transform" && matches!(value, StaticValue::Unevaluated(_)));
             if let Some(at) = transform {
-                // Removed as JSON's map removed it, the last entry taking its
-                // place, since the order decides the config's class.
                 if let (_, StaticValue::Unevaluated(unevaluated)) = entries.swap_remove(at) {
                     lost.transforms.push((prop.clone(), unevaluated.clause));
                 }
@@ -1558,9 +1402,6 @@ pub(crate) fn take_unevaluated_custom_props(value: &mut StaticValue) -> LostCust
     lost
 }
 
-/// Removes the unevaluated nodes from a stage value reached through a const,
-/// returning each, as a dotted path, with its clause. A captured inline
-/// `transform` is removed without a skip.
 pub(crate) fn take_unevaluated(value: &mut StaticValue) -> Vec<(String, String)> {
     take_unevaluated_segments(value)
         .into_iter()
@@ -1568,16 +1409,12 @@ pub(crate) fn take_unevaluated(value: &mut StaticValue) -> Vec<(String, String)>
         .collect()
 }
 
-/// `take_unevaluated` with each path as its key segments, since a selector
-/// key can itself contain a dot.
 pub(crate) fn take_unevaluated_segments(value: &mut StaticValue) -> Vec<(Vec<String>, Unevaluated)> {
     let mut lost = Vec::new();
     collect_unevaluated(value, &[], &mut lost);
     lost
 }
 
-/// Each unevaluated node an object entry holds, with its key segments; an
-/// array's items are read at the array's own path.
 fn collect_unevaluated(value: &mut StaticValue, path: &[String], lost: &mut Vec<(Vec<String>, Unevaluated)>) {
     match value {
         StaticValue::Array(items) => items.iter_mut().for_each(|item| collect_unevaluated(item, path, lost)),
@@ -1602,14 +1439,10 @@ fn collect_unevaluated(value: &mut StaticValue, path: &[String], lost: &mut Vec<
     }
 }
 
-/// Removes every unevaluated node without reporting: serialized statics are
-/// not a stage reader, so the stage that later reads one reports its losses.
 pub(crate) fn strip_unevaluated(value: &mut StaticValue) {
     take_unevaluated_segments(value);
 }
 
-/// Whether a module-scope declaration or import binds `name`; chain and
-/// const initializers are top-level, so only module scope can shadow there.
 pub(crate) fn module_binds(program: &Program<'_>, name: &str) -> bool {
     let declares = |decl: &Declaration<'_>| match decl {
         Declaration::VariableDeclaration(var) => var
@@ -1621,7 +1454,6 @@ pub(crate) fn module_binds(program: &Program<'_>, name: &str) -> bool {
         Declaration::TSEnumDeclaration(decl) => decl.id.name == name,
         Declaration::TSImportEqualsDeclaration(decl) => decl.id.name == name,
         Declaration::TSNamespaceDeclaration(decl) => decl.id.name == name,
-        // `declare module 'x' {}` names a module, and binds nothing.
         _ => false,
     };
     program.body.iter().any(|stmt| match stmt {
@@ -1644,7 +1476,6 @@ pub(crate) fn module_binds(program: &Program<'_>, name: &str) -> bool {
     })
 }
 
-/// An explicitly absent transform: unshadowed `undefined` or `void 0`.
 pub(crate) fn is_absent_value(expr: &Expression<'_>, undefined_bound: bool) -> bool {
     match crate::chain_walk::unwrap_type_assertions(expr) {
         Expression::Identifier(id) => id.name == "undefined" && !undefined_bound,
@@ -1656,8 +1487,6 @@ pub(crate) fn is_absent_value(expr: &Expression<'_>, undefined_bound: bool) -> b
     }
 }
 
-/// The `transform` value the evaluator read in the object at `parent`
-/// (a skip's keys), following its nested-object descent.
 pub(crate) fn transform_value_at<'s, 'a>(
     obj: &'s ObjectExpression<'a>,
     parent: &[String],

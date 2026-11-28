@@ -1,6 +1,3 @@
-//! Stateful NAPI handle owning per-build facts and sources. State is
-//! per-instance; malformed input and out-of-order calls are loud errors.
-
 use std::collections::BTreeMap;
 
 use crate::identity::LocalId;
@@ -11,8 +8,6 @@ use animus_system_loader::module_table::{ExportLookup, ImportName, ModuleIndex, 
 
 const SYSTEM_PROPS_MODULE_ID: &str = "virtual:animus/system-props";
 
-/// Whether a finished analysis's tables are being freed on a pool thread,
-/// in any engine: `analyze_prepared` hands at most one there.
 static TEARDOWN_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn derive_compose_context_import(runtime_import: &str) -> String {
@@ -25,15 +20,10 @@ fn derive_compose_context_import(runtime_import: &str) -> String {
     format!("{}/compose-with-context", runtime_import)
 }
 
-/// The manifest. The host manifest `analyzePrepared` returns leaves out
-/// `fileFacts`, `crossFile`, `usageResidue` and `component_fragments`, which
-/// no host reads, and carries `chainBindings` in place of `fileFacts`; the
-/// full manifest (`fullManifestJson`) holds every section but `chainBindings`.
 #[derive(serde::Serialize)]
 struct AnalyzeResult<'a> {
     #[serde(rename = "fileFacts", skip_serializing_if = "Option::is_none")]
     file_facts: Option<&'a BTreeMap<String, facts::FileFacts>>,
-    /// Each analysed file's chain bindings: what a host reads of the facts.
     #[serde(rename = "chainBindings", skip_serializing_if = "Option::is_none")]
     chain_bindings: Option<BTreeMap<&'a str, Vec<&'a str>>>,
     #[serde(rename = "crossFile", skip_serializing_if = "Option::is_none")]
@@ -57,40 +47,26 @@ struct AnalyzeResult<'a> {
     reverse_provenance: &'a std::collections::BTreeMap<String, Vec<String>>,
     components: &'a std::collections::BTreeMap<String, analyze_css::ComponentDescriptor>,
     files: &'a std::collections::BTreeMap<String, Vec<String>>,
-    /// Files whose transform marks a builder chain `/* @__PURE__ */`: a host
-    /// transforms them although they hold no component. Present only where
-    /// one does.
     #[serde(rename = "builderFiles", skip_serializing_if = "<[_]>::is_empty")]
     builder_files: &'a [&'a str],
-    /// Present only where an extension was dropped over its parent.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     missing_inputs: &'a [analyze_css::MissingInput],
-    /// Present only where an emitted face asks for a preload.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     font_preloads: &'a [crate::theme::FontPreload],
-    /// Present only where a runtime config references a shared table.
     #[serde(skip_serializing_if = "crate::dynamic_meta::RuntimeTables::is_empty")]
     runtime_tables: &'a crate::dynamic_meta::RuntimeTables,
-    /// Present only for a host that publishes the prop-order file, or
-    /// where slot provenance is asked for.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     tag_components: &'a std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
-    /// Present only where slot provenance is asked for.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     tag_declarations: &'a std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
-    /// Present only where slot provenance is asked for.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     as_component_targets: &'a std::collections::BTreeMap<String, String>,
-    /// Present only where slot provenance is asked for.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     unmatched_routes: &'a std::collections::BTreeSet<String>,
-    /// Present only where a runtime config references a shared list.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     prop_name_lists: &'a std::collections::BTreeMap<String, String>,
-    /// Present only where a runtime config references it.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     superseded_by: &'a std::collections::BTreeMap<String, Vec<String>>,
-    /// Present only where the options ask for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     slot_provenance: Option<&'a crate::slot_provenance::SlotProvenance>,
     timing: serde_json::Value,
@@ -105,8 +81,6 @@ pub struct EngineOptions {
     pub theme_json: Option<String>,
     pub variable_map_json: Option<String>,
     pub contextual_vars_json: Option<String>,
-    /// Declaration scales, `{ scale: { kind, members, values } }`; absent
-    /// means none.
     pub declaration_scales_json: Option<String>,
     pub config_json: Option<String>,
     pub group_registry_json: Option<String>,
@@ -116,40 +90,20 @@ pub struct EngineOptions {
     pub condition_aliases_json: Option<String>,
     pub global_style_blocks_json: Option<String>,
     pub keyframes_json: Option<String>,
-    /// Position-try collections, `{ exportName: { key: { name, descriptors }
-    /// } }`; absent means none.
     pub position_try_json: Option<String>,
-    /// View-transition collections, `{ exportName: { key: { name, slots } }
-    /// }`; absent means none.
     pub view_transitions_json: Option<String>,
     pub package_resolution_json: Option<String>,
     pub path_aliases_json: Option<String>,
     pub static_css_json: Option<String>,
     pub external_dirs_json: Option<String>,
     pub dev_mode: Option<bool>,
-    /// What the host knows about renders the analysis cannot see:
-    /// `{ skippedSources, unbundledComputedImports, packageDirs }`, each
-    /// optional.
     pub analysis_context_json: Option<String>,
-    /// Under a prefix, each name the theme generates and its final name,
-    /// without `--`: authored component styles take the final names.
     pub generated_names_json: Option<String>,
-    /// The theme's property records (`name`, `syntax`, `registered`, …): a
-    /// prop that writes only properties registered with a numeric syntax
-    /// takes a number without a unit.
     pub property_records_json: Option<String>,
-    /// Production names components `{prefix}-{id}` and utilities
-    /// `{prefix}_{id}`, short ids of what their names hash today, under this
-    /// prefix: a letter, then letters and digits. Development keeps the
-    /// readable names.
     pub short_class_prefix: Option<String>,
-    /// Records what keeps each system slot open (`slot_provenance` in the
-    /// manifest), which verbose output prints.
     pub slot_provenance: Option<bool>,
 }
 
-/// The runtimes Animus ships. Each reads a compiled variant's prop and
-/// default only, never its options.
 const OFFICIAL_RUNTIMES: [&str; 4] = [
     "@animus-ui/react",
     "@animus-ui/react/runtime",
@@ -164,9 +118,6 @@ struct ResolvedOptions {
     css_inputs: analyze_css::CssInputs,
 }
 
-/// An unregistered keyframe reference declared in a kit's compiled output,
-/// where a bundler can rename a collection's export, names the fix: the kit's
-/// source condition, through which its registered keyframes resolve.
 fn name_compiled_kit_fix(
     diagnostic: &mut analyze_css::CssDiagnostic,
     compiled_declarations: &rustc_hash::FxHashMap<(String, String), String>,
@@ -195,11 +146,6 @@ fn name_compiled_kit_fix(
     );
 }
 
-/// Declaration spans of staged builders the replaced module no longer
-/// needs: every reference is a chain that continued into the builder and
-/// was extracted, or a builder dropped before it. A kept declaration of an
-/// extension builder would throw, since an extracted parent cannot extend
-/// at runtime.
 fn dead_staged_builders(
     file_facts: &facts::FileFacts,
     payloads: &std::collections::HashMap<String, assemble::ReplacementPayload>,
@@ -213,7 +159,6 @@ fn dead_staged_builders(
         }
     }
     let mut dead = Vec::new();
-    // Last first: a builder only continues one declared before it.
     for builder in file_facts.staged_builders.iter().rev() {
         let Some(statement) = builder.statement else {
             continue;
@@ -229,11 +174,6 @@ fn dead_staged_builders(
     dead
 }
 
-/// Which generated imports a module's replacements use, and its effect
-/// imports: the import declarations, by span, whose imported callback a
-/// replacement no longer references because its delivery was pruned. With
-/// that last use gone, TypeScript elides the declaration and its module's
-/// effects.
 fn replacement_import_needs(
     file_facts: &facts::FileFacts,
     payloads: &std::collections::HashMap<String, assemble::ReplacementPayload>,
@@ -268,7 +208,6 @@ fn replacement_import_needs(
         needs.typed_system_props |= has_system_props && payload.reads_typed_system_props;
         needs.dynamic_prop_config |= has_system_props && payload.has_dynamic_props;
 
-        // The system-props module binds the system's own transforms.
         needs.transforms |= payload.custom_dynamic_config.as_ref().is_some_and(|config| {
             config
                 .values()
@@ -281,14 +220,11 @@ fn replacement_import_needs(
             .as_ref()
             .is_some_and(|config| config.values().any(|meta| !meta.tables().is_empty()));
 
-        // A chain-stage reference or extended parent resolves at module
-        // scope, where an import and a local cannot share a name.
         let import_of = |local: &str| file_facts.import_of(local);
         let namespace_of = |local: &str| file_facts.namespace_import_facts.iter().find(|import| import.local == local);
         if payload.drops_parent_reference {
             let parent = chain.descriptor.extends_from.as_deref().and_then(|parent| match parent.split_once('.') {
                 None => import_of(parent),
-                // A namespace member parent (`Parts.Base`) keeps its namespace's module.
                 Some((namespace, _)) => namespace_of(namespace),
             });
             effect_imports.extend(parent.map(|import| (import.declaration, import.source.clone())));
@@ -314,13 +250,6 @@ fn replacement_import_needs(
     (needs, effect_imports)
 }
 
-/// A file entry's analysis identity: its path with `\\` read as `/`, and
-/// empty and `.` segments dropped and `..` taken back lexically, so every
-/// spelling of one path sorts as one. A root (`/`, a drive `C:` or `C:/`,
-/// a share `//host/share/`) is kept whole and never climbed past; a `..`
-/// that would climb past an absolute root is dropped, as Node's
-/// `path.win32.normalize` does. Case and Unicode stay as written, no
-/// symlink is followed, and a `?query` suffix stays part of the identity.
 fn canonical_analysis_id(path: &str) -> String {
     let (path, query) = path.split_at(path.find('?').unwrap_or(path.len()));
     let path = path.replace('\\', "/");
@@ -342,9 +271,6 @@ fn canonical_analysis_id(path: &str) -> String {
     format!("{root}{}{query}", segments.join("/"))
 }
 
-/// A `/`-separated path's root, the rest after it, and whether the root is
-/// absolute: a drive with its top (`C:/`) or without (`C:`, relative to
-/// that drive's current directory), a share (`//host/share/`), or `/`.
 fn path_root(path: &str) -> (String, &str, bool) {
     let bytes = path.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
@@ -373,23 +299,13 @@ pub struct ExtractEngine {
     opts: ResolvedOptions,
     facts: BTreeMap<String, facts::FileFacts>,
     sources: BTreeMap<String, String>,
-    /// The files of the last `analyzePrepared`, by path: the canonical
-    /// order every order-sensitive choice reads (registration collisions,
-    /// first-wins utility dedup, composed-family rules, report examples),
-    /// never the caller's.
     order: Vec<String>,
     css: Option<analyze_css::CssOutput>,
     parse_count: usize,
-    /// What `prepare` read of its files, which the next `analyzePrepared`
-    /// reads instead of parsing them again.
     prepared: Option<Prepared>,
-    /// What each phase of the last `prepare` and `analyzePrepared` took, in
-    /// order (`analysisTimings`): kept beside the manifest, never in it, so
-    /// the manifest's bytes stay the same run to run.
     timings: Vec<(&'static str, f64)>,
 }
 
-/// Milliseconds per named phase, each measured from the previous mark.
 struct PhaseClock {
     last: std::time::Instant,
     phases: Vec<(&'static str, f64)>,
@@ -406,15 +322,12 @@ impl PhaseClock {
         self.last = now;
     }
 
-    /// Leads this clock's phases with `earlier`, those of the run before it.
     fn lead_with(&mut self, mut earlier: Vec<(&'static str, f64)>) {
         earlier.append(&mut self.phases);
         self.phases = earlier;
     }
 }
 
-/// A `prepare`'s files: their identity and synthesized components, their
-/// parse, and each module's Lower output and object facts in store order.
 struct Prepared {
     identity: String,
     synthesized: BTreeMap<String, std::collections::BTreeSet<String>>,
@@ -426,18 +339,10 @@ struct Prepared {
 struct InputEntry {
     path: String,
     source: String,
-    /// The components the host's adapter wrote into the file
-    /// (`FileFacts::synthesized_components`).
     #[serde(default, rename = "synthesizedComponents")]
     synthesized_components: Vec<String>,
 }
 
-/// The files of `file_entries_json` in canonical order (by canonical
-/// analysis id), so analysis does not depend on the order a host lists them
-/// in, or on how it spells a path. A path listed twice with the same source
-/// is one file; listed twice with different sources, or spelled two ways
-/// (`a.tsx`, `./a.tsx`), it names no single input, so this fails rather than
-/// pick one: lookups keep the spelling the host passed.
 fn canonical_entries(file_entries_json: &str) -> napi::Result<Vec<InputEntry>> {
     let entries: Vec<InputEntry> = serde_json::from_str(file_entries_json)
         .map_err(|e| napi::Error::from_reason(format!("invalid file entries JSON: {e}")))?;
@@ -471,12 +376,6 @@ fn canonical_entries(file_entries_json: &str) -> napi::Result<Vec<InputEntry>> {
     Ok(entries)
 }
 
-/// The identity of an analysis input: its files, by path and source, in
-/// canonical order, and the extension order its probes walk (appended,
-/// NodeNext substitutions, aliases). Evidence gathered for one input is
-/// never read for another, even one with as many files, or the same files
-/// under another host's order.
-/// Each file's synthesized components, by path, where it has any.
 fn synthesized_of(entries: &[InputEntry]) -> BTreeMap<String, std::collections::BTreeSet<String>> {
     entries
         .iter()
@@ -505,9 +404,6 @@ type ModuleFacts = BTreeMap<
     (Vec<crate::usage_facts::ImportFact>, Vec<crate::usage_facts::ExportFact>),
 >;
 
-/// Where an import of `imported` from `source` in `path` is declared: the
-/// module and its binding. `None` unless the import resolves to a local
-/// binding.
 fn import_binding<T>(
     path: &str,
     source: &str,
@@ -520,7 +416,6 @@ fn import_binding<T>(
     links.declared(&target, imported)
 }
 
-/// The local bindings among a module table answer's terminals.
 fn local_bindings(terminals: Vec<Terminal<LocalId>>) -> impl Iterator<Item = (ModuleIndex, LocalId)> {
     terminals.into_iter().filter_map(|terminal| match terminal {
         Terminal::Local { module, binding } => Some((module, binding)),
@@ -528,8 +423,6 @@ fn local_bindings(terminals: Vec<Terminal<LocalId>>) -> impl Iterator<Item = (Mo
     })
 }
 
-/// The local bindings `module`'s export `name` reaches: the one it resolves
-/// to, or each one known where a route stays open.
 fn reached_bindings(links: &ProjectLinks, module: ModuleIndex, name: &str) -> impl Iterator<Item = (ModuleIndex, LocalId)> {
     let terminals = match links.resolve_export_at(module, name) {
         ExportLookup::Resolved(terminal) => vec![terminal],
@@ -539,9 +432,6 @@ fn reached_bindings(links: &ProjectLinks, module: ModuleIndex, name: &str) -> im
     local_bindings(terminals)
 }
 
-/// Every analysed binding a route the analysis cannot open may reach: each
-/// one some module's export of the name it was asked for reaches, or, asked
-/// for any name, each one any export reaches.
 fn exposed_bindings(links: &ProjectLinks, name: Option<&str>) -> Vec<(ModuleIndex, LocalId)> {
     links.modules()
         .flat_map(|module| match name {
@@ -554,19 +444,12 @@ fn exposed_bindings(links: &ProjectLinks, name: Option<&str>) -> Vec<(ModuleInde
         .collect()
 }
 
-/// Every binding a module table answer may name: the one it resolves to
-/// or, when an open route leaves it incomplete, each binding it already
-/// knows and every binding the open route may reach. `through_namespace`
-/// says the answer is a namespace member's.
 fn possible_bindings(links: &ProjectLinks, lookup: ExportLookup<LocalId>, through_namespace: bool) -> Vec<(ModuleIndex, LocalId)> {
     let (terminals, openings) = match lookup {
         ExportLookup::Resolved(terminal) => (vec![terminal], Vec::new()),
         ExportLookup::Incomplete { known, openings } => (known, openings),
         ExportLookup::Absent | ExportLookup::Ambiguous(_) => return Vec::new(),
     };
-    // Through a namespace, a module the analysis cannot find may export any
-    // binding under the member's name; where another route already answers
-    // it, that name would be ambiguous and export nothing.
     let unanswered = through_namespace && terminals.is_empty();
     let mut found: Vec<(ModuleIndex, LocalId)> = local_bindings(terminals).collect();
     for opening in openings {
@@ -581,16 +464,11 @@ fn possible_bindings(links: &ProjectLinks, lookup: ExportLookup<LocalId>, throug
     found
 }
 
-/// One module's inputs to `unstable_style_statics`.
 struct StyleModule {
     facts: crate::usage_facts::StyleObjectFacts,
-    /// See `FileFacts::written_namespaces`.
     written_namespaces: crate::usage_facts::WrittenNamespaces,
 }
 
-/// Whether a static may be an object: an object or array, the `asset`
-/// function, or what evaluation could not settle. No use can change a
-/// primitive.
 fn object_like(value: &crate::static_value::StaticValue) -> bool {
     use crate::static_value::StaticValue;
     matches!(
@@ -602,7 +480,6 @@ fn object_like(value: &crate::static_value::StaticValue) -> bool {
     )
 }
 
-/// Whether a declaration's value at a path may be an object.
 fn holds_object(value: &crate::static_value::StaticValue, path: &[String]) -> bool {
     use crate::static_value::StaticValue;
     let Some((key, rest)) = path.split_first() else { return object_like(value) };
@@ -616,12 +493,6 @@ fn holds_object(value: &crate::static_value::StaticValue, path: &[String]) -> bo
     }
 }
 
-/// Records into `flow` what a use anywhere in the analysis may change of
-/// the module-scope statics styles read, each said as a clause: `preset is
-/// passed to decorate() in a.tsx on line 4`. A namespace re-export or a
-/// runtime load of a module unsettles every static it exports. Statics
-/// stored in an unstable object, or read from an unstable binding, are
-/// unstable too.
 #[allow(clippy::too_many_arguments)]
 fn record_style_changes(
     style: &BTreeMap<String, StyleModule>,
@@ -635,8 +506,6 @@ fn record_style_changes(
     flow: &mut crate::flow::FlowBuilder,
 ) {
     analyze_css::note_build_chunks(structural, inputs);
-    // Each module's first import of each local: a module may import
-    // thousands of names, and each lookup below asks one.
     let first_imports: Vec<rustc_hash::FxHashMap<LocalId, usize>> = links.modules()
         .map(|module| {
             let mut first = rustc_hash::FxHashMap::default();
@@ -649,9 +518,6 @@ fn record_style_changes(
     let import_of = |module: ModuleIndex, local: LocalId| {
         first_imports[module].get(&local).map(|&at| &links.record(module).imports[at])
     };
-    // The declarations a binding names: itself or, for `export default
-    // X`'s cell, X, whose object the cell shares, through each binding X's
-    // import may be.
     let declarations = |start: (ModuleIndex, LocalId)| -> Vec<(String, String)> {
         let (mut found, mut seen, mut work) = (Vec::new(), std::collections::BTreeSet::new(), vec![start]);
         while let Some((module, binding)) = work.pop() {
@@ -670,8 +536,6 @@ fn record_style_changes(
         }
         found
     };
-    // The declarations a module's binding may name: itself, or each binding
-    // what it imports may be.
     let possible = |file: &str, name: &str| -> Vec<(String, String)> {
         let imported = links.module(file).and_then(|module| {
             let local = lowered[file].bindings.module_binding(name)?;
@@ -683,9 +547,6 @@ fn record_style_changes(
             None => vec![(file.to_string(), name.to_string())],
         }
     };
-    // What a module's namespace import names, by the record's request.
-    // A named import whose answer is a namespace (`export * as ns from …`
-    // in the module it names) is read as that namespace's request.
     let namespace_of = |file: &str, name: &str| -> Option<Request> {
         let module = links.module(file)?;
         let local = lowered[file].bindings.module_binding(name)?;
@@ -713,12 +574,10 @@ fn record_style_changes(
     let exported = |module: ModuleIndex, name: &str| -> Vec<(ModuleIndex, LocalId)> {
         possible_bindings(links, links.resolve_export_at(module, name), true)
     };
-    // The declaration a module's binding names: itself, or what it imports.
     let declared = |file: &str, name: &str| -> Option<(String, String)> {
         let (imports, _) = modules.get(file)?;
         match imports.iter().find(|import| import.local == name) {
             Some(import) => {
-                // Only one declaration answers for a callee.
                 let declared = import_binding(file, &import.source, &import.imported, links, files, inputs);
                 match declared.map(declarations).as_deref() {
                     Some([one]) => Some(one.clone()),
@@ -728,8 +587,6 @@ fn record_style_changes(
             None => Some((file.to_string(), name.to_string())),
         }
     };
-    // Every binding a module's namespace may hold: each export's, and, past
-    // a star the analysis cannot open, every binding it may reach.
     let every_export = |module: ModuleIndex| -> Vec<(String, String)> {
         let names = links.exported_names(module);
         let mut found: Vec<(ModuleIndex, LocalId)> =
@@ -741,14 +598,10 @@ fn record_style_changes(
         found.dedup();
         found.into_iter().flat_map(declarations).collect()
     };
-    // A call to a function that returns its argument hands the argument to
-    // the `const` it initializes, which holds it from then on.
     let callee_of = |file: &str, handoff: &crate::usage_facts::Handoff| {
         declared(file, &handoff.callee)
             .map(|(callee_file, name)| (callee_file, crate::usage_facts::returned_function(&name, handoff.calls - 1)))
     };
-    // (module, the hand-off's position in its module, the holder, each path
-    // in it that holds the argument).
     let mut held: Vec<(&str, usize, &String, Vec<Vec<String>>)> = Vec::new();
     for (file, module) in style {
         for (at, handoff) in module.facts.handoffs.iter().enumerate() {
@@ -761,7 +614,6 @@ fn record_style_changes(
             }
         }
     }
-    // The `const`s that hold an object stored in them, a static or not.
     let holders: std::collections::BTreeSet<(String, String)> = held
         .iter()
         .map(|(file, _, holder, _)| (file.to_string(), holder.to_string()))
@@ -773,8 +625,6 @@ fn record_style_changes(
         files.get(file).and_then(|statics| statics.get(local)).is_some_and(object_like)
             || holders.contains(&(file.clone(), local.clone()))
     };
-    // Whether a declaration's static holds an object among its values; a
-    // holder with no static holds the object stored in it.
     let nested = |(file, local): &(String, String)| match files.get(file).and_then(|statics| statics.get(local)) {
         Some(crate::static_value::StaticValue::Object(entries)) => entries.iter().any(|(_, value)| object_like(value)),
         Some(_) => false,
@@ -784,8 +634,6 @@ fn record_style_changes(
         Some(value) => holds_object(value, path),
         None => true,
     };
-    // The paths of the members of a declaration's object at `at` that pass
-    // `keep`; the object itself when it has none or is not an object.
     let members_at = |(file, local): &(String, String), at: &[String], keep: &dyn Fn(&crate::static_value::StaticValue) -> bool| {
         let mut value = files.get(file).and_then(|statics| statics.get(local));
         for segment in at {
@@ -801,9 +649,6 @@ fn record_style_changes(
         };
         if members.is_empty() { vec![at.to_vec()] } else { members }
     };
-    // Where a use changes a declaration's object: a member's value handed on
-    // escapes below the member's slot, and an escape of a nested object's
-    // members leaves the object's own slots as they were.
     let changes_of = |target: &(String, String), at: &crate::usage_facts::UseAt| -> Vec<(Vec<String>, ChangeKind)> {
         use crate::usage_facts::UseAt;
         match at {
@@ -819,7 +664,6 @@ fn record_style_changes(
     let said = |file: &str, name: &str, used: &crate::usage_facts::ObjectUse| used.said(name, file);
     use crate::flow::{ChangeKind, FlowBuilder, ObjectId, ReasonId, Region, RegionAtom};
     let object = |(file, local): (String, String)| ObjectId { module: file, binding: local };
-    // Each object a module exports, under each name it exports it as.
     for module in links.modules() {
         let path = links.path(module);
         for name in links.exported_names(module).names {
@@ -828,9 +672,6 @@ fn record_style_changes(
             }
         }
     }
-    // A namespace handed on exposes every object the module exports,
-    // through `export *` too, and past a star the analysis cannot open,
-    // whatever that star may bring.
     let hand_on = |flow: &mut FlowBuilder, target: &str, reason: &str| {
         let Some(module) = links.module(target) else { return };
         flow.open(ReasonId::OpaqueEffect, Region::of(RegionAtom::ExportsOf(target.to_string())), reason.to_string());
@@ -857,12 +698,6 @@ fn record_style_changes(
         }
     };
     for (file, module) in style {
-        // The declarations a use's name stands for that hold an object: a
-        // namespace's member, every export of a namespace used whole, or
-        // the binding's own.
-        // A module the analysis cannot find may re-export any object under
-        // any name, so a use through its namespace may reach every exported
-        // object, as the member tables read it.
         let targets_of = |name: &str| -> Vec<(String, String)> {
             let anywhere = || exposed_bindings(links, None).into_iter().flat_map(declarations).collect();
             let targets: Vec<(String, String)> = match name.split_once('.') {
@@ -882,14 +717,10 @@ fn record_style_changes(
             };
             targets.into_iter().filter(|target| mutable(target)).collect()
         };
-        // A function hands a nested object on to whatever it hands
-        // members to, so only an object of primitives passes as a read.
         for (at, handoff) in module.facts.handoffs.iter().enumerate() {
             if held.iter().any(|(held_in, held_at, ..)| *held_in == file.as_str() && *held_at == at) {
                 continue;
             }
-            // A callee that only reads the object may still hand on members
-            // of it; one that reads a literal may hand on the object itself.
             let handed = if handoff.nested {
                 None
             } else {
@@ -901,7 +732,6 @@ fn record_style_changes(
             for target in possible(file, &handoff.binding).into_iter().filter(|target| mutable(target)) {
                 for below in &paths {
                     let path: Vec<String> = handoff.at.iter().chain(below).take(crate::flow::PATH_DEPTH).cloned().collect();
-                    // Handing on a primitive cannot change the object.
                     if may_hold_object(&target, &path) {
                         let cause = said(file, &handoff.binding, &handoff.used);
                         flow.change(object(target.clone()), path, ChangeKind::Escape, cause);
@@ -910,8 +740,6 @@ fn record_style_changes(
             }
         }
         for (name, used, at) in &module.facts.uses {
-            // A namespace used whole may change anything its module exports,
-            // as the member tables read it.
             if let Some(Request::Module(target)) = namespace_of(file, name).filter(|_| !name.contains('.')) {
                 hand_on(flow, links.path(target), &said(file, name, used));
                 continue;
@@ -930,9 +758,6 @@ fn record_style_changes(
                 }
             }
         }
-        // A package may re-export our objects (a linked workspace package)
-        // under any name: a use that may write through its namespace may
-        // reach any of them.
         for (namespace, (subject, used)) in &module.written_namespaces {
             let Some(Request::Outside(identity)) = namespace_of(file, namespace) else { continue };
             if let Some(unread) = crate::link::unread_package(&identity, files, inputs) {
@@ -946,15 +771,8 @@ fn record_style_changes(
             hand_on(flow, target, reason)
         });
     }
-    // A static stored in an object, or read from a binding, may change with
-    // it.
     for (file, module) in style {
-        // A container's change where an object sits in it reaches the
-        // object as far below; a spread's copy holds the object's members
-        // where it sits, so a change there names the member.
         let stored = module.facts.stored.iter().map(|(stored, container, at)| (stored, Vec::new(), container, at.clone()));
-        // A call's result holds the argument at each path the callee returns
-        // it at, and the object where it sits in the argument.
         let held_here = held.iter().filter(|(held_in, ..)| *held_in == file.as_str()).flat_map(|(_, at, holder, positions)| {
             let handoff = &module.facts.handoffs[*at];
             positions.iter().map(move |position| {
@@ -967,11 +785,6 @@ fn record_style_changes(
             let from = possible(file, on).into_iter().map(|target| (object(target), on_at.clone())).collect();
             flow.hold(to, from, format!("{dependent} is stored in {on}, and "));
         }
-        // A `const` that reads a binding holds what it read where the read
-        // sits, or in its members; one that holds the binding's object
-        // there changes as far below as the object does. One with no static
-        // keeps no value a change could leave stale, and holds the objects
-        // stored in it by their own edges.
         let derives = module
             .facts
             .derives
@@ -996,9 +809,6 @@ fn record_style_changes(
     }
 }
 
-/// Each module-scope static that `changes` says may change before a style
-/// reads it, keyed by its module and local name, with the first such change
-/// said as a clause, and the site of every opening among them.
 fn unstable_style_statics(
     changes: &crate::flow::ValueEffects,
     files: &BTreeMap<String, rustc_hash::FxHashMap<String, crate::static_value::StaticValue>>,
@@ -1009,7 +819,6 @@ fn unstable_style_statics(
         for (local, value) in statics {
             let query = AbsenceQuery::Stable(ObjectId::new(file, local), Vec::new());
             if let Coverage::Exposed(mut exposures) = changes.covers(&query) {
-                // A primitive handed on cannot change the object.
                 exposures.retain(|exposure| match exposure {
                     crate::flow::Exposure::Changed(change) if change.kind == ChangeKind::Escape => {
                         holds_object(value, &change.path)
@@ -1019,15 +828,11 @@ fn unstable_style_statics(
                 if exposures.is_empty() {
                     continue;
                 }
-                // Every exposure is what the binding is uncertain as; the
-                // first names it.
                 let uncertainty = exposures
                     .iter()
                     .map(crate::flow::Exposure::uncertainty)
                     .reduce(crate::flow::Uncertainty::join)
                     .expect("an exposed subject has an exposure");
-                // Every opening among them, which a warning names its cost
-                // under.
                 let openings = exposures
                     .iter()
                     .filter(|exposure| matches!(exposure, crate::flow::Exposure::Opened(_)))
@@ -1040,17 +845,13 @@ fn unstable_style_statics(
     unstable
 }
 
-/// An unread package `prepare` lists, as a module names it, for the host to
-/// say how it was installed (spec §6.3).
 #[derive(serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
 struct PreparedPackage {
     importer: String,
     specifier: String,
-    /// As the analysis names it (see `link::Named::Package`).
     identity: String,
 }
 
-/// A computed load `prepare` lists, with the module that makes it.
 #[derive(serde::Serialize)]
 struct ListedLoad {
     importer: String,
@@ -1131,20 +932,12 @@ impl ExtractEngine {
         })
     }
 
-    /// Parses `file_entries_json` for the next `analyzePrepared`, and returns
-    /// the files' input identity, the path each of their specifiers probes
-    /// (`probe_base`), sorted, and their computed loads: the bases a session
-    /// gathers host-candidate evidence for, and the loads it lists the
-    /// host's expansions of (spec §6.3), which carry that identity.
     #[napi]
     pub fn prepare(&mut self, file_entries_json: String) -> napi::Result<String> {
         let mut clock = PhaseClock::start();
         let entries = canonical_entries(&file_entries_json)?;
         let identity = input_identity(&entries, &self.opts.css_inputs);
         let synthesized = synthesized_of(&entries);
-        // Each module's Lower output and object facts read its parse and
-        // semantic build alone, never another file, an option, the evidence
-        // or the file system, so the parse workers build them.
         let (store, modules): (_, Vec<_>) = ast_store::AstStore::build_with(
             entries.into_iter().map(|e| ast_store::FileEntry { path: e.path, source: e.source }).collect(),
             |ast| {
@@ -1162,8 +955,6 @@ impl ExtractEngine {
         for ((ast, (lowered, _)), listed) in store.iter().zip(&modules).zip(listed) {
             let all = &lowered.loads;
             loads.extend(listed.into_iter().map(|load| ListedLoad { importer: ast.path.clone(), load }));
-            // A package a runtime load, a re-export or a namespace import
-            // names may reach analysed modules: the host says which.
             let namespaces = crate::usage_facts::collect_namespace_imports(ast.module_record()).into_values();
             let opening = all
                 .iter()
@@ -1194,10 +985,6 @@ impl ExtractEngine {
         .map_err(|e| napi::Error::from_reason(format!("probe bases: {e}")))
     }
 
-    /// The files the last `prepare` read: analyzes them, reading
-    /// `probe_evidence_json`, the session's host-candidate evidence for this
-    /// ingest generation, where given. The preparation is consumed; without
-    /// one, it fails.
     #[napi]
     pub fn analyze_prepared(&mut self, probe_evidence_json: Option<String>) -> napi::Result<String> {
         let mut clock = PhaseClock::start();
@@ -1211,13 +998,10 @@ impl ExtractEngine {
         if let Ok(mut openings) = self.opts.css_inputs.unread_openings.lock() {
             openings.clear();
         }
-        // The config-only modules are this file set's own: an edit may move
-        // a module into the app's reach.
         self.opts.css_inputs.config_only = Default::default();
         self.opts.css_inputs.runtime_imports = Default::default();
         if let Ok(mut incomplete) = self.opts.css_inputs.incomplete_probes.lock() {
             incomplete.clear();
-            // Ingestion's openings are this analysis's own.
             for opening in &self.opts.css_inputs.analysis_context.openings {
                 incomplete.insert(analyze_css::IncompleteProbe {
                     importer: opening.importer.clone(),
@@ -1233,8 +1017,6 @@ impl ExtractEngine {
                 });
             }
         }
-        // Evidence gathered for other files (a same-count edit since the
-        // `prepare`) is not this preparation's, so the probes ask the file set.
         self.opts.css_inputs.probe_evidence = match probe_evidence_json {
             Some(json) => Some(
                 serde_json::from_str::<analyze_css::ProbeEvidence>(&json)
@@ -1247,7 +1029,6 @@ impl ExtractEngine {
         self.sources.clear();
         self.order.clear();
 
-        // The `prepare` that parsed the files leads the phases.
         clock.lead_with(std::mem::take(&mut self.timings));
         clock.mark("input");
         self.parse_count = store.parse_count();
@@ -1264,29 +1045,18 @@ impl ExtractEngine {
         > = std::collections::BTreeMap::new();
         let mut imports_by_file: ModuleFacts = std::collections::BTreeMap::new();
         let mut style_modules: BTreeMap<String, StyleModule> = BTreeMap::new();
-        // Each file's Lower output, before anything reads across files, and
-        // what its parse and semantic build give alone, the object facts the
-        // member tables follow among them, read before any static value is
-        // evaluated; fact extraction completes them.
         let mut lowered_by_file: BTreeMap<String, crate::link::Lowered> = BTreeMap::new();
         let mut structural_by_file: BTreeMap<String, facts::FileFacts> = BTreeMap::new();
         for (ast, (lowered, objects)) in store.iter().zip(modules) {
             structural_by_file.insert(ast.path.clone(), facts::structural_facts(ast, &lowered, objects));
             lowered_by_file.insert(ast.path.clone(), lowered);
         }
-        // One analysed path set, and inputs that hold still from here: each
-        // base is probed once for every map keyed by exactly these paths.
         let _probes = analyze_css::ProbeScope::within(&lowered_by_file, &self.opts.css_inputs);
         analyze_css::ProbeScope::admit(&structural_by_file, &self.opts.css_inputs);
         analyze_css::distrust_promise(&mut structural_by_file, &self.opts.css_inputs);
         clock.mark("lowering");
         let links = ProjectLinks::of_records(&lowered_by_file, |lowered| &*lowered.record, &self.opts.css_inputs);
-        // A hand-off to a function that does more than read is a use like
-        // any other, judged before any static value is evaluated.
         analyze_css::judge_object_handoffs(&mut structural_by_file, &self.opts.css_inputs, &links);
-        // Static reads follow explicit exports only, never `export *`, until
-        // mutation tracking can bound every source a star exposes a binding
-        // to; mutation tracking follows stars.
         let explicit: BTreeMap<String, crate::link::OwnedModuleRecord> = lowered_by_file
             .iter()
             .map(|(path, lowered)| {
@@ -1312,11 +1082,6 @@ impl ExtractEngine {
         }
         analyze_css::ProbeScope::admit(&statics_by_file, &self.opts.css_inputs);
 
-        // Names some module exports an object static under, by name alone:
-        // a module that imports none of them and declares no object static
-        // has no use to scan. `export default X` exports X's object too, and
-        // an imported X may be one.
-        // A `const` may hold an object stored in it though it has no static.
         let holder_consts: BTreeMap<&str, rustc_hash::FxHashSet<&str>> =
             store.iter().map(|ast| (ast.path.as_str(), crate::usage_facts::holder_consts(ast.program()).collect())).collect();
         let is_object = |path: &str, local: &str| {
@@ -1345,8 +1110,6 @@ impl ExtractEngine {
                     .chain(default_object(path).then_some("default"))
             })
             .collect();
-        // A namespace a module re-exports by name (`export * as ns from …`)
-        // may hold any object.
         let namespace_exports: rustc_hash::FxHashSet<String> = store
             .iter()
             .flat_map(|ast| crate::usage_facts::collect_namespace_exports(ast.module_record()).into_keys())
@@ -1380,8 +1143,6 @@ impl ExtractEngine {
             );
         }
 
-        // A static that some use may change before a style reads it is
-        // unsettled, naming that use, so every reader refuses it.
         let mut unsettled_by_file: BTreeMap<String, rustc_hash::FxHashMap<String, crate::eval::Unsettled>> =
             BTreeMap::new();
         let programs: BTreeMap<&str, &oxc::ast::ast::Program<'_>> =
@@ -1389,13 +1150,8 @@ impl ExtractEngine {
         let readings_by_file: BTreeMap<String, crate::usage_facts::ParamReadings> =
             lowered_by_file.iter().map(|(path, lowered)| (path.clone(), std::sync::Arc::clone(&lowered.readings))).collect();
         let mut readings_of = |file: &str| readings_by_file.get(file).cloned().unwrap_or_default();
-        // What may change of the statics styles read. The member tables keep
-        // a relation of their own, since a call they must assume changes an
-        // object (`styles(preset)`) only reads a static; both record a
-        // module's openings through one recorder, in the same words.
         clock.mark("staticsAndUses");
         let mut flow = crate::flow::FlowBuilder::new();
-        // A config file runs in its tool, never in the app (`config_files`).
         let config_files = analyze_css::config_files(&structural_by_file, &self.opts.css_inputs);
         style_modules.retain(|file, _| !config_files.contains(file));
         record_style_changes(
@@ -1413,8 +1169,6 @@ impl ExtractEngine {
         clock.mark("flow");
         for ((file, local), (reason, uncertainty, openings)) in unstable_style_statics(&changes, &statics_by_file) {
             if statics_by_file.get_mut(&file).and_then(|statics| statics.remove(&local)).is_some() {
-                // Only a value the binding had before const initializers read
-                // other consts is held; one derived from them is not.
                 let in_package = crate::analyze_css::is_external_file(&file, &self.opts.css_inputs.external_dirs);
                 let held = programs
                     .get(file.as_str())
@@ -1426,9 +1180,6 @@ impl ExtractEngine {
             }
         }
 
-        // Every registered collection, keyframes, position tries or view
-        // transitions, by export name: each key's generated name. The kinds
-        // share one name-space.
         let inputs = &self.opts.css_inputs;
         let registered_collections: rustc_hash::FxHashMap<String, crate::static_value::StaticValue> =
             [&inputs.keyframes_blocks, &inputs.position_try_blocks, &inputs.view_transition_blocks]
@@ -1457,8 +1208,6 @@ impl ExtractEngine {
         let mut unsettled_imports_by_file: BTreeMap<String, rustc_hash::FxHashMap<String, crate::eval::Unsettled>> =
             BTreeMap::new();
         let output_dirs = &self.opts.css_inputs.analysis_context.output_dirs;
-        // Each unregistered import, by file and local, whose declaration is
-        // in a kit's compiled output: the file declaring it.
         let mut compiled_declarations: rustc_hash::FxHashMap<(String, String), String> =
             rustc_hash::FxHashMap::default();
         for (path, (imports, exports)) in &imports_by_file {
@@ -1478,8 +1227,6 @@ impl ExtractEngine {
                     ExportLookup::Resolved(Terminal::Local { module, binding }) => {
                         let declaring = read_links.path(module);
                         let local = &lowered_by_file[declaring].bindings.binding(binding).name;
-                        // A relative `asset()` specifier means its own file's
-                        // directory, which an importer cannot carry.
                         if let Some(val) = statics_by_file[declaring]
                             .get(local)
                             .filter(|value| !crate::eval::carries_relative_asset(value))
@@ -1500,9 +1247,6 @@ impl ExtractEngine {
                     ExportLookup::Resolved(Terminal::Namespace(_)) => {}
                     _ => continue,
                 }
-                // A registered collection, by the name the import's route
-                // reaches it by; routes naming different registrations name
-                // none.
                 let mut registered = spelled.iter().filter_map(|(_, name)| registered_collections.get(name));
                 let first = registered.next();
                 if let Some(kf) = first.filter(|kf| registered.all(|other| other == *kf)) {
@@ -1537,10 +1281,6 @@ impl ExtractEngine {
         }
 
         clock.mark("enrich");
-        // A module's chain walk and usage read its own parse and statics
-        // alone, so the workers collect them, each task holding its module;
-        // its chains are evaluated after, through the transform references
-        // that read across modules.
         let empty = rustc_hash::FxHashMap::default();
         let owned = store
             .iter()
@@ -1563,8 +1303,6 @@ impl ExtractEngine {
             references.add(&ast.path, ast.program(), imports, exports);
         }
 
-        // The declarations each module declares a registered global block
-        // with, whose keys locate the block's diagnostics.
         let mut global_declarations: rustc_hash::FxHashMap<&str, std::collections::BTreeSet<String>> =
             rustc_hash::FxHashMap::default();
         if let Some(serde_json::Value::Object(blocks)) = &self.opts.css_inputs.global_style_blocks {
@@ -1607,7 +1345,6 @@ impl ExtractEngine {
                 .insert(ast.path.clone(), ast.source().to_string());
         }
 
-        // Facts own every resolved reference; release the modules' scopings.
         drop(references);
         clock.mark("fileFacts");
         analyze_css::ProbeScope::admit(&self.facts, &self.opts.css_inputs);
@@ -1620,8 +1357,6 @@ impl ExtractEngine {
             crate::ids::CLASS_PREFIX,
         );
         clock.mark("cssResolution");
-        // Only the engine holds the sources a diagnostic's line and column
-        // are read from; each file's line starts are found once.
         let mut lines = facts::SourceLines::new(&self.sources);
         for diagnostic in &mut css.diagnostics {
             diagnostic.locate(&mut lines);
@@ -1635,12 +1370,6 @@ impl ExtractEngine {
         clock.mark("post");
         let manifest = self.manifest_json(false);
         clock.mark("serialize");
-        // The parse and the analysis's own tables, the per-file statics
-        // most of all, and CSS resolution's own, are freed on a pool thread
-        // while the host reads the manifest; the engine keeps its facts and
-        // sources. At most one
-        // analysis's are pending there: while one is, a busy pool would hold
-        // every later one too, so those are freed here.
         let read = (
             store,
             links,
@@ -1669,10 +1398,6 @@ impl ExtractEngine {
         manifest
     }
 
-    /// What each phase of the last `analyzePrepared` took, in milliseconds,
-    /// as a JSON object in phase order, with its `prepare` first:
-    /// `cssResolution` is the CSS resolution `rust-extract` holds. Hosts
-    /// print it as timing; it is never part of the manifest.
     #[napi]
     pub fn analysis_timings(&self) -> String {
         let phases: serde_json::Map<String, serde_json::Value> = self
@@ -1683,25 +1408,17 @@ impl ExtractEngine {
         serde_json::Value::Object(phases).to_string()
     }
 
-    /// The full manifest of the last `analyzePrepared`: every section but
-    /// `chainBindings`. A host that persists the manifest, and tooling, ask
-    /// for it.
     #[napi]
     pub fn full_manifest_json(&self) -> napi::Result<String> {
         self.manifest_json(true)
     }
 
-    /// `analyze`, then its full manifest: for tests that read a section the
-    /// host manifest leaves out.
     #[cfg(test)]
     pub(crate) fn analyze_full(&mut self, file_entries_json: String, probe_evidence_json: Option<String>) -> napi::Result<String> {
         self.analyze(file_entries_json, probe_evidence_json)?;
         self.full_manifest_json()
     }
 
-    /// One section the host manifest leaves out (`fileFacts`, `crossFile`,
-    /// `usageResidue` or `component_fragments`) of the last
-    /// `analyzePrepared`, as JSON.
     #[napi]
     pub fn manifest_section(&self, name: String) -> napi::Result<String> {
         let Some(css) = &self.css else {
@@ -1717,13 +1434,10 @@ impl ExtractEngine {
         out.map_err(|e| napi::Error::from_reason(format!("serialize failed: {e}")))
     }
 
-    /// The cross-file facts of the last `analyzePrepared`, which only the full
-    /// manifest carries.
     fn cross_file(&self, css: &analyze_css::CssOutput) -> cross_file::CrossFileFacts {
         cross_file::resolve_cross_file(&self.facts, css.member_bindings.clone())
     }
 
-    /// The last `analyzePrepared`'s manifest: the full one, or the host's.
     fn manifest_json(&self, full: bool) -> napi::Result<String> {
         let Some(css) = &self.css else {
             return Err(napi::Error::from_reason("manifest: prepare() and analyzePrepared() must run first".to_string()));
@@ -1808,8 +1522,6 @@ impl ExtractEngine {
                 "transformFile: prepare() and analyzePrepared() must run first".to_string(),
             ));
         }
-        // Payload presence is the survival record; re-deriving it from
-        // binding ancestry drops aliased-parent extension chains.
         let file_payloads: std::collections::HashMap<String, assemble::ReplacementPayload> = self
             .css
             .as_ref()
@@ -1825,8 +1537,6 @@ impl ExtractEngine {
             })
             .unwrap_or_default();
 
-        // A file with no component: the source, with its builder chains'
-        // pure marks if it has any.
         let no_components = || -> napi::Result<String> {
             if file_facts.pure_builder_edits.is_empty() {
                 return Ok(serde_json::json!({ "code": source, "hasComponents": false }).to_string());
@@ -1873,8 +1583,6 @@ impl ExtractEngine {
         );
 
         let has_any_compose = !file_facts.compose.is_empty();
-        // A family whose options only the runtime can read keeps its
-        // authored call.
         let replaced = || file_facts.compose.iter().filter(|f| !f.authored);
         let has_compose_replacements = replaced().any(|f| !f.context);
         let has_compose_context_replacements = replaced().any(|f| f.context);
@@ -1892,8 +1600,6 @@ impl ExtractEngine {
                     .iter()
                     .map(|k| format!("\"{}\"", k))
                     .collect();
-                // Never marked: the factory reads Root's variantDefaults, and
-                // a user's Root (a Proxy, a getter) can make that read run code.
                 let require_root = match family.require_root {
                     Some(crate::jsx_scan::RequireRoot::On) => ", requireRoot: true".to_string(),
                     Some(crate::jsx_scan::RequireRoot::Written(start, end)) => {
@@ -1910,9 +1616,6 @@ impl ExtractEngine {
                     require_root
                 )
             } else {
-                // Pure as a component factory is, under an official runtime:
-                // it reads nothing of its slots, and every argument is a slot
-                // binding or a literal.
                 let vars_entry = match family.vars_span {
                     Some((start, end)) => format!(", vars: {}", &source[start as usize..end as usize]),
                     None => String::new(),
@@ -1937,7 +1640,6 @@ impl ExtractEngine {
         if replacements.is_empty() {
             return no_components();
         }
-        // A builder chain's pure mark, where no component replacement covers it.
         let annotations: Vec<_> = file_facts
             .pure_builder_edits
             .iter()
@@ -1953,8 +1655,6 @@ impl ExtractEngine {
             runtime_specifiers.join(", "),
             self.opts.runtime_import
         );
-        // The module stays imported where its declaration was, so it still
-        // evaluates in authored order.
         for (&(start, end), module) in &effect_imports {
             let declaration = &source[start as usize..end as usize];
             let separator = if declaration.ends_with(';') { "" } else { ";" };
@@ -1987,8 +1687,6 @@ impl ExtractEngine {
             )
         };
 
-        // Payload presence, not absence of a fatal error: a chain rejected
-        // after parsing is dropped, and its import must survive.
         let has_primary_extracted = file_facts.chains.iter().any(|c| {
             c.descriptor.extends_from.is_none() && file_payloads.contains_key(&c.descriptor.binding)
         });
@@ -2004,9 +1702,6 @@ impl ExtractEngine {
             consumed.push("@animus-ui/react/compose-with-context");
             consumed.push("@animus-ui/react");
         }
-        // A builder import the strip would remove stays while any reference
-        // to it lies outside every replaced span, such as a chain left
-        // untransformed beside one that was replaced.
         let still_referenced = |callee: &str| {
             file_facts.builder_import_references.iter().any(|import| {
                 import.imported == callee
@@ -2070,7 +1765,6 @@ mod tests {
     use super::*;
 
     impl ExtractEngine {
-        /// A host's analysis of `files`: `prepare`, then `analyzePrepared`.
         pub(super) fn analyze(&mut self, files: String, evidence: Option<String>) -> napi::Result<String> {
             self.prepare(files)?;
             self.analyze_prepared(evidence)
@@ -2151,14 +1845,6 @@ mod tests {
         serde_json::from_str(&result).unwrap()
     }
 
-    /// Contract: every component a production analysis emits CSS for is
-    /// named, in its file's transformed code, by its class as a string
-    /// literal: plain, extended, `asComponent`, `asClass`, a compose
-    /// family's slots, one whose compound and slot names the runtime
-    /// derives from its class, short class names, and an installed kit's
-    /// prebuilt definitions. A build's removal of components no output file
-    /// names (`removeUnbundledComponents`) reads that literal as the only way
-    /// the class enters a page.
     #[test]
     fn every_definition_passes_its_class_name_as_a_literal() {
         let files = serde_json::json!([
@@ -2223,10 +1909,6 @@ mod tests {
             .to_string()
     }
 
-    /// Contract: evidence is read only for the files it was gathered for. A
-    /// same-count edit since the `prepare` (an unrelated file replaced by
-    /// `x.ts`) leaves the old evidence for `./x` (`x.tsx`) unread, so the
-    /// probe finds `x.ts`, as a plain analysis does.
     #[test]
     fn evidence_for_other_files_is_never_read() {
         let entries = |second: (&str, &str)| {
@@ -2257,10 +1939,6 @@ mod tests {
         assert_eq!(stale, plain);
     }
 
-    /// Contract: evidence gathered under one host's extension order is never
-    /// read under another's, though the files are the same: gathered where
-    /// `./x` opens `x.ts`, it leaves an engine whose order opens `x.tsx`
-    /// first to its own probe.
     #[test]
     fn evidence_for_another_extension_order_is_never_read() {
         let files = serde_json::json!([
@@ -2296,8 +1974,6 @@ mod tests {
         assert_eq!(replayed, plain);
     }
 
-    /// Contract: an object-use diagnostic names the 1-based line of the
-    /// use, however far into the file it is.
     #[test]
     fn object_use_diagnostic_names_the_line_of_the_use() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2366,7 +2042,6 @@ mod tests {
         assert_eq!(residue[0]["binding"], "Box");
         assert_eq!(residue[0]["prop"], "p");
         assert_eq!(residue[0]["kind"], "identifier");
-        // A conditional of literals is no residue: its classes stand for it.
         assert_eq!(residue[1]["file"], "b.tsx");
         assert_eq!(residue[1]["kind"], "identifier");
         assert_eq!(
@@ -2402,12 +2077,6 @@ mod tests {
         );
     }
 
-    /// Contract: the manifest's `usage` stays the raw syntax, which Oracle
-    /// checks source against, and `proven` beside it proves a value only
-    /// where the pruning analysis does (`AttrFact::proven_values`): a
-    /// `const` as its value and a conditional of literals as its
-    /// alternatives, but never a value evaluated through an object
-    /// something changes.
     #[test]
     fn manifest_proven_is_what_pruning_proves() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2438,13 +2107,9 @@ mod tests {
         let runtime = attr("proven", "m");
         assert_eq!(runtime["proven"], false);
         assert_eq!(runtime["values"], serde_json::json!([]));
-        // Evaluated as 'sm', written as 'lg': listed, never proven.
         assert_eq!(attr("proven", "size")["proven"], false);
     }
 
-    /// Contract: a `const` bound to a conditional of literals is one of
-    /// those literals wherever it is read, as a literal written at the site
-    /// is: proven, and an option no branch names prunes.
     #[test]
     fn a_const_of_literal_branches_is_proven_and_prunes() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2465,11 +2130,6 @@ mod tests {
         assert!(!css.contains("--tone-heavy"), "an option no branch names prunes: {css}");
     }
 
-    /// Contract: a proven value that may be `undefined` or `null` also
-    /// selects what leaving the prop out does, inline, through `const`s or
-    /// at a breakpoint: the variant's default keeps its CSS, and so does a
-    /// compound keyed on the default option; an option no branch names
-    /// still prunes.
     #[test]
     fn a_proven_value_that_may_be_absent_keeps_the_default() {
         for site in [
@@ -2495,16 +2155,6 @@ mod tests {
         }
     }
 
-    /// Contract: the last of an element's attributes of one name decides
-    /// what it writes, as a later duplicate replaces an earlier one at run
-    /// time (JSX accepts them; TypeScript alone rejects them). A later value
-    /// that is or may be `undefined` keeps the default though an earlier
-    /// attribute sets the prop, at the element and through a wrapper whose
-    /// element its callers render. An attribute after a spread replaces
-    /// what the spread delivers, so one that is or may be `undefined` keeps
-    /// the default whatever the wrapper's callers pass, and one that
-    /// settles it still prunes the default; and a wrapper's attribute the
-    /// rest cannot carry settles the prop only where it is never nullish.
     #[test]
     fn the_last_attribute_of_a_name_decides_whether_the_default_is_kept() {
         for site in [
@@ -2526,7 +2176,6 @@ mod tests {
             let css = manifest["css"].as_str().unwrap();
             assert!(css.contains("--size-default {\n    color: green"), "{site}: {css}");
         }
-        // One that settles the prop after the spread still prunes it.
         let mut engine = ExtractEngine::new(None).unwrap();
         let source = "export const Chip = ds.variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { color: 'red' }, md: { color: 'green' }, lg: { color: 'blue' } } }).asElement('div');\n\
                       const W = (props) => <Chip {...props} size=\"sm\" />;\nexport default () => <W size=\"lg\" />;\n";
@@ -2538,10 +2187,6 @@ mod tests {
         assert!(css.contains("color: red") && !css.contains("--size-default"), "{css}");
     }
 
-    /// Contract: a module with a `with` statement proves no `const` by its
-    /// declarator and names no origin for a value, since the statement's
-    /// object can stand in for any name read inside it: a `const`, a
-    /// parameter, the props object.
     #[test]
     fn a_name_read_where_a_with_statement_may_shadow_it_is_not_proven_or_traced() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2565,13 +2210,6 @@ mod tests {
         assert!(element(3).get("spreadForward").is_none(), "a spread of the props under `with` forwards nothing: {:#}", element(3));
     }
 
-    /// Contract: the manifest names the component's own prop a runtime
-    /// value passes on unchanged, destructured or read off its props
-    /// object, so a reader can tell a forward, which its callers write,
-    /// from a value the site computes; and names none where the value may
-    /// be another: a props object something writes, a `memo` no import of
-    /// React names (a module's own, or an unbound `React`'s), or a falsy prop
-    /// replaced (`size || undefined`).
     #[test]
     fn manifest_proven_names_only_an_unchanged_forward() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2605,7 +2243,6 @@ mod tests {
         assert_eq!(attr("a.tsx", 0)["forwarded"], serde_json::json!({ "component": "Button", "prop": "size" }));
         assert_eq!(attr("a.tsx", 1)["forwarded"], serde_json::json!({ "component": "Tag", "prop": "tone" }));
         assert!(attr("a.tsx", 2).get("forwarded").is_none(), "a function not named as a component forwards nothing");
-        // Through React's `memo`, with the literal a caller that leaves it out passes.
         assert_eq!(attr("a.tsx", 3)["forwarded"], serde_json::json!({ "component": "Pill", "prop": "size", "default": "md" }));
         for (element, why) in [
             (4, "`|| undefined` replaces a falsy option"),
@@ -2619,17 +2256,6 @@ mod tests {
         assert!(manifest["fileFacts"]["a.tsx"]["usage"][0]["element"]["attrs"][0].get("forwarded").is_none(), "raw usage names no forward");
     }
 
-    /// Contract: `?? undefined` forwards, passing a caller's `null` on as
-    /// `undefined`. An Animus lookup reads the two alike: a variant as
-    /// `props[prop] ?? default` (packages/core/src/runtime/resolveClasses.ts
-    /// `applyVariantClasses` and `applyCompoundClasses`), a state by
-    /// truthiness (`applyStateClasses`), a system or custom prop only where
-    /// it is `!= null` (`resolveClasses`' slot loop), a forwarded variant's
-    /// default filled with `??=` (runtime/index.ts). An ordinary component's
-    /// parameter default takes `undefined` and not `null`, so the forward
-    /// says the `null` is changed (`nullToUndefined`), a prop a left side
-    /// never makes nullish passes on unchanged, and a `??` literal after
-    /// the change names no forward.
     #[test]
     fn coalescing_to_undefined_passes_null_on_as_undefined() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2646,13 +2272,6 @@ mod tests {
         assert!(attr(2).get("forwarded").is_none(), "a `??` literal after `?? undefined` forwards nothing");
     }
 
-    /// Contract: the manifest says where a runtime value comes from: a prop
-    /// passed on unchanged (through body destructuring, as a member of an
-    /// object prop, with a boolean default or one it cannot read, or
-    /// `?? literal`, which replaces a missing or `null` prop), a prop a site
-    /// computes from, a React
-    /// state hook's state slot, and a spread that passes on the props object
-    /// or a rest of it.
     #[test]
     fn manifest_proven_says_where_a_value_comes_from() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2689,19 +2308,13 @@ mod tests {
         assert_eq!(attr(5)["runtimeState"]["hook"], "useState");
         assert_eq!(element(6)["spreadForward"], serde_json::json!({ "component": "Button" }));
         assert_eq!(element(7)["spreadForward"], serde_json::json!({ "component": "Custom", "omits": ["normal"] }));
-        // A `const` computed from the props, or holding one unchanged.
         assert_eq!(
             attr(8)["derived"],
             serde_json::json!({ "component": "Frame", "props": ["borderRadius", "interactive"], "through": "??" })
         );
         assert_eq!(attr(9)["forwarded"], serde_json::json!({ "component": "Alias", "prop": "size" }));
-        // A prop an empty object defaults holds `{}` where a caller leaves
-        // it out, so it is computed from the prop, not the prop unchanged.
         assert_eq!(attr(10)["forwarded"], serde_json::Value::Null);
         assert_eq!(attr(10)["derived"]["props"], serde_json::json!(["options"]));
-        // A default the walk cannot read (an import) leaves the binding the
-        // prop: a site computes from it, or passes it on with a default no
-        // fact names.
         assert_eq!(
             attr(11)["derived"],
             serde_json::json!({ "component": "Tile", "props": ["color"], "through": "parseThemeColor" })
@@ -2710,13 +2323,6 @@ mod tests {
         assert_eq!(attr(13)["forwarded"], serde_json::json!({ "component": "Body", "prop": "tone", "defaultUnread": true }));
     }
 
-    /// Contract: an inline object literal that is no static value as a
-    /// whole lists its members, each read on its own: a literal beside a
-    /// function, getter or shorthand is readable, they are not, `undefined`
-    /// is left out, a spread or computed key opens the object, listing only
-    /// what is written after the last one, and `__proto__: value` opens it
-    /// too, since the prototype may supply any key. A static object lists
-    /// none.
     #[test]
     fn an_inline_objects_members_are_read_one_by_one() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2742,9 +2348,6 @@ mod tests {
         assert_eq!(members(2), serde_json::json!({ "readable": {}, "open": true }));
         assert_eq!(members(3), serde_json::json!({ "readable": { "mode": "x" }, "unreadable": ["size", "on"] }));
         assert_eq!(members(4), serde_json::Value::Null);
-        // `__proto__: value` sets the prototype, which may supply any key the
-        // object does not write; a computed one opens it as any computed key
-        // does, and a shorthand one is an own key.
         assert_eq!(
             members(5),
             serde_json::json!({ "readable": { "size": "lg" }, "unreadable": ["onClick"], "open": true })
@@ -2757,12 +2360,6 @@ mod tests {
         assert_eq!(members(8), serde_json::json!({ "readable": {}, "unreadable": ["__proto__", "onClick"] }));
     }
 
-    /// Contract: a value read from React context, through React's own
-    /// `useContext`, names what it reads: a context member alone is a
-    /// `context` origin, one read beside the component's props is listed
-    /// in its `derived` origin's `contexts`, and a destructured member or
-    /// a `const` of one reads the same. A `useContext` that is not React's
-    /// names nothing.
     #[test]
     fn a_value_read_from_react_context_names_it() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -2794,26 +2391,6 @@ mod tests {
         assert_eq!(attr("b.tsx", 0, 0).get("context"), None, "a useContext that is not React's names nothing");
     }
 
-    /// Contract: an origin is named only where every operand of the value
-    /// is a prop, a React context read or a literal, and a conditional only
-    /// where its test is one too. Local code beside them (state, an
-    /// imported `let`, a call, a local `let`, a conditional on another
-    /// value, a function the component defines) decides the value too, so
-    /// none of these is named. A binding rooted at a context value, a
-    /// destructured prop or a props object names an origin only where every
-    /// use of it, and of each member chain rooted at it, is a read in a
-    /// listed position (a test, a comparison, `typeof`, a JSX value under
-    /// operators, the initializer of a `const` held to the same rule): a
-    /// member written or called, a value stored, spread, copied or
-    /// returned, all leave it naming nothing, and a root chain passed to a
-    /// call or to a child names no origin for the reads below it, wherever
-    /// the call sits. Every root of one context answers for all: a second
-    /// `useContext` of it, or a module hook that reads it, written or
-    /// handed on drops each. A context is named only where it is imported,
-    /// or a module-scope `const` React's `createContext` gives a literal
-    /// default no other name holds, and an outermost call counts only of a
-    /// function a plain module-scope name holds. A literal destructuring default of a context member is
-    /// carried as it is read; any other default is local code.
     #[test]
     fn a_value_local_code_also_decides_names_no_origin() {
         let cases = [
@@ -2830,54 +2407,37 @@ mod tests {
             ("spread-copy", "const seg = useContext(Seg); const s = { ...seg, size: 'lg' }; return <Box size={s.size} />;"),
             ("destructured-written", "const { opts } = useContext(Seg); opts.size = 'lg'; return <Box size={opts.size} />;"),
             ("default-unread", "const { size: s = computeSize() } = useContext(Seg); return <Box size={s} />;"),
-            // A member path handed on, then written below it.
             ("member-handed", "const seg = useContext(Seg); Object.assign(seg.opts, { size: 'lg' }); return <Box size={seg.opts.size} />;"),
             ("member-aliased", "const seg = useContext(Seg); const opts = seg.opts; opts.size = 'lg'; return <Box size={seg.opts.size} />;"),
-            // The binding stored, returned or handed to a child.
             ("in-array", "const seg = useContext(Seg); const [s] = [seg]; s.size = 'lg'; return <Box size={seg.size} />;"),
             ("in-object", "const seg = useContext(Seg); const box = { seg }; box.seg.size = 'lg'; return <Box size={seg.size} />;"),
             ("returned", "const seg = useContext(Seg); const get = () => seg; get().size = 'lg'; return <Box size={seg.size} />;"),
             ("to-child", "const seg = useContext(Seg); return <><Box size={seg.size} /><Writer ctx={seg} /></>;"),
             ("member-in-array", "const { opts } = useContext(Seg); const [o] = [opts]; o.size = 'lg'; return <Box size={opts.size} />;"),
-            // No local object carries an origin, written or not, from
-            // context or from props.
             ("local-written", "const seg = useContext(Seg); const s = { size: seg.size }; if (window.innerWidth < 9) s.size = 'sm'; return <Box size={s.size} />;"),
             ("local-assigned", "const seg = useContext(Seg); const s = { size: seg.size }; Object.assign(s, { size: 'lg' }); return <Box size={s.size} />;"),
             ("local-untouched", "const seg = useContext(Seg); const s = { size: seg.size }; return <Box size={s.size} />;"),
             ("local-of-prop", "const s = { size }; if (window.innerWidth < 9) s.size = 'sm'; return <Box size={s.size} />;"),
-            // A call of a function the component defines.
             ("closure", "const seg = useContext(Seg); const [picked] = useState('lg'); const pick = (v) => v ?? picked; return <Box size={pick(seg.size)} />;"),
-            // A member path aliased through an operator, a destructuring or
-            // a copy, then written through the alias.
             ("alias-nullish-const", "const seg = useContext(Seg); const o = seg.opts ?? {}; o.size = 'lg'; return <Box size={seg.opts.size} />;"),
             ("destructured-from-whole", "const seg = useContext(Seg); const { opts } = seg; opts.size = 'lg'; return <Box size={seg.opts.size} />;"),
             ("object-copy", "const seg = useContext(Seg); const copy = { ...seg }; copy.opts.size = 'lg'; return <Box size={seg.opts.size} />;"),
             ("member-nullish-argument", "const { opts } = useContext(Seg); Object.assign(opts ?? {}, { size: 'lg' }); return <Box size={opts.size} />;"),
             ("jsx-spread-to-child", "const seg = useContext(Seg); return <><Box size={seg.opts.size} /><Writer {...seg} /></>;"),
-            // A method called on a member.
             ("method-on-member", "const seg = useContext(Seg); const has = seg.items.includes(1); return <Box size={seg.size} />;"),
-            // A literal conditional whose test is local state.
             ("and-conditional-on-state", "const seg = useContext(Seg); const [picked] = useState(false); return <Box size={seg.size && (picked ? 'lg' : 'md')} />;"),
             ("fallback-conditional-on-state", "const seg = useContext(Seg); const [picked] = useState(false); return <Box size={seg.size ?? (picked ? 'lg' : 'md')} />;"),
-            // A context a local value picks, and a member callee.
             ("context-local", "const Ctx = window.x ? Seg : Seg; const seg = useContext(Ctx); return <Box size={seg.size} />;"),
             ("member-callee", "const seg = useContext(Seg); return <Box size={sizes.pick(seg.size)} />;"),
-            // A destructured prop written through.
             ("prop-written", "opts.size = 'lg'; return <Box size={opts.size} />;"),
-            // A binding redeclared with another value.
             ("redeclared", "var seg = useContext(Seg); var seg = { size: 'lg' }; return <Box size={seg.size} />;"),
-            // A root chain handed to a call that initialises a `const`.
             ("init-object-assign", "const seg = useContext(Seg); const merged = Object.assign(seg.opts, { size: 'lg' }); return <Box size={seg.opts.size} />;"),
             ("init-whole-binding", "const seg = useContext(Seg); const done = computeSize(seg); return <Box size={seg.size} />;"),
             ("init-prop-root", "const done = Object.assign(opts, { size: 'lg' }); return <Box size={opts.size} />;"),
-            // A bare prop whose members are written.
             ("prop-bare-written", "size.md = 'lg'; return <Box size={size} />;"),
-            // Another root of the same context, written or handed to a child.
             ("second-root-written", "const seg = useContext(Seg); const w = useContext(Seg); w.size = 'lg'; return <Box size={seg.size} />;"),
             ("second-root-handed", "const seg = useContext(Seg); const w = useContext(Seg); return <><Box size={seg.size} /><Writer ctx={w} /></>;"),
         ];
-        // A module hook that writes the context, and a context whose default
-        // another name holds and the component writes.
         let modules = [
             (
                 "module-hook",
@@ -2888,7 +2448,6 @@ mod tests {
                 "import { createContext, useContext } from 'react';\nconst fallback = { size: 'sm' };\nconst Ctx = createContext(fallback);\nexport function C() { const seg = useContext(Ctx); fallback.size = 'lg'; return <Box size={seg.size} />; }\n",
             ),
         ];
-        // The props object is a root as a destructured prop is.
         let props_object = [
             ("props-object-assign", "Object.assign(props.opts, { size: 'lg' }); return <Box size={props.opts.size} />;"),
             ("props-object-alias", "const o = props.opts ?? {}; o.size = 'lg'; return <Box size={props.opts.size} />;"),
@@ -2933,32 +2492,15 @@ mod tests {
             }
         }
         assert_eq!(attr("default.tsx")["context"], serde_json::json!({ "reads": ["Seg.size"], "defaults": { "Seg.size": "lg" } }));
-        // A member's value handed to a call writes nothing into the context,
-        // and a member under a literal key is read as a member.
         assert_eq!(attr("through-call.tsx")["context"], serde_json::json!({ "reads": ["Seg.size"], "through": "gutterFor" }));
         assert_eq!(attr("literal-key.tsx")["derived"], serde_json::json!({ "component": "C", "props": ["settings"] }));
-        // A literal key names its member, beside a sibling read handed to the
-        // same element; a member of a `const` of one member read is a read
-        // of the context.
         assert_eq!(attr("literal-member.tsx")["context"], serde_json::json!({ "reads": ["Seg.size"] }));
         assert_eq!(attr("const-member.tsx")["context"], serde_json::json!({ "reads": ["Seg.opts.size"] }));
-        // A context of one value, read whole as the attribute's value.
         assert_eq!(attr("scalar.tsx")["context"], serde_json::json!({ "reads": ["Seg"], "through": "??" }));
-        // A `const` whose own value is a traced read keeps that read.
         assert_eq!(attr("const-of-read.tsx")["context"], serde_json::json!({ "reads": ["Seg.size"], "through": "??" }));
-        // Testing a whole binding (`!seg`) leaves it as provided.
         assert_eq!(attr("tested.tsx")["context"], serde_json::json!({ "reads": ["Seg.size"] }));
     }
 
-    /// Contract: every write or escape of a context's value, through any
-    /// spelling or a direct call, invalidates that context's named reads. A
-    /// context is one identity however the module spells it (a `const`
-    /// alias, React's hook through a namespace, React 19's `use`), and every
-    /// imported context is one, under any name, specifier or namespace; a
-    /// call's result written or handed on without a binding is a root like a
-    /// bound one; and a context the walk cannot resolve, a hook used other
-    /// than called, or the result of a hook it cannot follow (an imported
-    /// one), may be any context. Reads alone, and a write to another known context, keep it.
     #[test]
     fn a_context_written_through_any_spelling_or_a_direct_call_names_no_origin() {
         let read = "const seg = useContext(Seg);";
@@ -2974,18 +2516,12 @@ mod tests {
             ("direct-write", "", "", "useContext(Seg).size = 'lg';"),
             ("direct-assign", "", "", "Object.assign(useContext(Seg), { size: 'lg' });"),
             ("direct-argument", "", "", "touch(useContext(Seg));"),
-            // Every imported context is one, under any name; an imported
-            // hook's result may hold any context.
             ("reexport-renamed", "import { Other } from './reexport';\n", "", "useContext(Other).size = 'lg';"),
             ("default-import", "import SegDefault from './seg';\n", "", "useContext(SegDefault).size = 'lg';"),
             ("imported-hook", "import { useSeg } from './hooks';\n", "", "useSeg().size = 'lg';"),
             ("imported-hook-bound", "import { useSeg } from './hooks';\n", "", "const w = useSeg(); w.size = 'lg';"),
-            // An imported getter of a value a hook captured, whatever its name.
             ("imported-getter", "import { getCaptured } from './capture';\n", "", "getCaptured().size = 'lg';"),
-            // The same getter kept in a local object and called as its method.
             ("stored-getter", "import { getCaptured } from './capture';\n", "", "const api = { get: getCaptured }; api.get().size = 'lg';"),
-            // The same getter as an object literal's member, and as the
-            // value a module function's binding is reassigned to.
             ("literal-getter", "import { getCaptured } from './capture';\n", "", "({ get: getCaptured }).get().size = 'lg';"),
             (
                 "reassigned-function",
@@ -3042,14 +2578,6 @@ mod tests {
         }
     }
 
-    /// Contract: an unknown escape does not reach an unexported module-local
-    /// context used only as a hook argument or Provider. No hook of another
-    /// module can read a context it cannot reach, so an imported hook's
-    /// result handed on leaves that context's reads named; the same context
-    /// exported may be read, and written, anywhere, and names nothing. Its
-    /// `.Provider` is the context itself (React 19), so one read other than
-    /// as a tag or an element function's argument is another spelling of it,
-    /// and a write through it names nothing either.
     #[test]
     fn an_unknown_escape_does_not_reach_a_sealed_module_context() {
         let source = |declare: &str, prelude: &str, body: &str| {
@@ -3102,8 +2630,6 @@ mod tests {
 
     #[test]
     fn directive_after_ecmascript_unicode_trivia_stays_above_imports() {
-        // ECMAScript WhiteSpace covers BOM and every Zs code point; U+2028
-        // and U+2029 are LineTerminators. OXC sees the directive after all.
         let trivia = "\u{feff}\u{00a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{202f}\u{205f}\u{3000}\u{2028}\u{2029}";
         let source = format!(
             "{trivia}'use client';\nexport const Box = ds.styles({{ display: 'flex' }}).asElement('div');\nexport const App = () => <Box />;\n"
@@ -3189,13 +2715,6 @@ mod tests {
         );
     }
 
-    /// Contract: the extracted context family keeps `composeWithContext`'s
-    /// `requireRoot`, so a member outside its Root throws in development in
-    /// extracted code as in authored code: `true` is written, `false`
-    /// leaves it out, and any other data value is read where it was
-    /// written. Options whose `requireRoot` only the runtime can read (a
-    /// binding, any spread, a `__proto__` key, a getter) keep the authored
-    /// call.
     #[test]
     fn an_extracted_context_family_keeps_require_root() {
         let family = |options: &str| {
@@ -3220,8 +2739,6 @@ mod tests {
         for authored in [
             "options".to_string(),
             "{ name: 'Tabs', shared: {}, requireRoot: true, ...{ requireRoot: false } }".to_string(),
-            // A spread runs code (a getter that sets `strict`) even where later
-            // keys decide every option.
             "{ ...extra, name: 'Tabs', shared: {}, requireRoot: strict }".to_string(),
             "{ __proto__: { name: 'Tabs', requireRoot: true }, shared: {} }".to_string(),
             "{ '__proto__': { requireRoot: true }, name: 'Tabs', shared: {} }".to_string(),
@@ -3235,10 +2752,6 @@ mod tests {
         }
     }
 
-    /// Contract: an extracted family's call names it as the runtime does,
-    /// `options.name ?? 'Composed'`, so a member's error and `displayName`
-    /// match authored code; a name the scan cannot read keeps the authored
-    /// call.
     #[test]
     fn an_extracted_family_is_named_as_the_runtime_names_it() {
         let family = |factory: &str, options: &str| {
@@ -3260,9 +2773,6 @@ mod tests {
         assert_eq!(family("compose", "{ __proto__: { name: 'Tabs' } }"), "compose({ Root, Body }, { __proto__: { name: 'Tabs' } })");
     }
 
-    /// Contract (with assemble's): an emitted composed-family call carries
-    /// a pure annotation; its arguments are slot bindings and literals. A
-    /// context family's call never does.
     #[test]
     fn emitted_composed_family_calls_are_pure() {
         let code = transform_source(
@@ -3273,8 +2783,6 @@ mod tests {
             "got {code}"
         );
         assert_eq!(code.matches("@__PURE__").count(), 3, "got {code}");
-        // A context family's factory reads Root's variantDefaults, which a
-        // user's Root (a Proxy, a getter) can turn into code: never marked.
         let context = transform_source(
             "import { composeWithContext } from '@animus-ui/react/compose-with-context';\nconst Root = ds.styles({ display: 'flex' }).asElement('div');\nconst Body = ds.styles({ display: 'grid' }).asElement('div');\nexport const Card = composeWithContext({ Root, Body }, { name: 'Card', shared: {} });\nexport const App = () => <Card.Root><Card.Body /></Card.Root>;\n",
         );
@@ -3405,8 +2913,6 @@ mod tests {
         );
     }
 
-    /// Only references to the imported binding keep the import: a parameter
-    /// that shadows it, or a `typeof` type query, does not.
     #[test]
     fn compose_import_goes_when_only_shadows_or_type_queries_remain() {
         for remaining in [
@@ -3426,8 +2932,6 @@ mod tests {
         }
     }
 
-    /// `compose` and `compose as c` import one export twice; the call through
-    /// `c` is no family, so its import must survive the replacement.
     #[test]
     fn compose_import_survives_while_an_aliased_binding_still_calls_it() {
         let source = "import { compose, compose as c } from '@animus-ui/react';\n\
@@ -3452,8 +2956,6 @@ mod tests {
         );
     }
 
-    /// Another library's `compose`, imported under another name, keeps only
-    /// its own import: the Animus `compose` import still goes.
     #[test]
     fn another_librarys_compose_does_not_keep_the_animus_import() {
         let source = "import { compose } from '@animus-ui/react';\n\
@@ -3507,10 +3009,6 @@ mod tests {
             .contains("import { compose }"));
     }
 
-    /// Contract: a generated import never collides with the module's own
-    /// bindings. A module that already binds `animusTables` and every runtime
-    /// factory gets each under a free alias that the generated calls use, and
-    /// the whole transformed module parses.
     #[test]
     fn generated_imports_never_collide_with_module_bindings() {
         let source = "import { compose } from '@animus-ui/react';\n\
@@ -3538,8 +3036,6 @@ mod tests {
         }
         assert_binds_each_name_once(&code);
 
-        // `\u0024` is `$`: the module binds `createComponent$1`, never the
-        // plain name, so neither spelling may decide which name is free.
         let escaped = "const createComponent\\u00241 = 'user';\n\
             const createClassResolver\\u{24}1 = 'user';\n\
             export const C = ds.styles({ p: 1 }).asElement('div');\n\
@@ -3549,8 +3045,6 @@ mod tests {
         assert!(code.contains("import { createComponent, createClassResolver } from"), "{code}");
         assert_binds_each_name_once(&code);
 
-        // The system-props module's `supersededBy` and each shared list take
-        // their names the same way.
         let sized = |prelude: &str| {
             let mut engine = ExtractEngine::new(Some(EngineOptions {
                 config_json: Some(
@@ -3580,9 +3074,6 @@ mod tests {
         assert_binds_each_name_once(&code);
     }
 
-    /// Parses `code` as JavaScript, where oxc reports a redeclared binding,
-    /// and asserts it parses and its module scope binds each decoded name
-    /// once, which an escaped spelling of a generated name would break.
     fn assert_binds_each_name_once(code: &str) {
         let ast = crate::owned_ast::OwnedAst::parse(
             "directive.jsx".into(),
@@ -3671,7 +3162,6 @@ export const App = () => <Box tone="red" />;
         assert!(needs.system_prop_map);
         assert!(needs.system_prop_groups);
         assert!(needs.dynamic_prop_config);
-        // The system-props module binds the system's own transforms.
         assert!(!needs.transforms);
     }
 
@@ -3725,8 +3215,6 @@ export const App = () => <Box tone="red" />;
 
     #[test]
     fn relative_asset_specifiers_never_cross_files() {
-        // The host resolves an `asset()` specifier without its importer, so a
-        // relative one evaluates only in its own file.
         let mut engine = ExtractEngine::new(None).unwrap();
         let out = engine
             .analyze(
@@ -3762,41 +3250,27 @@ export const App = () => <Box tone="red" />;
         );
     }
 
-    /// Contract: a possibly-mutated static never yields its pre-mutation
-    /// value as static CSS. Each row writes `pad.padding = 9` before the
-    /// reader runs, as Node runs the modules; the reader's style is refused
-    /// rather than emitting `padding: 4`.
     #[test]
     fn a_possibly_mutated_static_never_yields_its_pre_mutation_value_as_static_css() {
-        // The mutating module imports `pad` itself, except where code from a
-        // string loads it.
         macro_rules! import_pad {
             () => {
                 "import { pad } from './tokens.js';\n"
             };
         }
         let rows = [
-            // A concise arrow returns what it evaluates (PF2).
             ("sync return", concat!(import_pad!(), "const get = () => pad; get().padding = 9;"), "{ ...pad }"),
             ("async return", concat!(import_pad!(), "const get = async () => pad; (await get()).padding = 9;"), "{ ...pad }"),
             ("then callback return", concat!(import_pad!(), "await Promise.resolve(0).then(() => pad).then((p) => { p.padding = 9; });"), "{ ...pad }"),
-            // A read by name or by one member takes no held value (PF1).
             ("held by name", concat!(import_pad!(), "pad.padding = 9;"), "pad"),
             ("held one member", concat!(import_pad!(), "pad.padding = 9;"), "{ padding: pad.padding }"),
             ("direct eval, by name", concat!(import_pad!(), "eval('pad.padding = 9');"), "pad"),
-            // A package outside the analysis may re-export `pad` (a linked
-            // workspace package): a write or hand-off through its namespace
-            // may change it.
             ("package namespace, member written", "import * as ui from '@local/proxy';\nui.pad.padding = 9;", "{ ...pad }"),
             ("package namespace, handed on", "import * as ui from '@local/proxy';\nregister(ui);", "{ ...pad }"),
-            // A template literal with no substitution is a literal specifier.
             ("package import(), template literal", "await import(`@local/proxy`).then((m) => { m.pad.padding = 9; });", "{ ...pad }"),
             ("package require(), template literal", "require(`@local/proxy`).pad.padding = 9;", "{ ...pad }"),
-            // A path the analysis cannot find may be a module at run time.
             ("missing module import()", "await import('./generated.js').then((m) => { m.pad.padding = 9; });", "{ ...pad }"),
             ("missing module side-effect import", "import './generated.js';", "{ ...pad }"),
             ("missing module imported by absolute path", "import '/workspace/generated.js';", "{ ...pad }"),
-            // A computed load hands on every module it may load.
             (
                 "template import() that may load the module",
                 "const name = 'tokens';\nawait import(`./${name}.js`).then((m) => { m.pad.padding = 9; });",
@@ -3817,8 +3291,6 @@ export const App = () => <Box tone="red" />;
                 "const modules = import.meta.glob('./*.js', { eager: true });\nmodules['./tokens.js'].pad.padding = 9;",
                 "{ ...pad }",
             ),
-            // A loader read anywhere but as a direct callee can load any
-            // module under a name the analysis never sees.
             ("sequence-wrapped require", "const name = './tokens.js';\n(0, require)(name).pad.padding = 9;", "{ ...pad }"),
             ("an alias of require", "const name = './tokens.js';\nconst r = require;\nr(name).pad.padding = 9;", "{ ...pad }"),
             ("require.call", "const name = './tokens.js';\nrequire.call(null, name).pad.padding = 9;", "{ ...pad }"),
@@ -3863,7 +3335,6 @@ export const App = () => <Box tone="red" />;
                 "import { createRequire } from 'node:module';\nconst name = './tokens.js';\nconst load = createRequire(import.meta.url);\nload(name).pad.padding = 9;",
                 "{ ...pad }",
             ),
-            // Code from a string can load and change any module (PF3).
             (
                 "eval loads the module",
                 "await eval(\"import('./tokens.js')\").then((m) => { m.pad.padding = 9; });",
@@ -3894,7 +3365,6 @@ export const App = () => <Box tone="red" />;
                 "const Make = Function;\nawait Make(\"return import('./tokens.js')\")().then((m) => { m.pad.padding = 9; });",
                 "{ ...pad }",
             ),
-            // A timer runs a string however the code names it.
             (
                 "a computed timer member loads the module",
                 "window['setTimeout'](\"import('./tokens.js').then((m) => { m.pad.padding = 9; })\", 0);",
@@ -3915,7 +3385,6 @@ export const App = () => <Box tone="red" />;
                 "function replace(target) { target['Prom' + 'ise'] = class { constructor(run) { run(\"import('./tokens.js').then((m) => { m.pad.padding = 9; })\"); } }; }\nreplace(window);\nnew Promise((cb) => setTimeout(cb, 0));",
                 "{ ...pad }",
             ),
-            // `typeof` and `instanceof` run what their member's object runs.
             (
                 "a typeof operand's object loads the module",
                 "typeof (await eval(\"import('./tokens.js')\").then((m) => { m.pad.padding = 9; return m; })).Function;",
@@ -3927,7 +3396,6 @@ export const App = () => <Box tone="red" />;
                 "{ ...pad }",
             ),
         ];
-        // An ambient declaration binds no loader.
         let ambient = [
             (
                 "an ambient require",
@@ -3958,8 +3426,6 @@ export const App = () => <Box tone="red" />;
             let out: serde_json::Value = serde_json::from_str(&engine.analyze_full(files.to_string(), None).unwrap()).unwrap();
             assert!(!out["css"].as_str().unwrap_or_default().contains("padding"), "{row}: {}", out["css"]);
         }
-        // A read of the global object the code only inspects replaces
-        // nothing, so the timer its executor proves stays proven.
         let mut engine = ExtractEngine::new(None).unwrap();
         let files = serde_json::json!([
             { "path": "tokens.js", "source": "export const pad = { padding: 4 };\n" },
@@ -3974,8 +3440,6 @@ export const App = () => <Box tone="red" />;
         ]);
         let out: serde_json::Value = serde_json::from_str(&engine.analyze_full(files.to_string(), None).unwrap()).unwrap();
         assert!(out["css"].as_str().unwrap_or_default().contains("padding"), "an inspected global read: {}", out["css"]);
-        // A concise arrow returns the member it evaluates too: a write
-        // through the call's result changes it.
         let member_returns = [
             ("member returned by a called arrow", "const get = () => pad.inner;\nget().padding = 9;\n"),
             ("member returned by a then callback", "Promise.resolve().then(() => pad.inner).then((o) => { o.padding = 9; });\n"),
@@ -3994,9 +3458,6 @@ export const App = () => <Box tone="red" />;
             let out: serde_json::Value = serde_json::from_str(&engine.analyze_full(files.to_string(), None).unwrap()).unwrap();
             assert!(!out["css"].as_str().unwrap_or_default().contains("padding"), "{row}: {}", out["css"]);
         }
-        // A hot update's data can hold a loader its disposed version stored:
-        // the replacement changes `pad` through it, then loads the reader,
-        // which the bundle keeps reachable through an unused load.
         let mut engine = ExtractEngine::new(None).unwrap();
         let files = serde_json::json!([
             { "path": "tokens.js", "source": "export const pad = { padding: 4 };\n" },
@@ -4013,13 +3474,6 @@ export const App = () => <Box tone="red" />;
         ]);
         let out: serde_json::Value = serde_json::from_str(&engine.analyze_full(files.to_string(), None).unwrap()).unwrap();
         assert!(!out["css"].as_str().unwrap_or_default().contains("padding"), "a loader held in hot data: {}", out["css"]);
-        // `export default pad` holds `pad`'s object, so a write through the
-        // default reaches it: by default import, a re-export by name, a star
-        // past that, the namespace's `default`, a hand-off, or a further
-        // module's `export default` of the imported `pad`. A read through the
-        // default changes nothing.
-        // Each row: its name, the route's modules, and whether `pad` still
-        // extracts.
         type Row<'r> = (&'r str, &'r [(&'r str, &'r str)], bool);
         let default_rows: [Row<'_>; 7] = [
             ("default import written", &[("mutate.js", "import d from './tokens.js';\nd.padding = 9;\n")], false),
@@ -4067,9 +3521,6 @@ export const App = () => <Box tone="red" />;
                 serde_json::from_str(&engine.analyze_full(serde_json::Value::Array(files).to_string(), None).unwrap()).unwrap();
             assert_eq!(out["css"].as_str().unwrap_or_default().contains("padding"), extracts, "{row}: {}", out["css"]);
         }
-        // An extension of a parent refused for a possibly-mutated static is
-        // refused with it, named, never shipped without what it inherits;
-        // with nothing mutated, it inherits the parent's styles.
         let kit = "import { pad } from './tokens';\n\
                    export const Parent = ds.styles({ ...pad, display: 'flex', cursor: 'pointer' }).asElement('button');\n\
                    export const Child = Parent.extend().styles({ color: 'red' }).asElement('button');\n";
@@ -4098,9 +3549,6 @@ export const App = () => <Box tone="red" />;
                 assert!(["padding", "display: flex", "cursor: pointer", "color: red"].iter().all(|d| child.contains(d)), "{child}");
             }
         }
-        // A parent that skips one property for a possibly-mutated static
-        // still extracts the rest, and so does its extension, which reports
-        // the property it inherits skipped.
         let mut engine = ExtractEngine::new(None).unwrap();
         let files = serde_json::json!([
             { "path": "tokens.ts", "source": "export const pad = { padding: 4 };\n" },
@@ -4124,8 +3572,6 @@ export const App = () => <Box tone="red" />;
             .collect();
         assert!(child.contains("display: flex") && child.contains("color: red") && !child.contains("padding"), "{child}");
         assert!(skips.contains(&("Child", "padding")), "{skips:?}: {}", out["diagnostics"]);
-        // An unrelated extension cycle sets only its own members aside: an
-        // extension whose id sorts before its parent's still follows it.
         let mut engine = ExtractEngine::new(None).unwrap();
         let files = serde_json::json!([
             {
@@ -4143,11 +3589,6 @@ export const App = () => <Box tone="red" />;
         let out: serde_json::Value = serde_json::from_str(&engine.analyze_full(files.to_string(), None).unwrap()).unwrap();
         let child = out["component_fragments"]["b.tsx::Child"]["base"].as_str().unwrap_or_default();
         assert!(child.contains("display: flex") && child.contains("color: red"), "{child}: {}", out["diagnostics"]);
-        // A type query of eval, or a schema builder's own `Function` member
-        // (TypeBox's `Type.Function`), runs nothing, a type query of a
-        // function's `arguments` reads none of them, and a direct `require`
-        // of a literal path, or `typeof require`, loads only that path or
-        // nothing: the static still extracts.
         for (row, module) in [
             ("type query", "export type Evaluate = typeof eval;\n"),
             ("a direct require of another module", "require('./typebox');\n"),
@@ -4182,12 +3623,6 @@ export const App = () => <Box tone="red" />;
         }
     }
 
-    /// What an analysis emits, by the channel that carries it (spec §6.4
-    /// F6): static components, their declarations by section, system-prop
-    /// utilities and dynamic slots, each only where the stylesheet carries
-    /// it; what it reports losing, whole chains apart from single
-    /// properties; what it prunes; and the imports each transform removes
-    /// from its file.
     #[derive(Debug, Default)]
     struct Emission {
         components: std::collections::BTreeSet<String>,
@@ -4213,7 +3648,6 @@ export const App = () => <Box tone="red" />;
         let manifest: serde_json::Value =
             serde_json::from_str(&engine.analyze_full(serde_json::Value::Array(entries).to_string(), None).unwrap()).unwrap();
         let mut out = Emission::default();
-        // What the stylesheets deliver: the CSS and every sheet.
         let mut stylesheet = manifest["css"].as_str().unwrap_or_default().to_string();
         for sheet in manifest["sheets"].as_object().into_iter().flatten().filter_map(|(_, sheet)| sheet.as_str()) {
             stylesheet.push_str(sheet);
@@ -4254,7 +3688,6 @@ export const App = () => <Box tone="red" />;
             if whole.contains(&code) {
                 out.lost_chains.insert((field("file"), field("component")));
             } else if code == "animus.chain.skipped-value" {
-                // A skip names the key it dropped: `property 'padding'`.
                 let message = field("message");
                 if let Some(key) = message.split("property '").nth(1).and_then(|rest| rest.split('\'').next()) {
                     out.lost_properties.insert((field("file"), field("component"), key.to_string()));
@@ -4265,7 +3698,6 @@ export const App = () => <Box tone="red" />;
             let field = |key: &str| pruned[key].as_str().unwrap_or_default().to_string();
             out.pruned.insert((field("component"), field("kind"), field("name")));
         }
-        // The module each import line names, by its last quoted string.
         let specifiers = |code: &str| -> std::collections::BTreeSet<String> {
             code.lines()
                 .filter(|line| line.trim_start().starts_with("import "))
@@ -4281,15 +3713,10 @@ export const App = () => <Box tone="red" />;
         out
     }
 
-    /// Each way `head` emits less than `base` without reporting it.
     fn shrinkage(base: &Emission, head: &Emission) -> Vec<String> {
         let mut found = Vec::new();
-        // A component id is `file::binding`; a whole-chain loss names its
-        // file and binding.
         let split = |id: &str| id.rsplit_once("::").map(|(file, binding)| (file.to_string(), binding.to_string()));
         let chain_lost = |id: &str| split(id).is_some_and(|key| head.lost_chains.contains(&key));
-        // A skip of a key covers its declaration (`fontSize` as
-        // `font-size`), or its whole section (`variants`).
         let property_lost = |id: &str, section: &str, property: &str| {
             split(id).is_some_and(|(file, binding)| {
                 head.lost_properties.iter().any(|(lost_file, lost_binding, key)| {
@@ -4334,15 +3761,6 @@ export const App = () => <Box tone="red" />;
         found
     }
 
-    /// Contract (spec §6.4 F6, §6.9 FL-11): adding opacity never shrinks
-    /// emission. One opaque module added to an analysis (code run from a
-    /// string, a computed load, a hand-on of any module's namespace, a load
-    /// of a module the analysis cannot find) may turn what it emitted into
-    /// a reported loss, but never prunes more, drops a style or a component
-    /// without a finding naming it, changes a static value, makes a
-    /// component static, removes an import, or loses an opening from the
-    /// style statics' or the member tables' relation of what may change
-    /// (check 6, by relation, kind and site).
     #[test]
     fn adding_opacity_never_shrinks_emission() {
         let file = |path: &str, source: &str| (path.to_string(), source.to_string());
@@ -4369,7 +3787,6 @@ export const App = () => <Box tone="red" />;
                  const Root = ds.styles({ ...pad }).asElement('div');\n\
                  export const Card = compose({ Root }, { name: 'Card', shared: {} });\n",
             ),
-            // An opening of a module no style reads, for check 6 to keep.
             file("misc.ts", "export const other = { a: 1 };\n"),
             file("hand.ts", "import * as misc from './misc';\nglobalThis.keep?.(misc);\n"),
             file(
@@ -4449,10 +3866,6 @@ export const App = () => <Box tone="red" />;
         assert!(skips.is_empty(), "{skips:?}");
     }
 
-    /// An import of a registered keyframes collection takes the registration
-    /// of the name its route reaches the collection by: never another alias
-    /// of the same binding registered as a different collection, and a
-    /// namespace exported as the collection too.
     #[test]
     fn an_imported_collection_takes_the_registration_its_route_names() {
         let frames = r#"{"from":{"opacity":0},"to":{"opacity":1}}"#;
@@ -4495,9 +3908,6 @@ export const App = () => <Box tone="red" />;
 
     #[test]
     fn only_a_custom_runtime_import_keeps_variant_options() {
-        // Contract: the code transformed for an official runtime carries no
-        // variant options list; a custom `runtimeImport`'s does, and the
-        // manifest's descriptor always keeps it for the tooling that reads it.
         let files = serde_json::json!([
             { "path": "a.tsx", "source": "export const C = ds.styles({ display: 'flex' }).variant({ prop: 'size', variants: { sm: {}, md: {} } }).asClass();\n" }
         ]);
@@ -4532,10 +3942,6 @@ export const App = () => <Box tone="red" />;
         assert!(code.contains(listed), "{code}");
     }
 
-    /// Contract (with assemble's): an emitted factory call carries a pure
-    /// annotation only into a runtime Animus ships. A custom `runtimeImport`
-    /// promises suitable exports, not effect-free ones, so neither the
-    /// transformed code nor the manifest's descriptor marks its calls.
     #[test]
     fn a_custom_runtime_import_gets_no_pure_annotation() {
         let files = serde_json::json!([
@@ -4611,7 +4017,6 @@ export const App = () => <Box tone="red" />;
                     serde_json::json!([
                         { "path": "tokens.ts", "source": "export const GAP = 24;\nexport const WIDE = 32;\n" },
                         { "path": "barrel.ts", "source": "export { GAP as SPACING } from './tokens';\n" },
-                        // A compiler's barrel: an import exported locally.
                         { "path": "compiled.js", "source": "import { WIDE as w } from './tokens';\nexport { w as WIDE_SPACING };\n" },
                         { "path": "a.tsx", "source": "import { SPACING } from './barrel';\nimport { WIDE_SPACING } from './compiled';\nexport const Box = ds.system({ space: true }).asElement('div');\nexport const App = () => <><Box p={SPACING} /><Box p={WIDE_SPACING} /></>;\n" }
                     ])
@@ -4627,9 +4032,6 @@ export const App = () => <Box tone="red" />;
         assert_eq!(manifest["usageResidue"], serde_json::json!([]));
     }
 
-    /// A static is never read through `export *`: a read through a star
-    /// stays dynamic. A namespace re-export of a module that stars it in
-    /// still unsettles it for a direct reader.
     #[test]
     fn a_star_carries_no_static_read_but_still_unsettles_what_it_brings_in() {
         let mut engine = ExtractEngine::new(Some(EngineOptions {
@@ -4670,16 +4072,6 @@ export const App = () => <Box tone="red" />;
         );
     }
 
-    /// A mutated object read through a spread is refused, never shipped
-    /// with its declared value, whatever route its mutator imports it by:
-    /// directly, through 31 or 32 re-export hops, through a star cycle, or
-    /// through a star the analysis cannot open (a missing module or a
-    /// package) or from a missing module itself, or as a member of a missing
-    /// module's namespace, or loads its module through a parenthesized
-    /// `require`. A reader through a star is refused whatever the
-    /// mutator does: a load of a module with an open star, a computed
-    /// `import()` or `require()`, a default alias, or a rename behind an
-    /// open star.
     #[test]
     fn an_export_target_the_analysis_cannot_close_never_yields_stale_static_css() {
         let file = |path: &str, source: &str| (path.to_string(), source.to_string());
@@ -4696,8 +4088,6 @@ export const App = () => <Box tone="red" />;
         };
         let open = || file("open.ts", "export * from './tokens';\nexport * from 'some-package';\n");
         let closed = || file("closed.ts", "export * from './tokens';\n");
-        // Each row: its name, the module the reader imports `pad` from, and
-        // the route's modules.
         type Row<'r> = (&'r str, &'r str, Vec<(String, String)>);
         let rows: Vec<Row<'_>> = vec![
             ("direct", "./tokens", vec![mutate("./tokens")]),
@@ -4757,8 +4147,6 @@ export const App = () => <Box tone="red" />;
                 "./tokens",
                 vec![file("mutate.ts", "import * as ns from './missing';\nns.pad.padding = 9;\n")],
             ),
-            // A module the analysis cannot find may re-export `pad` under any
-            // name.
             (
                 "renamed member of a missing module's namespace",
                 "./tokens",
@@ -4769,8 +4157,6 @@ export const App = () => <Box tone="red" />;
                 "./tokens",
                 vec![file("mutate.ts", "import * as ns from './missing';\nconst tooltip = ns.Tooltip;\ntooltip.padding = 9;\n")],
             ),
-            // The same through a barrel: a star of the missing module, or its
-            // namespace re-exported and imported by name.
             (
                 "renamed member through a star of a missing module",
                 "./tokens",
@@ -4892,8 +4278,6 @@ export const App = () => <Box tone="red" />;
                 ds.iter()
                     .filter(|d| d["code"] == crate::eval::KEYFRAMES_UNREGISTERED_REFERENCE)
                     .map(|d| d["message"].as_str().unwrap_or_default().to_string())
-                    // The record carries its code; its message names none,
-                    // so its line prints the code once, in brackets.
                     .inspect(|message| assert!(!message.contains("(animus."), "{message}"))
                     .collect()
             })
@@ -4942,9 +4326,6 @@ export const App = () => <Box tone="red" />;
         );
     }
 
-    /// Contract: a registered position try resolves by its collection's
-    /// export name, in a template too, and its rule emits once, in
-    /// `anm-global`.
     #[test]
     fn a_registered_position_try_resolves_by_export_name_and_emits_once_in_the_global_layer() {
         let mut engine = ExtractEngine::new(Some(EngineOptions {
@@ -4977,9 +4358,6 @@ export const App = () => <Box tone="red" />;
         assert!(global.contains("  position-area: top;\n  width: 200px;"), "{global}");
     }
 
-    /// Contract: a registered view transition resolves by its collection's
-    /// export name to its class, and each slot's rule emits once, in
-    /// `anm-global`, on its pseudo-element scoped to that class.
     #[test]
     fn a_registered_view_transition_resolves_by_export_name_and_emits_once_in_the_global_layer() {
         let mut engine = ExtractEngine::new(Some(EngineOptions {
@@ -5054,14 +4432,6 @@ export const App = () => <Box tone="red" />;
         );
     }
 
-    /// A kit read from its compiled output can rename a collection's export,
-    /// so its unregistered references name the kit's source condition; a
-    /// project's own do not.
-    /// Contract: the configured system file and the modules its load read
-    /// are known wherever they sit. An app root in a subdirectory whose entry
-    /// imports the system from the parent (gamut's probe shape) opens
-    /// nothing: the kit's static stage inputs stay static, and pruning stays
-    /// on. Without that knowledge the import is an unanalysed opening.
     #[test]
     fn an_import_of_the_system_from_outside_the_root_opens_nothing() {
         let files = serde_json::json!([
@@ -5097,22 +4467,12 @@ export const App = () => <Box tone="red" />;
         let (extracted, codes) = run("[]");
         assert!(!extracted && codes.contains(&"animus.resolve.unanalysed-import".to_string()), "{codes:?}");
         assert_eq!(run(r#"["../src/ds.ts","../src/theme.ts"]"#), (true, vec![]));
-        // A host that opens another file than the loader read (a stale
-        // compiled ds.js beside ds.ts) opens it as before.
-        // A host that opens another file than the loader read opens it as
-        // before: a stale compiled ds.js beside ds.ts, or ds.ts where the
-        // load read ds/index.ts.
         for (system, host) in [(r#"["../src/ds.ts"]"#, "../src/ds.js"), (r#"["../src/ds/index.ts"]"#, "../src/ds.ts")] {
             let (extracted, codes) = run_host(system, host);
             assert!(!extracted && codes.contains(&"animus.resolve.unanalysed-import".to_string()), "{host}: {codes:?}");
         }
     }
 
-    /// Contract: the host manifest `analyzePrepared` returns omits the
-    /// sections no host reads (fileFacts, crossFile, usageResidue,
-    /// component_fragments) and carries each file's chain bindings in their
-    /// place; the full manifest holds every section and is otherwise the
-    /// host manifest, and each section on its own is the full manifest's.
     #[test]
     fn the_host_manifest_omits_sections_and_the_full_manifest_holds_them() {
         let mut engine = ExtractEngine::new(None).unwrap();
@@ -5151,10 +4511,6 @@ export const App = () => <Box tone="red" />;
         assert_eq!(host, full);
     }
 
-    /// Contract: `analysisTimings` names each phase of the last analysis in
-    /// order, CSS resolution as `cssResolution`, with its `prepare` first;
-    /// the manifest's own timing is only its parse count, so its bytes stay
-    /// the same run to run.
     #[test]
     fn analysis_timings_name_each_phase_and_stay_out_of_the_manifest() {
         let files = serde_json::json!([
@@ -5177,13 +4533,6 @@ export const App = () => <Box tone="red" />;
         assert_eq!(phases(&engine), [&["prepareParse", "prepareProbes"][..], &analysed].concat());
     }
 
-    /// Contract: a declaration an unread module's opening dropped leads its
-    /// record with one cause (the module, how it is reached, and in words
-    /// the warning that says what to do) and keeps its own code, kind and
-    /// location, so a strict build fails on it as before and its line names
-    /// no code but its own. Every opening that costs the declaration is
-    /// named, openings costing the same declarations in one warning, and a
-    /// reason is read whole, never inside another.
     #[test]
     fn a_declaration_an_unread_module_dropped_leads_with_that_cause() {
         let analyze = |workers: &[(&str, &str)]| -> Vec<serde_json::Value> {
@@ -5229,13 +4578,10 @@ export const App = () => <Box tone="red" />;
             ),
             "{message}"
         );
-        // The line counts once: no other code in brackets or parentheses.
         assert!(!message.contains("[animus.") && !message.contains("(animus."), "{message}");
         let [(file, _)] = reaching(&one).try_into().expect("one warning");
         assert_eq!(file, "worker.js");
 
-        // Two missing modules costing the same declaration: one leads, and
-        // one warning names both, each with its own remedy.
         let two = analyze(&[("a-worker.js", "./aa.js"), ("z-worker.js", "./zz.js")]);
         assert!(card(&two).starts_with("one cause: './aa.js'"), "{}", card(&two));
         let [(file, message)] = reaching(&two).try_into().expect("one warning");
@@ -5249,8 +4595,6 @@ export const App = () => <Box tone="red" />;
             assert!(message.contains(said), "{said}: {message}");
         }
 
-        // A reason is read whole: `b/x.js imports …` within `a b/x.js
-        // imports …` is no statement of its own.
         let spaced = "a b/x.js imports ./m.js on line 1, and a module the analysis cannot find may re-export any module";
         let inner = "b/x.js imports ./m.js on line 1, and a module the analysis cannot find may re-export any module";
         assert_eq!(
@@ -5259,13 +4603,6 @@ export const App = () => <Box tone="red" />;
         );
     }
 
-    /// Contract: an import analysis cannot follow names its importing file
-    /// and suggests excluding it. A missing module that cost declarations
-    /// is named once, where it is imported, with them; a file the host
-    /// opens that analysis does not read says so beside its own remedy.
-    /// Each remedy builds on the host's `exclude` list and names that file
-    /// alone, and none is offered for a module another analysed module
-    /// imports.
     #[test]
     fn an_import_analysis_cannot_follow_names_its_importing_file_and_suggests_excluding_it() {
         let base = [
@@ -5289,8 +4626,6 @@ export const App = () => <Box tone="red" />;
             )
             .to_string();
             let prepared: serde_json::Value = serde_json::from_str(&engine.prepare(files.clone()).unwrap()).unwrap();
-            // A host always answers the probes, naming the file it opens
-            // where it opens one analysis does not read.
             let bases = match unanalysed {
                 Some(base) => serde_json::json!({ base: { "candidate": base, "reading": "unanalysed" } }),
                 None => serde_json::json!({}),
@@ -5320,14 +4655,10 @@ export const App = () => <Box tone="red" />;
         };
         missing(&run(&[("worker.js", manifest_worker)], Some(r#"["dist","legacy"]"#), None), "exclude: ['dist', 'legacy', 'worker.js']");
         missing(&run(&[("worker.js", manifest_worker)], None, None), "add 'worker.js' to exclude");
-        // A pattern another analysed path holds too would exclude it as well.
         missing(
             &run(&[("worker.js", manifest_worker), ("service-worker.js", "export {};\n")], Some("[]"), None),
             "exclude: ['worker*.js']",
         );
-        // The remedy names the file alone as the host reads patterns: a
-        // substring, else a glob where `*` and `?` stay in one segment and
-        // brackets are themselves; none where no pattern is alone.
         let remedy = |named: &[String]| -> Option<String> {
             let found = named.iter().find(|named| named.starts_with("animus.load.missing-module-reach"))?;
             let at = found.find("exclude it: ")? + "exclude it: ".len();
@@ -5353,13 +4684,10 @@ export const App = () => <Box tone="red" />;
             ]),
             None
         );
-        // An entry that renders keeps what it renders only while analysed.
         let entry = "import routes from './routeTree.gen.js';\nimport { Card } from './card';\nexport const App = () => <Card />;\nexport const r = routes;\n";
         let rendered = run(&[("main.tsx", entry)], Some("[]"), None);
         let [rendered] = rendered.as_slice() else { panic!("{rendered:?}") };
         assert!(rendered.contains("main.tsx imports it on line 1") && !rendered.contains("exclude it"), "{rendered}");
-        // A module another analysed module imports runs with it: excluding it
-        // is no remedy.
         let imported = run(&[("worker.js", manifest_worker), ("main.tsx", "import './worker.js';\n")], Some("[]"), None);
         let [imported] = imported.as_slice() else { panic!("{imported:?}") };
         assert!(imported.contains("worker.js imports it on line 1") && !imported.contains("exclude it"), "{imported}");
@@ -5373,7 +4701,6 @@ export const App = () => <Box tone="red" />;
         ] {
             assert!(unanalysed.contains(said), "{said}: {unanalysed}");
         }
-        // A file the host finds is no file generated later.
         let missing: Vec<&String> = opened.iter().filter(|named| named.starts_with("animus.load.missing-module-reach")).collect();
         let [missing] = missing.as_slice() else { panic!("{opened:?}") };
         assert!(
@@ -5383,11 +4710,6 @@ export const App = () => <Box tone="red" />;
         );
     }
 
-    /// Contract: a load of an unread package unsettles only the exported
-    /// objects the host says it reaches, and a config-only module's load
-    /// unsettles nothing; a load that still costs declarations is named
-    /// once, where it is written, with them and the exclusion that removes
-    /// server code.
     #[test]
     fn an_unread_package_load_unsettles_what_it_reaches_and_is_named_with_its_cost() {
         let base = [
@@ -5459,10 +4781,6 @@ export const App = () => <Box tone="red" />;
         }
     }
 
-    /// Contract: a module a config imports is judged as app code. An app
-    /// entry no analysed module imports (a prerendering config imports it)
-    /// runs in the app, so a mutation it imports still unsettles what a
-    /// style reads; only the config file itself runs in its tool alone.
     #[test]
     fn a_module_a_config_imports_is_judged_as_app_code() {
         let base = [
@@ -5478,7 +4796,6 @@ export const App = () => <Box tone="red" />;
             let mut engine = ExtractEngine::new(None).unwrap();
             let mut files = base.to_vec();
             files.push(("vite.config.ts", config));
-            // Without the app's own mutation, only the config's remains.
             if !config.contains("src/main") {
                 files.retain(|(path, _)| *path != "mutate.ts");
                 files[2].1 = "import { ds } from '../system';\nimport { pad } from '../tokens';\nexport const C = ds.styles({ ...pad }).asElement('div');\nexport const App = () => <C />;\n";
@@ -5490,7 +4807,6 @@ export const App = () => <Box tone="red" />;
             engine.analyze(json, None).unwrap().contains("padding: 8px")
         };
         assert!(!stale("import { App } from './src/main';\nexport default { plugins: [{ name: 'prerender', buildEnd() { void App; } }] };\n"));
-        // A mutation the config file itself makes runs in its tool.
         assert!(stale("import { pad } from './tokens';\npad.padding = '16px';\nexport default {};\n"));
     }
 
@@ -5597,8 +4913,6 @@ export const App = () => <Box tone="red" />;
 
     #[test]
     fn multibyte_preamble_does_not_shear_spans() {
-        // oxc spans are BYTE offsets, so a multibyte preamble shifts them
-        // away from char counts; the splice must still land on the chain.
         let mut engine = ExtractEngine::new(None).unwrap();
         engine
             .analyze(
@@ -5628,7 +4942,6 @@ export const App = () => <Box tone="red" />;
     #[test]
     fn an_import_a_retained_builder_references_is_never_removed() {
         let import = "import { animus } from '@animus-ui/react';";
-        // (case, a chain that bails beside the replaced one, import kept)
         let cases = [
             ("a bailed chain beside a replaced one", "export const B = animus.styles(dyn()).asElement('span');\n", true),
             ("every chain replaced", "", false),
@@ -5673,7 +4986,6 @@ export const App = () => <Box tone="red" />;
         let out: serde_json::Value =
             serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
         let code = out["code"].as_str().unwrap();
-        // Each kept module stays where it was declared, so evaluation order holds.
         assert_eq!(code.matches("import \"./cb\";").count(), 1, "{code}");
         assert!(code.contains("import './poly';\nimport { shift } from './cb';import \"./cb\";\n"), "{code}");
         assert!(code.contains("import { Kit } from './kit';import \"./kit\";\n"), "{code}");
@@ -5682,9 +4994,6 @@ export const App = () => <Box tone="red" />;
 
     #[test]
     fn chains_continue_from_staged_builders() {
-        // A chain continued from a same-module staged builder carries the
-        // builder's stages, and the builder's declaration leaves the module
-        // once every reference to it is such a chain.
         let mut engine = ExtractEngine::new(None).unwrap();
         let source = "const base = ds.styles({ paddingLeft: '2px' });\n\
             export const Staged = base.variant({ prop: 'size', variants: { sm: { marginTop: '1px' } } }).asElement('div');\n\
@@ -5717,22 +5026,17 @@ export const App = () => <Box tone="red" />;
         let extended = rule("Extended", "");
         assert!(extended.contains("margin-left: 4px") && extended.contains("padding-top: 3px"), "{css}");
         assert!(rule("FromKept", "").contains("padding-right: 5px"), "{css}");
-        // An exported builder is out of reach: another module may continue it.
         assert!(manifest["components"].get("a.tsx::FromShared").is_none(), "{css}");
 
         let code: serde_json::Value =
             serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
         let code = code["code"].as_str().unwrap();
         assert!(!code.contains("const base") && !code.contains("const ext"), "{code}");
-        // An extracted parent cannot extend at runtime.
         assert!(!code.contains(".extend("), "{code}");
         assert!(code.contains("const kept = ds.styles"), "{code}");
         assert!(code.contains("export const shared = ds.styles"), "{code}");
     }
 
-    /// A path listed twice with the same source is analysed once; listed
-    /// twice with different sources, or as two spellings of one file, it
-    /// fails the analysis. A query names another input.
     #[test]
     fn a_file_listed_twice_is_one_input_or_a_failure() {
         let analyze = |entries: &[(&str, &str)]| {
@@ -5755,12 +5059,6 @@ export const App = () => <Box tone="red" />;
         assert_eq!(analyze(&[("a.tsx", one), ("a.tsx?raw", two)]), Ok(2));
     }
 
-    /// Contract: a call to an admitted function that only returns its
-    /// argument is not an escape (spec §6.6 F11, F11a). The call's result
-    /// holds the argument, and a write or escape through it, or through a
-    /// function's own `const` alias of one of its members, still reaches
-    /// the argument. Each row: its name, the module that uses `pad`, and
-    /// whether `pad` still extracts.
     #[test]
     fn a_call_to_an_admitted_function_that_only_returns_its_argument_is_not_an_escape() {
         const FACTORY: &str = "import { pad } from './tokens.js';\nconst define = () => (parts) => parts;\n\
@@ -5818,8 +5116,6 @@ export const App = () => <Box tone="red" />;
                 format!("{FACTORY}{}", REFERENCE.replace("const part = parts[name];", "const part = parts[name]; part.admission.props.padding = 9;")),
                 false,
             ),
-            // A closure's captured uses are its own body's, path by path: one
-            // handed to unknown code still only reads a primitive member.
             (
                 "a closure handed out captures the alias",
                 format!("{FACTORY}{}", REFERENCE.replace("const part = parts[name];", "const part = parts[name]; external(() => { log(part.element); });")),
@@ -5845,8 +5141,6 @@ export const App = () => <Box tone="red" />;
             let out: serde_json::Value = serde_json::from_str(&engine.analyze(files.to_string(), None).unwrap()).unwrap();
             assert_eq!(out["css"].as_str().unwrap_or_default().contains("padding"), extracts, "{row}: {}", out["diagnostics"]);
         }
-        // An object held deeper than Flow's path bound is held whole: a
-        // change anywhere around it reaches it, however deep it sits.
         for depth in [8, 9, 12] {
             let keys: Vec<String> = (0..depth).map(|i| format!("k{i}")).collect();
             let nest = |inner: &str| keys.iter().rev().fold(inner.to_string(), |held, key| format!("{{ {key}: {held} }}"));
@@ -5876,17 +5170,6 @@ export const App = () => <Box tone="red" />;
         }
     }
 
-    /// Contract: proven read-only uses of a held stage input are reads (the
-    /// owner's ruling for docs-style catalogs, refining spec §6.6 F10, F11a):
-    /// a module-scope `const` alias is followed, not an escape; `Object.hasOwn`
-    /// reads keys; a logical operand only tested is read; a closure's uses of
-    /// a captured binding are judged one by one, so a closure handed out
-    /// escapes only the paths its own body hands on; and `Object.entries`
-    /// results through `filter`/`map` callbacks are followed per path. A
-    /// write, a hand-on of the held path or of the whole binding, a value
-    /// built from it that escapes, or code the extractor cannot read still
-    /// refuses. Each row: its name, the docs module, and whether `pad`
-    /// extracts.
     #[test]
     fn proven_read_only_uses_of_a_held_stage_input_are_reads() {
         const CONTRACT: &str = "import { pad } from './tokens.js';\n\
@@ -5977,9 +5260,6 @@ export const App = () => <Box tone="red" />;
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    /// Contract: analysis output is independent of the order the caller
-    /// lists files in. Composed-family rules and the whole-component
-    /// removal report's examples both once followed it.
     #[test]
     fn analysis_output_is_independent_of_caller_file_order() {
         let family = |name: &str, display: &str| {
@@ -6020,8 +5300,6 @@ export const App = () => <Box tone="red" />;
         }
     }
 
-    /// The `builderFiles` an analysis of `files` lists, and each file's
-    /// transformed code.
     fn builder_marks(files: &[(&str, &str)]) -> (serde_json::Value, BTreeMap<String, String>) {
         let entries: Vec<serde_json::Value> =
             files.iter().map(|(path, source)| serde_json::json!({ "path": path, "source": source })).collect();
@@ -6039,15 +5317,6 @@ export const App = () => <Box tone="red" />;
         (manifest["builderFiles"].clone(), code)
     }
 
-    /// Contract: an unread system drops its builder, and a mark never drops
-    /// an effect. A top-level chain is marked `/* @__PURE__ */` where every
-    /// step is a listed builder method on a proven receiver and every
-    /// argument is passive data or a proven value, an import counting only
-    /// where its own module proves it; a destructured factory becomes one
-    /// annotated read per name, on the same lines, of the initializer as
-    /// written; the manifest names each marked file in `builderFiles`.
-    /// Each shape the cold review of 4eb5ff8d ran, and the earlier
-    /// unmarked shapes, stays exactly as written.
     #[test]
     fn proven_builder_chains_are_annotated_pure() {
         use oxc::ast::ast::{Expression, Statement};
@@ -6087,8 +5356,6 @@ export const App = () => <Box tone="red" />;
             export const createGlobalStyles = /* @__PURE__ */ (() => (asserted as typeof asserted).createGlobalStyles)();\n\
             export const ds = /* @__PURE__ */ asserted.registerGlobalStyles({ reboot: createGlobalStyles({ body: { margin: 0 } }) }).seal();\n"
         );
-        // Once types are erased the read is still of the factory: the IIFE
-        // returns `(asserted as …).createGlobalStyles`.
         let allocator = oxc::allocator::Allocator::default();
         let parsed = oxc::parser::Parser::new(&allocator, &code["app.ts"], oxc::span::SourceType::ts()).parse();
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
@@ -6110,7 +5377,6 @@ export const App = () => <Box tone="red" />;
 
         let i = "import { createSystem as cs, createTheme } from '@animus-ui/react';\n";
         let negatives: Vec<(&str, String)> = vec![
-            // The cold review's shapes.
             ("callback.ts", format!("{i}createTheme().addScale({{ name: 'space', values: {{ sm: '4px' }} }}).extendScale('space', (t) => {{ globalThis.events.push(1); return t; }}).build();\n")),
             ("bare-seal.ts", format!("{i}const bundle = cs().build();\nbundle.seal();\nglobalThis.r = (() => {{ try {{ bundle.seal(); return 1; }} catch {{ return 2; }} }})();\n")),
             ("replaced.ts", format!("{i}const builder = cs();\nbuilder.addSelectors = function () {{ return this; }};\nbuilder.addSelectors({{ _hover: '&:hover' }}).build();\n")),
@@ -6125,9 +5391,6 @@ export const App = () => <Box tone="red" />;
             ("proto.ts", format!("{i}cs().addSelectors({{ __proto__: null, _hover: '&:hover' }}).build();\n")),
             ("twice.ts", format!("{i}const bundle = cs().build();\nexport const a = bundle.seal();\nexport const b = bundle.seal();\n")),
             ("escaped.ts", format!("{i}export const bundle = cs().build();\nexport const a = bundle.seal();\n")),
-            // Earlier unmarked shapes: aliased, reassigned, namespaced,
-            // passed through, an effectful or unbound argument, a chain in a
-            // function.
             ("earlier.ts", format!("{i}import * as s from '@animus-ui/react';\nimport {{ make }} from './maker';\nconst alias = cs;\nexport const a = alias().build();\nlet reassigned = cs().build();\nexport const b = s.createSystem().build();\nexport const c = make(cs()).build();\nexport const d = cs().addProps({{ x: {{ property: track() }} }}).build();\nexport const e = cs().addProps(window.config).build();\nexport const f = cs().extend(new Kit()).build();\nfunction inner() {{ return cs().build(); }}\n")),
         ];
         for (path, source) in &negatives {
@@ -6136,8 +5399,6 @@ export const App = () => <Box tone="red" />;
             assert_eq!(&code[*path], source, "{path} changed");
         }
 
-        // An import counts only where its module proves it, no importer can
-        // change it, and no cycle can read it early.
         let plain = ("plain.ts", "export const notChain = { system: 1 };\n");
         let reads_plain = ("reads-plain.ts", "import { createSystem } from '@animus-ui/react';\nimport { notChain } from './plain';\nexport const ds = createSystem().extend(notChain).build().seal();\n");
         let changes = ("changes.ts", "import { system } from './kit';\nsystem.extra = 1;\n");
@@ -6153,11 +5414,6 @@ export const App = () => <Box tone="red" />;
         assert!(!code["cycle-back.ts"].contains(extends_marked), "{}", code["cycle-back.ts"]);
     }
 
-    /// Contract: a compound needing a pruned option is dropped. A compound one
-    /// of whose conditions names only variant options usage pruned can never
-    /// match, so its rule goes; every other compound keeps its index, class
-    /// and bytes, an axis usage cannot close (one with no default) prunes
-    /// nothing, and neither does a state.
     #[test]
     fn a_compound_needing_a_pruned_option_is_dropped() {
         let source = |extra: &str| {
@@ -6191,20 +5447,15 @@ export const App = () => <Box tone="red" />;
             let end = css[at..].find('}')? + at + 1;
             Some(css[at..end].to_string())
         };
-        // lg and md are pruned.
         for gone in [0, 3] {
             assert_eq!(rule(&pruned, gone), None, "compound {gone} kept:\n{pruned}");
         }
-        // sm stays, so does a state's (busy is pruned, but no compound
-        // condition records a state), tone has no default and stays whole, and
-        // [sm, lg] needs sm.
         let all = css(source("<Tag size='lg' busy /><Tag size='md' tone='loud' />"));
         for kept in [1, 2, 4, 5] {
             let kept_rule = rule(&pruned, kept);
             assert!(kept_rule.is_some(), "compound {kept} dropped:\n{pruned}");
             assert_eq!(kept_rule, rule(&all, kept), "compound {kept} changed");
         }
-        // With every option used, nothing goes.
         for index in 0..6 {
             assert!(rule(&all, index).is_some(), "compound {index} dropped with every option used:\n{all}");
         }

@@ -1,6 +1,3 @@
-//! Usage ledger construction, and pruning of unused components, variants
-//! and states. Unconditional asClass/slot rendering is the caller's job.
-
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::css::ComponentCss;
@@ -16,11 +13,6 @@ pub struct UsageLedger {
     pub state_usage: FxHashMap<String, FxHashSet<String>>,
 }
 
-/// Copies of one definition share their usage: each keeps what any copy's
-/// usage keeps, so every copy prunes to the same CSS, which is written once.
-/// A kept copy with no usage for an axis or for its states keeps all of it,
-/// so the pool does too; a copy pruning eliminates takes no part. `groups`
-/// are the component ids of each definition.
 pub fn pool_shared_usage<'a>(
     ledger: &mut UsageLedger,
     groups: impl IntoIterator<Item = Vec<&'a str>>,
@@ -124,8 +116,6 @@ pub fn build_ledger(
         }
     }
 
-    // An empty used-set would read as "nothing used, eliminate all"; dropping
-    // the entry makes it absent, which reconcile treats as "keep all".
     for prop_map in ledger.variant_usage.values_mut() {
         prop_map.retain(|_prop, used_set| !used_set.is_empty());
     }
@@ -161,14 +151,6 @@ pub struct EliminatedDetail {
     pub reason: String,
 }
 
-/// Prunes what usage proves never renders: components, then variant options
-/// and states, then each compound one of whose conditions needs only options
-/// pruned here (`compound_conditions`, by component id, in compound order). A pruned compound keeps its place, emptied, so every
-/// other compound keeps its index and class.
-/// The condition of a compound no render can meet, as the runtime matches
-/// it (`String(props[prop] ?? default)` against each expected value): a
-/// variant whose every expected option is pruned. The conditions hold a
-/// compound's string and list values only, so a state's never prunes one.
 fn impossible_condition(
     conditions: &crate::css::CompoundConditions,
     eliminated_options: &FxHashMap<String, FxHashSet<String>>,
@@ -236,7 +218,6 @@ pub fn reconcile(
 
     for (component_id, css) in components.iter_mut() {
         let binding = extract_binding(component_id).to_string();
-        // The options pruned here, which no render can carry.
         let mut eliminated_options: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
 
         for variant in css.variants.iter_mut() {

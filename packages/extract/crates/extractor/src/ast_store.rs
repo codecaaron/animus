@@ -1,6 +1,3 @@
-//! Owned-AST store: every source file is parsed exactly once, in parallel,
-//! then read for the rest of the build.
-
 use rayon::prelude::*;
 
 use crate::owned_ast::{OwnedAst, ParseCounter};
@@ -12,19 +9,14 @@ pub struct FileEntry {
 
 pub struct AstStore {
     asts: Vec<OwnedAst>,
-    /// Parses performed by this build, counted at the parser rather than
-    /// derived from input length, so an accidental extra parse shows up.
     parse_count: usize,
 }
 
 impl AstStore {
-    /// Parallel parse fan-out: one arena per task.
     pub fn build(entries: Vec<FileEntry>) -> Self {
         Self::build_with(entries, |_| ()).0
     }
 
-    /// `build`, with `step` run on each module in the task that parsed it,
-    /// straight after its parse; its results come back in store order.
     pub(crate) fn build_with<R: Send>(
         entries: Vec<FileEntry>,
         step: impl Fn(&OwnedAst) -> R + Sync + Send,
@@ -62,9 +54,6 @@ impl AstStore {
         self.asts.get(idx)
     }
 
-    /// `step` on each module with its input from `inputs` (in store
-    /// order), in parallel: a module is not shared between threads, so each
-    /// task holds its own alone. Results come back in store order.
     pub(crate) fn par_map<I: Send, R: Send>(
         &mut self,
         inputs: Vec<I>,

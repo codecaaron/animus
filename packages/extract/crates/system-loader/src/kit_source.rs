@@ -1,9 +1,3 @@
-//! A kit's source root (spec §2.2 A5): the directory discovery analyses for a
-//! kit, chosen by a fixed fallback policy, with evidence of the rule that
-//! chose it. It reads a kit's `exports` through the system loader's own
-//! selection, so the facet analysed is the facet evaluated (A3); the host's
-//! entry, where given, stays the authority for the runtime entry (A2).
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,58 +6,30 @@ use crate::{
     select_package_entry, split_specifier, target_path, valid_package_target, ResolutionContext, Target,
 };
 
-/// The export condition a kit gives each public entry's original source.
 const KIT_SOURCE_CONDITION: &str = "animus";
 
-/// Which A5 rule chose a kit's source root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum KitSourceRule {
-    /// Each exact entry's `animus` target, as the loader selects it.
     Animus,
-    /// No `animus` condition, and every exact entry's runtime target is
-    /// TypeScript source in the package.
     SourceExports,
-    /// The package's `src/` directory: a guess, losing source fidelity.
     Src,
-    /// The directory of the runtime entry the host loads.
     Compiled,
 }
 
-/// A kit's source root and the evidence for it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KitSourceRoot {
-    /// The package directory, located as Node locates it.
     pub package_dir: String,
     pub rule: KitSourceRule,
-    /// The directory analysed for the kit.
     pub root: Option<String>,
-    /// Each exact entry's source file, by subpath: the `animus` targets or
-    /// the source-targeting exports.
     pub entries: Vec<(String, String)>,
-    /// `animus` targets the loader does not read as source, with why. Each
-    /// falls back to the entry's runtime target.
     pub invalid: Vec<(String, String, String)>,
-    /// The runtime entry: the host's answer where given, else the loader's.
     pub runtime_entry: Option<String>,
-    /// The host's entry lies outside the located package (a dev server's
-    /// dependency cache, or another copy).
     pub host_entry_outside_package: bool,
-    /// Why the specifier names no file although the package was located:
-    /// a selected `animus` target holding a percent-escape, which fails the
-    /// load, or a source-targeting export spelled otherwise on disk.
     pub unresolved: Option<String>,
 }
 
-/// `specifier`'s kit source root, by A5's fixed order: `animus`, then
-/// source-targeting exports, then `src/`, then the runtime entry's directory.
-/// The package is `package_dir` where the caller located it, else located
-/// from `from_dir` as `resolve_bare_specifier` locates it. `host_entry` is
-/// the file the host resolves for the specifier, where one does: it is the
-/// runtime entry, and with neither it nor a source entry for the specifier,
-/// no host imports it. `analysed_extensions`, the analysis's extensions, are what a
-/// `src/` entry is guessed with.
 pub fn resolve_kit_source_root(
     specifier: &str,
     from_dir: &str,
@@ -107,9 +73,6 @@ pub fn resolve_kit_source_root(
         |found: &KitSourceRoot| found.runtime_entry.is_none() && !found.entries.iter().any(|(entry, _)| *entry == entry_key);
     let why_not_importable = || loader_runtime.as_ref().err().cloned().unwrap_or_default();
 
-    // `animus`: each exact entry's source target, as the loader selects it,
-    // and the specifier's own entry through a pattern where no exact key
-    // names it.
     let mut walked: Vec<(String, serde_json::Value, Option<String>)> =
         exact.iter().map(|(entry, value)| (entry.clone(), value.clone(), None)).collect();
     if !exact.iter().any(|(entry, _)| *entry == entry_key) {
@@ -127,8 +90,6 @@ pub fn resolve_kit_source_root(
                 target_path(&matched.as_deref().map_or(target.clone(), |matched| target.replace('*', matched)))
             }
             _ => {
-                // The loader stops elsewhere: at a runtime target, or at none.
-                // An `animus` key it passed that names no target is reported.
                 if let Some((animus, why)) = refused {
                     declared = true;
                     found.invalid.push((entry.clone(), animus_text(&animus), why));
@@ -138,7 +99,6 @@ pub fn resolve_kit_source_root(
         };
         declared = true;
         if target.contains('%') {
-            // The loader refuses it loudly and tries nothing else.
             let reason = format!(
                 "exports[{entry:?}].{KIT_SOURCE_CONDITION} of {manifest:?} selects {target:?} — percent-escape \
                  unsupported: spell the target without '%'"
@@ -185,10 +145,6 @@ pub fn resolve_kit_source_root(
         return Ok(found);
     }
 
-    // Source-targeting exports: the entry the specifier selects has a
-    // runtime target, as the loader selects it, that is TypeScript source in
-    // the package. Each other entry whose target is source maps too; one
-    // whose target is compiled output is no source, and vetoes nothing.
     let mut sources = Vec::new();
     for (entry, _, _) in &walked {
         let target = resolve_exports_entry(exports.as_ref().unwrap_or(&serde_json::Value::Null), entry, false, &context.conditions);
@@ -220,14 +176,10 @@ pub fn resolve_kit_source_root(
     if found.runtime_entry.is_none() {
         return Err(why_not_importable());
     }
-    // `src/`: a guess. Discovery guesses each entry below it, through the
-    // analysis set's extensions.
     let src = package_dir.join("src");
     if src.is_dir() {
         found.rule = KitSourceRule::Src;
         found.root = Some(display(&src));
-        // The specifier's entry, and the package root's for a subpath, each
-        // spelled exactly below `src/`.
         let below = subpath.trim_start_matches('/');
         let stem = display(&resolution::lexical(&src.join(if below.is_empty() { "index" } else { below })));
         if let Some(file) = guess_entry(context, &stem, analysed_extensions, &src) {
@@ -246,10 +198,6 @@ pub fn resolve_kit_source_root(
     Ok(found)
 }
 
-/// Whether the package at `package_dir` declares the kit source condition:
-/// an `animus` key anywhere in its `exports`, on any entry, subpath or
-/// pattern, under any other condition, valid or not. Read from the manifest
-/// alone, so a kit whose entry names no file is still a kit.
 pub fn declares_kit_source(package_dir: &Path) -> bool {
     fn declares(value: &serde_json::Value) -> bool {
         match value {
@@ -264,11 +212,6 @@ pub fn declares_kit_source(package_dir: &Path) -> bool {
         .is_some_and(|manifest| manifest.get("exports").is_some_and(declares))
 }
 
-/// The loader's source-facet walk over an entry's conditions, as
-/// `condition_target` takes it: the target it stops at, and whether that
-/// target came through an `animus` key. The first matching array element or
-/// condition key ends the walk, as it ends the loader's. `refused` takes the
-/// first `animus` key the walk passed that names no target, with why.
 fn source_walk(
     value: &serde_json::Value,
     conditions: &[String],
@@ -320,7 +263,6 @@ fn source_walk(
     }
 }
 
-/// An `animus` value as written, for a report.
 fn animus_text(animus: &serde_json::Value) -> String {
     match animus {
         serde_json::Value::String(target) => target.clone(),
@@ -328,9 +270,6 @@ fn animus_text(animus: &serde_json::Value) -> String {
     }
 }
 
-/// Each exact `exports` entry and its value; a bare target, an array or a
-/// condition object with no `.` key is the `.` entry. `*` patterns name no
-/// single file.
 fn exact_entries(exports: Option<&serde_json::Value>) -> Vec<(String, serde_json::Value)> {
     let Some(exports) = exports.filter(|exports| !exports.is_null()) else {
         return Vec::new();
@@ -345,15 +284,11 @@ fn exact_entries(exports: Option<&serde_json::Value>) -> Vec<(String, serde_json
     }
 }
 
-/// A TypeScript source file; compiled output and declarations are not.
 fn is_typescript_source(path: &str) -> bool {
     [".ts", ".tsx", ".mts", ".cts"].iter().any(|extension| path.ends_with(extension))
         && ![".d.ts", ".d.mts", ".d.cts"].iter().any(|declaration| path.ends_with(declaration))
 }
 
-/// The file a `src/` guess finds for `base`: its candidates through the
-/// policy, restricted to `sources`, each spelled exactly below `within`. A
-/// candidate found only under another spelling ends the guess with none.
 fn guess_entry(context: &ResolutionContext, base: &str, sources: Option<&[String]>, within: &Path) -> Option<String> {
     resolution::probe_candidates(context.extensions.candidates_among(base, sources, true), |candidate| {
         resolution::see_within(within, candidate)
@@ -361,7 +296,6 @@ fn guess_entry(context: &ResolutionContext, base: &str, sources: Option<&[String
     .found()
 }
 
-/// The deepest directory holding every entry's file.
 fn common_directory(entries: &[(String, String)]) -> Option<String> {
     let mut dirs = entries.iter().map(|(_, file)| Path::new(file).parent().map(Path::to_path_buf));
     let mut common: PathBuf = dirs.next()??;
@@ -376,7 +310,6 @@ fn common_directory(entries: &[(String, String)]) -> Option<String> {
     Some(display(&common))
 }
 
-/// The directory of the runtime entry.
 fn runtime_root(found: &KitSourceRoot) -> Option<String> {
     found.runtime_entry.as_deref().and_then(|entry| Path::new(entry).parent()).map(display)
 }

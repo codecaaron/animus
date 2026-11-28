@@ -1,7 +1,3 @@
-//! Subject (`&`) handling for selector keys and alias values: the stored
-//! form keeps every `&`, and emission substitutes an anchor at each one.
-
-/// True when the branch carries a `&` outside quoted strings.
 pub(crate) fn has_subject(branch: &str) -> bool {
     let mut quote: Option<char> = None;
     let mut escaped = false;
@@ -30,8 +26,6 @@ pub(crate) fn has_subject(branch: &str) -> bool {
     false
 }
 
-/// Text after the last unquoted `&`, or the whole branch when none exists.
-/// Cascade classification keys on this, not on the full branch.
 pub(crate) fn subject_suffix(branch: &str) -> &str {
     let mut quote: Option<char> = None;
     let mut escaped = false;
@@ -64,7 +58,6 @@ pub(crate) fn subject_suffix(branch: &str) -> &str {
     }
 }
 
-/// Replace every unquoted `&` in `branch` with `anchor`.
 pub(crate) fn substitute_subjects(branch: &str, anchor: &str) -> String {
     let mut out = String::with_capacity(branch.len() + anchor.len());
     let mut quote: Option<char> = None;

@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# scripts/verify/_preconditions.sh
-#
-# Shared precondition helpers for atomic verify:* tier scripts.
-#
-# USAGE: this file is SOURCED (not executed) by each caller script:
-#   source "$ROOT/scripts/verify/_preconditions.sh"
-# The shebang above is for editor/lint tooling only; the file is never
-# invoked as an executable.
-#
-# CONTRACT: callers MUST have `set -euo pipefail` active before sourcing.
-# Each `require_*` function returns non-zero on failure AND emits an
-# actionable "ERROR: <what>. Run: <fix-command>" line to stderr. Under
-# `set -e`, that non-zero return aborts the caller script.
-#
-# Adding a new helper: follow the `require_<noun>[_<modifier>]` naming
-# convention and preserve the "ERROR: ... Run: ..." stderr message shape.
-#
-# Helper families:
-#   require_bun_install, require_fresh_napi, require_fresh_package_dist,
-#   require_dir — used by scripts/verify/* tiers.
-#   require_cargo_machete — used by Rust hygiene tiers.
 
-# Canonical type-check binary per the typescript-toolchain capability.
-# Single source-of-truth: every helper that probes the type-check
-# implementation reads this variable. Update in one place when the
-# canonical type-check implementation changes.
 TYPECHECK_BINARY="${TYPECHECK_BINARY:-tsc}"
 
 require_bun_install() {
@@ -35,10 +10,6 @@ require_bun_install() {
 }
 
 require_fresh_napi() {
-  # Resolve the EXACT binary this host's loader executes (design decision D7),
-  # never the lexically-first *.node — a foreign-target artifact's timestamp
-  # says nothing about the code the host runs. napi-target.ts prints the
-  # host-native repo-relative path (or fails loud on an unreleased host).
   local script_dir napi_binary
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   napi_binary=$(bun "$script_dir/napi-target.ts" 2>/dev/null || true)
@@ -50,7 +21,6 @@ require_fresh_napi() {
     echo "ERROR: extractor binary missing. Run: vp run build:extractor" >&2
     return 1
   fi
-  # Fail closed: an input find cannot read leaves freshness unknown.
   local newest_input find_status=0
   newest_input=$(find \
     packages/extract/crates/extractor/src \
@@ -96,15 +66,6 @@ require_fresh_package_dist() {
     return 1
   fi
   local fix_cmd="bun run --filter '$package_name' build:ts"
-  # Probe order across every tsdown output flavor; take the first that exists
-  # as the key artifact for the freshness comparison:
-  #   .mjs — esm output in a package without "type": "module" (e.g. next-plugin
-  #          still emits index.mjs alongside its CJS main).
-  #   .cjs — cjs output in a package without "type": "module" and platform:node
-  #          (extract/pipeline, vite-plugin, next-plugin main — CJS is required
-  #          for `attw --profile node16` per release-truth-v1 inc 07).
-  #   .js  — esm or cjs output whose extension defaults to .js (system and
-  #          properties are both ESM `"type": "module"` — both emit dist/index.js).
   local dist_entry=""
   local candidate
   for candidate in "$package_dir/dist/index.mjs" "$package_dir/dist/index.cjs" "$package_dir/dist/index.js"; do

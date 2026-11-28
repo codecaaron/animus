@@ -14,10 +14,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Kept in lockstep with the extractor's table — see the rationale there. These are
-# two independent crates with no Cargo workspace between them (deliberate, per
-# packages/extract/CLAUDE.md), so `[workspace.lints]` inheritance is unavailable
-# and the posture is duplicated rather than shared. Edit both together.
 [lints.rust]
 unit_bindings = "warn"
 unsafe_op_in_unsafe_fn = "warn"
@@ -30,9 +26,6 @@ explicit_outlives_requirements = "warn"
 trivial_numeric_casts = "warn"
 
 [lints.clippy]
-# This crate is linked into the NAPI cdylib, so the same stdout hazard applies.
-# `eprintln!` is the loader's deliberate diagnostic channel for skipped/missing
-# build artifacts, so print_stderr stays off.
 print_stdout = "warn"
 dbg_macro = "warn"
 todo = "warn"

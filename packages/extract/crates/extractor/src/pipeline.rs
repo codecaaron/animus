@@ -1,6 +1,3 @@
-//! Per-component pipeline over facts: consumes already-evaluated stage
-//! values — no source, no spans, no re-parse — and assembles component CSS.
-
 use std::collections::BTreeSet;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -13,8 +10,6 @@ use crate::theme::{
     PropConfigMap, ResolveContext, ResolvedStyles,
 };
 
-/// Per-component pipeline output; the cross-file phases fill in the
-/// emission and config fields later.
 #[derive(Debug, Clone)]
 pub struct ComponentPipelineOutput {
     pub component_css: ComponentCss,
@@ -22,12 +17,9 @@ pub struct ComponentPipelineOutput {
     pub active_group_names: Vec<String>,
     pub custom_prop_configs: Option<PropConfigMap>,
     pub skip_warnings: Vec<String>,
-    /// Custom props whose string-named transform binds no definition.
     pub unbound_transforms: Vec<UnboundTransform>,
 }
 
-/// A custom prop naming a transform by string that binds no configured
-/// definition: `candidates` configured definitions carry the name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnboundTransform {
     pub prop: String,
@@ -68,8 +60,6 @@ impl PipelineState {
     }
 }
 
-/// Err carries `(failing stage method, detail)` so the caller can name the
-/// failing stage in its bail diagnostic.
 pub fn process_chain_facts(
     chain: &ChainFacts,
     ctx: &ResolveContext,
@@ -85,7 +75,6 @@ pub fn process_chain_facts(
     Ok(state.finish(chain.class_name.clone()))
 }
 
-/// The one rendering of a per-property skip as a diagnostic message.
 pub(crate) fn skip_warning(binding: &str, key: &str, reason: &str) -> String {
     format!("[skip] {}: property '{}' — {}", binding, key, reason)
 }
@@ -136,9 +125,6 @@ fn process_stage(
 
 fn resolve_variant_stage(value: &Value, ctx: &ResolveContext) -> VariantCss {
     let variant_prop = crate::chain_merge::variant_prop(value).to_string();
-    // Stamp the axis and option onto this resolution's misses and dropped
-    // keys, so a child re-resolving an inherited option can tell whose
-    // declaration missed.
     let stamp_misses = |option: Option<&String>, resolve: &dyn Fn() -> ResolvedStyles| {
         let misses_before = ctx.token_misses.map_or(0, |sink| sink.borrow().len());
         let dropped_before = ctx.dropped_keys.map_or(0, |sink| sink.borrow().len());
@@ -165,8 +151,6 @@ fn resolve_variant_stage(value: &Value, ctx: &ResolveContext) -> VariantCss {
         .into_iter()
         .flat_map(|variants| variants.iter())
         .map(|(name, styles)| {
-            // Stamp variant provenance onto this option's failures: pruning
-            // happens much later, so a failure must name its option.
             let before = ctx
                 .transform_failures
                 .map(|sink| sink.borrow().len())
@@ -209,8 +193,6 @@ fn merge_variant_base(
     for (breakpoint, declarations) in base.breakpoint_groups() {
         merge_responsive_base(&mut resolved, breakpoint, declarations);
     }
-    // Carry the base's condition groups into each option. Selectorless
-    // single-breakpoint groups merged above, so only the rest append here.
     for group in &base.conditioned {
         let is_plain_breakpoint = matches!(group.emit_order, ConditionEmitOrder::Breakpoint)
             && group.selector.is_none()
@@ -227,14 +209,12 @@ fn merge_responsive_base(
     breakpoint: &str,
     declarations: &[CssDeclaration],
 ) {
-    // Base declarations sort before existing ones within the breakpoint group.
     let existing = resolved.breakpoint_decls_mut(breakpoint);
     let mut merged = declarations.to_vec();
     merged.append(existing);
     *existing = merged;
 }
 
-/// Each state's styles; a key a state drops is located from the state's name.
 fn resolve_state_stage(value: &Value, ctx: &ResolveContext) -> Vec<(String, ResolvedStyles)> {
     value
         .as_object()
@@ -303,7 +283,6 @@ fn resolve_props_stage(
     names.sort();
     for prop in names {
         let config = &parsed[prop];
-        // A declaration prop binds once its component identity is known.
         if config.declaration.kind.is_some() {
             continue;
         }
@@ -324,7 +303,6 @@ fn resolve_props_stage(
         config.transform_fn_source = Some(capture.source.clone());
         config.callback = capture.callback.clone();
     }
-    // An authored custom prop is strict unless it says otherwise, as its type is.
     let mut unbound = Vec::new();
     for (prop, config) in parsed.iter_mut() {
         config.strict.get_or_insert(true);
@@ -340,11 +318,6 @@ fn resolve_props_stage(
     Ok(((!parsed.is_empty()).then_some(parsed), unbound))
 }
 
-/// A custom prop naming a transform by string binds the one configured
-/// definition with that readable name. Several same-named definitions bind
-/// none, and project declarations are never candidates; an authored
-/// `transformId` is never a binding. Returns the number of configured
-/// definitions carrying the name when it binds none.
 fn bind_named_custom_transform(config: &mut PropConfig, configured: &PropConfigMap) -> Option<usize> {
     config.transform_id = None;
     let name = config.transform.as_deref().filter(|_| config.transform_fn_source.is_none())?;
@@ -363,8 +336,6 @@ fn bind_named_custom_transform(config: &mut PropConfig, configured: &PropConfigM
     }
 }
 
-/// The first custom prop of a `.props()` value whose config fails the
-/// documented shape, with the reason.
 pub(crate) fn invalid_custom_prop(value: &Value) -> Option<String> {
     value.as_object()?.iter().find_map(|(prop, config)| {
         serde_json::from_value::<crate::theme::PropConfig>(config.clone())

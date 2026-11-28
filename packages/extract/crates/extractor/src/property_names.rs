@@ -1,8 +1,3 @@
-//! Declared contextual variables and the one map from a declared name to the
-//! custom property it emits. A `prefixContextualVars` build carries each
-//! final name in its entry; an unprefixed build's entries are plain names
-//! that emit themselves, so its output is unchanged.
-
 use std::borrow::Cow;
 
 use rustc_hash::FxHashMap;
@@ -10,8 +5,6 @@ use serde::{Deserialize, Deserializer};
 
 use crate::css_tokens::{identifier_at, tokenize, Kind};
 
-/// A declared contextual variable: the name authors write and the name it
-/// emits, both without `--`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextualVar {
     pub name: String,
@@ -25,18 +18,11 @@ enum WireEntry {
     Renamed { name: String, var: String },
 }
 
-/// Contextual variables by scale, with the identity index every lookup and
-/// rename goes through.
 #[derive(Debug, Clone, Default)]
 pub struct ContextualVarsMap {
     by_scale: FxHashMap<String, Vec<ContextualVar>>,
-    /// Declared name → final name.
     finals: FxHashMap<String, String>,
-    /// Exact final spelling → declared name, unless that spelling is itself
-    /// declared: a declared name always wins, so nothing is renamed twice.
     aliases: FxHashMap<String, String>,
-    /// Whether any declared name emits a different name, kept with
-    /// `aliases` since both change only with `finals`.
     renames: bool,
 }
 
@@ -83,10 +69,6 @@ impl ContextualVarsMap {
         self.rebuild_aliases();
     }
 
-    /// Names the theme generates under a prefix, with their final names: an
-    /// authored read or write of one emits its final name, as a contextual
-    /// variable's does. A declared contextual variable keeps its own entry,
-    /// and no generated name joins a scale.
     pub fn add_generated(&mut self, generated: FxHashMap<String, String>) {
         for (name, final_name) in generated {
             self.finals.entry(name).or_insert(final_name);
@@ -104,18 +86,14 @@ impl ContextualVarsMap {
             .collect();
     }
 
-    /// Each scale with its contextual variables, in no order.
     pub fn scales(&self) -> impl Iterator<Item = (&str, &[ContextualVar])> {
         self.by_scale.iter().map(|(scale, vars)| (scale.as_str(), vars.as_slice()))
     }
 
-    /// The scale's contextual variables, in declaration order.
     pub fn scale(&self, scale: &str) -> &[ContextualVar] {
         self.by_scale.get(scale).map_or(&[], Vec::as_slice)
     }
 
-    /// The declared name a spelling refers to: a declared name, or the exact
-    /// final spelling of one.
     pub fn identity<'a>(&'a self, spelling: &'a str) -> Option<&'a str> {
         if self.finals.contains_key(spelling) {
             Some(spelling)
@@ -124,17 +102,12 @@ impl ContextualVarsMap {
         }
     }
 
-    /// The scale's contextual variable a spelling refers to.
     pub fn in_scale(&self, scale: &str, spelling: &str) -> Option<&ContextualVar> {
         let identity = self.identity(spelling)?;
         self.scale(scale).iter().find(|var| var.name == identity)
     }
 
-    /// The custom property an authored `--name` emits: a declared contextual
-    /// variable takes its final name; anything else passes through. The name
-    /// is read as one CSS identifier, escapes decoded.
     pub fn emitted_property<'a>(&self, property: &'a str) -> Cow<'a, str> {
-        // A custom-property name starts with `-` or with an escape.
         if !property.starts_with(['-', '\\']) {
             return Cow::Borrowed(property);
         }
@@ -154,15 +127,7 @@ impl ContextualVarsMap {
         (final_name != spelling).then_some(final_name.as_str())
     }
 
-    /// Gives every custom-property token in authored CSS that names a declared
-    /// contextual variable its final name: `var()` reads at any depth,
-    /// fallbacks included, transition lists and style queries. Names are read
-    /// through the CSS tokenizer, whole and with escapes decoded, escaped
-    /// leading dashes included, so an undeclared identifier that contains or
-    /// starts with a declared name is never renamed in part. Quoted strings,
-    /// `url()` and comments are copied unchanged.
     pub fn rename_authored<'a>(&self, css: &'a str) -> Cow<'a, str> {
-        // A custom-property name is spelled with `--` or with an escape.
         debug_assert_eq!(self.renames, self.finals.iter().any(|(name, final_name)| name != final_name));
         if !self.renames || !(css.contains("--") || css.contains('\\')) {
             return Cow::Borrowed(css);

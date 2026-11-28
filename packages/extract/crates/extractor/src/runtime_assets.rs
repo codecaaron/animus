@@ -1,9 +1,3 @@
-//! Runtime prop configs carry scale values to the browser, where an `asset()`
-//! placeholder would load nothing. Each value holding one is replaced with a
-//! root variable the global sheet declares, so the one substitution step every
-//! emitted sheet passes through resolves, emits and watches the asset in every
-//! host. A runtime transform therefore receives the `var()` reference.
-
 use std::collections::BTreeMap;
 
 use serde_json::Value;
@@ -11,10 +5,8 @@ use serde_json::Value;
 use crate::css::content_hash;
 use crate::dynamic_meta::DynamicPropMeta;
 
-/// The prefix `asset()` gives the URL it stands for, until substitution.
 pub const ASSET_PLACEHOLDER_PREFIX: &str = "animus-asset:";
 
-/// The root variables lifted out of runtime configs, by name.
 pub struct RuntimeAssetVars {
     class_prefix: String,
     vars: BTreeMap<String, String>,
@@ -25,7 +17,6 @@ impl RuntimeAssetVars {
         Self { class_prefix: class_prefix.to_string(), vars: BTreeMap::new() }
     }
 
-    /// `value` as a runtime config should carry it.
     fn lift(&mut self, value: &str) -> Option<String> {
         if !value.contains(ASSET_PLACEHOLDER_PREFIX) {
             return None;
@@ -36,7 +27,6 @@ impl RuntimeAssetVars {
         Some(reference)
     }
 
-    /// Replaces every scale value of `meta` that holds a placeholder.
     pub fn lift_meta(&mut self, meta: &mut DynamicPropMeta) {
         match meta {
             DynamicPropMeta::Value(meta) => {
@@ -56,7 +46,6 @@ impl RuntimeAssetVars {
         }
     }
 
-    /// The rule declaring every lifted value; empty when there are none.
     pub fn root_rule(&self) -> String {
         if self.vars.is_empty() {
             return String::new();

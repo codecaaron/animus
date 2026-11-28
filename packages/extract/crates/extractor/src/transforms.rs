@@ -1,6 +1,3 @@
-//! createTransform() extraction: finds `createTransform('name', fn)`
-//! declarations, validates self-containment, and strips TS annotations.
-
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::Path;
 
@@ -20,40 +17,23 @@ mod self_contained;
 pub(crate) use reference::TransformReferences;
 use self_contained::{configured_reference_rejections, external_symbol_diagnostic, validate_self_contained};
 
-/// The function a component callback binds, as its declaring module wrote
-/// it: what extraction may evaluate for known values, apart from the code
-/// that delivers the callback at runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallbackDefinition {
-    /// The definition's identity: its declaring module and binding, or for
-    /// an inline callback the component and prop that declare it and where
-    /// it is written.
     pub key: String,
-    /// The readable name diagnostics report.
     pub name: String,
-    /// The function's authored source text.
     pub source: String,
-    /// The shared host functions its declaring module binds at top level; in
-    /// that module the callback reads those bindings, not the host's.
     pub module_host_bindings: Vec<&'static str>,
 }
 
-/// The callback a custom prop binds, with the component whose `.props()`
-/// declares that prop; an extension inherits both unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallbackBinding {
-    /// The declaring component's id, `file::binding`.
     pub declarer: String,
     pub definition: CallbackDefinition,
 }
 
 impl CallbackDefinition {
-    /// The definition's JavaScript when it passes configured-source
-    /// admission, so it can be evaluated in isolation; `None` keeps the
-    /// callback on its runtime path only.
     pub(crate) fn isolated_source(&self) -> Option<String> {
         let source = strip_typescript(&self.source).ok()?;
-        // Printed alone, a `function` expression gains a pair of parentheses.
         let source = match source.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')) {
             Some(inner) if inner.starts_with("function") || inner.starts_with("async function") => {
                 inner.to_string()
@@ -61,8 +41,6 @@ impl CallbackDefinition {
             _ => source,
         };
         admit_configured_source(&self.name, &source).ok()?;
-        // Admission reads names alone, so a host name its module rebinds
-        // would evaluate the host function instead.
         if !self.module_host_bindings.is_empty()
             && self.free_names()?.iter().any(|name| self.module_host_bindings.contains(&name.as_str()))
         {
@@ -71,9 +49,6 @@ impl CallbackDefinition {
         Some(source)
     }
 
-    /// The names the callback reads without binding them itself: in its
-    /// declaring module these resolve to that module's bindings before any
-    /// global. `None` when the source does not parse.
     pub(crate) fn free_names(&self) -> Option<Vec<String>> {
         let source = strip_typescript(&self.source).ok()?;
         let wrapper = format!("const __callback = ({source});");
@@ -87,29 +62,20 @@ impl CallbackDefinition {
     }
 }
 
-/// An extracted `createTransform('name', fn)` call.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtractedTransform {
-    /// The transform name (first argument string literal).
     pub name: String,
-    /// The callback source text; TypeScript-stripped unless validation failed.
     pub source: String,
-    /// File path where the transform was found.
     pub file: String,
-    /// The top-level binding declared by the call: the declaration's
-    /// identity within its file, unlike the readable name.
     #[serde(skip)]
     pub(crate) binding: Option<String>,
     pub diagnostics: Vec<String>,
-    /// Whether the transform passed validation (no external refs).
     pub valid: bool,
-    /// Byte offset of the `createTransform(…)` call.
     #[serde(skip)]
     pub(crate) start: u32,
 }
 
-/// Scan a parsed program for `createTransform('name', fn)` calls.
 pub fn extract_transforms(
     program: &Program<'_>,
     source: &str,
@@ -282,17 +248,10 @@ fn try_extract_transform(
     })
 }
 
-/// The loader's per-definition evidence of which shared host functions a
-/// configured callable reads as the host's, or that it reads a binding
-/// outside itself. Without it, a configured source reading a host function is
-/// not admitted; any other source keeps its text admission, which proves
-/// nothing about the bindings its callable closes over.
 #[derive(Debug, Default)]
 pub enum TransformProvenance {
-    /// None was supplied: an older loader or host.
     #[default]
     Absent,
-    /// The supplied JSON is not the expected shape.
     Malformed(String),
     Supplied(FxHashMap<String, ProvenanceEntry>),
 }
@@ -303,8 +262,6 @@ pub struct ProvenanceEntry {
     #[serde(default)]
     host_globals: Vec<String>,
     rejection: Option<String>,
-    /// Why, for each import its callable reads through the loader's module
-    /// cell, when the cell is read for nothing else.
     #[serde(default)]
     import_reads: Vec<String>,
 }
@@ -318,27 +275,18 @@ impl TransformProvenance {
         }
     }
 
-    /// Why definition `key`, whose admitted configured source reads no shared
-    /// host function, may not be admitted: the loader showed its callable
-    /// reading a binding outside itself.
     pub(crate) fn captured_rejection(&self, key: &str, name: &str) -> Option<String> {
         let Self::Supplied(entries) = self else { return None };
         let rejection = entries.get(key)?.rejection.as_deref()?;
         Some(format!("[bail] Transform '{name}': its callable {rejection}"))
     }
 
-    /// Why definition `key` reads each import its callable reads through the
-    /// loader's module cell, which its configured source shows only as the
-    /// cell; empty when the loader showed the cell read for anything else.
     pub(crate) fn import_rejections(&self, key: &str, name: &str) -> Vec<String> {
         let Self::Supplied(entries) = self else { return Vec::new() };
         let Some(entry) = entries.get(key) else { return Vec::new() };
         entry.import_reads.iter().map(|reason| format!("[bail] Transform '{name}': its callable {reason}")).collect()
     }
 
-    /// Why definition `key`, whose admitted configured source reads the
-    /// unbound shared host functions `hosts`, may not read them as the
-    /// host's, if it may not.
     pub(crate) fn host_rejection(&self, key: &str, name: &str, hosts: &[&str]) -> Option<String> {
         let entry = match self {
             Self::Supplied(entries) => entries.get(key),
@@ -358,28 +306,16 @@ impl TransformProvenance {
     }
 }
 
-/// Admit a transform source configured by the loaded system, the text the
-/// system captured with `fn.toString()`. It must be exactly one function
-/// expression that parses as strict-mode module code, and every reference
-/// in it must resolve inside the function or to a shared intrinsic: the
-/// runtime registry emits it verbatim, where a free identifier throws.
 pub fn admit_configured_source(name: &str, source: &str) -> Result<(), Vec<String>> {
     admit_configured_host_reads(name, source).map(drop)
 }
 
-/// What a module of a system bundled by the loader reads its imports from
-/// (`system-loader`'s `linked`): a configured source captured from a
-/// callable that reads an import reads this cell.
 const LOADER_MODULE_CELL: &str = "__modules";
 
-/// The reason a configured source named `name` is rejected for reading the
-/// loader's module cell, among its other reasons.
 pub(crate) fn module_cell_rejection(name: &str) -> String {
     external_symbol_diagnostic(name, LOADER_MODULE_CELL)
 }
 
-/// [`admit_configured_source`], returning the shared host functions the
-/// admitted source reads unbound.
 pub(crate) fn admit_configured_host_reads(name: &str, source: &str) -> Result<Vec<&'static str>, Vec<String>> {
     let rejected = |reason: &str| {
         Err(vec![format!(
@@ -399,9 +335,6 @@ pub(crate) fn admit_configured_host_reads(name: &str, source: &str) -> Result<Ve
     if !semantic.diagnostics.is_empty() {
         return rejected("does not parse as strict-mode JavaScript");
     }
-    // One declarator initialized by one parenthesized function expression
-    // that ends where the wrapper's `(` closes: a trailing line comment in
-    // the source would otherwise swallow that `)` and still parse.
     let paren = match parsed.program.body.as_slice() {
         [Statement::VariableDeclaration(decl)] => match decl.declarations.as_slice() {
             [declarator] => match &declarator.init {
@@ -448,7 +381,6 @@ fn is_create_transform_call(
     }
 }
 
-/// Strip TypeScript annotations from a callback source string.
 fn strip_typescript(callback_source: &str) -> Result<String, String> {
     let wrapper = format!("const __x = {};", callback_source);
     let allocator = Allocator::default();
@@ -472,7 +404,6 @@ fn strip_typescript(callback_source: &str) -> Result<String, String> {
     let transformer = Transformer::new(&allocator, Path::new("callback.ts"), &options);
     let _transform_ret = transformer.build_with_scoping(scoping, &mut program);
 
-    // Extract the init expression from `const __x = <expr>;`
     let expr = program
         .body
         .first()

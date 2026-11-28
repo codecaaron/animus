@@ -1,6 +1,3 @@
-//! Static JSX attribute-value evaluation: an attribute becomes a static
-//! JSON value, a classified dynamic expression, or a skip.
-
 use oxc::ast::ast::{
     Expression, JSXAttributeValue, JSXExpression, ObjectPropertyKind, PropertyKey, PropertyKind,
 };
@@ -11,11 +8,8 @@ use super::{DynamicExpressionKind, PropValueResult, UsageSpan};
 
 pub(crate) fn eval_jsx_attribute_value(value: &Option<JSXAttributeValue>) -> PropValueResult {
     match value {
-        // A valueless attribute (`<Box disabled />`) is `true`.
         None => PropValueResult::Static(Value::Bool(true)),
 
-        // An entity may spell a lone surrogate (`&#xD800;`), which has no
-        // static text (`eval::literal_string`).
         Some(JSXAttributeValue::StringLiteral(lit)) => match crate::eval::literal_string(lit) {
             Some(text) => PropValueResult::Static(Value::String(text.to_string())),
             None => dynamic(DynamicExpressionKind::Other, lit.span),
@@ -25,8 +19,6 @@ pub(crate) fn eval_jsx_attribute_value(value: &Option<JSXAttributeValue>) -> Pro
             if matches!(container.expression, JSXExpression::EmptyExpression(_)) {
                 return PropValueResult::Skip;
             }
-            // Runtime-erased TypeScript wrappers and parentheses hold the
-            // same value.
             let expr = crate::chain_walk::unwrap_type_assertions(container.expression.to_expression());
             eval_static_expression(expr).map_or_else(|| dynamic_expression(expr), PropValueResult::Static)
         }
@@ -78,7 +70,6 @@ pub(crate) fn eval_static_expression(expr: &Expression) -> Option<Value> {
 
         Expression::ObjectExpression(obj) => eval_static_object(obj),
 
-        // Its cooked text is what the runtime gets: `\x72ed` is `red`.
         Expression::TemplateLiteral(tpl) if tpl.expressions.is_empty() => {
             crate::eval::cooked_text(tpl.quasis.first()?).map(|text| Value::String(text.to_string()))
         }
@@ -111,14 +102,11 @@ pub(crate) fn eval_property_key(key: &PropertyKey) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
         PropertyKey::StringLiteral(lit) => crate::eval::literal_string(lit).map(str::to_string),
-        // The name a number writes, `String(n)`, where the walk can spell it.
         PropertyKey::NumericLiteral(lit) => crate::eval::js_number_key(lit.value),
         _ => None,
     }
 }
 
-/// A number's static value (`eval::json_number`); `None` for Infinity and
-/// NaN.
 pub(crate) fn make_json_number(v: f64) -> Option<Value> {
     crate::eval::json_number(v).map(Value::Number)
 }

@@ -1,35 +1,19 @@
-//! Which binding an export of a module names, as ECMA-262's ResolveExport
-//! and GetExportedNames find it, over owned module records. It holds no
-//! parser type, so the extractor and this loader link through the same
-//! table.
-//!
-//! A module outside the analysed set is known only by its identity: an
-//! import or re-export through it names its export without proving that the
-//! export exists, and an `export *` of it is an opening, never an absence.
-
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// A module's position in the table.
 pub type ModuleIndex = usize;
 
-/// A request's position in its module's record.
 pub type RequestId = usize;
 
-/// What a module request names once resolved.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Request {
     Module(ModuleIndex),
-    /// Outside the analysed set, by its resolved identity.
     Outside(String),
-    /// Resolved to nothing, by the specifier as written: any export may be
-    /// there.
     Unresolved(String),
 }
 
-/// The name an import or indirect export reads; `default` is a name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportName {
     Name(String),
@@ -43,28 +27,18 @@ pub struct Import<B> {
     pub name: ImportName,
 }
 
-/// One module's runtime imports and exports, its requests as written (`R`
-/// is the specifier) or resolved (`Request`). Type-only declarations are
-/// left out by whoever copies the record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleRecord<B, R = Request> {
     pub requests: Vec<R>,
     pub imports: Vec<Import<B>>,
-    /// Export name and the local binding it reads.
     pub local_exports: Vec<(String, B)>,
-    /// Export name, and the request and name it re-exports.
     pub indirect_exports: Vec<(String, RequestId, String)>,
-    /// Export name and the request whose namespace it is: `export * as ns
-    /// from`, and `export { ns }` of `import * as ns`.
     pub namespace_exports: Vec<(String, RequestId)>,
     pub star_exports: Vec<RequestId>,
-    /// The cells `export default` of an expression or an anonymous function
-    /// or class writes, which hold the value it had then.
     pub default_cells: Vec<B>,
 }
 
 impl<B, R> ModuleRecord<B, R> {
-    /// The record with each request resolved by `resolve`.
     pub fn resolved<T>(&self, mut resolve: impl FnMut(&R) -> T) -> ModuleRecord<B, T>
     where
         B: Clone,
@@ -81,50 +55,34 @@ impl<B, R> ModuleRecord<B, R> {
     }
 }
 
-/// What an export name resolves to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Terminal<B> {
     Local { module: ModuleIndex, binding: B },
     Namespace(ModuleIndex),
-    /// An export of a module outside the analysed set, or its namespace
-    /// (`export: None`). It addresses the export without proving it exists.
     External { module: String, export: Option<String> },
 }
 
-/// Why an answer cannot be closed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum OpeningReason {
-    /// `export *` of a module outside the analysed set: any name may come
-    /// through it.
     OutsideStar(String),
-    /// A request that resolved to nothing.
     UnresolvedRequest(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Opening {
-    /// The module whose star is open.
     pub module: ModuleIndex,
     pub reason: OpeningReason,
-    /// The export name asked of the open route; `None` when any name may
-    /// come through it.
     pub name: Option<String>,
 }
 
-/// The answer to "which binding does export `name` of a module name?".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExportLookup<B> {
     Resolved(Terminal<B>),
-    /// No export by that name, with every route closed.
     Absent,
-    /// `export *` brings in distinct terminals; the name is not exported.
     Ambiguous(Vec<Terminal<B>>),
-    /// An open star may bring in the name, or another terminal for it.
     Incomplete { known: Vec<Terminal<B>>, openings: Vec<Opening> },
 }
 
-/// A module's exported names, each once, and whether an open star may add
-/// more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Names {
     pub names: Vec<String>,
@@ -140,15 +98,12 @@ impl Names {
 pub const LINK_ABSENT_IMPORT: &str = "LINK_ABSENT_IMPORT";
 pub const LINK_AMBIGUOUS_IMPORT: &str = "LINK_AMBIGUOUS_IMPORT";
 
-/// How far an opening's unanalysed code can reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Exposure {
     Modules(BTreeSet<ModuleIndex>),
     AllImportableCapturedModules,
 }
 
-/// An opening with its exposure, and the modules whose exported names
-/// depend on it through `export *`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleOpening {
     pub opening: Opening,
@@ -157,18 +112,11 @@ pub struct ModuleOpening {
     pub dependents: BTreeSet<ModuleIndex>,
 }
 
-/// The linked records of every analysed module.
 #[derive(Debug, Clone)]
 pub struct ModuleTable<B> {
     modules: Vec<ModuleRecord<B>>,
-    /// For each module, the modules that import, re-export or star it.
     dependents: Vec<BTreeSet<ModuleIndex>>,
-    /// Each module's export names, to the first local, indirect and
-    /// namespace export entry of each: what a search of those lists in
-    /// order finds, without searching them per lookup.
     names: Vec<ExportIndex>,
-    /// Each module's exports resolved so far, by name: an answer reads only
-    /// the records and their name indexes, which never change.
     resolved: RefCell<Vec<FxHashMap<String, ExportLookup<B>>>>,
 }
 
@@ -215,13 +163,10 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         &self.modules[module]
     }
 
-    /// The modules that import, re-export or star `module`.
     pub fn dependents(&self, module: ModuleIndex) -> &BTreeSet<ModuleIndex> {
         &self.dependents[module]
     }
 
-    /// The analysed modules `module` re-exports from: by name, as a
-    /// namespace, or through `export *`.
     pub fn reexported_modules(&self, module: ModuleIndex) -> impl Iterator<Item = ModuleIndex> + '_ {
         let record = &self.modules[module];
         record
@@ -236,7 +181,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
             })
     }
 
-    /// ResolveExport for export `name` of `module`, resolved once.
     pub fn resolve_export(&self, module: ModuleIndex, name: &str) -> ExportLookup<B> {
         if let Some(lookup) = self.resolved.borrow()[module].get(name) {
             debug_assert!(
@@ -250,17 +194,12 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         lookup
     }
 
-    /// ResolveExport for export `name` of `module`, with the name each route
-    /// reaches its terminal by: the export name asked of the module that
-    /// declares the binding or exports the namespace.
     pub fn resolve_export_spelled(&self, module: ModuleIndex, name: &str) -> (ExportLookup<B>, Vec<(ModuleIndex, String)>) {
         let mut spelled = Vec::new();
         let lookup = self.resolve(module, name, &mut FxHashSet::default(), &mut spelled);
         (lookup, spelled)
     }
 
-    /// ResolveExport through `module`'s request `request`, as an import or
-    /// indirect export of `name` reads it.
     pub fn resolve_request(&self, module: ModuleIndex, request: RequestId, name: &ImportName) -> ExportLookup<B> {
         match (&self.modules[module].requests[request], name) {
             (Request::Module(target), ImportName::Name(name)) => self.resolve_export(*target, name),
@@ -276,9 +215,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         }
     }
 
-    /// One `set` of (module, name) pairs serves the whole query, forwarded
-    /// through every branch: a pair met again resolves to null there, and
-    /// null is `Absent`.
     fn resolve(
         &self,
         module: ModuleIndex,
@@ -344,7 +280,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
                     }
                 },
             }
-            // Two distinct terminals are ambiguous whatever an open star adds.
             if known.len() > 1 {
                 return ExportLookup::Ambiguous(known);
             }
@@ -357,8 +292,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         known.pop().map_or(ExportLookup::Absent, ExportLookup::Resolved)
     }
 
-    /// GetExportedNames for `module`: each name once, `default` never
-    /// through a star, with the open stars that may add more.
     pub fn exported_names(&self, module: ModuleIndex) -> Names {
         let mut names = Names { names: Vec::new(), openings: Vec::new() };
         self.collect_names(module, &mut FxHashSet::default(), &mut FxHashSet::default(), &mut names, true);
@@ -401,8 +334,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         }
     }
 
-    /// The members a namespace of `module` has: each exported name that
-    /// resolves, with its terminal. Ambiguous and absent names are left out.
     pub fn namespace_members(&self, module: ModuleIndex) -> (Vec<(String, Terminal<B>)>, Vec<Opening>) {
         let Names { names, mut openings } = self.exported_names(module);
         let mut members = Vec::new();
@@ -418,10 +349,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         (members, openings)
     }
 
-    /// Every open star and unresolved request, with its exposure: with no
-    /// captured restriction, unanalysed code may reach every importable
-    /// module and the outside world. Its dependents are the modules that
-    /// reach it through `export *`, as a fixpoint over star cycles.
     pub fn module_openings(&self) -> Vec<ModuleOpening> {
         let mut star_dependents = vec![BTreeSet::new(); self.modules.len()];
         for (index, record) in self.modules.iter().enumerate() {
@@ -469,7 +396,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
     }
 }
 
-/// The answer through a request that resolved to nothing: open.
 fn unresolved<B>(module: ModuleIndex, specifier: &str, name: Option<&str>) -> ExportLookup<B> {
     let reason = OpeningReason::UnresolvedRequest(specifier.to_string());
     let name = name.map(str::to_string);

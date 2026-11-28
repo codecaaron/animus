@@ -1,6 +1,3 @@
-//! Forced-emission overrides: parses the `staticCss` declaration and
-//! synthesizes usage so forced styles survive ordinary reconciliation.
-
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 use serde_json::Value;
@@ -12,7 +9,6 @@ use crate::jsx_scan::{
 };
 use crate::reconcile::{EliminatedDetail, UsageLedger};
 
-/// Pseudo-file attributed to staticCss diagnostics.
 pub(crate) const STATIC_CSS_SOURCE: &str = "staticCss";
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -33,9 +29,7 @@ pub struct ComponentOverride {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum VariantsOverride {
-    /// `'*'` — every option of every declared variant prop.
     All(String),
-    /// Per-prop: `'*'` or an explicit option list.
     PerProp(FxHashMap<String, ListOrAll>),
 }
 
@@ -60,7 +54,6 @@ impl StaticCssConfig {
     }
 }
 
-/// Forced counts and detail rows merged into the reconciliation report.
 #[derive(Debug, Clone, Default)]
 pub struct ForcedReport {
     pub components_forced: usize,
@@ -71,16 +64,10 @@ pub struct ForcedReport {
 
 #[derive(Debug, Default)]
 pub struct ForcedInjection {
-    /// Synthetic usage appended to the per-file scan results before the
-    /// ledger is built.
     pub scan: UsageScanResult,
-    /// Forced system-prop `(prop, value)` pairs for the utility stream.
     pub utility_values: Vec<(String, Value)>,
     pub custom_dynamic: Vec<DynamicPropUsage>,
-    /// Component bindings to include in identity reachability (activity
-    /// floors for their system props).
     pub forced_bindings: Vec<String>,
-    /// `kind: "warn"` diagnostics for unmatched declarations.
     pub warnings: Vec<CssDiagnostic>,
     pub report: ForcedReport,
 }
@@ -97,8 +84,6 @@ pub fn merge_into_report(
         .extend(forced.details.iter().cloned());
 }
 
-/// A `staticCss` entry naming nothing the analysis knows, or written in a
-/// shape it does not read, by `code`.
 fn warn(warnings: &mut Vec<CssDiagnostic>, component: &str, message: String, code: &str) {
     warnings.push(crate::analyze_css::diagnostic(STATIC_CSS_SOURCE, component, "warn", message, Some(code)));
 }
@@ -113,8 +98,6 @@ fn is_star(s: &str) -> bool {
     s == "*"
 }
 
-/// Build the synthetic injection for a parsed declaration. A variant with no
-/// default option gets no ledger entry: one would prune it to the forced set.
 pub fn build_forced_injection(
     config: &StaticCssConfig,
     known_bindings: &FxHashSet<String>,
@@ -227,7 +210,6 @@ pub fn build_forced_injection(
                                     );
                                     continue;
                                 }
-                                // Only default-bearing props get a ledger row.
                                 if default_option.is_some() {
                                     out.scan.variant_usages.push(VariantUsage {
                                         component_binding: name.clone(),
@@ -339,8 +321,6 @@ pub fn build_forced_injection(
     out
 }
 
-/// Wildcard variant forcing: the ledger's `VariantValue::Dynamic` expansion covers
-/// every declared option; counts and details resolve the concrete options.
 fn force_variant_prop_all(
     out: &mut ForcedInjection,
     binding: &str,
@@ -349,7 +329,6 @@ fn force_variant_prop_all(
     observed: &UsageLedger,
 ) {
     let (options, default_option) = &cfg.variants[prop];
-    // Only default-bearing props get a ledger entry.
     if default_option.is_some() {
         out.scan.variant_usages.push(VariantUsage {
             component_binding: binding.to_string(),
