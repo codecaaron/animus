@@ -16,6 +16,7 @@ npm install --save-dev @animus-ui/extract
 
 - `animus/diagnostics-error`, `animus/diagnostics-warn` and `animus/diagnostics-info` report the extractor's located diagnostics of that level at their position in the file, while the file is unchanged since the build.
 - `animus/no-raw-token-value` reports a literal style value equal to exactly one token of the scale its property reads, and fixes it to the token's key.
+- `animus/no-unused-variant` reports, at its definition, each variant option, state and compound that the last production build pruned because no render can select it, while every analysed file is unchanged since that build.
 
 ```json
 {
@@ -24,7 +25,7 @@ npm install --save-dev @animus-ui/extract
 }
 ```
 
-The rules read `.animus/prop-order.json`, `.animus/diagnostics.json` and `.animus/tokens.json` at the project root. `animus lint-files`, from `@animus-ui/cli`, writes them, and so does any extraction driver given `lintFiles: true`.
+The rules read `.animus/prop-order.json`, `.animus/diagnostics.json`, `.animus/tokens.json` and `.animus/unused.json` at the project root. `animus lint-files`, from `@animus-ui/cli`, writes them, and so does any extraction driver given `lintFiles: true`.
 
 Source: https://github.com/codecaaron/animus
 

@@ -61,6 +61,7 @@ pub fn build_ledger(
     variant_configs: &VariantConfigMap,
 ) -> UsageLedger {
     let mut ledger = UsageLedger::default();
+    let mut unbounded: FxHashSet<(&str, &str)> = FxHashSet::default();
 
     for result in all_results {
         for binding in &result.rendered_components {
@@ -82,16 +83,15 @@ pub fn build_ledger(
                 .or_default();
 
             match value {
-                VariantValue::Dynamic => {
-                    if let Some(prop_config) = variant_configs
-                        .get(component_binding)
-                        .and_then(|vc| vc.get(variant_prop))
-                    {
-                        for option in &prop_config.0 {
-                            used_set.insert(option.clone());
-                        }
+                VariantValue::Dynamic => match variant_configs
+                    .get(component_binding)
+                    .and_then(|vc| vc.get(variant_prop))
+                {
+                    Some(prop_config) => used_set.extend(prop_config.0.iter().cloned()),
+                    None => {
+                        unbounded.insert((component_binding.as_str(), variant_prop.as_str()));
                     }
-                }
+                },
                 VariantValue::Default => {
                     if let Some(default) = variant_configs
                         .get(component_binding)
@@ -107,6 +107,10 @@ pub fn build_ledger(
             }
         }
 
+        for id in &result.states_known {
+            ledger.state_usage.entry(id.clone()).or_default();
+        }
+
         for usage in &result.state_usages {
             ledger
                 .state_usage
@@ -116,8 +120,10 @@ pub fn build_ledger(
         }
     }
 
-    for prop_map in ledger.variant_usage.values_mut() {
-        prop_map.retain(|_prop, used_set| !used_set.is_empty());
+    for (binding, prop) in unbounded {
+        if let Some(prop_map) = ledger.variant_usage.get_mut(binding) {
+            prop_map.remove(prop);
+        }
     }
     ledger
         .variant_usage
@@ -146,9 +152,46 @@ pub struct ReconciliationReport {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct EliminatedDetail {
     pub component: String,
+    pub file: Option<String>,
     pub kind: String,
+    pub prop: Option<String>,
     pub name: Option<String>,
     pub reason: String,
+    pub at: Option<DefinitionAt>,
+    pub kept_elsewhere: bool,
+    #[serde(skip)]
+    pub index: usize,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DefinitionAt {
+    pub file: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
+}
+
+impl EliminatedDetail {
+    pub fn new(component_id: &str, kind: &str, name: Option<String>, reason: String) -> Self {
+        let (file, binding) = match component_id.rsplit_once("::") {
+            Some((file, binding)) => (Some(file.to_string()), binding),
+            None => (None, component_id),
+        };
+        EliminatedDetail {
+            component: binding.to_string(),
+            file,
+            kind: kind.to_string(),
+            prop: None,
+            name,
+            reason,
+            at: None,
+            kept_elsewhere: false,
+            index: 0,
+        }
+    }
 }
 
 fn impossible_condition(
@@ -196,12 +239,12 @@ pub fn reconcile(
             && !parent_components.contains(component_id)
         {
             to_remove.push(i);
-            report.eliminated_details.push(EliminatedDetail {
-                component: extract_binding(component_id).to_string(),
-                kind: "component".to_string(),
-                name: None,
-                reason: "component not rendered and not a parent".to_string(),
-            });
+            report.eliminated_details.push(EliminatedDetail::new(
+                component_id,
+                "component",
+                None,
+                "component not rendered and not a parent".to_string(),
+            ));
             for variant in &css.variants {
                 report.variants_eliminated += variant.options.len();
             }
@@ -244,14 +287,13 @@ pub fn reconcile(
 
                     eliminated_options.entry(variant.prop.clone()).or_default().extend(eliminated_here.iter().cloned());
                     for eliminated_option in eliminated_here {
+                        let reason = format!(
+                            "variant option '{}' on prop '{}' not in used set",
+                            eliminated_option, variant.prop
+                        );
                         report.eliminated_details.push(EliminatedDetail {
-                            component: binding.clone(),
-                            kind: "variant".to_string(),
-                            name: Some(eliminated_option.clone()),
-                            reason: format!(
-                                "variant option '{}' on prop '{}' not in used set",
-                                eliminated_option, variant.prop
-                            ),
+                            prop: Some(variant.prop.clone()),
+                            ..EliminatedDetail::new(component_id, "variant", Some(eliminated_option), reason)
                         });
                     }
                 }
@@ -276,15 +318,13 @@ pub fn reconcile(
                 report.states_eliminated += eliminated_count;
 
                 for eliminated_state in eliminated_here {
-                    report.eliminated_details.push(EliminatedDetail {
-                        component: binding.clone(),
-                        kind: "state".to_string(),
-                        name: Some(eliminated_state.clone()),
-                        reason: format!(
-                            "state '{}' not in used set for component '{}'",
-                            eliminated_state, binding
-                        ),
-                    });
+                    let reason = format!("state '{}' not in used set for component '{}'", eliminated_state, binding);
+                    report.eliminated_details.push(EliminatedDetail::new(
+                        component_id,
+                        "state",
+                        Some(eliminated_state),
+                        reason,
+                    ));
                 }
             }
         }
@@ -300,10 +340,13 @@ pub fn reconcile(
             };
             *styles = crate::theme::ResolvedStyles::default();
             report.eliminated_details.push(EliminatedDetail {
-                component: binding.clone(),
-                kind: "compound".to_string(),
-                name: Some(index.to_string()),
-                reason: format!("compound {index} needs {why}, which no render carries"),
+                index,
+                ..EliminatedDetail::new(
+                    component_id,
+                    "compound",
+                    Some(index.to_string()),
+                    format!("compound {index} needs {why}, which no render carries"),
+                )
             });
         }
     }
@@ -331,13 +374,127 @@ pub fn identify_prospective_eliminations(
         if !ledger.rendered_components.contains(component_id)
             && !parent_components.contains(component_id)
         {
-            details.push(EliminatedDetail {
-                component: extract_binding(component_id).to_string(),
-                kind: "prospective_component".to_string(),
-                name: None,
-                reason: "component not rendered and not a parent (would be eliminated in production build)".to_string(),
-            });
+            details.push(EliminatedDetail::new(
+                component_id,
+                "prospective_component",
+                None,
+                "component not rendered and not a parent (would be eliminated in production build)".to_string(),
+            ));
         }
     }
     details
+}
+
+pub struct DefinitionSites<'a> {
+    pub files: &'a std::collections::BTreeMap<String, crate::facts::FileFacts>,
+    pub chains: &'a FxHashMap<&'a str, (&'a str, usize)>,
+    pub parents: &'a FxHashMap<String, String>,
+    pub compounds: &'a FxHashMap<&'a str, &'a [crate::css::CompoundConfig]>,
+}
+
+type SiteKey = (String, u32, &'static str, Option<String>, Option<String>);
+
+impl DefinitionSites<'_> {
+    fn chain(&self, id: &str) -> Option<(&str, &crate::chain_walk::ChainDescriptor)> {
+        let &(file, index) = self.chains.get(id)?;
+        Some((file, &self.files.get(file)?.chains.get(index)?.descriptor))
+    }
+
+    fn lineage<'s>(&'s self, id: &'s str) -> Vec<(&'s str, &'s crate::chain_walk::ChainDescriptor)> {
+        std::iter::successors(Some(id), |id| self.parents.get(*id).map(String::as_str))
+            .take(64)
+            .map_while(|id| self.chain(id))
+            .collect()
+    }
+
+    fn key(&self, id: &str, method: &str, axis: Option<&str>, name: &str) -> Option<(String, u32)> {
+        self.lineage(id).into_iter().find_map(|(file, chain)| {
+            chain
+                .stages
+                .iter()
+                .filter(|stage| stage.method == method)
+                .flat_map(|stage| &stage.keys)
+                .rfind(|key| key.axis.as_deref() == axis && key.name == name)
+                .map(|key| (file.to_string(), key.at))
+        })
+    }
+
+    fn compound(&self, id: &str, index: usize) -> Option<(String, u32)> {
+        let calls: Vec<(&str, u32)> = self
+            .lineage(id)
+            .into_iter()
+            .rev()
+            .flat_map(|(file, chain)| {
+                chain.stages.iter().filter(|stage| stage.method == "compound").map(move |stage| (file, stage.method_at))
+            })
+            .collect();
+        if self.compounds.get(id).map_or(0, |configs| configs.len()) != calls.len() {
+            return None;
+        }
+        calls.get(index).map(|&(file, at)| (file.to_string(), at))
+    }
+
+    fn site(&self, id: &str, kind: &str, prop: Option<&str>, name: Option<&str>, index: usize) -> Option<(String, u32)> {
+        match kind {
+            "variant" => self.key(id, "variant", prop, name?),
+            "state" => self.key(id, "states", None, name?),
+            "compound" => self.compound(id, index),
+            _ => None,
+        }
+        .or_else(|| self.chain(id).map(|(file, chain)| (file.to_string(), chain.span.0)))
+    }
+
+    fn site_key(&self, id: &str, kind: &'static str, prop: Option<&str>, name: Option<&str>, index: usize) -> Option<SiteKey> {
+        let (file, at) = self.site(id, kind, prop, name, index)?;
+        let named = (kind != "compound").then(|| name.map(str::to_string)).flatten();
+        Some((file, at, kind, prop.map(str::to_string), named))
+    }
+
+    pub fn locate(&self, report: &mut ReconciliationReport, kept: &[(String, ComponentCss)]) {
+        let mut kept_sites: FxHashSet<SiteKey> = FxHashSet::default();
+        for (id, css) in kept {
+            for variant in &css.variants {
+                for (option, _) in &variant.options {
+                    kept_sites.extend(self.site_key(id, "variant", Some(&variant.prop), Some(option), 0));
+                }
+            }
+            for (state, _) in &css.states {
+                kept_sites.extend(self.site_key(id, "state", None, Some(state), 0));
+            }
+            for (index, styles) in css.compounds.iter().enumerate() {
+                if styles.all_declarations().next().is_some() {
+                    kept_sites.extend(self.site_key(id, "compound", None, None, index));
+                }
+            }
+        }
+        for detail in &mut report.eliminated_details {
+            let Some(file) = &detail.file else { continue };
+            let id = format!("{file}::{}", detail.component);
+            let kind: &'static str = match detail.kind.as_str() {
+                "variant" => "variant",
+                "state" => "state",
+                "compound" => "compound",
+                _ => "component",
+            };
+            let Some(key) = self.site_key(&id, kind, detail.prop.as_deref(), detail.name.as_deref(), detail.index) else {
+                continue;
+            };
+            detail.kept_elsewhere = kind != "component" && kept_sites.contains(&key);
+            detail.at = Some(DefinitionAt { file: key.0, offset: Some(key.1), line: None, column: None });
+        }
+    }
+}
+
+pub(crate) fn locate_lines(report: &mut serde_json::Value, lines: &mut crate::facts::SourceLines<'_>) {
+    let Some(details) = report.get_mut("eliminated_details").and_then(serde_json::Value::as_array_mut) else {
+        return;
+    };
+    for at in details.iter_mut().filter_map(|detail| detail.get_mut("at")).filter_map(serde_json::Value::as_object_mut) {
+        let Some(offset) = at.remove("offset").and_then(|offset| offset.as_u64()) else { continue };
+        let Some(file) = at.get("file").and_then(serde_json::Value::as_str) else { continue };
+        let Some((source, starts)) = lines.of(file) else { continue };
+        let Some((line, column)) = starts.line_column(source, offset as usize) else { continue };
+        at.insert("line".to_string(), line.into());
+        at.insert("column".to_string(), column.into());
+    }
 }

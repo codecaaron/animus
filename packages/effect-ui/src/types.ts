@@ -26,6 +26,7 @@ import type {
   ThemedCSSPropMap,
   ThemedPropValue,
   ThemedVariantOptions,
+  UnprefixedConditionAlias,
   UnprefixedSelectorAlias,
   VariantConfig,
   VariantKeyOf,
@@ -1437,7 +1438,11 @@ export interface EffectUiSystemBuilder<
     }
   ): EffectUiSystemBuilder<PR, GR, Conds, Sels | (keyof Map & string)>;
   addConditions<const Map extends Record<`_${string}`, AtRuleValue>>(
-    conditions: Map
+    conditions: Map & {
+      [K in keyof Map]: K extends `_${string}`
+        ? Map[K]
+        : UnprefixedConditionAlias<`${K & (string | number)}`>;
+    }
   ): EffectUiSystemBuilder<PR, GR, Conds | (keyof Map & string), Sels>;
   extend<
     ExtPR extends Record<string, SystemProp>,

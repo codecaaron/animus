@@ -7378,6 +7378,16 @@ impl UsageIdentityPolicy {
             }
         }
 
+        let known = std::mem::take(&mut result.states_known);
+        for key in known {
+            match attribution.get(&key) {
+                Some(ids) => result.states_known.extend(ids.iter().cloned()),
+                None => {
+                    result.states_known.insert(key);
+                }
+            }
+        }
+
         let rendered = std::mem::take(&mut result.rendered_components);
         for key in rendered {
             for id in self.resolve_all(&key, attribution) {
@@ -8689,11 +8699,9 @@ fn run_with_system_floor(
         let mut variants: FxHashMap<String, (FxHashSet<String>, Option<String>)> =
             FxHashMap::default();
         for vc in &component_css.variants {
-            if vc.default_option.is_some() {
-                let options: FxHashSet<String> =
-                    vc.options.iter().map(|(name, _)| name.clone()).collect();
-                variants.insert(vc.prop.clone(), (options, vc.default_option.clone()));
-            }
+            let options: FxHashSet<String> =
+                vc.options.iter().map(|(name, _)| name.clone()).collect();
+            variants.insert(vc.prop.clone(), (options, vc.default_option.clone()));
         }
         let states: FxHashSet<String> = component_css
             .states
@@ -10861,6 +10869,12 @@ fn run_with_system_floor(
         reconcile(&mut pruned, &usage_ledger, &parent_ids, &compound_conditions);
         pruned
     });
+    let sites = crate::reconcile::DefinitionSites {
+        files,
+        chains: &chain_lookup,
+        parents: &parent_map,
+        compounds: &compound_conditions,
+    };
     let reconciliation = if inputs.dev_mode || pruned_components.is_some() {
         let prospective =
             identify_prospective_eliminations(&reconciled_components, &usage_ledger, &parent_ids);
@@ -10870,12 +10884,14 @@ fn run_with_system_floor(
             eliminated_details: prospective,
             ..Default::default()
         };
+        sites.locate(&mut report, &reconciled_components);
         if let Some(forced) = &forced_report {
             crate::forced_usage::merge_into_report(&mut report, forced);
         }
         serde_json::to_value(&report).unwrap_or(serde_json::json!({}))
     } else {
         let mut report = reconcile(&mut reconciled_components, &usage_ledger, &parent_ids, &compound_conditions);
+        sites.locate(&mut report, &reconciled_components);
         if let Some(forced) = &forced_report {
             crate::forced_usage::merge_into_report(&mut report, forced);
         }
@@ -17211,6 +17227,26 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     }
 
     #[test]
+    fn an_option_no_render_selects_is_pruned_and_one_a_render_could_select_is_kept() {
+        let recipe = RECIPE.replace("defaultVariant: 'md', ", "");
+        let every = (vec!["sm", "md", "lg"], vec!["active", "busy"]);
+        for (app, want) in [
+            ("export const App = () => <R />;", (vec![], vec![])),
+            ("export const App = () => <R size=\"sm\" active />;", (vec!["sm"], vec!["active"])),
+            ("export const App = ({ s }) => <R size={s} />;", (every.0.clone(), vec![])),
+            ("export const App = (p) => <R {...p} />;", every.clone()),
+            ("const pick = (c) => c;\nexport const C = pick(R);\nexport const App = () => <R />;", every.clone()),
+        ] {
+            let app = format!("import {{ R }} from './r';\n{app}\n");
+            let entries = [("r.tsx", recipe.as_str()), ("app.tsx", app.as_str())];
+            assert_eq!(kept_options(&entries), want, "{app}");
+            let mut dev = test_inputs();
+            dev.dev_mode = true;
+            assert_eq!(kept_options_with(&entries, &dev), every, "{app}");
+        }
+    }
+
+    #[test]
     fn elements_code_outside_the_analysis_receives_keep_every_option() {
         let every = (vec!["sm", "md", "lg"], vec!["active", "busy"]);
         let pruned = (vec!["sm"], vec!["active"]);
@@ -20049,7 +20085,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                      export const Child = Parent.extend()\n\
                        .compound({ tone: 'loud' }, { display: 'inline' })\n\
                        .asElement('div');\n\
-                     export const AppChild = () => <Child size=\"sm\" tone=\"loud\" />;\n",
+                     export const AppChild = () => <><Child size=\"sm\" tone=\"loud\" /><Child size=\"lg\" /></>;\n",
                 ),
             ],
             &test_inputs(),
@@ -20086,7 +20122,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                      export const Child = Parent.extend()\n\
                        .compound({ tone: 'loud' }, { display: 'inline' })\n\
                        .asElement('div');\n\
-                     export const AppChild = () => <Child size=\"sm\" tone=\"loud\" />;\n",
+                     export const AppChild = () => <><Child size=\"sm\" tone=\"loud\" /><Child size=\"lg\" /></>;\n",
                 ),
                 (
                     "grand.tsx",
@@ -20094,7 +20130,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                      export const Grand = Child.extend()\n\
                        .compound({ tone: 'quiet' }, { display: 'block' })\n\
                        .asElement('div');\n\
-                     export const AppGrand = () => <Grand size=\"lg\" tone=\"quiet\" />;\n",
+                     export const AppGrand = () => <><Grand size=\"lg\" tone=\"quiet\" /><Grand size=\"sm\" tone=\"loud\" /></>;\n",
                 ),
             ],
             &test_inputs(),
@@ -21892,11 +21928,17 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         let out = analyze(&[("kit.tsx", source)], &inputs);
         let mut diagnostics: Vec<String> = out.diagnostics.iter().map(|d| format!("{:?} {}", d.code, d.kind)).collect();
         diagnostics.sort();
+        let mut reconciliation = out.reconciliation.clone();
+        for detail in reconciliation["eliminated_details"].as_array_mut().into_iter().flatten() {
+            if let Some(detail) = detail.as_object_mut() {
+                detail.remove("at");
+            }
+        }
         Renders {
             usage,
             css: out.css,
             system_props: format!("{:?}", out.system_prop_map),
-            reconciliation: out.reconciliation.to_string(),
+            reconciliation: reconciliation.to_string(),
             dynamic_props: format!("{:?}", out.dynamic_props.keys().collect::<Vec<_>>()),
             diagnostics,
         }

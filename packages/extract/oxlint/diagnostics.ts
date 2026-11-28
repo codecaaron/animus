@@ -12,7 +12,10 @@ import type { Context, LineColumn } from '@oxlint/plugins';
 
 type Located = { start: LineColumn; end?: LineColumn };
 
-function located(context: Context, diagnostic: LintDiagnostic): Located | null {
+export function located(
+  context: Context,
+  diagnostic: Pick<LintDiagnostic, 'line' | 'column' | 'value'>
+): Located | null {
   const { text, hasBOM } = context.sourceCode;
   let offset = 0;
   for (let line = 1; line < diagnostic.line; line++) {

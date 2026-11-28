@@ -27,7 +27,7 @@ beforeAll(() => {
 
 describe('variant resolution', () => {
   const entry = readFixtureFile(COMPONENTS, 'button.tsx');
-  const { css } = runPipeline([entry]);
+  const { css } = runPipeline([entry], { devMode: true });
 
   test('base styles extract in @layer base', () => {
     expect(css).toContain('@layer anm-base');

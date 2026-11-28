@@ -6,6 +6,7 @@ import {
   diagnosticsWarnRule,
 } from './diagnostics';
 import { noRawTokenValueRule } from './no-raw-token-value';
+import { noUnusedVariantRule } from './no-unused-variant';
 import { propOrderRule } from './prop-order';
 
 const animusPlugin = eslintCompatPlugin({
@@ -16,6 +17,7 @@ const animusPlugin = eslintCompatPlugin({
     'diagnostics-warn': diagnosticsWarnRule,
     'diagnostics-info': diagnosticsInfoRule,
     'no-raw-token-value': noRawTokenValueRule,
+    'no-unused-variant': noUnusedVariantRule,
   },
 });
 

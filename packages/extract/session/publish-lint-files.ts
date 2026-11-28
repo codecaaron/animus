@@ -1,5 +1,6 @@
-import { relative } from 'path';
+import { relative, resolve } from 'path';
 
+import { fileHashOrEmpty } from '../pipeline/content-hash';
 import {
   diagnosticText,
   effectiveLevel,
@@ -9,6 +10,8 @@ import {
   DIAGNOSTICS_SCHEMA_VERSION,
   STYLE_METHODS,
   TOKENS_SCHEMA_VERSION,
+  UNUSED_KINDS,
+  UNUSED_SCHEMA_VERSION,
 } from './lint-files';
 import { posixPath } from './prop-order';
 
@@ -16,7 +19,10 @@ import type {
   DiagnosticPolicy,
   ManifestDiagnostic,
 } from '../pipeline/manifest-diagnostics';
-import type { ProjectManifest } from '../pipeline/manifest-schema';
+import type {
+  ManifestEliminatedDetail,
+  ProjectManifest,
+} from '../pipeline/manifest-schema';
 import type { ExtractFileFacts } from '../pipeline/source-ingestion';
 import type { SystemConfig } from '../pipeline/system-config';
 import type {
@@ -24,6 +30,9 @@ import type {
   StyleMethod,
   StyleSite,
   TokensFile,
+  UnusedDefinition,
+  UnusedFile,
+  UnusedKind,
 } from './lint-files';
 
 interface AnalysedFile {
@@ -177,6 +186,94 @@ export function buildTokensFile(
     witnesses: witnessHashes(inputs),
     scales,
     props: scaledProps(system, scales),
+    files,
+  };
+}
+
+function unusedMessage(
+  kind: UnusedKind,
+  detail: ManifestEliminatedDetail,
+  components: readonly string[]
+): string {
+  const owners = components
+    .map((id) => id.slice(id.lastIndexOf('::') + 2))
+    .join(', ');
+  const dropped = `so the production build drops its CSS (${owners})`;
+  if (kind === 'variant') {
+    return `Variant option '${detail.name}' of '${detail.prop}' is never rendered, ${dropped}.`;
+  }
+  if (kind === 'state') {
+    return `State '${detail.name}' is never set, ${dropped}.`;
+  }
+  const needs = /needs (.*), which no render carries$/.exec(detail.reason)?.[1];
+  return `This compound needs ${needs ?? 'a variant option'}, which no render passes, ${dropped}.`;
+}
+
+export function buildUnusedFile(
+  inputs: LintInputs,
+  manifest: ProjectManifest
+): UnusedFile {
+  const sources = ownSources(inputs);
+  const found = new Map<string, [string, string, UnusedDefinition]>();
+  for (const detail of manifest.report.eliminated_details) {
+    const kind = UNUSED_KINDS.find((known) => known === detail.kind);
+    const { at, name, file } = detail;
+    if (kind === undefined || detail.kept_elsewhere || name === null) continue;
+    if (at?.line === undefined || at.column === undefined || file === null) {
+      continue;
+    }
+    const path = posixPath(at.file);
+    const source = sources.get(path);
+    if (source === undefined) continue;
+    const { line, column } = at;
+    const key = [
+      path,
+      line,
+      column,
+      kind,
+      detail.prop,
+      kind === 'compound' ? '' : name,
+    ].join('\0');
+    const component = `${posixPath(file)}::${detail.component}`;
+    const known = found.get(key)?.[2];
+    if (known !== undefined) {
+      if (!known.components.includes(component)) {
+        known.components.push(component);
+      }
+      known.message = unusedMessage(kind, detail, known.components);
+      continue;
+    }
+    found.set(key, [
+      path,
+      source.hash,
+      {
+        line,
+        column,
+        kind,
+        prop: detail.prop,
+        name,
+        components: [component],
+        message: unusedMessage(kind, detail, [component]),
+      },
+    ]);
+  }
+  const files: UnusedFile['files'] = {};
+  for (const [path, hash, definition] of found.values()) {
+    files[path] ??= { hash, unused: [] };
+    files[path].unused.push(definition);
+  }
+  const analysed = Object.fromEntries(
+    [...sources].map(([path, { hash }]) => [path, hash])
+  );
+  const originals = Object.fromEntries(
+    [...inputs.adapted.keys()].map((original) => {
+      const path = resolve(inputs.rootDir, original);
+      return [posixPath(relative(inputs.rootDir, path)), fileHashOrEmpty(path)];
+    })
+  );
+  return {
+    schemaVersion: UNUSED_SCHEMA_VERSION,
+    witnesses: { ...witnessHashes(inputs), ...analysed, ...originals },
     files,
   };
 }

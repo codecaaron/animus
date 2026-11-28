@@ -1,19 +1,63 @@
 use oxc::ast::ast::{
     BindingPattern, CallExpression, Declaration, Expression, IdentifierReference,
-    ModuleExportName, Program, Statement, VariableDeclarationKind, VariableDeclarator,
+    ModuleExportName, ObjectPropertyKind, Program, Statement, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast_visit::Visit;
+use oxc::span::GetSpan;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::expr::{match_static_member, static_member_path, unwrap_type_assertions};
 use super::terminal::{extract_forward, extract_terminal_arg, first_arg_span, second_arg_span_fn, TerminalArg};
 use super::{
-    ChainDescriptor, ChainStage, MemberParentExtension, MemberRootedChain, StagedBuilder,
+    ChainDescriptor, ChainStage, MemberParentExtension, MemberRootedChain, StageKey, StagedBuilder,
     TerminalKind, UnwalkedChain,
 };
 
 const BAIL_METHODS: &[&str] = &[];
 pub(crate) const CHAIN_METHODS: &[&str] = &["styles", "variant", "compound", "states", "system", "props", "contract"];
+
+fn object_keys<'e>(expr: Option<&'e Expression<'_>>) -> impl Iterator<Item = (String, u32)> + 'e {
+    let object = match expr.map(unwrap_type_assertions) {
+        Some(Expression::ObjectExpression(object)) => Some(object),
+        _ => None,
+    };
+    object.into_iter().flat_map(|object| object.properties.iter()).filter_map(|member| match member {
+        ObjectPropertyKind::ObjectProperty(member) if !member.computed => {
+            Some((crate::eval::property_name(&member.key)?.into_owned(), member.key.span().start))
+        }
+        _ => None,
+    })
+}
+
+fn object_member<'e, 'a>(expr: &'e Expression<'a>, name: &str) -> Option<&'e Expression<'a>> {
+    let Expression::ObjectExpression(object) = unwrap_type_assertions(expr) else { return None };
+    object.properties.iter().find_map(|member| match member {
+        ObjectPropertyKind::ObjectProperty(member)
+            if !member.computed && crate::eval::property_name(&member.key).is_some_and(|key| key == name) =>
+        {
+            Some(&member.value)
+        }
+        _ => None,
+    })
+}
+
+fn stage_keys(method: &str, argument: Option<&Expression<'_>>) -> Vec<StageKey> {
+    let Some(argument) = argument else { return Vec::new() };
+    let (axis, keyed) = match method {
+        "states" => (None, Some(argument)),
+        "variant" => {
+            let axis = match object_member(argument, "prop").map(unwrap_type_assertions) {
+                None => Some("variant".to_string()),
+                Some(Expression::StringLiteral(literal)) => crate::eval::literal_string(literal).map(str::to_string),
+                Some(_) => None,
+            };
+            let Some(axis) = axis else { return Vec::new() };
+            (Some(axis), object_member(argument, "variants"))
+        }
+        _ => return Vec::new(),
+    };
+    object_keys(keyed).map(|(name, at)| StageKey { axis: axis.clone(), name, at }).collect()
+}
 
 enum WalkedChain {
     Chain(ChainDescriptor),
@@ -520,10 +564,16 @@ fn walk_chain_backwards(
                         } else {
                             None
                         };
+                        let method_at = match &call.callee {
+                            Expression::StaticMemberExpression(member) => member.property.span.start,
+                            _ => arg_span.start,
+                        };
                         stages.push(ChainStage {
                             method: method_name.to_string(),
                             arg_span: (arg_span.start, arg_span.end),
                             second_arg_span: second_arg_span.map(|s| (s.start, s.end)),
+                            method_at,
+                            keys: stage_keys(method_name, call.arguments.first().and_then(|arg| arg.as_expression())),
                         });
                     }
                 } else {

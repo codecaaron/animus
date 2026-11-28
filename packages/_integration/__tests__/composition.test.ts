@@ -13,7 +13,7 @@ beforeAll(() => {
 
 describe('composition extraction', () => {
   const entry = readFixtureFile(COMPONENTS, 'composition.tsx');
-  const { manifest, css } = runPipeline([entry]);
+  const { manifest, css } = runPipeline([entry], { devMode: true });
 
   test('extracts composed components', () => {
     expect(manifest.report.components_extracted).toBe(2);

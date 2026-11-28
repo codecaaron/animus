@@ -280,3 +280,7 @@ export const selectorPrefix = createSystem().addSelectors({
   // @ts-expect-error
   peerHover: '.peer:hover ~ &',
 });
+export const conditionPrefix = createSystem().addConditions({
+  // @ts-expect-error
+  tall: '@media (min-height: 60rem)',
+});

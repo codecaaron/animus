@@ -167,6 +167,11 @@ export const unprefixedSelector = createCoreSystem().addSelectors({
   // @ts-expect-error
   peerHover: '.peer:hover ~ &',
 });
+export const unprefixedCondition = createCoreSystem().addConditions({
+  _tall: '@media (min-height: 60rem)',
+  // @ts-expect-error
+  tall: '@media (min-height: 60rem)',
+});
 export const conditionValue = createCoreSystem().addConditions({
   // @ts-expect-error
   _wide: '(min-width: 80rem)',

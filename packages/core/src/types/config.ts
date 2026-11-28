@@ -98,15 +98,24 @@ type NegateKeys<T> = T extends number
       : never
   : never;
 
+type IncludesTrue<T> = T extends true ? true : never;
+
+type ExcludedValues<IncludeGlobals> = IncludeGlobals extends true
+  ? never
+  : object | any[];
+
 export type PropertyValues<
   Property extends SystemProp,
   IncludeGlobals = false,
-> = Exclude<
-  PropertyTypes<
-    IncludeGlobals extends true ? (string & {}) | number : never
-  >[Property['property'] & string],
-  IncludeGlobals extends true ? never : object | any[]
->;
+> = [IncludesTrue<IncludeGlobals>] extends [never]
+  ? Exclude<
+      PropertyTypes<never>[Property['property'] & string],
+      ExcludedValues<IncludeGlobals>
+    >
+  : Exclude<
+      PropertyTypes<(string & {}) | number>[Property['property'] & string],
+      ExcludedValues<IncludeGlobals>
+    >;
 
 type NegativeOf<
   Config extends SystemProp,

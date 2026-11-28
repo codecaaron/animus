@@ -39,6 +39,7 @@ export {
   type ReservedBySelectorRegistry,
   type UnknownAtRule,
   type UnknownConditionAlias,
+  type UnprefixedConditionAlias,
   type UnprefixedSelectorAlias,
 } from './conditions.js';
 export { firstThatWorks } from './firstThatWorks.js';
@@ -112,6 +113,7 @@ export {
 export type {
   AnimusClassProps,
   BuilderClassProps,
+  BuilderClassResolver,
 } from './types/class-props.js';
 export {
   type Assign,

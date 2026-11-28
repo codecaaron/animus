@@ -18,8 +18,7 @@ import {
   ThemedVariantOptions,
   VariantConfig,
   VariantKeyOf,
-  type BuilderClassProps,
-  type ClassResolver,
+  type BuilderClassResolver,
 } from '@animus-ui/core';
 import {
   admittedPropNames,
@@ -192,12 +191,12 @@ export class AnimusExtendedWithAll<
 
   asClass<This extends { _buildComponentConfig(): ClassResolverConfig }>(
     this: This
-  ): ClassResolver<BuilderClassProps<This>> {
+  ): BuilderClassResolver<This> {
     const config = {
       ...this._buildComponentConfig(),
       uncompiled: uncompiledDefinition('a class resolver'),
     };
-    return createClassResolver('', config);
+    return createClassResolver('', config) as BuilderClassResolver<This>;
   }
 
   _buildComponentConfig(): ClassResolverConfig {

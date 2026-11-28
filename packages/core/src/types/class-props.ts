@@ -1,3 +1,4 @@
+import type { ClassResolver } from '../runtime/createClassResolver';
 import type {
   SelectorAliasProps,
   SystemProp,
@@ -79,3 +80,8 @@ export type BuilderClassProps<B> = B extends {
     ? AnimusClassProps<PR, GR, V, S, AG, CP>
     : never
   : never;
+
+export type BuilderClassResolver<B> =
+  BuilderClassProps<B> extends infer Props extends object
+    ? ClassResolver<Props>
+    : never;

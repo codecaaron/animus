@@ -5,9 +5,9 @@
     "cpu": "Apple M4 Pro",
     "cores": 12,
     "memoryGb": 48,
-    "node": "24.3.0"
+    "node": "26.3.0"
   },
-  "recordedOn": "2026-10-08",
+  "recordedOn": "2026-11-28",
   "runs": 5,
   "fixtures": {
     "vars-0_positions-0_depth-0": {
@@ -16,9 +16,9 @@
         "positions": 0,
         "depth": 0
       },
-      "instantiations": 451923,
-      "types": 134255,
-      "checkMs": 398
+      "instantiations": 252165,
+      "types": 66164,
+      "checkMs": 90
     },
     "vars-0_positions-8_depth-1": {
       "load": {
@@ -26,9 +26,9 @@
         "positions": 8,
         "depth": 1
       },
-      "instantiations": 494017,
-      "types": 150609,
-      "checkMs": 359
+      "instantiations": 290129,
+      "types": 72148,
+      "checkMs": 91
     },
     "vars-8_positions-8_depth-1": {
       "load": {
@@ -36,9 +36,9 @@
         "positions": 8,
         "depth": 1
       },
-      "instantiations": 495003,
-      "types": 151159,
-      "checkMs": 400
+      "instantiations": 293810,
+      "types": 72490,
+      "checkMs": 92
     },
     "vars-32_positions-8_depth-1": {
       "load": {
@@ -46,9 +46,9 @@
         "positions": 8,
         "depth": 1
       },
-      "instantiations": 495291,
-      "types": 151639,
-      "checkMs": 375
+      "instantiations": 296258,
+      "types": 72778,
+      "checkMs": 94
     },
     "vars-128_positions-8_depth-1": {
       "load": {
@@ -56,9 +56,9 @@
         "positions": 8,
         "depth": 1
       },
-      "instantiations": 496443,
-      "types": 153623,
-      "checkMs": 360
+      "instantiations": 306050,
+      "types": 73930,
+      "checkMs": 92
     },
     "vars-8_positions-1_depth-1": {
       "load": {
@@ -66,9 +66,9 @@
         "positions": 1,
         "depth": 1
       },
-      "instantiations": 481849,
-      "types": 141926,
-      "checkMs": 375
+      "instantiations": 285974,
+      "types": 71888,
+      "checkMs": 92
     },
     "vars-8_positions-32_depth-1": {
       "load": {
@@ -76,9 +76,9 @@
         "positions": 32,
         "depth": 1
       },
-      "instantiations": 534405,
-      "types": 178561,
-      "checkMs": 358
+      "instantiations": 317582,
+      "types": 74152,
+      "checkMs": 91
     },
     "vars-8_positions-128_depth-1": {
       "load": {
@@ -86,9 +86,9 @@
         "positions": 128,
         "depth": 1
       },
-      "instantiations": 692013,
-      "types": 288169,
-      "checkMs": 357
+      "instantiations": 412670,
+      "types": 80800,
+      "checkMs": 98
     },
     "vars-8_positions-8_depth-0": {
       "load": {
@@ -96,9 +96,9 @@
         "positions": 8,
         "depth": 0
       },
-      "instantiations": 494659,
-      "types": 151084,
-      "checkMs": 349
+      "instantiations": 293482,
+      "types": 72463,
+      "checkMs": 92
     },
     "vars-8_positions-8_depth-2": {
       "load": {
@@ -106,9 +106,9 @@
         "positions": 8,
         "depth": 2
       },
-      "instantiations": 495003,
-      "types": 151184,
-      "checkMs": 350
+      "instantiations": 293810,
+      "types": 72508,
+      "checkMs": 91
     },
     "vars-8_positions-8_depth-4": {
       "load": {
@@ -116,9 +116,9 @@
         "positions": 8,
         "depth": 4
       },
-      "instantiations": 495003,
-      "types": 151219,
-      "checkMs": 344
+      "instantiations": 293810,
+      "types": 72543,
+      "checkMs": 92
     },
     "vars-8_positions-8_depth-8": {
       "load": {
@@ -126,14 +126,14 @@
         "positions": 8,
         "depth": 8
       },
-      "instantiations": 495003,
-      "types": 151283,
-      "checkMs": 343
+      "instantiations": 293810,
+      "types": 72607,
+      "checkMs": 98
     },
     "open-custom-property": {
-      "instantiations": 476375,
-      "types": 135920,
-      "checkMs": 330
+      "instantiations": 305266,
+      "types": 74078,
+      "checkMs": 95
     }
   }
 }
