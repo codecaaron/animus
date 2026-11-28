@@ -4,6 +4,7 @@ import { parseFilesJson } from './source-ingestion';
 import type { ListedLoad } from './host-expansions';
 import type { ProbeEvidenceGatherer } from './probe-evidence';
 import type { PreparedPackage } from './registry-packages';
+import type { SourceMap } from './source-maps';
 import type {
   EngineOptions,
   ExtractEngine,
@@ -42,6 +43,7 @@ export interface TransformFileResult {
   code: string;
   hasComponents: boolean;
   annotated?: true;
+  map?: SourceMap;
 }
 
 export interface AnalyzeProjectInputs {
@@ -79,7 +81,8 @@ export interface EngineApi extends NativeFunctions {
   transformFile: (
     source: string,
     path: string,
-    manifest: string
+    manifest: string,
+    sourceMapSource?: string
   ) => TransformFileResult;
   clearAnalysisCache: () => void;
   fullManifestJson?: () => string;
@@ -232,7 +235,7 @@ export function createEngineApi(deps: EngineAdapterDeps): () => EngineApi {
         }
         return engine.analyzePrepared(evidence);
       },
-      transformFile: (source, path, _manifest) => {
+      transformFile: (source, path, _manifest, sourceMapSource) => {
         const engine = store.getEngine();
         if (!engine) {
           throw new Error(
@@ -252,7 +255,7 @@ export function createEngineApi(deps: EngineAdapterDeps): () => EngineApi {
           );
         }
         const result = JSON.parse(
-          engine.transformFile(path)
+          engine.transformFile(path, sourceMapSource)
         ) as TransformFileResult;
         if (result.annotated && sent !== undefined && sent !== source) {
           return { code: source, hasComponents: false };

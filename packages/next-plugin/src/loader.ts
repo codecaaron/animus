@@ -17,17 +17,20 @@ import {
 } from './loader-core';
 
 import type { LoaderContextBase } from './loader-core';
+import type { SourceMap } from '@animus-ui/extract/pipeline';
 
 const epochSeenForSessionDir = new Set<string>();
 
 type LoaderContext = LoaderContextBase & {
   mode?: 'development' | 'production' | 'none';
+  callback?: (error: Error | null, content: string, map: SourceMap) => void;
 };
 
 export default function animusLoader(
   this: LoaderContext,
-  source: string
-): string {
+  source: string,
+  inputSourceMap?: SourceMap | string | null
+): string | undefined {
   const opts = this.getOptions?.() ?? {};
   if (opts.build === undefined) {
     throw new AnimusConfigError(
@@ -74,19 +77,27 @@ export default function animusLoader(
     }
   }
 
-  const code = transformWithManifest({
+  const { code, map } = transformWithManifest({
     source,
     filename,
     manifestJson,
     engineApi: () => engineApi(key),
     opts,
+    sourceMap:
+      this.sourceMap && this.callback !== undefined
+        ? { source: this.resourcePath, input: inputSourceMap }
+        : undefined,
   });
   const watching = this.mode !== 'production';
-  if (!watching || this.addDependency === undefined) return code;
-
-  const extended = extendedFiles(manifestJson, filename);
-  for (const file of extended) {
-    this.addDependency(join(this.rootContext, file));
+  let delivered = code;
+  if (watching && this.addDependency !== undefined) {
+    const extended = extendedFiles(manifestJson, filename);
+    for (const file of extended) {
+      this.addDependency(join(this.rootContext, file));
+    }
+    delivered += extensionLineage(extended, getAnalyzedHashes(key));
   }
-  return code + extensionLineage(extended, getAnalyzedHashes(key));
+  if (map === null || this.callback === undefined) return delivered;
+  this.callback(null, delivered, map);
+  return undefined;
 }

@@ -29,6 +29,8 @@ import type { LoaderContextBase, LoaderPolicyOptions } from './loader-core';
 import type {
   AnalyzeProjectInputs,
   EngineApi,
+  MappedCode,
+  SourceMap,
 } from '@animus-ui/extract/pipeline';
 import type {
   AnalysisCommit,
@@ -47,7 +49,11 @@ export interface TurbopackLoaderOptions extends LoaderPolicyOptions {
   development?: boolean;
 }
 
-type LoaderCallback = (err: Error | null, content?: string) => void;
+type LoaderCallback = (
+  err: Error | null,
+  content?: string,
+  map?: SourceMap
+) => void;
 
 type LoaderContext = LoaderContextBase<TurbopackLoaderOptions> & {
   async?: () => LoaderCallback;
@@ -213,7 +219,8 @@ const ACTIVE_STATES: ReadonlySet<AnalysisStatus['state']> = new Set([
 
 export default function animusTurbopackLoader(
   this: LoaderContext,
-  source: string
+  source: string,
+  inputSourceMap?: SourceMap | string | null
 ): void {
   if (this.async === undefined) {
     throw new Error(
@@ -221,14 +228,18 @@ export default function animusTurbopackLoader(
     );
   }
   const callback = this.async();
-  runLoader(this, source).then(
-    (code) => callback(null, code),
+  runLoader(this, source, inputSourceMap).then(
+    ({ code, map }) => callback(null, code, map ?? undefined),
     <Thrown>(thrown: Thrown) =>
       callback(thrown instanceof Error ? thrown : new Error(String(thrown)))
   );
 }
 
-async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
+async function runLoader(
+  ctx: LoaderContext,
+  source: string,
+  inputSourceMap: SourceMap | string | null | undefined
+): Promise<MappedCode> {
   const opts = ctx.getOptions?.() ?? {};
   const rootDir = opts.rootDir ?? ctx.rootContext;
   const sessionId = opts.sessionId;
@@ -268,17 +279,20 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
     return new Error(message);
   };
 
-  const transform = (manifestJson: string): string =>
+  const transform = (manifestJson: string): MappedCode =>
     transformWithManifest({
       source,
       filename,
       manifestJson,
       engineApi: engineApiFor(key),
       opts,
+      sourceMap: ctx.sourceMap
+        ? { source: ctx.resourcePath, input: inputSourceMap }
+        : undefined,
     });
 
   const development = opts.development ?? startedInDevelopment;
-  const deliver = async (covering: Hydration): Promise<string> => {
+  const deliver = async (covering: Hydration): Promise<MappedCode> => {
     if (!development) {
       return transform(covering.manifestJson);
     }
@@ -298,10 +312,11 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
         ? extended
         : extendedFiles(generation.manifestJson, filename);
     for (const file of lineage) ctx.addDependency?.(join(rootDir, file));
-    return (
-      transform(generation.manifestJson) +
-      extensionLineage(lineage, generation.fileHashes)
-    );
+    const { code, map } = transform(generation.manifestJson);
+    return {
+      code: code + extensionLineage(lineage, generation.fileHashes),
+      map,
+    };
   };
 
   const outcome = hydrateSession(key, sessionDir, sessionId);
@@ -345,8 +360,8 @@ async function awaitCoverage(args: {
   sessionId: string;
   sessionDir: string;
   coverageFailure: (message: string) => Error;
-  deliver: (covering: Hydration) => Promise<string>;
-}): Promise<string> {
+  deliver: (covering: Hydration) => Promise<MappedCode>;
+}): Promise<MappedCode> {
   const {
     sourceHash,
     filename,

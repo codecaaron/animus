@@ -6,6 +6,7 @@ import {
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { AgentProject } from './agent-project';
 import { EnvironmentFailure, err, runBuild, UsageFailure } from './build';
 import {
   inferredRootNotice,
@@ -14,6 +15,7 @@ import {
   resolveCliConfig,
 } from './config';
 import { formatCssAudit, runCssAudit } from './css-audit';
+import { runMcpServer } from './mcp';
 import {
   formatTypesAliasReport,
   PromotionIncompleteError,
@@ -22,10 +24,35 @@ import {
 import { runWatch } from './watch';
 import { MANIFEST_FILE } from './writer';
 
+import type { CheckInput } from './agent-project';
+import type { CliFlags } from './config';
 import type { TypesAliasReport } from './types-packet';
+import type { SessionLogger } from '@animus-ui/extract/session';
 
 export { renderFontPreloads } from '@animus-ui/extract/pipeline';
 export type { FontPreload } from '@animus-ui/extract/pipeline';
+export type {
+  AnimusDescription,
+  DescribedBreakpoint,
+  DescribedColorModes,
+  DescribedComponent,
+  DescribedCondition,
+  DescribedGroup,
+  DescribedProp,
+  DescribedScale,
+  DescribedSelector,
+  DescribedToken,
+  DescribedVariant,
+} from './describe';
+export type {
+  CheckDiagnostic,
+  CheckedComponent,
+  CheckedDynamicProp,
+  CheckedFile,
+  CheckedSkip,
+  CheckLevel,
+  CheckReport,
+} from './check';
 
 export const EXIT_OK = 0;
 export const EXIT_EXTRACTION = 1;
@@ -51,6 +78,24 @@ Usage:
                               Turn compiler declaration output into a
                               validated packet with shared registry aliases,
                               promoted to --out only when every check passes
+  animus describe [opts]      Print the design system as one JSON document
+                              (the AnimusDescription type): tokens with
+                              values and CSS variables, color modes, props,
+                              groups, selector and condition aliases, and
+                              each component's element, variants, states
+                              and prop groups
+  animus check <file...> [opts]
+                              Analyse the named sources against the system
+                              without building or writing anything, and
+                              print JSON (the CheckReport type): components,
+                              skipped and dynamic props, token misses, other
+                              diagnostics with codes, and each component's
+                              CSS; exits 1 when one has an error-level
+                              finding
+  animus mcp [opts]           Model Context Protocol server on stdio with
+                              the tools describe_system, list_components
+                              and check_source; the system stays loaded
+                              between calls
 
 Options:
   --system <path>     SystemInstance module (required unless configured)
@@ -95,6 +140,9 @@ Options:
                       as module specifier and export (repeatable)
   --tsc <path>        types alias: the tsc entry (default: the project's
                       typescript)
+  --stdin-filepath <path>
+                      check: also read a source from stdin and check it as
+                      this file, which need not exist
   --version           Print the @animus-ui/cli version
   --help              This text
 
@@ -158,6 +206,7 @@ const CLI_OPTIONS = {
   probes: { type: 'string' },
   anchor: { type: 'string', multiple: true },
   tsc: { type: 'string' },
+  'stdin-filepath': { type: 'string' },
   help: { type: 'boolean' },
   version: { type: 'boolean' },
 } as const;
@@ -233,6 +282,10 @@ export async function main(
   }
   if (command === 'types') {
     await runTypesAliasCommand(positionals.slice(1), values);
+    return;
+  }
+  if (command === 'describe' || command === 'check' || command === 'mcp') {
+    await runAgentCommand(command, positionals.slice(1), values, version);
     return;
   }
   if (positionals.length > 1) {
@@ -330,10 +383,110 @@ const BUILD_FLAGS = new Set([
   'print-config',
   'help',
 ]);
+const AGENT_FLAGS = new Set([
+  'system',
+  'root',
+  'config',
+  'out-dir',
+  'exclude',
+  'condition',
+  'strict',
+  'verbose',
+]);
 const SUBCOMMANDS = new Map([
   ['css', { label: 'css audit', flags: CSS_AUDIT_FLAGS }],
   ['types', { label: 'types alias', flags: TYPES_ALIAS_FLAGS }],
+  ['describe', { label: 'describe', flags: AGENT_FLAGS }],
+  [
+    'check',
+    { label: 'check', flags: new Set([...AGENT_FLAGS, 'stdin-filepath']) },
+  ],
+  ['mcp', { label: 'mcp', flags: AGENT_FLAGS }],
 ]);
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function runAgentCommand(
+  command: 'describe' | 'check' | 'mcp',
+  operands: string[],
+  values: {
+    system?: string;
+    root?: string;
+    config?: string;
+    'out-dir'?: string;
+    exclude?: string[];
+    condition?: string[];
+    strict?: boolean;
+    verbose?: boolean;
+    'stdin-filepath'?: string;
+  },
+  version: string | undefined
+): Promise<void> {
+  if (command !== 'check' && operands.length > 0) {
+    reportUsageError(`'${command}' takes no arguments`);
+    return;
+  }
+  const stdinPath = values['stdin-filepath'];
+  if (command === 'check' && operands.length === 0 && stdinPath === undefined) {
+    reportUsageError("'check' needs a file or --stdin-filepath <path>");
+    return;
+  }
+  const flags: CliFlags = {
+    system: values.system,
+    root: values.root,
+    config: values.config,
+    outDir: values['out-dir'],
+    strict: values.strict,
+    exclude: values.exclude,
+    conditions: values.condition,
+  };
+  const log = (line: string): void => {
+    if (values.verbose === true) console.error(line);
+  };
+  const logger: SessionLogger = { info: log, warn: log, error: log };
+  let project: AgentProject | null = null;
+  try {
+    const cwd = process.cwd();
+    const config = await resolveCliConfig(flags, cwd);
+    const rootNotice = inferredRootNotice(config, cwd);
+    if (rootNotice !== null) err(rootNotice);
+    project = new AgentProject(config, logger);
+    if (command === 'mcp') {
+      await project.load();
+      await runMcpServer(project, version ?? 'unknown');
+      process.exitCode = EXIT_OK;
+      return;
+    }
+    if (command === 'describe') {
+      console.log(JSON.stringify(await project.describe(), null, 2));
+      process.exitCode = EXIT_OK;
+      return;
+    }
+    const entries: CheckInput[] = operands.map((path) => ({
+      path: resolve(cwd, path),
+    }));
+    if (stdinPath !== undefined) {
+      entries.push({
+        path: resolve(cwd, stdinPath),
+        source: await readStdin(),
+      });
+    }
+    const report = await project.check(entries);
+    console.log(JSON.stringify(report, null, 2));
+    process.exitCode = report.ok ? EXIT_OK : EXIT_EXTRACTION;
+  } catch (error) {
+    console.error(`[animus] ${String(readThrownMessage(error) ?? error)}`);
+    process.exitCode = exitCodeFor(error);
+  } finally {
+    project?.close();
+  }
+}
 
 async function runCssAuditCommand(
   subcommand: string[],

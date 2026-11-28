@@ -1,15 +1,20 @@
 import {
+  chainSourceMap,
   contentHash,
   droppedExtensionMessage,
+  editCode,
   servedFiles,
 } from '@animus-ui/extract/pipeline';
 import { ANIMUS_CSS_MODULE_ID } from '@animus-ui/extract/session';
 
 import type {
+  CodeEdit,
   EngineApi,
+  MappedCode,
   ProjectManifest,
   PublishedManifest,
   ServedFiles,
+  SourceMap,
 } from '@animus-ui/extract/pipeline';
 
 export interface LoaderPolicyOptions {
@@ -26,6 +31,12 @@ export interface LoaderContextBase<
   rootContext: string;
   getOptions: () => O;
   addDependency?: (file: string) => void;
+  sourceMap?: boolean;
+}
+
+export interface LoaderSourceMap {
+  source: string;
+  input?: SourceMap | string | null;
 }
 
 const CSS_IMPORT_RE =
@@ -37,6 +48,16 @@ const ROOT_ENTRY_RE = /^(src\/)?(?:app\/layout|pages\/_app)\.[tj]sx?$/;
 
 function normalizePath(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function cssImportEdit(code: string): CodeEdit {
+  if (code.startsWith("'use client'") || code.startsWith('"use client"')) {
+    const nl = code.indexOf('\n');
+    return nl === -1
+      ? [code.length, code.length, `\n${CSS_IMPORT_STATEMENT}`]
+      : [nl + 1, nl + 1, CSS_IMPORT_STATEMENT];
+  }
+  return [0, 0, CSS_IMPORT_STATEMENT];
 }
 
 function isCssImportTarget(
@@ -115,14 +136,20 @@ export function transformWithManifest(args: {
   manifestJson: string;
   engineApi: () => Pick<EngineApi, 'transformFile'>;
   opts: LoaderPolicyOptions;
-}): string {
-  const { source, filename, manifestJson, engineApi, opts } = args;
+  sourceMap?: LoaderSourceMap;
+}): MappedCode {
+  const { source, filename, manifestJson, engineApi, opts, sourceMap } = args;
   const isRootEntry = isCssImportTarget(filename, opts.cssImportTarget);
 
   try {
     const { transformFile } = engineApi();
 
-    const result = transformFile(source, filename, manifestJson);
+    const result = transformFile(
+      source,
+      filename,
+      manifestJson,
+      sourceMap?.source
+    );
     const served = manifestServedFiles(manifestJson);
     const drop = served.dropped.get(filename);
     if (drop !== undefined) throw new Error(droppedExtensionMessage(drop));
@@ -133,24 +160,29 @@ export function transformWithManifest(args: {
       );
     }
 
-    let code = result.hasComponents || result.annotated ? result.code : source;
+    let mapped: MappedCode =
+      result.hasComponents || result.annotated
+        ? { code: result.code, map: result.map ?? null }
+        : { code: source, map: null };
 
-    code = code.replace(CSS_IMPORT_RE, '');
+    mapped = editCode(
+      mapped.code,
+      [...mapped.code.matchAll(CSS_IMPORT_RE)].map((match): CodeEdit => [
+        match.index,
+        match.index + match[0].length,
+        '',
+      ]),
+      mapped.map
+    );
 
-    if (isRootEntry && !code.includes(ANIMUS_CSS_MODULE_ID)) {
-      if (code.startsWith("'use client'") || code.startsWith('"use client"')) {
-        const nl = code.indexOf('\n');
-        if (nl === -1) {
-          code = `${code}\n${CSS_IMPORT_STATEMENT}`;
-        } else {
-          code = `${code.slice(0, nl + 1)}${CSS_IMPORT_STATEMENT}${code.slice(nl + 1)}`;
-        }
-      } else {
-        code = `${CSS_IMPORT_STATEMENT}${code}`;
-      }
+    if (isRootEntry && !mapped.code.includes(ANIMUS_CSS_MODULE_ID)) {
+      mapped = editCode(mapped.code, [cssImportEdit(mapped.code)], mapped.map);
     }
 
-    return code;
+    return {
+      code: mapped.code,
+      map: mapped.map && chainSourceMap(mapped.map, sourceMap?.input),
+    };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(

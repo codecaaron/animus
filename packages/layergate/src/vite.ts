@@ -55,11 +55,40 @@ const proxiedFile = (id: string) =>
 
 const PLAIN_CSS = /\.css$/;
 const MODULE_CSS = /\.module\.css$/;
+const PLAIN_CSS_SOURCE = /^[^?]*\.css$/;
+const CSS_REQUEST = /^[^?]*\.css(?:\?|$)/;
+const MODULE_CSS_REQUEST = /^[^?]*\.module\.css(?:\?|$)/;
+
+const literal = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\0/g, '\\x00');
+const exactly = (id: string) => new RegExp(`^${literal(id)}$`);
+const startingWith = (prefix: string) => new RegExp(`^${literal(prefix)}`);
+const endingWith = (suffix: string) => new RegExp(`${literal(suffix)}$`);
+
+export const layergateFilters = {
+  resolveId: {
+    id: [
+      exactly(ENTRY_ID),
+      endingWith(OWNED),
+      startingWith(PROXY),
+      PLAIN_CSS_SOURCE,
+    ],
+  },
+  load: {
+    id: [exactly(RESOLVED_ENTRY), startingWith(PROXY), endingWith(OWNED)],
+  },
+  transform: {
+    id: {
+      include: [CSS_REQUEST],
+      exclude: [MODULE_CSS_REQUEST, startingWith('\0')],
+    },
+  },
+};
 
 function plainCssFile(id: string): string | null {
+  if (!CSS_REQUEST.test(id) || MODULE_CSS_REQUEST.test(id)) return null;
   const at = id.indexOf('?');
   const path = at === -1 ? id : id.slice(0, at);
-  if (!PLAIN_CSS.test(path) || MODULE_CSS.test(path)) return null;
   const params = at === -1 ? [] : id.slice(at + 1).split('&');
   return params.every((param) => param === 'direct' || /^[tv]=/.test(param))
     ? path
@@ -265,59 +294,68 @@ export function layergate(options: LayergateViteOptions = {}) {
       heads.clear();
     },
 
-    async resolveId(source, importer, resolveOptions) {
-      if (source === ENTRY_ID) return RESOLVED_ENTRY;
-      if (source.endsWith(OWNED) || source.startsWith(PROXY)) return source;
-      if (!owning()) return null;
-      if (!importer || importer.startsWith('\0') || isCSSRequest(importer))
-        return null;
-      if (source.includes('?') || !PLAIN_CSS.test(source)) return null;
-      const resolved = await this.resolve(source, importer, {
-        ...resolveOptions,
-        skipSelf: true,
-      });
-      if (!resolved || resolved.external) return null;
-      const file = fileOf(resolved.id);
-      if (!PLAIN_CSS.test(file) || MODULE_CSS.test(file)) return null;
-      return owns(file) ? proxyId(file) : null;
+    resolveId: {
+      filter: layergateFilters.resolveId,
+      async handler(source, importer, resolveOptions) {
+        if (source === ENTRY_ID) return RESOLVED_ENTRY;
+        if (source.endsWith(OWNED) || source.startsWith(PROXY)) return source;
+        if (!owning()) return null;
+        if (!importer || importer.startsWith('\0') || isCSSRequest(importer))
+          return null;
+        if (!PLAIN_CSS_SOURCE.test(source)) return null;
+        const resolved = await this.resolve(source, importer, {
+          ...resolveOptions,
+          skipSelf: true,
+        });
+        if (!resolved || resolved.external) return null;
+        const file = fileOf(resolved.id);
+        if (!PLAIN_CSS.test(file) || MODULE_CSS.test(file)) return null;
+        return owns(file) ? proxyId(file) : null;
+      },
     },
 
-    async load(id) {
-      if (id === RESOLVED_ENTRY) return head(this, id);
-      if (id.startsWith(PROXY)) {
-        const file = proxiedFile(id);
-        const requests = owner.declared.includes(file)
-          ? [declaredBy]
-          : [declaredBy, file + OWNED];
-        return requests
-          .map((request) => `import ${JSON.stringify(request)};`)
-          .join('\n');
-      }
-      if (!id.endsWith(OWNED)) return null;
-      const unit = await finish(this, [id.slice(0, -OWNED.length)]);
-      publish(this, id, unit);
-      return { code: unit.css, map: unit.map };
+    load: {
+      filter: layergateFilters.load,
+      async handler(id) {
+        if (id === RESOLVED_ENTRY) return head(this, id);
+        if (id.startsWith(PROXY)) {
+          const file = proxiedFile(id);
+          const requests = owner.declared.includes(file)
+            ? [declaredBy]
+            : [declaredBy, file + OWNED];
+          return requests
+            .map((request) => `import ${JSON.stringify(request)};`)
+            .join('\n');
+        }
+        if (!id.endsWith(OWNED)) return null;
+        const unit = await finish(this, [id.slice(0, -OWNED.length)]);
+        publish(this, id, unit);
+        return { code: unit.css, map: unit.map };
+      },
     },
 
-    async transform(code, id) {
-      if (!owning() || id.startsWith('\0')) return null;
-      const requested = plainCssFile(id);
-      if (!requested) return null;
-      const file = real(requested);
-      const { imports } = readSheet(code);
-      if (!owns(file) && imports.length === 0) return null;
-      const reached = await units.reaches(file, imports, {
-        resolve: (specifier, from) => resolveImport(this, specifier, from),
-        read: (path) => readFile(path, 'utf8'),
-        owns,
-      });
-      if (!reached) return null;
-      units.parsed.delete(file);
-      const unit = await finish(this, [file], {
-        read: (path) => (path === file ? code : readFile(path, 'utf8')),
-      });
-      publish(this, id, unit);
-      return { code: unit.css, map: unit.map };
+    transform: {
+      filter: layergateFilters.transform,
+      async handler(code, id) {
+        if (!owning() || id.startsWith('\0')) return null;
+        const requested = plainCssFile(id);
+        if (!requested) return null;
+        const file = real(requested);
+        const { imports } = readSheet(code);
+        if (!owns(file) && imports.length === 0) return null;
+        const reached = await units.reaches(file, imports, {
+          resolve: (specifier, from) => resolveImport(this, specifier, from),
+          read: (path) => readFile(path, 'utf8'),
+          owns,
+        });
+        if (!reached) return null;
+        units.parsed.delete(file);
+        const unit = await finish(this, [file], {
+          read: (path) => (path === file ? code : readFile(path, 'utf8')),
+        });
+        publish(this, id, unit);
+        return { code: unit.css, map: unit.map };
+      },
     },
 
     hotUpdate({ file, modules }) {

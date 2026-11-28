@@ -10,7 +10,7 @@ export declare class ExtractEngine {
   manifestSection(name: string): string
   clearCache(): void
   get parseCount(): number
-  transformFile(path: string): string
+  transformFile(path: string, sourceMapSource?: string | undefined | null): string
 }
 
 export declare function builtInAliases(): string

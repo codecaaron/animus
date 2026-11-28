@@ -66,6 +66,10 @@
     "./binding": {
       "types": "./dist/binding.d.ts",
       "import": "./dist/binding.js"
+    },
+    "./dtcg": {
+      "types": "./dist/dtcg/index.d.ts",
+      "import": "./dist/dtcg/index.js"
     }
   },
   "publishConfig": {
