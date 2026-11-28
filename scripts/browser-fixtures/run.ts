@@ -15,8 +15,8 @@ import {
   VIEWPORT_WIDTH,
   type FixtureCase,
 } from './cases';
-import { runtimeKeywordCases } from './runtime-keywords';
 import { scopeBlockCases } from './scope-blocks';
+import { slotVariableCases } from './slot-variables';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SHOWCASE_DIST =
@@ -56,9 +56,14 @@ async function showcaseCases(): Promise<FixtureCase[]> {
     /\.(animus-u-[0-9a-f]{8})\{background-color:(var\(--color-[\w-]+\));--current-bg:\2\}/.exec(
       css
     );
-  if (registration === undefined || staticBg === null) {
+  const bgSlot = `.${SHOWCASE_BG_SLOT.slotClass}{background-color:var(${SHOWCASE_BG_SLOT.varName})`;
+  if (
+    registration === undefined ||
+    staticBg === null ||
+    !css.includes(bgSlot)
+  ) {
     throw new Error(
-      `No @property --current-bg rule or static bg utility under ${SHOWCASE_DIST}. Build the showcase first: vp run @animus-ui/showcase#verify:build`
+      `No @property --current-bg rule, static bg utility or runtime bg slot under ${SHOWCASE_DIST}. Build the showcase first: vp run @animus-ui/showcase#verify:build`
     );
   }
   return [
@@ -74,7 +79,7 @@ async function showcaseCases(): Promise<FixtureCase[]> {
 async function main(): Promise<void> {
   const cases = [
     ...PLATFORM_CASES,
-    ...runtimeKeywordCases(),
+    ...slotVariableCases(ROOT),
     ...scopeBlockCases(ROOT),
     ...(await showcaseCases()),
   ];
@@ -108,6 +113,10 @@ async function main(): Promise<void> {
       return route.fulfill({ status: 404, body: '' });
     });
     for (const fixture of cases) {
+      await page.setViewportSize({
+        width: fixture.viewport ?? VIEWPORT_WIDTH,
+        height: 800,
+      });
       if (fixture.serve !== undefined) {
         served = fixture;
         await page.goto(PAGE_URL);
@@ -115,6 +124,15 @@ async function main(): Promise<void> {
         await page.setContent(
           `<!doctype html><html><head><style>body { margin: 0; } ${fixture.css}</style></head><body>${fixture.body}</body></html>`
         );
+      }
+      for (const write of fixture.act ?? []) {
+        await page.evaluate((next) => {
+          const element = document.querySelector(next.selector);
+          if (element === null) return;
+          getComputedStyle(element).getPropertyValue('display');
+          element.className = next.className;
+          element.setAttribute('style', next.style);
+        }, write);
       }
       const computed = (selector: string, property: string, pseudo?: string) =>
         page.evaluate(

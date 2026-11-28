@@ -14,6 +14,8 @@ export interface FixtureCase {
   body: string;
   probes: Probe[];
   serve?: 'linked' | 'inline';
+  viewport?: number;
+  act?: { selector: string; className: string; style: string }[];
 }
 
 export const FIXTURE_ORIGIN = 'http://fixture.test';
@@ -319,8 +321,8 @@ const relativeUrlWithOneBase: FixtureCase = {
 };
 
 export const SHOWCASE_BG_SLOT = {
-  varName: '--animus-bg',
-  slotClass: 'animus-dyn-bg',
+  varName: '--animus-bg_',
+  slotClass: 'animus-dyn-bg_',
   property: 'backgroundColor',
   currentVar: '--current-bg',
 };
