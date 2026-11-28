@@ -117,7 +117,7 @@ function initializeFixtureWebpackModule(
   if (typeof candidate.init !== 'function') {
     throw new TypeError('fixture webpack module has an invalid init export');
   }
-  (candidate as FixtureWebpackModuleCandidate & { init(): void }).init();
+  candidate.init();
 }
 
 export function loadFixtureWebpack(webpackPath: string): FixtureWebpack {
@@ -527,7 +527,7 @@ function scopeWatcherToProjectFiles(
       );
     }
     if (typeof base === 'function') {
-      return Boolean((base as WatchIgnoreMatcher)(path));
+      return Boolean(base(path));
     }
     return path === base;
   };

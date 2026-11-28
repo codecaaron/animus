@@ -50,12 +50,6 @@ type TagHostRecord = Readonly<Record<string, EffectUiBuilderLike>>;
 
 let nextSlotId = 0;
 
-function isFunctionValue(
-  value: string | null | EffectUiViewFunction
-): value is EffectUiViewFunction {
-  return typeof value === 'function';
-}
-
 function isBuilderTarget(
   target: EffectUiBuilderLike | TagHostRecord
 ): target is EffectUiBuilderLike {
@@ -300,7 +294,7 @@ export function createComponent(
     return instance;
   }
 
-  if (isFunctionValue(target)) {
+  if (typeof target === 'function') {
     return function animusWrappedView(...args: never[]): EffectUiBuilderLike {
       const built = target(...args);
       return attachAnimusBuilder(built);

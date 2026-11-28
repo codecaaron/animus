@@ -82,39 +82,17 @@ export interface LoadedCliConfig {
   cli: CliNamespaceOptions;
 }
 
-const isConfigReference = <Value>(
-  value: Value
-): value is Value & (ConfigRecord | Function) => Object(value) === value;
-
-const isConfigCallable = <Value>(value: Value): value is Value & Function =>
-  typeof value === 'function';
-
 const isConfigRecord = <Value>(value: Value): value is Value & ConfigRecord =>
-  isConfigReference(value) && !Array.isArray(value) && !isConfigCallable(value);
-
-type ReadConfigPrimitive = () => ConfigValue;
-
-const acceptsConfigPrimitive = <Value>(
-  value: Value,
-  read: ReadConfigPrimitive
-): boolean => {
-  if (isConfigReference(value)) return false;
-  try {
-    read();
-    return true;
-  } catch {
-    return false;
-  }
-};
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isConfigString = <Value>(value: Value): value is Value & string =>
-  acceptsConfigPrimitive(value, () => String.prototype.valueOf.call(value));
+  typeof value === 'string';
 
 const isConfigBoolean = <Value>(value: Value): value is Value & boolean =>
-  acceptsConfigPrimitive(value, () => Boolean.prototype.valueOf.call(value));
+  typeof value === 'boolean';
 
 const isConfigNumber = <Value>(value: Value): value is Value & number =>
-  acceptsConfigPrimitive(value, () => Number.prototype.valueOf.call(value));
+  typeof value === 'number';
 
 const isConfigStringArray = <Value>(value: Value): value is Value & string[] =>
   Array.isArray(value) && value.every((entry) => isConfigString(entry));

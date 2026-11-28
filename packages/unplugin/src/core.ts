@@ -84,9 +84,9 @@ import type {
   UnpluginFactory,
 } from 'unplugin';
 
-export const STYLES_VIRTUAL_ID = 'animus:styles';
+const STYLES_VIRTUAL_ID = 'animus:styles';
 
-export const PROPS_VIRTUAL_ID = 'animus:system-props';
+const PROPS_VIRTUAL_ID = 'animus:system-props';
 
 const WEBPACK_PROPS_REQUEST = '@animus-ui/unplugin/system-props';
 
@@ -152,7 +152,7 @@ export interface HostState {
   analyzedFiles: string[];
 }
 
-export function createHostState(): HostState {
+function createHostState(): HostState {
   return {
     pipeline: null,
     mode: null,
@@ -172,7 +172,7 @@ export function createHostState(): HostState {
   };
 }
 
-export function shouldClaimTransform(
+function shouldClaimTransform(
   filePath: string,
   state: Pick<HostState, 'externalPackageDirs' | 'redirectTargets'>
 ): boolean {
@@ -183,21 +183,16 @@ export function shouldClaimTransform(
   );
 }
 
-export function disposeSessionDir(
-  state: HostState,
-  removeDir: (dir: string) => void = (dir) =>
-    rmSync(dir, { recursive: true, force: true })
-): void {
+function disposeSessionDir(state: HostState): void {
   if (state.sessionDir) {
-    removeDir(state.sessionDir);
+    rmSync(state.sessionDir, { recursive: true, force: true });
     state.sessionDir = null;
   }
 }
 
-export async function drivePipeline(
+async function drivePipeline(
   state: HostState,
-  run: () => Promise<void>,
-  removeDir?: (dir: string) => void
+  run: () => Promise<void>
 ): Promise<void> {
   const attempt = run();
   state.pipeline = attempt;
@@ -207,12 +202,12 @@ export async function drivePipeline(
     if (!state.sessionDir && state.key !== null) {
       state.sessionDir = getSessionArtifactDir(state.key);
     }
-    disposeSessionDir(state, removeDir);
+    disposeSessionDir(state);
     throw error;
   }
 }
 
-export function resolveAnimusId(id: string): string | null {
+function resolveAnimusId(id: string): string | null {
   if (id === ANIMUS_CSS_MODULE_ID || id.endsWith(`/${ANIMUS_CSS_MODULE_ID}`)) {
     return STYLES_VIRTUAL_ID;
   }
@@ -223,10 +218,7 @@ export function resolveAnimusId(id: string): string | null {
   return null;
 }
 
-export function substituteDevDefine(
-  code: string,
-  isDev: boolean
-): string | null {
+function substituteDevDefine(code: string, isDev: boolean): string | null {
   if (!code.includes('__ANIMUS_DEV__')) return null;
   return code.replace(DEV_DEFINE_RE, isDev ? 'true' : 'false');
 }

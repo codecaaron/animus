@@ -25,7 +25,7 @@ export function layerBlock(name: string): RegExp {
   return new RegExp(`@layer\\s+${escaped}\\s*\\{`);
 }
 
-export const LAYER_DECLARATION_RE = /@layer\s+[\w-]+(\s*,\s*[\w-]+)*\s*;/;
+const LAYER_DECLARATION_RE = /@layer\s+[\w-]+(\s*,\s*[\w-]+)*\s*;/;
 
 const DEFAULT_LAYER_ORDER: readonly LayerMarker[] = [
   LAYER_DECLARATION_RE,
@@ -103,36 +103,6 @@ export function assertClassNameFormat(
     throw new AssertionError(
       `assertClassNameFormat: no class names found with prefix '${prefix}'`,
       { prefix }
-    );
-  }
-}
-
-export interface UnresolvedTokensConfig {
-  forbiddenPatterns?: readonly RegExp[];
-}
-
-const DEFAULT_TOKEN_PATTERNS: readonly RegExp[] = [
-  /\{colors\.[a-zA-Z][\w.-]*\}/,
-  /\{space\.[a-zA-Z][\w.-]*\}/,
-  /\{fontSizes?\.[a-zA-Z][\w.-]*\}/,
-];
-
-export function assertNoUnresolvedTokens(
-  css: string,
-  config?: UnresolvedTokensConfig
-): void {
-  const patterns = config?.forbiddenPatterns ?? DEFAULT_TOKEN_PATTERNS;
-  const matches: Array<{ pattern: string; match: string }> = [];
-  for (const pattern of patterns) {
-    const m = css.match(pattern);
-    if (m) {
-      matches.push({ pattern: pattern.source, match: m[0] });
-    }
-  }
-  if (matches.length > 0) {
-    throw new AssertionError(
-      `assertNoUnresolvedTokens: found unresolved token references: ${matches.map((m) => m.match).join(', ')}`,
-      { matches }
     );
   }
 }

@@ -3,8 +3,6 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join, relative, sep } from 'path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { nativeFunctions } from '../../../extract/tests/native-functions';
-
 const mocks = vi.hoisted(() => ({
   loadSystemModule: vi.fn(),
   analyzeProject: vi.fn(),
@@ -15,24 +13,11 @@ const mocks = vi.hoisted(() => ({
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 
 vi.mock('@animus-ui/extract/session', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@animus-ui/extract/session')>();
-  const engine = () => ({
-    ...nativeFunctions(),
-    extractModuleFacts: () => '{"files":{},"parseCount":0}',
-    loadSystemModule: mocks.loadSystemModule,
-    analyzeProject: mocks.analyzeProject,
-    clearAnalysisCache: mocks.clearAnalysisCache,
-    transformFile: mocks.transformFile,
-  });
-  class ExtractionSession extends actual.ExtractionSession {
-    constructor(
-      ...[options, host]: ConstructorParameters<typeof actual.ExtractionSession>
-    ) {
-      super(options, { ...host, engine });
-    }
-  }
-  return { ...actual, ExtractionSession, engineApi: engine };
+  const { sessionWithEngineDouble } = await import('./engine-double');
+  return sessionWithEngineDouble(
+    await importOriginal<typeof import('@animus-ui/extract/session')>(),
+    mocks
+  );
 });
 
 import { replacementEpochPath } from '../../../extract/session/session-paths';

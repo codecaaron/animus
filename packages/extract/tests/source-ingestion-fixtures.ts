@@ -1,12 +1,17 @@
+import { join } from 'path';
+
 import {
   parseFilesJson,
   type ExtractFactsResult,
   type SourceIngestionOptions,
 } from '../pipeline/source-ingestion';
+import { fakeEngineApi } from './native-functions';
 
-export type FactFile = ExtractFactsResult['files'][string];
+import type { EngineApi } from '../pipeline/engine-adapter';
 
-export function systemImportFacts(source: string): FactFile['imports'] {
+type FactFile = ExtractFactsResult['files'][string];
+
+function systemImportFacts(source: string): FactFile['imports'] {
   const imports: FactFile['imports'] = [];
   for (const [, named, local, specifier] of source.matchAll(
     /import\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))\s+from\s+['"]([^'"]+)['"]/g
@@ -25,7 +30,7 @@ export function systemImportFacts(source: string): FactFile['imports'] {
   return imports;
 }
 
-export function emptyFacts(path: string): FactFile {
+function emptyFacts(path: string): FactFile {
   return {
     path,
     chains: [],
@@ -35,38 +40,11 @@ export function emptyFacts(path: string): FactFile {
   };
 }
 
-export function abortedFacts(path: string): FactFile {
-  return {
-    ...emptyFacts(path),
-    parseDiagnostics: ['Unexpected token'],
-    parsePanicked: true,
-  };
-}
-
-export function parserStoppingAt(
-  marker: string
-): (filesJson: string) => string {
-  return (filesJson) => {
-    const entries = parseFilesJson(filesJson, 'parserStoppingAt test double');
-    return JSON.stringify({
-      files: Object.fromEntries(
-        entries.map(({ path, source }) => [
-          path,
-          source.includes(marker) ? abortedFacts(path) : emptyFacts(path),
-        ])
-      ),
-      parseCount: entries.length,
-    } satisfies ExtractFactsResult);
-  };
-}
-
-export function factsExtractor(
-  overrides: Record<string, FactFile>,
-  calls: Array<Array<{ path: string; source: string; hash?: string }>> = []
+function factsExtractor(
+  overrides: Record<string, FactFile>
 ): SourceIngestionOptions['extractFacts'] {
   return (filesJson) => {
     const entries = parseFilesJson(filesJson, 'extractFacts test double');
-    calls.push(entries);
     return JSON.stringify({
       files: Object.fromEntries(
         entries.map((entry) => [
@@ -77,4 +55,31 @@ export function factsExtractor(
       parseCount: entries.length,
     } satisfies ExtractFactsResult);
   };
+}
+
+export function systemFactsEngine(
+  app: string,
+  systemSource: string,
+  analyzeProject: EngineApi['analyzeProject']
+): () => EngineApi {
+  const systemPath = join(app, 'src', 'system.ts');
+  return () => ({
+    ...fakeEngineApi(),
+    loadSystemModule: () => ({
+      propConfig: '{}',
+      groupRegistry: '{}',
+      scalesJson: '{}',
+      variableMapJson: '{}',
+      variableCss: '',
+      contextualVarsJson: '',
+      dependencies: [],
+    }),
+    extractModuleFacts: factsExtractor({
+      [systemPath]: {
+        ...emptyFacts(systemPath),
+        imports: systemImportFacts(systemSource),
+      },
+    }),
+    analyzeProject,
+  });
 }

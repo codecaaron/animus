@@ -37,21 +37,16 @@ export const ANIMUS_TURBOPACK_RULE_GLOB = `*.{${ENGINE_TRANSFORM_EXTENSIONS.join
 
 export { TURBOPACK_SYSTEM_PROPS_ID };
 
-export function resolveTurbopackMode(
-  options: AnimusNextOptions,
-  env: Record<string, string | undefined> = process.env
-): boolean {
+export function resolveTurbopackMode(options: AnimusNextOptions): boolean {
   const mode: TurbopackMode =
     options.turbopack?.mode ?? options.unstable_turbopack?.mode ?? 'auto';
   if (mode === 'on') return true;
-  if (mode === 'auto') return env.TURBOPACK !== undefined;
+  if (mode === 'auto') return process.env.TURBOPACK !== undefined;
   return false;
 }
 
-export function isTurbopackDevelopment(
-  env: Record<string, string | undefined> = process.env
-): boolean {
-  return env.NODE_ENV === 'development';
+export function isTurbopackDevelopment(): boolean {
+  return process.env.NODE_ENV === 'development';
 }
 
 function rootRelativeRequest(rootDir: string, absPath: string): string {

@@ -11,6 +11,7 @@ import {
   splitStylesheet,
   systemKitDependencies,
 } from '@animus-ui/extract/pipeline';
+import { engineFactory } from '@animus-ui/extract/session';
 import { resolve } from 'path';
 import { mergeConfig } from 'vite';
 
@@ -216,7 +217,7 @@ export function animusExtract(options: AnimusExtractOptions): Plugin {
       const kits = await sourceKitConfig(
         root,
         resolve(root, options.system),
-        ctx.kitEngine()
+        engineFactory()
       );
       if (!kits) return withVendor({ define, ...keptDir });
       const { roots, ...config } = kits;

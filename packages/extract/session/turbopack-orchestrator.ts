@@ -5,7 +5,7 @@ import {
   isExcludedPackageRelativePath,
   isPathWithinRoot,
 } from '../pipeline/index';
-import { COALESCING_WINDOW_MS, CoalescingWindow } from './coalescing-window';
+import { CoalescingWindow } from './coalescing-window';
 import {
   ANIMUS_ARTIFACT_DIR,
   TURBOPACK_SYSTEM_PROPS_ID,
@@ -42,11 +42,7 @@ const CAPACITY_CODES: ReadonlySet<string> = new Set([
 function errnoCode<Thrown>(error: Thrown): string | null {
   if (!(error instanceof Object) || !('code' in error)) return null;
   const { code } = error;
-  return isIntrinsicString(code) ? code : null;
-}
-
-function isIntrinsicString<Value>(value: Value): value is Value & string {
-  return typeof value === 'string';
+  return typeof code === 'string' ? code : null;
 }
 
 interface TreeWatch {
@@ -55,7 +51,6 @@ interface TreeWatch {
 
 function watchTree(
   root: string,
-  watchFn: typeof watch,
   onPath: (abs: string) => void,
   onError: <Thrown>(err: Thrown) => void
 ): TreeWatch {
@@ -71,7 +66,7 @@ function watchTree(
   };
   const add = (dir: string): void => {
     if (closed || watchers.has(dir) || excluded(dir)) return;
-    const watcher = watchFn(dir, { recursive: false }, (_event, name) => {
+    const watcher = watch(dir, { recursive: false }, (_event, name) => {
       if (closed) return;
       const abs = name == null ? dir : join(dir, name.toString());
       if (excluded(abs)) return;
@@ -139,34 +134,20 @@ function watchTree(
   return { close };
 }
 
-export interface TurbopackWatcherOptions {
-  debounceMs?: number;
-  watchFn?: typeof watch;
-  holdEvents?: boolean;
-}
-
 export function startTurbopackWatcher(
   session: ExtractionSession,
-  rootDir: string,
-  options: TurbopackWatcherOptions = {}
+  rootDir: string
 ): TurbopackWatchOutcome {
-  const {
-    debounceMs = COALESCING_WINDOW_MS,
-    watchFn = watch,
-    holdEvents = false,
-  } = options;
   const watched = JSON.stringify([session.sessionId, rootDir]);
   if (activeWatcherRoots.has(watched)) return { kind: 'already-watched' };
   activeWatcherRoots.add(watched);
-
-  session.debounceCeilingMs = debounceMs;
 
   const pendingPaths = new Set<string>();
   const watchers = new Map<string, ReturnType<typeof watch>>();
   let updateChain: Promise<void> = Promise.resolve();
   let closed = false;
   let died = false;
-  let holdingEvents = holdEvents;
+  let holdingEvents = true;
 
   const externalWatchers = new Map<string, TreeWatch>();
   const dependencyWatchers = new Map<
@@ -227,7 +208,7 @@ export function startTurbopackWatcher(
     updateChain = updateChain.then(() => cycle);
   };
 
-  const coalescing = new CoalescingWindow(flush, debounceMs);
+  const coalescing = new CoalescingWindow(flush);
 
   const rollbackPendingExternal = (): void => {
     for (const watcher of pendingOpened.values()) {
@@ -323,7 +304,6 @@ export function startTurbopackWatcher(
       let tree: TreeWatch | undefined;
       tree = watchTree(
         root,
-        watchFn,
         (abs) => onExternalEvent(root, () => tree, abs),
         (err) => degradeExternalRoot(root, err)
       );
@@ -370,7 +350,7 @@ export function startTurbopackWatcher(
         continue;
       }
       try {
-        const watcher = watchFn(dir, { recursive: false }, (_event, name) => {
+        const watcher = watch(dir, { recursive: false }, (_event, name) => {
           if (closed || !name) return;
           const abs = join(dir, name.toString());
           if (dependencyWatchers.get(dir)?.files.has(abs)) enqueuePath(abs);
@@ -394,7 +374,7 @@ export function startTurbopackWatcher(
   };
 
   const addWatcher = (dir: string, recursive: boolean): void => {
-    const watcher = watchFn(dir, { recursive }, (_event, filename) =>
+    const watcher = watch(dir, { recursive }, (_event, filename) =>
       onEvent(dir, filename)
     );
     watcher.on('error', onWatcherError);

@@ -149,7 +149,7 @@ export class DiagnosticFailure extends Error {}
 
 const checkedLevels = new WeakSet<DiagnosticLevels>();
 
-export function hasSelectorSubject(value: string): boolean {
+function hasSelectorSubject(value: string): boolean {
   let quote: string | null = null;
   let escaped = false;
   for (const c of value) {

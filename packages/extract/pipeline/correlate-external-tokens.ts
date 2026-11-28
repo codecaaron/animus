@@ -16,7 +16,7 @@ import type {
 
 type SourceThemeManifests = Record<string, Record<string, string[]>>;
 
-export function buildSourceTokenIndex(opts: {
+function buildSourceTokenIndex(opts: {
   sourceThemeManifestsJson: string | null | undefined;
   dirOwners: Record<string, string>;
 }): Map<string, Set<string>> {
@@ -71,7 +71,7 @@ export function buildSourceTokenIndex(opts: {
   return index;
 }
 
-export function correlateExternalTokenDiagnostics(opts: {
+function correlateExternalTokenDiagnostics(opts: {
   diagnostics: ManifestDiagnostic[] | undefined;
   fileOwners: Record<string, string>;
   sourceTokens: Map<string, Set<string>>;

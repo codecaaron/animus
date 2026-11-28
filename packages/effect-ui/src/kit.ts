@@ -347,10 +347,6 @@ function isBuilderLike(value: KitPartValue): value is EffectUiBuilderLike {
   return value instanceof Object && 'tag' in value && 'forward' in value;
 }
 
-function isFunction(value: KitPartValue): value is PartFn {
-  return typeof value === 'function';
-}
-
 function applyClosureVariants(
   builder: EffectUiBuilderLike,
   variants: Readonly<Record<string, EffectUiStyleValue>> | undefined
@@ -474,7 +470,7 @@ export function composeKit(
 
       for (const [partName, slotFactory] of Object.entries(slotMap)) {
         const rawPart = rawParts[partName];
-        if (!isFunction(rawPart)) continue;
+        if (typeof rawPart !== 'function') continue;
         const defaultTag = slotFactory[ANIMUS_DEFAULT_TAG];
 
         const wrappedPart = (

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createAppearanceBootstrap } from '../src/bootstrap';
 import {
@@ -11,6 +11,10 @@ import {
 const RECORD_KEY = 'animus:appearance';
 const LEGACY_KEY = 'color-mode';
 const ATTRIBUTE = 'data-color-mode';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function runCode(harness: Harness): Harness {
   return runSnippetCode(createAppearanceBootstrap(SNIPPET_THEME).code, harness);
@@ -42,12 +46,6 @@ function runWithBlockedStorage(
     }, serverRendered)
   );
 }
-
-type ShadowedSnippetEntry = (
-  documentGlobal: Harness['document'],
-  storageGlobal: Harness['localStorage'],
-  injectedGlobal: () => void
-) => void;
 
 function themeWithModes(...modeNames: string[]) {
   return {
@@ -340,17 +338,10 @@ describe('createAppearanceBootstrap — hostile mode names', () => {
   it('parses and runs without executing any injected identifier', () => {
     const { code } = createAppearanceBootstrap(hostileTheme);
     const injected = vi.fn();
+    vi.stubGlobal('injected', injected);
     const harness = createHarness(() => null);
 
-    expect(() => {
-      const run = new Function(
-        'document',
-        'localStorage',
-        'injected',
-        code
-      ) as ShadowedSnippetEntry;
-      run(harness.document, harness.localStorage, injected);
-    }).not.toThrow();
+    expect(() => runSnippetCode(code, harness)).not.toThrow();
 
     expect(injected).not.toHaveBeenCalled();
     expect(harness.root.removeAttribute).toHaveBeenCalledWith(ATTRIBUTE);

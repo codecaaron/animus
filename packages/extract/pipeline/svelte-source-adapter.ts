@@ -186,39 +186,16 @@ interface ParsedCompilerError {
   positions: readonly SvelteCompilerValue[];
 }
 
-const isCompilerReference = <Value>(
-  value: Value
-): value is Value & (SvelteCompilerRecord | Function) =>
-  Object(value) === value;
-
-const isCompilerCallable = <Value>(value: Value): value is Value & Function =>
-  typeof value === 'function';
-
 const isCompilerRecord = <Value>(
   value: Value
 ): value is Value & SvelteCompilerRecord =>
-  isCompilerReference(value) && !isCompilerCallable(value);
-
-type ReadCompilerPrimitive = () => SvelteCompilerValue;
-
-const acceptsCompilerPrimitive = <Value>(
-  value: Value,
-  read: ReadCompilerPrimitive
-): boolean => {
-  if (isCompilerReference(value)) return false;
-  try {
-    read();
-    return true;
-  } catch {
-    return false;
-  }
-};
+  typeof value === 'object' && value !== null;
 
 const isCompilerString = <Value>(value: Value): value is Value & string =>
-  acceptsCompilerPrimitive(value, () => String.prototype.valueOf.call(value));
+  typeof value === 'string';
 
 const isCompilerNumber = <Value>(value: Value): value is Value & number =>
-  acceptsCompilerPrimitive(value, () => Number.prototype.valueOf.call(value));
+  typeof value === 'number';
 
 function isNode<Value>(value: Value): value is Value & AstNode {
   return (

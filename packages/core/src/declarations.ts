@@ -46,10 +46,6 @@ function isText(value: AuthoredDeclarationValue): value is string {
   return typeof value === 'string';
 }
 
-function isFiniteNumber(value: AuthoredDeclarationValue): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
 export function isDeclarationProp(
   entry: SystemProp | undefined
 ): entry is DeclarationProp {
@@ -159,7 +155,10 @@ function validateRecord(
     if (name in canonical) {
       throw new Error(`${where}: member '${name}' is set more than once.`);
     }
-    if (!isText(value) && !isFiniteNumber(value)) {
+    if (
+      !isText(value) &&
+      !(typeof value === 'number' && Number.isFinite(value))
+    ) {
       throw new Error(
         `${where}: member '${name}' must be a string or finite number, got ${describeLeaf(value)}.`
       );

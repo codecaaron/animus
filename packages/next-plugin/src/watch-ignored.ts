@@ -16,13 +16,6 @@ export interface WatchOptions {
   ignored?: WatchIgnored;
 }
 
-const isWatchIgnoreString = (ignored: WatchIgnored): ignored is string =>
-  typeof ignored === 'string';
-
-const isWatchIgnoreMatcher = (
-  ignored: WatchIgnored
-): ignored is WatchIgnoreMatcher => typeof ignored === 'function';
-
 function globSource(glob: string): string {
   let source = '';
   let inGroup = false;
@@ -85,9 +78,9 @@ function globSource(glob: string): string {
 export function ignoredMatcher(ignored: WatchIgnored): WatchIgnoreMatcher {
   const slashed = (path: string) => path.replace(/\\/g, '/');
   if (ignored === undefined || ignored === null) return () => false;
-  if (isWatchIgnoreMatcher(ignored)) return (path) => Boolean(ignored(path));
+  if (typeof ignored === 'function') return (path) => Boolean(ignored(path));
   if (ignored instanceof RegExp) return (path) => ignored.test(slashed(path));
-  const entries = isWatchIgnoreString(ignored) ? [ignored] : ignored;
+  const entries = typeof ignored === 'string' ? [ignored] : ignored;
   const sources = entries
     .map((entry) =>
       entry instanceof RegExp

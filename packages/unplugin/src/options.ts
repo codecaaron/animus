@@ -16,20 +16,10 @@ export interface AnimusUnpluginOptions extends AnimusCoreOptions {
 
 type HostOptionRecord = Partial<AnimusUnpluginOptions>;
 
-function isOptionString(value: HostOptionRecord['system']): value is string {
-  if (Object(value) === value) return false;
-  try {
-    String.prototype.valueOf.call(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function hasRequiredSystem(
   options: HostOptionRecord
 ): options is AnimusUnpluginOptions {
-  return isOptionString(options.system) && options.system.length > 0;
+  return typeof options.system === 'string' && options.system.length > 0;
 }
 
 export interface ResolvedHostOptions {
@@ -39,8 +29,7 @@ export interface ResolvedHostOptions {
 }
 
 export function resolveHostOptions(
-  raw: AnimusUnpluginOptions | undefined,
-  cwd: string = process.cwd()
+  raw: AnimusUnpluginOptions | undefined
 ): ResolvedHostOptions {
   const options: HostOptionRecord = raw ?? {};
   assertKnownOptionKeys(options, ['watch']);
@@ -50,7 +39,7 @@ export function resolveHostOptions(
         'the Animus plugin.'
     );
   }
-  const root = options.root ? resolve(cwd, options.root) : cwd;
+  const root = options.root ? resolve(options.root) : process.cwd();
   const { watch, ...core } = options;
   return { root, options: core, watch: watch === true };
 }

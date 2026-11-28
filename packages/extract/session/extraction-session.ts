@@ -314,10 +314,6 @@ interface SessionArtifactRecords {
   styles: ArtifactWriteRecord | null;
 }
 
-function isDiskString<Value>(value: Value): value is Value & string {
-  return typeof value === 'string';
-}
-
 class AbortedParseRejection extends Error {}
 
 class DeferredReloadRefusal extends Error {}
@@ -371,10 +367,6 @@ function misspelledHostSources(
       canonical === null ? undefined : readByCanonical.get(canonical);
     return read === undefined ? [] : [{ path, read }];
   });
-}
-
-function isDiskNumber<Value>(value: Value): value is Value & number {
-  return typeof value === 'number';
 }
 
 export const SESSION_ARTIFACT: unique symbol = Symbol(
@@ -604,7 +596,6 @@ export class ExtractionSession {
   private participant: string | null = null;
   private detached = false;
   private lastEpochValue: string | null = null;
-  debounceCeilingMs = COALESCING_WINDOW_MS;
   private statusAttemptId = 0;
   private statusAttemptOpen = false;
   private heldRejection: string | null = null;
@@ -2903,7 +2894,7 @@ export class ExtractionSession {
       attemptId: this.statusAttemptId,
       state,
       pending,
-      deadlineAt: Date.now() + this.debounceCeilingMs + STATUS_WATCHDOG_MS,
+      deadlineAt: Date.now() + COALESCING_WINDOW_MS + STATUS_WATCHDOG_MS,
     };
     if (diagnostic !== undefined) status.diagnostic = diagnostic;
     status.ready = this.firstEmissionComplete;
@@ -3009,7 +3000,7 @@ export class ExtractionSession {
       ) as AnalysisCommit;
       return parsed.schema === 1 &&
         parsed.sessionId === this.sessionId &&
-        isDiskNumber(parsed.generation)
+        typeof parsed.generation === 'number'
         ? parsed
         : null;
     } catch {
@@ -3134,7 +3125,7 @@ export class ExtractionSession {
         schema?: number;
         epoch?: string;
       };
-      return parsed.schema === 1 && isDiskString(parsed.epoch)
+      return parsed.schema === 1 && typeof parsed.epoch === 'string'
         ? parsed.epoch
         : null;
     } catch {

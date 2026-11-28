@@ -16,10 +16,6 @@ export function stableStringify<Value>(value: Value): string {
   return JSON.stringify(value);
 }
 
-function isCallable<Value>(value: Value): boolean {
-  return typeof value === 'function';
-}
-
 function isKeyedReference<Value>(value: Value): value is Value & object {
-  return Object(value) === value && !isCallable(value);
+  return Object(value) === value && typeof value !== 'function';
 }

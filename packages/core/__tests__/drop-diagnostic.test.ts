@@ -3,9 +3,14 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as classResolutionRuntime from '../src/runtime/resolveClasses';
 
 type ValuePropConfig = Extract<DynamicPropConfig[string], { varName: string }>;
-import { loadUnderNodeEnv } from './load-under-node-env';
 
 import type { DynamicPropConfig } from '../src/runtime/resolveClasses';
+
+async function loadUnderNodeEnv(nodeEnv: string) {
+  vi.stubEnv('NODE_ENV', nodeEnv);
+  vi.resetModules();
+  return import('../src/runtime/resolveClasses');
+}
 
 const {
   resolveClasses,

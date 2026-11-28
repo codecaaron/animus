@@ -2,10 +2,9 @@ import {
   createExcludeMatcher,
   DEFAULT_EXTENSIONS,
 } from '@animus-ui/extract/pipeline';
-import { resolve } from 'path';
 
+import { makeManifest } from '../../extract/tests/session/session-fixtures';
 import { PluginContext } from '../src/context';
-import { makeManifest } from './manifest-fixture';
 
 import type { ObservedOutcome } from '../src/context';
 import type {
@@ -16,7 +15,6 @@ import type {
   SessionPublication,
   WatchChanges,
 } from '@animus-ui/extract/session';
-import type { DevEnvironment } from 'vite';
 
 export interface ProbeSession {
   heldSources: Map<string, { hash: string; source: string }>;
@@ -112,57 +110,7 @@ export function published(
   };
 }
 
-export function held(
-  abortedOriginals: Record<string, string>
-): ObservedOutcome {
-  return {
-    outcome: {
-      kind: 'held',
-      abortedOriginals: new Map(Object.entries(abortedOriginals)),
-    },
-    systemPropsChanged: false,
-  };
-}
-
-interface ProbeModuleNode {
-  id: string;
-  url: string;
-  file: string | null;
-}
-
-interface ProbeModuleGraph {
-  getModulesByFile(file: string): Set<ProbeModuleNode> | undefined;
-  getModuleById(id: string): ProbeModuleNode | undefined;
-  invalidateModule(module: ProbeModuleNode): void;
-}
-
 type ContextProbeOverrides = Partial<PluginContext>;
-
-export function makeEnvGraph(opts: {
-  rootDir: string;
-  file?: string;
-  ids?: string[];
-}) {
-  const absPath = opts.file ? resolve(opts.rootDir, opts.file) : null;
-  const invalidated: string[] = [];
-  const nodes = (opts.ids ?? (absPath ? [absPath] : [])).map((id) => ({
-    id,
-    url: id,
-    file: absPath,
-  }));
-  const moduleGraph: ProbeModuleGraph = {
-    getModulesByFile: (file) =>
-      absPath && file === absPath ? new Set(nodes) : undefined,
-    getModuleById: (id) => nodes.find((node) => node.id === id),
-    invalidateModule: (module) => {
-      invalidated.push(module.id);
-    },
-  };
-  return {
-    invalidated,
-    moduleGraph: moduleGraph as DevEnvironment['moduleGraph'],
-  };
-}
 
 export function makeContextProbe<Overrides extends ContextProbeOverrides>(
   rootDir: string,

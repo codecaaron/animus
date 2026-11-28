@@ -112,10 +112,6 @@ function requestSystemReload(
   state.window.note();
 }
 
-export async function flushSystemReload(ctx: PluginContext): Promise<void> {
-  await systemReloads.get(ctx)?.window.flush();
-}
-
 export function cancelSystemReload(ctx: PluginContext): void {
   const state = systemReloads.get(ctx);
   state?.window.cancel();

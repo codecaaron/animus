@@ -50,7 +50,7 @@ function parseDependencyMap(
         `Effect UI canary manifest dependency ${field}.${dependency} must have a string version`
       );
     }
-    entries.push([dependency, String(version)]);
+    entries.push([dependency, version]);
   }
   return new Map(entries);
 }

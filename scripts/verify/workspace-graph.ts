@@ -45,10 +45,6 @@ type EntryPointValue =
   | EntryPointValue[]
   | { [condition: string]: EntryPointValue };
 
-function isEntryPointText(value: EntryPointValue): value is string {
-  return typeof value === 'string';
-}
-
 function isConditionBlock(
   value: EntryPointValue
 ): value is { [condition: string]: EntryPointValue } {
@@ -60,7 +56,7 @@ function collectStringLeaves(
   entries: string[]
 ): void {
   if (value === undefined) return;
-  if (isEntryPointText(value)) {
+  if (typeof value === 'string') {
     entries.push(value);
     return;
   }
@@ -86,9 +82,7 @@ function distEntries(manifest: PackageManifest): string[] {
   ];
 }
 
-export function discoverWorkspaceManifests(
-  root: string
-): Map<string, WorkspaceEntry> {
+function discoverWorkspaceManifests(root: string): Map<string, WorkspaceEntry> {
   const absoluteRoot = resolve(root);
   const rootManifest: RootManifest = readManifest(
     join(absoluteRoot, 'package.json')
@@ -131,7 +125,7 @@ function productionWorkspaceEdges(entry: WorkspaceEntry): string[] {
     .map(([name]) => name);
 }
 
-export function resolveDistDependencyClosure(
+function resolveDistDependencyClosure(
   workspace: ReadonlyMap<string, WorkspaceEntry>,
   ownerName: string
 ): WorkspaceEntry[] {

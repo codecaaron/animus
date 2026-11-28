@@ -239,12 +239,9 @@ describe('appearance ↔ bootstrap round-trip', () => {
 
 describe('createColorModeController', () => {
   it('writes nothing to localStorage when storage is not enabled', () => {
-    const setItem = vi.fn();
-    vi.stubGlobal('localStorage', {
-      getItem: () => null,
-      setItem,
-      removeItem: vi.fn(),
-    });
+    const store = createStorage();
+    const setItem = vi.spyOn(store, 'setItem');
+    install(store);
 
     const controller = createColorModeController({ modes: ['dark', 'light'] });
     controller.set('dark');

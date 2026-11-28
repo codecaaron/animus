@@ -15,7 +15,6 @@ import { ExtractionSession } from '../../session/extraction-session';
 import { SESSION_REGISTRY_KEY } from '../../session/singleton';
 
 import type {
-  AnalysisSourceEntry,
   EngineApi,
   ManifestComponentDescriptor,
   ProjectManifest,
@@ -24,11 +23,7 @@ import type {
   SessionHost,
   SessionOptions,
 } from '../../session/extraction-session';
-import type {
-  RegistryPublication,
-  SessionKey,
-  SessionState,
-} from '../../session/singleton';
+import type { SessionKey } from '../../session/singleton';
 
 export const requireResolveSpecifier: NonNullable<
   EngineApi['resolveSpecifier']
@@ -66,26 +61,6 @@ export function latestSessionKey(): SessionKey {
   return latest.key;
 }
 
-export function publishRecord(
-  state: SessionState,
-  fields: Partial<RegistryPublication>
-): void {
-  state.publication = {
-    manifestJson: '{}',
-    styles: '',
-    fontPreloads: [],
-    systemPropsModule: '',
-    analyzedHashes: new Map(),
-    packageReadRecord: null,
-    replacementEpoch: '',
-    externalPackageDirs: [],
-    externalSourceEntries: new Map(),
-    externalSourceSideEffects: new Map(),
-    ...state.publication,
-    ...fields,
-  };
-}
-
 export function resetAnimusGlobals(): () => void {
   const saved = Object.getOwnPropertyDescriptor(
     globalThis,
@@ -99,17 +74,6 @@ export function resetAnimusGlobals(): () => void {
   };
 }
 
-export function engineHandleCount(): number {
-  const registry: unknown = Object.getOwnPropertyDescriptor(
-    globalThis,
-    SESSION_REGISTRY_KEY
-  )?.value;
-  return (
-    (registry as { engines?: ReadonlyMap<string, () => EngineApi> })?.engines
-      ?.size ?? 0
-  );
-}
-
 export const SYSTEM_CONFIG = {
   propConfig: '{"props":{}}',
   groupRegistry: '{"groups":{}}',
@@ -119,10 +83,8 @@ export const SYSTEM_CONFIG = {
   contextualVarsJson: '',
 };
 
-export const BUTTON_SOURCE =
+const BUTTON_SOURCE =
   "export const Button = animus.styles({ margin: 8 }).asElement('button');\n";
-export const BUTTON_STYLE_EDIT =
-  "export const Button = animus.styles({ margin: 16 }).asElement('button');\n";
 
 export function makeManifest(
   overrides: Partial<ProjectManifest> = {}
@@ -186,19 +148,6 @@ export function makeComponent(
     definition_fingerprint: '',
   };
 }
-
-export const PLAN_A = {
-  'src/Button.tsx::Button': makeComponent(
-    'src/Button.tsx',
-    "createComponent('button', 'a')"
-  ),
-};
-export const PLAN_B = {
-  'src/Button.tsx::Button': makeComponent(
-    'src/Button.tsx',
-    "createComponent('button', 'b')"
-  ),
-};
 
 export function buildManifest(
   components: Record<string, ManifestComponentDescriptor>,
@@ -271,17 +220,6 @@ export const ds = createSystem().extend(kit).build().seal();
   return root;
 }
 
-export function createProject(prefix: string): string {
-  const root = makeTempRoot(prefix);
-  mkdirSync(join(root, 'src'), { recursive: true });
-  writeFileSync(
-    join(root, 'src', 'system.ts'),
-    'export const system = { space: [0, 4, 8] };\n'
-  );
-  writeFileSync(join(root, 'src', 'Button.tsx'), BUTTON_SOURCE);
-  return root;
-}
-
 export const KIT_SYSTEM_SOURCE = `import { createSystem } from '@animus-ui/react';
 import kit from '../../kits/ui/src/index.ts';
 export const system = createSystem({}).extend(kit);
@@ -328,32 +266,6 @@ export function makeSession(
   );
   session.rootDir = root;
   return session;
-}
-
-interface AnalyzeProjectRecorder {
-  mock: {
-    calls: ReadonlyArray<readonly [{ filesJson: string }, ...unknown[]]>;
-  };
-}
-
-function lastAnalyzedFiles(
-  analyzeProject: AnalyzeProjectRecorder
-): AnalysisSourceEntry[] {
-  const { calls } = analyzeProject.mock;
-  if (calls.length === 0) {
-    throw new Error('no analyzeProject call was recorded');
-  }
-  const corpus: unknown = JSON.parse(calls[calls.length - 1][0].filesJson);
-  if (!Array.isArray(corpus)) {
-    throw new Error('analyzeProject was called with a non-array corpus');
-  }
-  return corpus as AnalysisSourceEntry[];
-}
-
-export function lastAnalyzedPaths(
-  analyzeProject: AnalyzeProjectRecorder
-): string[] {
-  return lastAnalyzedFiles(analyzeProject).map((entry) => entry.path);
 }
 
 export type ReplacementPlan = Pick<

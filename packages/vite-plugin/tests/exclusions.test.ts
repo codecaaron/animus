@@ -4,21 +4,16 @@ import { join, resolve } from 'node:path';
 import { createLogger, resolveConfig } from 'vite';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { fakeEngineApi } from '../../extract/tests/native-functions';
 import {
   createKitWorkspace,
   disposeTempRoots,
   KIT_SYSTEM_SOURCE,
+  makeManifest,
 } from '../../extract/tests/session/session-fixtures';
-import {
-  emptyFacts,
-  factsExtractor,
-  systemImportFacts,
-} from '../../extract/tests/source-ingestion-fixtures';
+import { systemFactsEngine } from '../../extract/tests/source-ingestion-fixtures';
 import { runBuildStart } from '../src/build-start';
 import { applyResolvedConfig } from '../src/config';
 import { PluginContext } from '../src/context';
-import { makeManifest } from './manifest-fixture';
 
 import type { InlineConfig } from 'vite';
 
@@ -66,29 +61,13 @@ async function buildWithUserExcludes(excludeOrLayout: string[] | BuildLayout) {
   customLogger.info = (line) => {
     reported.push(line);
   };
-  vi.mocked(engineHandle).mockReturnValue(() => ({
-    ...fakeEngineApi(),
-    loadSystemModule: () => ({
-      propConfig: '{}',
-      groupRegistry: '{}',
-      scalesJson: '{}',
-      variableMapJson: '{}',
-      variableCss: '',
-      contextualVarsJson: '',
-      dependencies: [],
-    }),
-    extractModuleFacts: factsExtractor({
-      [join(app, 'src', 'system.ts')]: {
-        ...emptyFacts(join(app, 'src', 'system.ts')),
-        imports: systemImportFacts(systemSource),
-      },
-    }),
-    analyzeProject: ({ filesJson }) => {
+  vi.mocked(engineHandle).mockReturnValue(
+    systemFactsEngine(app, systemSource, ({ filesJson }) => {
       const files = JSON.parse(filesJson) as Array<{ path: string }>;
       analyzed.push(...files.map((file) => file.path));
       return JSON.stringify(makeManifest());
-    },
-  }));
+    })
+  );
   const ctx = new PluginContext({
     system: './src/system.ts',
     exclude,

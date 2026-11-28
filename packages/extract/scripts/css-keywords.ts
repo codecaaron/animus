@@ -19,7 +19,7 @@ export interface CssKeywords {
 const PROBE_DIAGNOSTIC =
   /probe\.ts\((\d+),14\): error TS2322: Type 'unique symbol' is not assignable to type '(.*)'\.$/;
 
-export interface ToolRun {
+interface ToolRun {
   error?: Error;
   status: number | null;
   signal: NodeJS.Signals | null;
@@ -58,7 +58,7 @@ function mappedKeys(printed: string): string[] {
     .filter((key) => key !== PROBE_KEY);
 }
 
-export function probeLiterals(
+function probeLiterals(
   run: ToolRun,
   firstLine: number,
   declarations: string[]

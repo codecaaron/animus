@@ -801,7 +801,7 @@ export function resolveConfig(
 
 const NO_PROPS: readonly string[] = [];
 
-export function listedPropsSet(
+function listedPropsSet(
   props: Record<string, unknown>,
   names: readonly string[],
   index: ReadonlyMap<string, number>

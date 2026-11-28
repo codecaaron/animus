@@ -1,50 +1,37 @@
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
-type PlatformPath = typeof path.win32;
-
-export function isPathWithinRoot(
-  root: string,
-  target: string,
-  pathApi: PlatformPath = path
-): boolean {
-  const rel = pathApi.relative(root, target);
+export function isPathWithinRoot(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
   return (
     rel === '' ||
-    (!pathApi.isAbsolute(rel) &&
-      rel !== '..' &&
-      !rel.startsWith('..' + pathApi.sep))
+    (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep))
   );
 }
 
 export function withinAnyRoot(
-  roots: readonly string[],
-  pathApi: PlatformPath = path
+  roots: readonly string[]
 ): (target: string) => boolean {
   const fold =
-    pathApi.sep === '\\'
+    path.sep === '\\'
       ? (p: string): string => p.toLowerCase()
       : (p: string): string => p;
-  const resolved = roots.map((root) => fold(pathApi.resolve(root)));
+  const resolved = roots.map((root) => fold(path.resolve(root)));
   const prefixes = resolved.map((root) =>
-    root.endsWith(pathApi.sep) ? root : root + pathApi.sep
+    root.endsWith(path.sep) ? root : root + path.sep
   );
   return (target) => {
     if (resolved.length === 0) return false;
-    const at = fold(pathApi.resolve(target));
+    const at = fold(path.resolve(target));
     return resolved.some(
       (root, index) => at === root || at.startsWith(prefixes[index])
     );
   };
 }
 
-export function sharesVolumeRoot(
-  a: string,
-  b: string,
-  pathApi: PlatformPath = path
-): boolean {
+export function sharesVolumeRoot(a: string, b: string): boolean {
   const volumeOf = (p: string): string =>
-    pathApi.parse(pathApi.resolve(p)).root.toLowerCase();
+    path.parse(path.resolve(p)).root.toLowerCase();
   return volumeOf(a) === volumeOf(b);
 }
 

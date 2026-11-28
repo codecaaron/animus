@@ -6,7 +6,7 @@ import { Visitor, parseSync } from 'oxc-parser';
 
 import type { Argument, StringLiteral } from 'oxc-parser';
 
-export type Tree = 'packages' | 'e2e' | 'legacy' | 'other';
+export type Tree = 'packages' | 'e2e' | 'other';
 export type Vector =
   | 'import'
   | 'tsconfig-path'
@@ -53,9 +53,7 @@ const DEPENDENCY_MAPS = [
 ] as const;
 
 export function isForbidden(from: Tree, to: Tree): boolean {
-  if (from === 'packages') return to === 'e2e' || to === 'legacy';
-  if (from === 'e2e') return to === 'legacy';
-  return false;
+  return from === 'packages' && to === 'e2e';
 }
 
 export function classifyTree(repoRoot: string, absPath: string): Tree {
@@ -64,7 +62,6 @@ export function classifyTree(repoRoot: string, absPath: string): Tree {
   const top = rel.split(sep)[0];
   if (top === 'packages') return 'packages';
   if (top === 'e2e') return 'e2e';
-  if (top === 'legacy') return 'legacy';
   return 'other';
 }
 
@@ -218,8 +215,7 @@ export function resolveSpecifierTree(
   repoRoot: string,
   fileAbs: string,
   spec: string,
-  e2eNames: readonly string[],
-  legacyNames: readonly string[] = []
+  e2eNames: readonly string[]
 ): Tree | null {
   if (spec.startsWith('.')) {
     return classifyTree(repoRoot, resolve(dirname(fileAbs), spec));
@@ -227,25 +223,7 @@ export function resolveSpecifierTree(
   for (const name of e2eNames) {
     if (spec === name || spec.startsWith(`${name}/`)) return 'e2e';
   }
-  for (const name of legacyNames) {
-    if (spec === name || spec.startsWith(`${name}/`)) return 'legacy';
-  }
   return null;
-}
-
-export function deriveArchivedNames(repoRoot: string): string[] {
-  const base = join(repoRoot, 'legacy');
-  if (!existsSync(base)) return [];
-  let entries;
-  try {
-    entries = readdirSync(base, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return entries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `@animus-ui/${entry.name}`)
-    .sort();
 }
 
 function isExcludedPath(rel: string): boolean {
@@ -398,7 +376,6 @@ export function scanFixtureSiblingImports(repoRoot: string): Violation[] {
 
 export function scanSourceImports(repoRoot: string): Violation[] {
   const e2eNames = readE2ePackageNames(repoRoot);
-  const legacyNames = deriveArchivedNames(repoRoot);
   const files: string[] = [];
   for (const tree of ['packages', 'e2e'] as const) {
     for (const dir of topLevelDirs(repoRoot, tree)) {
@@ -413,13 +390,7 @@ export function scanSourceImports(repoRoot: string): Violation[] {
     const from = classifyTree(repoRoot, file);
     if (from !== 'packages' && from !== 'e2e') continue;
     for (const spec of extractSpecifiers(readFileSync(file, 'utf8'), file)) {
-      const to = resolveSpecifierTree(
-        repoRoot,
-        file,
-        spec.value,
-        e2eNames,
-        legacyNames
-      );
+      const to = resolveSpecifierTree(repoRoot, file, spec.value, e2eNames);
       if (to === null || !isForbidden(from, to)) continue;
       const rel = relative(repoRoot, file);
       const key = `${rel}::${spec.value}`;
@@ -562,7 +533,6 @@ export function scanTsconfigPaths(repoRoot: string): Violation[] {
 
 export function scanPackageDependencies(repoRoot: string): Violation[] {
   const e2eNames = new Set(readE2ePackageNames(repoRoot));
-  const legacyNames = new Set(deriveArchivedNames(repoRoot));
   const violations: Violation[] = [];
   for (const tree of ['packages', 'e2e'] as const) {
     for (const dir of topLevelDirs(repoRoot, tree)) {
@@ -574,11 +544,7 @@ export function scanPackageDependencies(repoRoot: string): Violation[] {
         const map = parsed[mapName];
         if (!isJsonObject(map)) continue;
         for (const dep of Object.keys(map)) {
-          const to = e2eNames.has(dep)
-            ? 'e2e'
-            : legacyNames.has(dep)
-              ? 'legacy'
-              : null;
+          const to = e2eNames.has(dep) ? 'e2e' : null;
           if (!to || !isForbidden(tree, to)) continue;
           violations.push({
             vector: 'package-dependency',
@@ -607,8 +573,8 @@ export function formatReport(violations: Violation[]): string {
   const lines = [
     'ERROR: workspace topology violation(s) — forbidden cross-boundary dependency.',
     '  One-Way Dependency Rule (AGENTS.md § Workspace Topology): packages/* must',
-    '  not import e2e/* or legacy/*; e2e/* must not import legacy/*. Each e2e',
-    '  fixture stays self-contained: no imports from sibling e2e/* fixtures.',
+    '  not import e2e/*. Each e2e fixture stays self-contained: no imports from',
+    '  sibling e2e/* fixtures.',
   ];
   for (const v of violations) {
     lines.push(`  ${v.file}: [${v.vector}] ${v.from} -> ${v.to}: ${v.detail}`);
@@ -624,7 +590,7 @@ export function main(repoRoot: string): number {
   const violations = collectViolations(repoRoot);
   if (violations.length === 0) {
     console.log(
-      '[topology] workspace boundaries clean — no packages->e2e, packages->legacy, e2e->legacy, or e2e sibling-fixture imports'
+      '[topology] workspace boundaries clean — no packages->e2e or e2e sibling-fixture imports'
     );
     return 0;
   }

@@ -22,10 +22,6 @@ export function isJsonNumber(value: JsonValue): value is number {
   return typeof value === 'number';
 }
 
-export function isJsonBoolean(value: JsonValue): value is boolean {
-  return typeof value === 'boolean';
-}
-
 export function parseJsonObject(bytes: string, boundary: string): JsonObject {
   const candidate: JsonValue = JSON.parse(bytes);
   if (!isJsonObject(candidate)) {

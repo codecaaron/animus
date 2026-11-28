@@ -9,9 +9,18 @@ import {
   writeFileSync,
 } from 'fs';
 import { join } from 'path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 
 import { nativeFunctions } from '../../extract/tests/native-functions';
+import { engineDouble } from './webpack-watch/engine-double';
 
 const mocks = {
   loadSystemModule: vi.fn(),
@@ -20,18 +29,11 @@ const mocks = {
   transformFile: vi.fn(),
 };
 
-const engineDouble = () => ({
-  ...nativeFunctions(),
-  loadSystemModule: mocks.loadSystemModule,
-  extractModuleFacts: () => '{"files":{},"parseCount":0}',
-  analyzeProject: mocks.analyzeProject,
-  clearAnalysisCache: mocks.clearAnalysisCache,
-  transformFile: mocks.transformFile,
-});
+const engine = engineDouble(mocks);
 
 vi.mock('@animus-ui/extract/session', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@animus-ui/extract/session')>()),
-  engineHandle: () => engineDouble,
+  engineHandle: () => engine,
 }));
 
 const fsMock = vi.hoisted(() => ({ readFileSync: vi.fn() }));
@@ -251,8 +253,9 @@ beforeEach(async () => {
         hasComponents: true,
       })
     );
-  await startWorker();
 });
+
+beforeAll(startWorker);
 
 afterEach(() => {
   fsMock.readFileSync.mockImplementation(realFs.readFileSync);
@@ -604,7 +607,7 @@ describe('style-only end-to-end through the real session writer', () => {
       await import('../../extract/session/extraction-session');
     const session = new ExtractionSession(
       { system: './src/system.ts' },
-      { engine: engineDouble }
+      { engine }
     );
     session.rootDir = root;
     session.persistAnalysisInputs = true;

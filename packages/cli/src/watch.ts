@@ -127,7 +127,7 @@ export async function runWatch(
     const created = createCliSession(config);
     created.development = true;
     constructed = created;
-    const claim = startTurbopackWatcher(created, root, { holdEvents: true });
+    const claim = startTurbopackWatcher(created, root);
     if (claim.kind === 'started') watcher = claim.handle;
 
     try {

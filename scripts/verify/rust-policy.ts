@@ -178,10 +178,6 @@ function isTable(
   return Object.prototype.toString.call(value) === '[object Object]';
 }
 
-function isText(value: CargoMetadataValue | undefined): value is string {
-  return typeof value === 'string';
-}
-
 export function findIgnoredDeps(
   metadata: CargoMetadataValue
 ): IgnoredDepFinding[] {
@@ -198,7 +194,7 @@ export function findIgnoredDeps(
     const ignored = machete.ignored;
     if (Array.isArray(ignored) && ignored.length > 0) {
       findings.push({
-        package: isText(pkg.name) ? pkg.name : '<unknown>',
+        package: typeof pkg.name === 'string' ? pkg.name : '<unknown>',
         ignored: ignored.map((x) => String(x)),
       });
     }

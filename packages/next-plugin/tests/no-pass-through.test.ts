@@ -4,12 +4,12 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
   disposeTempRoots,
+  makeManifest,
   makeTempRoot,
 } from '../../extract/tests/session/session-fixtures';
 import { transformWithEngine } from '../../unplugin/src/core';
 import { transformSource } from '../../vite-plugin/src/transform';
 import { makeContextProbe } from '../../vite-plugin/tests/context-probe';
-import { makeManifest } from '../../vite-plugin/tests/manifest-fixture';
 import animusLoader from '../src/loader';
 import { transformWithManifest } from '../src/loader-core';
 import animusTurbopackLoader from '../src/turbopack-loader';

@@ -72,7 +72,7 @@ export interface BootstrapScriptConfig {
   cspHash?: string;
 }
 
-export function assertBootstrapScriptFirst(
+function assertBootstrapScriptFirst(
   html: string,
   config?: BootstrapScriptConfig
 ): void {
@@ -121,7 +121,7 @@ export function assertBootstrapScriptFirst(
 
 const CHARSET_BYTE_BUDGET = 1024;
 
-export function assertCharsetWithinByteBudget(html: string): void {
+function assertCharsetWithinByteBudget(html: string): void {
   const head = headOf(html);
   const match = head.html.match(
     /<meta\b[^>]*\b(?:charset\s*=|http-equiv\s*=\s*["']?content-type)[^>]*>/i

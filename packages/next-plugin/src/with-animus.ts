@@ -478,7 +478,7 @@ interface KitResolveData {
   createData?: { resource?: string; settings?: { sideEffects?: boolean } };
 }
 
-export function bindTurbopackWatchDeathReport(
+function bindTurbopackWatchDeathReport(
   outcome: TurbopackWatchOutcome,
   rootDir: string
 ): void {
@@ -673,7 +673,7 @@ function turbopackOwner(build: string): TurbopackOwner {
   return owner;
 }
 
-export function nextCacheDir(
+function nextCacheDir(
   rootDir: string,
   { distDir, output }: Pick<NextOwnedConfig, 'distDir' | 'output'>
 ): string {
@@ -752,9 +752,7 @@ async function analyzeForTurbopack(
   );
   session.aliasesFromTsconfig = true;
   if (development) {
-    const outcome = startTurbopackWatcher(session, rootDir, {
-      holdEvents: true,
-    });
+    const outcome = startTurbopackWatcher(session, rootDir);
     bindTurbopackWatchDeathReport(outcome, rootDir);
     if (outcome.kind === 'started') owner.watcher = outcome.handle;
   }

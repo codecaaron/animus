@@ -37,10 +37,6 @@ function isPublishedSetString(value: PublishedSetJsonValue): value is string {
   return typeof value === 'string';
 }
 
-function isPublishedSetNumber(value: PublishedSetJsonValue): value is number {
-  return typeof value === 'number';
-}
-
 export interface CommitRecord {
   schema: 1;
   payloads: Record<string, { hash: string }>;
@@ -134,10 +130,7 @@ export function readCliLockRecord(dir: string): CliLockRead {
   } catch {
     return { kind: 'indeterminate' };
   }
-  if (
-    !isPublishedSetRecord(candidate) ||
-    !isPublishedSetNumber(candidate.pid)
-  ) {
+  if (!isPublishedSetRecord(candidate) || typeof candidate.pid !== 'number') {
     return { kind: 'indeterminate' };
   }
   const startedAt = candidate.startedAt;

@@ -24,7 +24,6 @@ import {
   CoalescingWindow,
   createBuildId,
   EnvironmentBuilds,
-  engineFactory,
   engineHandle,
   ExtractionSession,
   releaseEngineHandle,
@@ -266,7 +265,6 @@ export class PluginContext {
   private readonly watchedPaths = new WeakMap<object, Set<string>>();
 
   readonly engineApi: () => EngineApi;
-  readonly kitEngine: () => KitEngine = engineFactory;
   private engineKey: SessionKey | null = null;
   readonly build = createBuildId();
   session: ExtractionSession | null = null;
