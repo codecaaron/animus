@@ -246,6 +246,7 @@ export function runProjectAnalysis(
     strict?: boolean;
     diagnostics?: DiagnosticLevels;
     reportErrors?: (message: string) => void;
+    onDiagnostics?: (diagnostics: readonly ManifestDiagnostic[]) => void;
   }
 ): ProjectAnalysisResult {
   const {
@@ -317,6 +318,12 @@ export function runProjectAnalysis(
     componentCss,
     globalCss: manifest.sheets.global,
   });
+  const prepend = [
+    ...systemDiagnostics(opts.system, opts.strict, opts.diagnostics),
+    ...propertyDiagnostics,
+    ...(opts.extraDiagnostics ?? []),
+  ];
+  opts.onDiagnostics?.([...prepend, ...(manifest.diagnostics ?? [])]);
   surfaceManifestDiagnostics(manifest, opts.warn, {
     strict: opts.strict,
     info: opts.info,
@@ -325,11 +332,7 @@ export function runProjectAnalysis(
     knownCodes: opts.diagnostics
       ? knownDiagnosticCodes(diagnosticCodes())
       : undefined,
-    prepend: [
-      ...systemDiagnostics(opts.system, opts.strict, opts.diagnostics),
-      ...propertyDiagnostics,
-      ...(opts.extraDiagnostics ?? []),
-    ],
+    prepend,
   });
   const parseMs = Math.round(performance.now() - t);
 

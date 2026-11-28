@@ -132,6 +132,7 @@ import { LazyWatchKeys } from '../pipeline/watch-keys';
 import { writeAtomically } from '../pipeline/write-atomically';
 import { COALESCING_WINDOW_MS } from './coalescing-window';
 import { buildPropOrderFile } from './prop-order';
+import { buildDiagnosticsFile, buildTokensFile } from './publish-lint-files';
 import {
   checkLockLiveness,
   holdDirectoryClaim,
@@ -161,7 +162,10 @@ import {
   STYLES_ARTIFACT,
   SYSTEM_PROPS_ARTIFACT,
   fontPreloadsPath,
-  propOrderPath,
+  DIAGNOSTICS_ARTIFACT,
+  lintFilePath,
+  PROP_ORDER_ARTIFACT,
+  TOKENS_ARTIFACT,
   systemPropsPath,
 } from './session-paths';
 import {
@@ -210,6 +214,9 @@ import type {
 } from '../pipeline/index';
 import type { FullProjectManifest } from '../pipeline/manifest-schema';
 import type { ExtractModuleFactsResult } from '../pipeline/source-ingestion';
+import type { DiagnosticsFile, TokensFile } from './lint-files';
+import type { PropOrderFile } from './prop-order';
+import type { LintInputs } from './publish-lint-files';
 import type { SessionResolutionContext } from './resolve-packages';
 import type { SessionKey, SystemLoad } from './singleton';
 
@@ -638,7 +645,7 @@ export class ExtractionSession {
 
   private systemDependencyHashes: Map<string, string> = new Map();
   private lastSystemPropsHash: string | null = null;
-  propOrderWrittenTo: string | null = null;
+  lintFilesWrittenTo: string | null = null;
   private artifactRecords: SessionArtifactRecords = {
     manifest: null,
     inputs: null,
@@ -2592,7 +2599,7 @@ export class ExtractionSession {
         ),
         unbundledComputedImports: this.host.unbundledComputedImports,
         openings: [...this.ingestionOpenings],
-        propOrder: this.options.propOrderFile === true,
+        propOrder: this.options.lintFiles === true,
         exclude: this.options.exclude ?? REPLACEABLE_DEFAULT_EXCLUDE,
         foreignPackages: this.foreignPackages,
         packageDirs: this.externalPackageDirs.map((dir) =>
@@ -2643,6 +2650,10 @@ export class ExtractionSession {
         ...this.ingestionFailureDiagnostics,
         ...(await this.compareAliasesWithHost(fileEntries)),
       ],
+      ...(this.options.lintFiles === true && {
+        onDiagnostics: (diagnostics: readonly ManifestDiagnostic[]) =>
+          this.publishDiagnostics(fileEntries, diagnostics),
+      }),
       kitDescriptors: this.kitDescriptors,
       ...(devMode && { unitFallback: this.unitFallback }),
     });
@@ -2811,7 +2822,11 @@ export class ExtractionSession {
       this.writeFontPreloadsModule(fontPreloads);
 
     this.publishAnalysisCommit(epoch, generation);
-    if (manifest) this.publishPropOrder(manifest, fileEntries);
+    if (manifest) {
+      this.publishLintFiles(manifest, fileEntries, system, () =>
+        this.persistArtifacts ? manifestJson : result.fullManifestJson()
+      );
+    }
     this.publishReplacementEpoch(epoch);
     this.stagedPublication = {
       manifest,
@@ -3250,38 +3265,81 @@ export class ExtractionSession {
     }
   }
 
-  private publishPropOrder(
-    manifest: ProjectManifest,
-    fileEntries: readonly FileEntry[]
-  ): void {
-    if (this.rootDir === null || this.options.propOrderFile !== true) return;
-    const witnesses = new Map([
-      ...this.systemDependencyHashes,
-      ...this.configInputHashes,
-      ...this.buildConfigFiles.map((file): [string, string] => [
-        file,
-        fileHashOrEmpty(file),
+  private lintInputs(fileEntries: readonly FileEntry[]): LintInputs {
+    return {
+      rootDir: this.rootDir!,
+      analysed: fileEntries,
+      adapted: this.ingestionAdapted,
+      witnesses: new Map([
+        ...this.systemDependencyHashes,
+        ...this.configInputHashes,
+        ...this.buildConfigFiles.map((file): [string, string] => [
+          file,
+          fileHashOrEmpty(file),
+        ]),
       ]),
-    ]);
-    const content = `${JSON.stringify(
-      buildPropOrderFile(
-        this.rootDir,
-        manifest,
-        fileEntries,
-        witnesses,
-        this.ingestionAdapted
-      )
-    )}\n`;
-    const path = propOrderPath(this.rootDir);
-    if (readTextOrNull(path) === content) {
-      this.propOrderWrittenTo = path;
-      return;
-    }
+    };
+  }
+
+  private writeLintFile(
+    name: string,
+    payload: PropOrderFile | DiagnosticsFile | TokensFile
+  ): boolean {
+    const path = lintFilePath(this.rootDir!, name);
+    const content = `${JSON.stringify(payload)}\n`;
+    if (readTextOrNull(path) === content) return true;
     try {
       writeAtomically(path, content);
-      this.propOrderWrittenTo = path;
+      return true;
     } catch (error) {
-      this.warn(`prop-order file not written to ${path}: ${String(error)}`);
+      this.warn(`lint file not written to ${path}: ${String(error)}`);
+      return false;
+    }
+  }
+
+  private publishDiagnostics(
+    fileEntries: readonly FileEntry[],
+    diagnostics: readonly ManifestDiagnostic[]
+  ): void {
+    if (this.rootDir === null) return;
+    this.writeLintFile(
+      DIAGNOSTICS_ARTIFACT,
+      buildDiagnosticsFile(this.lintInputs(fileEntries), diagnostics, {
+        levels: this.options.diagnostics,
+        strict: this.options.strict,
+      })
+    );
+  }
+
+  private publishLintFiles(
+    manifest: ProjectManifest,
+    fileEntries: readonly FileEntry[],
+    system: SystemConfig,
+    fullManifestJson: () => string
+  ): void {
+    if (this.rootDir === null || this.options.lintFiles !== true) return;
+    const inputs = this.lintInputs(fileEntries);
+    const { fileFacts } = JSON.parse(
+      fullManifestJson()
+    ) as Partial<FullProjectManifest>;
+    const written = [
+      this.writeLintFile(
+        PROP_ORDER_ARTIFACT,
+        buildPropOrderFile(
+          inputs.rootDir,
+          manifest,
+          fileEntries,
+          inputs.witnesses,
+          inputs.adapted
+        )
+      ),
+      this.writeLintFile(
+        TOKENS_ARTIFACT,
+        buildTokensFile(inputs, manifest, fileFacts ?? {}, system)
+      ),
+    ];
+    if (written.every(Boolean)) {
+      this.lintFilesWrittenTo = join(inputs.rootDir, ANIMUS_ARTIFACT_DIR);
     }
   }
 

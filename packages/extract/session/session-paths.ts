@@ -37,8 +37,12 @@ export const ANIMUS_CSS_MODULE_ID = '.animus/styles.css';
 
 export const PROP_ORDER_ARTIFACT = 'prop-order.json';
 
-export function propOrderPath(rootDir: string): string {
-  return join(rootDir, ANIMUS_ARTIFACT_DIR, PROP_ORDER_ARTIFACT);
+export const DIAGNOSTICS_ARTIFACT = 'diagnostics.json';
+
+export const TOKENS_ARTIFACT = 'tokens.json';
+
+export function lintFilePath(rootDir: string, name: string): string {
+  return join(rootDir, ANIMUS_ARTIFACT_DIR, name);
 }
 
 export function sessionsRootDir(rootDir: string): string {

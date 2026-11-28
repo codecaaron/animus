@@ -42,7 +42,7 @@ export function buildPropOrderFile(
   return { schemaVersion: PROP_ORDER_SCHEMA_VERSION, files, components, tags };
 }
 
-type JsonValue =
+export type JsonValue =
   | string
   | number
   | boolean
@@ -50,11 +50,11 @@ type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-const isText = (value: JsonValue | undefined): value is string =>
+export const isText = (value: JsonValue | undefined): value is string =>
   String(value) === value;
-const isCount = (value: JsonValue | undefined): value is number =>
+export const isCount = (value: JsonValue | undefined): value is number =>
   Number(value) === value;
-const isObject = (
+export const isObject = (
   value: JsonValue | undefined
 ): value is { [key: string]: JsonValue } =>
   Object(value) === value && !Array.isArray(value);
@@ -82,7 +82,7 @@ function decodeOrderedProp(value: JsonValue): ManifestOrderedProp | null {
   return prop;
 }
 
-function decodeTextRecord(
+export function decodeTextRecord(
   value: JsonValue | undefined
 ): Record<string, string> | null {
   if (!isObject(value)) return null;

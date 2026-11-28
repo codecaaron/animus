@@ -376,7 +376,7 @@ const OPTION_CLASSES = {
   targets: digestOf('targets'),
   keepDirSelector: digestOf('keepDirSelector'),
   shortClassNames: digestOf('shortClassNames'),
-  propOrderFile: digestOf('propOrderFile'),
+  lintFiles: digestOf('lintFiles'),
   minify: digestOf('minify'),
   staticCss: digestOf('staticCss'),
   layers: digestOf('layers'),

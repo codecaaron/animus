@@ -1,12 +1,8 @@
 import { defineRule } from '@oxlint/plugins';
-import { readFileSync, statSync } from 'fs';
+import { readFileSync } from 'fs';
 import { basename, dirname, join, relative, resolve } from 'path';
 
-import {
-  contentHash,
-  fileTextOrNull,
-  firstChangedFile,
-} from '../pipeline/content-hash';
+import { contentHash, firstChangedFile } from '../pipeline/content-hash';
 import {
   decodePropOrderFile,
   posixPath,
@@ -15,25 +11,32 @@ import {
 import {
   ANIMUS_ARTIFACT_DIR,
   PROP_ORDER_ARTIFACT,
-  propOrderPath,
 } from '../session/session-paths';
+import {
+  artifactRoot,
+  attributeName,
+  baselineOf,
+  diskMatchesRecorded,
+  isOwnFix,
+  keepFixes,
+  lintedPath,
+  loadArtifact,
+  locateArtifact,
+  sourceText,
+  tagText,
+} from './artifact';
 
 import type { PropOrderFile } from '../session/prop-order';
+import type { Edit } from './artifact';
 import type { Context, ESTree, Fixer } from '@oxlint/plugins';
 
 const PROP_ORDER =
   "Animus's prop order (variants, then states, then system props, then custom props)";
 
 const REFRESH =
-  'Set `propOrderFile: true` in the Animus plugin options so any build or dev server writes it, or run `animus prop-order` from `@animus-ui/cli`; until then no props are ordered.';
+  'Set `lintFiles: true` in the Animus plugin options so any build or dev server writes it, or run `animus lint-files` from `@animus-ui/cli`; until then no props are ordered.';
 
 const MISSING = `No Animus prop-order file (${ANIMUS_ARTIFACT_DIR}/${PROP_ORDER_ARTIFACT}) was found above this file. ${REFRESH}`;
-
-const RECHECK_MS = 1000;
-
-const SETTLE_READS = 5;
-const SETTLE_MS = 5;
-const settleClock = new Int32Array(new SharedArrayBuffer(4));
 
 interface FreshOrder {
   path: string;
@@ -43,95 +46,11 @@ interface FreshOrder {
 
 type ReadOrder = { fresh: FreshOrder } | { stale: string };
 
-interface CachedOrder {
-  version: string;
-  file: PropOrderFile | string;
-  checkedAt: number;
-  read: ReadOrder;
-}
-
-interface LocatedOrder {
-  path: string | null;
-  checkedAt: number;
-}
-
 interface PropOrderOptions {
   orderFile?: string;
 }
 
-const cachedOrders = new Map<string, CachedOrder>();
-const locatedOrders = new Map<string, LocatedOrder>();
-type Edit = [range: [number, number], text: string];
-
-interface FixBaseline {
-  recorded: string;
-  original: string;
-  fixes: Map<string, Edit>;
-  accepted: Set<string>;
-  rejected: string | null;
-}
-
-const fixBaselines = new Map<string, FixBaseline>();
 const reportedProblems = new Map<string, string>();
-
-function baselineOf(path: string, recorded: string): FixBaseline | undefined {
-  const baseline = fixBaselines.get(path);
-  return baseline?.recorded === recorded ? baseline : undefined;
-}
-
-function isOwnFix(baseline: FixBaseline, text: string, hash: string): boolean {
-  const { original, fixes, accepted } = baseline;
-  if (text.length !== original.length) return false;
-  if (accepted.has(hash)) return true;
-  const bounds = new Set([0, text.length]);
-  const fixedFrom = new Map<number, number[]>();
-  for (const [[start, end], replacement] of fixes.values()) {
-    bounds.add(start).add(end);
-    if (text.slice(start, end) === replacement) {
-      fixedFrom.set(start, [...(fixedFrom.get(start) ?? []), end]);
-    }
-  }
-  const points = [...bounds].sort((a, b) => a - b);
-  const reached = new Set([0]);
-  for (const [index, at] of points.entries()) {
-    if (!reached.has(at)) continue;
-    const next = points[index + 1];
-    if (
-      next !== undefined &&
-      text.slice(at, next) === original.slice(at, next)
-    ) {
-      reached.add(next);
-    }
-    for (const end of fixedFrom.get(at) ?? []) reached.add(end);
-  }
-  if (!reached.has(text.length)) return false;
-  accepted.add(hash);
-  return true;
-}
-
-function diskMatchesRecorded(
-  path: string,
-  recorded: string,
-  actual: string
-): boolean {
-  if (actual === recorded) return true;
-  const baseline = baselineOf(path, recorded);
-  if (baseline === undefined || actual === baseline.rejected) return false;
-  if (baseline.accepted.has(actual)) return true;
-  for (let read = 1; ; read++) {
-    const text = fileTextOrNull(path) ?? '';
-    const hash = contentHash(text);
-    if (isOwnFix(baseline, text, hash)) return true;
-    if (read === SETTLE_READS) {
-      baseline.rejected = hash;
-      return false;
-    }
-    Atomics.wait(settleClock, 0, 0, SETTLE_MS);
-  }
-}
-
-const sourceText = (context: Context): string =>
-  (context.sourceCode.hasBOM ? '\uFEFF' : '') + context.sourceCode.text;
 
 function reportChanged(
   key: string,
@@ -158,24 +77,6 @@ function reportStale(
   );
 }
 
-function locateOrder(directory: string, now: number): string | null {
-  const known = locatedOrders.get(directory);
-  if (known !== undefined && now - known.checkedAt < RECHECK_MS) {
-    return known.path;
-  }
-  const candidate = propOrderPath(directory);
-  const parent = dirname(directory);
-  let found: string | null;
-  try {
-    statSync(candidate);
-    found = candidate;
-  } catch {
-    found = parent === directory ? null : locateOrder(parent, now);
-  }
-  locatedOrders.set(directory, { path: found, checkedAt: now });
-  return found;
-}
-
 function parseOrder(path: string): PropOrderFile | string {
   let text: string;
   try {
@@ -193,7 +94,7 @@ function parseOrder(path: string): PropOrderFile | string {
 
 function checkOrder(path: string, file: PropOrderFile | string): ReadOrder {
   if (!(file instanceof Object)) return { stale: file };
-  const root = dirname(dirname(path));
+  const root = artifactRoot(path);
   const changed = firstChangedFile(
     Object.entries(file.files).map(([recorded, hash]) => [
       join(root, recorded),
@@ -210,21 +111,7 @@ function checkOrder(path: string, file: PropOrderFile | string): ReadOrder {
 }
 
 function loadOrder(path: string, now: number): ReadOrder {
-  let version: string;
-  try {
-    const stats = statSync(path);
-    version = `${stats.mtimeMs}:${stats.size}`;
-  } catch {
-    version = 'absent';
-  }
-  const cached = cachedOrders.get(path);
-  if (cached?.version === version && now - cached.checkedAt < RECHECK_MS) {
-    return cached.read;
-  }
-  const file = cached?.version === version ? cached.file : parseOrder(path);
-  const read = checkOrder(path, file);
-  cachedOrders.set(path, { version, file, checkedAt: now, read });
-  return read;
+  return loadArtifact(path, now, parseOrder, (file) => checkOrder(path, file));
 }
 
 function misplacedOrderFile(path: string): boolean {
@@ -242,7 +129,7 @@ function orderFor(
   const options = (context.options[0] ?? {}) as PropOrderOptions;
   const path =
     options.orderFile === undefined
-      ? locateOrder(dirname(resolve(context.cwd, context.filename)), now)
+      ? locateArtifact(dirname(lintedPath(context)), PROP_ORDER_ARTIFACT, now)
       : resolve(context.cwd, options.orderFile);
   if (path === null) {
     reportChanged('missing', node, context, MISSING);
@@ -280,7 +167,7 @@ function lintedFile(
   const unordered = { ranks, recorded: null };
   const order = orderFor(node, context);
   if (order === null) return unordered;
-  const path = resolve(context.cwd, context.filename);
+  const path = lintedPath(context);
   const file = posixPath(relative(order.root, path));
   const tags = order.file.tags[file];
   const recorded = order.file.files[file];
@@ -307,45 +194,6 @@ function lintedFile(
     }
   }
   return { ranks, recorded: exact ? hash : null };
-}
-
-function keepFixes(
-  recorded: string,
-  fixes: readonly Edit[],
-  context: Context
-): void {
-  const path = resolve(context.cwd, context.filename);
-  let baseline = baselineOf(path, recorded);
-  if (baseline === undefined) {
-    baseline = {
-      recorded,
-      original: sourceText(context),
-      fixes: new Map(),
-      accepted: new Set(),
-      rejected: null,
-    };
-    fixBaselines.set(path, baseline);
-  }
-  baseline.rejected = null;
-  const shift = context.sourceCode.hasBOM ? 1 : 0;
-  for (const [[start, end], replacement] of fixes) {
-    const range: [number, number] = [start + shift, end + shift];
-    baseline.fixes.set(`${range}:${replacement}`, [range, replacement]);
-  }
-}
-
-function tagText(name: ESTree.JSXElementName): string | null {
-  if (name.type === 'JSXIdentifier') return name.name;
-  if (name.type === 'JSXNamespacedName') return null;
-  const object = tagText(name.object);
-  return object === null ? null : `${object}.${name.property.name}`;
-}
-
-function attributeName(attribute: ESTree.JSXAttributeItem): string | null {
-  return attribute.type === 'JSXAttribute' &&
-    attribute.name.type === 'JSXIdentifier'
-    ? attribute.name.name
-    : null;
 }
 
 function isLiteralValue(value: ESTree.JSXAttributeValue | null): boolean {

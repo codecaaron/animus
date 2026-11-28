@@ -22,7 +22,7 @@ export interface AnimusNextOptions {
   targets?: string | string[];
   keepDirSelector?: boolean;
   shortClassNames?: { prefix: string };
-  propOrderFile?: boolean;
+  lintFiles?: boolean;
   minify?: boolean;
   mode?: 'development' | 'production';
   turbopack?: { mode?: 'auto' | 'on' | 'off' };

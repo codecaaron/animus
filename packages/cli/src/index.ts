@@ -68,9 +68,8 @@ Usage:
   animus watch [options]      Long-lived watch: republish on change; ready,
                               per-cycle failures, and degradation on stderr
   animus print-config [opts]  Print the fully resolved configuration (JSON)
-  animus prop-order [opts]    Write only .animus/prop-order.json, which the
-                              animus/prop-order lint rule reads, without a
-                              dev server
+  animus lint-files [opts]    Write only the .animus files the animus lint
+                              rules read, without a dev server
   animus css audit [opts]     Report what would shrink the shipped CSS,
                               ranked by measured Brotli savings; reads a
                               full manifest and the built output, writes
@@ -299,7 +298,7 @@ export async function main(
     command !== 'build' &&
     command !== 'watch' &&
     command !== 'print-config' &&
-    command !== 'prop-order'
+    command !== 'lint-files'
   ) {
     reportUsageError(`Unknown command '${command}'`);
     return;
@@ -336,8 +335,8 @@ export async function main(
       return;
     }
 
-    if (command === 'prop-order') {
-      await runBuild(config, { propOrderOnly: true });
+    if (command === 'lint-files') {
+      await runBuild(config, { lintFilesOnly: true });
       process.exitCode = EXIT_OK;
       return;
     }

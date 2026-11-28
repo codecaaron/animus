@@ -116,7 +116,7 @@ export interface AnimusExtractOptions {
   targets?: string | string[];
   keepDirSelector?: boolean;
   shortClassNames?: { prefix: string };
-  propOrderFile?: boolean;
+  lintFiles?: boolean;
   minify?: boolean;
   mode?: 'development' | 'production';
   prefix?: string;
