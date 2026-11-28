@@ -53,12 +53,15 @@ const SECTIONS = [
   'breakpoints',
   'colorModes',
   'scales',
+  'declarationScales',
   'contextualVariables',
   'groups',
   'props',
   'selectors',
   'conditions',
   'keyframes',
+  'positionTries',
+  'viewTransitions',
   'components',
 ] as const;
 
@@ -69,7 +72,7 @@ const TOOLS = [
     name: 'describe_system',
     title: 'Describe the Animus design system',
     description:
-      "The project's design system as JSON: token scales with their values, CSS variables and color-mode values, breakpoints, color modes, prop groups and props with the scale each reads, selector and condition aliases, registered keyframes with the reference an author writes for each, and every component with its element, variants, states and enabled prop groups. Pass sections to receive only some of them.",
+      "The project's design system as JSON: token scales with their values, CSS variables and color-mode values, declaration scales with each key's declarations, breakpoints, color modes, prop groups and props with the scale each reads, selector and condition aliases, registered keyframes, position-try rules and view transitions with the reference an author writes for each, and every component with its element, variants, states and enabled prop groups. Pass sections to receive only some of them.",
     inputSchema: {
       type: 'object',
       properties: {

@@ -593,3 +593,24 @@ describe('shutdown signals', () => {
     }
   });
 });
+
+describe('config file', () => {
+  test.each([
+    [
+      { outdir: 'custom' },
+      'Unknown option "cli.outdir". Did you mean "cli.outDir"?',
+    ],
+    ['oops', 'Invalid value for "cli"'],
+    [['a'], 'Invalid value for "cli"'],
+  ])(
+    'an unknown key in the cli namespace is an error: %j',
+    async (cli, message) => {
+      const root = makeRoot();
+      writeFileSync(
+        join(root, 'animus.config.json'),
+        JSON.stringify({ system: './ds.ts', cli })
+      );
+      await expect(resolveCliConfig({ root }, root)).rejects.toThrow(message);
+    }
+  );
+});

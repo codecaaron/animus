@@ -33,6 +33,30 @@ export interface CliNamespaceOptions {
   conditions?: string[];
 }
 
+const CLI_NAMESPACE_KEYS = [
+  'outDir',
+  'conditions',
+] as const satisfies readonly (keyof CliNamespaceOptions)[];
+
+type ConfigInput<Value> = Value extends readonly (infer Item)[]
+  ? readonly ConfigInput<Item>[]
+  : Value extends object
+    ? { readonly [Key in keyof Value]: ConfigInput<Value[Key]> }
+    : Value;
+
+export type AnimusCliConfig = {
+  readonly [Key in keyof AnimusCoreOptions]?: ConfigInput<
+    AnimusCoreOptions[Key]
+  >;
+} & {
+  readonly cli?: ConfigInput<CliNamespaceOptions>;
+  readonly vite?: object;
+  readonly next?: object;
+};
+
+export const defineConfig = (config: AnimusCliConfig): AnimusCliConfig =>
+  config;
+
 export interface CliFlags {
   system?: string;
   root?: string;
@@ -177,10 +201,35 @@ function configDiagnostics(value: ConfigValue): DiagnosticLevels | undefined {
   );
 }
 
+function cliNamespace(value: ConfigValue): ConfigRecord {
+  if (value === undefined) return {};
+  if (!isConfigRecord(value)) {
+    throw new AnimusConfigError(
+      `Invalid value for "cli" — expected an object of CLI options, got ` +
+        `${JSON.stringify(value)}.`
+    );
+  }
+  for (const key of Object.keys(value)) {
+    if (
+      value[key] === undefined ||
+      CLI_NAMESPACE_KEYS.some((known) => known === key)
+    ) {
+      continue;
+    }
+    const nearest = CLI_NAMESPACE_KEYS.find(
+      (known) => known.toLowerCase() === key.toLowerCase()
+    );
+    throw new AnimusConfigError(
+      `Unknown option "cli.${key}".${nearest ? ` Did you mean "cli.${nearest}"?` : ''} ` +
+        `CLI keys: ${CLI_NAMESPACE_KEYS.join(', ')}.`
+    );
+  }
+  return value;
+}
+
 function parseLoadedCliConfig(raw: ConfigRecord): LoadedCliConfig {
   assertKnownOptionKeys(raw);
-  const cliValue = raw.cli;
-  const cli = isConfigRecord(cliValue) ? cliValue : {};
+  const cli = cliNamespace(raw.cli);
   if (cli.outDir !== undefined && !isConfigString(cli.outDir)) {
     throw new AnimusConfigError(
       `Invalid value for "cli.outDir" — expected a string path, got ` +
@@ -196,6 +245,9 @@ function parseLoadedCliConfig(raw: ConfigRecord): LoadedCliConfig {
   return {
     core: {
       system: isConfigString(raw.system) ? raw.system : undefined,
+      systemExport: isConfigString(raw.systemExport)
+        ? raw.systemExport
+        : undefined,
       root: isConfigString(raw.root) ? raw.root : undefined,
       exclude: isConfigStringArray(raw.exclude) ? raw.exclude : undefined,
       extensions: isConfigStringArray(raw.extensions)
@@ -432,6 +484,7 @@ export async function resolveCliConfig(
 
   const options: AnimusCoreOptions = {
     system,
+    systemExport: pick('systemExport', undefined),
     exclude: excludeIsExplicit ? exclude : undefined,
     extensions: pick('extensions', undefined),
     strict: pick('strict', flags.strict),
@@ -491,6 +544,7 @@ export function projectResolvedConfig(config: ResolvedCliConfig) {
     conditions: config.conditions,
     mode: config.mode,
     system: config.options.system,
+    systemExport: config.options.systemExport ?? null,
     strict: config.options.strict ?? false,
     diagnostics: config.options.diagnostics ?? null,
     verbose: config.options.verbose ?? false,

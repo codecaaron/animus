@@ -58,6 +58,9 @@
   "peerDependenciesMeta": {
     "@animus-ui/layergate": {
       "optional": true
+    },
+    "webpack": {
+      "optional": true
     }
   },
   "engines": {
