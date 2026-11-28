@@ -7,6 +7,12 @@ import type { ExcludeMatcher } from './core-options';
 
 export type OnUndiscoverable = <Thrown>(path: string, error: Thrown) => void;
 
+const DECLARATION_FILE = /\.d\.(?:[cm]?ts|[^/\\]*\.ts)$/;
+
+export function isDeclarationFile(path: string): boolean {
+  return DECLARATION_FILE.test(path);
+}
+
 function pathCharRank(code: number): number {
   return code === 0x2f || code === 0x5c ? -1 : code;
 }
@@ -79,7 +85,7 @@ function walkFiles(
           onUndiscoverable
         )
       );
-    } else if (extensionsSet.has(extname(entry))) {
+    } else if (extensionsSet.has(extname(entry)) && !isDeclarationFile(entry)) {
       results.push(fullPath);
     }
   }
