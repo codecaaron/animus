@@ -1,7 +1,8 @@
-import { createSystem, createTheme } from '../src';
-import { color, layout, space, typography } from '../src/groups';
+import { color, layout, space, typography } from '@animus-ui/core/groups';
 
-import type { ConditionsOf, SelectorsOf } from '../src';
+import { createSystem, createTheme } from '../../src';
+
+import type { ConditionsOf, SelectorsOf } from '../../src';
 
 export const tokens = createTheme()
   .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })
@@ -25,7 +26,7 @@ export const tokens = createTheme()
 
 type TestTheme = typeof tokens;
 
-declare module '../src' {
+declare module '../../src' {
   interface Theme extends TestTheme {}
 }
 
@@ -51,7 +52,7 @@ export const { createGlobalStyles, createKeyframes } = bundle;
 
 export const ds = bundle.seal();
 
-declare module '../src' {
+declare module '../../src' {
   // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Conditions extends Record<ConditionsOf<typeof ds>, true> {}
   // eslint-disable-next-line @typescript-eslint/no-empty-interface

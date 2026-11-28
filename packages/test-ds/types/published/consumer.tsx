@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 
 import { Alert, Badge, Button, ContainerCard } from '@animus-ui/test-ds';
 
-import type { Assert, Equal } from '../../../react/__tests__/published/guards';
+import type { Assert, Equal } from '../../../react/types/published/guards';
 import type { referenceTokens } from '@animus-ui/test-ds';
 
 // A kit's own declaration build prints its variant configs as

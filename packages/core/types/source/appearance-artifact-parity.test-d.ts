@@ -1,4 +1,4 @@
-import type { AppearanceBootstrapArtifact } from '../src/bootstrap/createAppearanceBootstrap';
+import type { AppearanceBootstrapArtifact } from '../../src/bootstrap/createAppearanceBootstrap';
 
 type Assert<T extends true> = T;
 

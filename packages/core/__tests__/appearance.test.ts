@@ -5,6 +5,7 @@ import {
   migrateLegacyModeKey,
   persistColorMode,
 } from '../src/appearance';
+import { createColorModeController } from '../src/appearance/controller';
 import { createAppearanceBootstrap } from '../src/bootstrap';
 import {
   SNIPPET_THEME,
@@ -233,5 +234,22 @@ describe('appearance ↔ bootstrap round-trip', () => {
     migrateLegacyModeKey(LEGACY_KEY, ['midnight', 'paper']);
 
     expect(runSnippet(store).attributes['data-color-mode']).toBe('paper');
+  });
+});
+
+describe('createColorModeController', () => {
+  it('writes nothing to localStorage when storage is not enabled', () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem,
+      removeItem: vi.fn(),
+    });
+
+    const controller = createColorModeController({ modes: ['dark', 'light'] });
+    controller.set('dark');
+    controller.set('system');
+
+    expect(setItem).not.toHaveBeenCalled();
   });
 });

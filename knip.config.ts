@@ -199,10 +199,12 @@ const config: KnipConfig = {
     'e2e/rollup-app/fixtures/**',
     // Sources the animus CLI build finds by walking the directory.
     'e2e/rollup-app/src/**',
-    'packages/react/__tests__/types.test-d.tsx',
+    'packages/react/types/source/types.test-d.tsx',
     // Consumer fixtures verify:types compiles through their tsconfigs.
-    'packages/react/__tests__/published/**',
-    'packages/test-ds/__tests__/published/**',
+    'packages/core/types/published/**',
+    'packages/react/types/published/**',
+    'packages/effect-ui/types/published/**',
+    'packages/test-ds/types/published/**',
     'e2e/packed-app/src/published-types.ts',
     'packages/test-ds/src/dev-types.ts',
   ],

@@ -1,6 +1,6 @@
-import { compose, createSystem } from '../src/index.js';
+import { compose, createSystem } from '../../src/index.js';
 
-import type { EffectUiBuilderLike } from '../src/types.js';
+import type { EffectUiBuilderLike } from '../../src/types.js';
 
 interface TestHtmlElement<Tag extends string> extends EffectUiBuilderLike {
   readonly tag: Tag;

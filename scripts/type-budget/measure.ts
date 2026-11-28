@@ -3,7 +3,7 @@
 // measure:type-budget — what the style-object types cost the checker.
 // A measurement, not a gate: it fails only when a fixture does not compile.
 //
-// Every fixture compiles through packages/react/__tests__/tsconfig.test-d.json
+// Every fixture compiles through packages/react/types/source/tsconfig.test-d.json
 // with its include narrowed to the system source and that one fixture, since
 // each fixture declares its own theme. Generated fixtures vary one dimension
 // at a time: declared contextual variables, style positions (one style object
@@ -72,7 +72,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const TSC = join(ROOT, 'node_modules/.bin/tsc');
 const TYPE_TEST_CONFIG = join(
   ROOT,
-  'packages/react/__tests__/tsconfig.test-d.json'
+  'packages/react/types/source/tsconfig.test-d.json'
 );
 /** The binding the fixtures author against: its chain ends in `.asElement()`. */
 const SYSTEM_SRC = join(ROOT, 'packages/react/src');
@@ -80,7 +80,7 @@ const SYSTEM_SRC = join(ROOT, 'packages/react/src');
 const CORE_SRC = join(ROOT, 'packages/core/src');
 const OPEN_SIGNATURE_FIXTURE = join(
   ROOT,
-  'packages/react/__tests__/open-custom-property.test-d.ts'
+  'packages/react/types/source/open-custom-property.test-d.ts'
 );
 const RECORD_PATH = join(import.meta.dirname, 'baseline.json');
 const WORK_DIR = join(ROOT, 'node_modules/.cache/animus-type-budget');

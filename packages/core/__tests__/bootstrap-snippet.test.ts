@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAppearanceBootstrap } from '../src/bootstrap';
 import {
@@ -41,6 +41,22 @@ function runWithBlockedStorage(
       return Object.hasOwn(store, key) ? store[key] : null;
     }, serverRendered)
   );
+}
+
+type ShadowedSnippetEntry = (
+  documentGlobal: Harness['document'],
+  storageGlobal: Harness['localStorage'],
+  injectedGlobal: () => void
+) => void;
+
+function themeWithModes(...modeNames: string[]) {
+  return {
+    manifest: {
+      modes: Object.fromEntries(
+        modeNames.map((name) => [name, { 'colors.primary': '#000000' }])
+      ),
+    },
+  };
 }
 
 describe('bootstrap snippet — tri-state restoration', () => {
@@ -260,5 +276,105 @@ describe('bootstrap snippet — OS preference is never materialized', () => {
     expect(code).not.toContain('window');
     expect(code).not.toContain('navigator');
     expect(code).not.toContain('setItem');
+  });
+});
+
+describe('createAppearanceBootstrap — generation guards', () => {
+  it('throws when the theme declares no modes', () => {
+    expect(() =>
+      createAppearanceBootstrap({ manifest: { modes: {} } })
+    ).toThrow(/no color modes/i);
+  });
+
+  it('throws when the theme has no manifest at all', () => {
+    expect(() => createAppearanceBootstrap({ manifest: {} })).toThrow(
+      /no color modes/i
+    );
+  });
+
+  it('throws when a declared mode uses the reserved name `system`', () => {
+    expect(() =>
+      createAppearanceBootstrap(themeWithModes('midnight', 'system'))
+    ).toThrow(/reserved/i);
+  });
+
+  it('throws on an empty mode name', () => {
+    expect(() =>
+      createAppearanceBootstrap(themeWithModes('midnight', ''))
+    ).toThrow(/empty or whitespace-only/i);
+  });
+
+  it('throws on a whitespace-only mode name', () => {
+    expect(() =>
+      createAppearanceBootstrap(themeWithModes('midnight', ' \t '))
+    ).toThrow(/empty or whitespace-only/i);
+  });
+});
+
+describe('createAppearanceBootstrap — hostile mode names', () => {
+  // Built from code points so this source file stays pure ASCII — an invisible
+  // separator pasted into a test is exactly the bug being guarded against.
+  const LINE_SEPARATOR = String.fromCharCode(0x2028);
+  const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
+
+  const HOSTILE_MODES = [
+    'mid"night',
+    'back\\slash',
+    '</script><script>injected()</script>',
+    '");injected();("',
+    `sep${LINE_SEPARATOR}ara${PARAGRAPH_SEPARATOR}tor`,
+  ];
+
+  const hostileTheme = themeWithModes(...HOSTILE_MODES);
+
+  it('emits no raw `<`, no `</script`, and no raw line separators', () => {
+    const { code } = createAppearanceBootstrap(hostileTheme);
+
+    expect(code).not.toContain('</script');
+    expect(code).not.toContain('<');
+    expect(code).not.toContain(LINE_SEPARATOR);
+    expect(code).not.toContain(PARAGRAPH_SEPARATOR);
+    expect(code).toContain('\\u003c');
+    expect(code).toContain('\\u2028');
+    expect(code).toContain('\\u2029');
+  });
+
+  it('parses and runs without executing any injected identifier', () => {
+    const { code } = createAppearanceBootstrap(hostileTheme);
+    const injected = vi.fn();
+    const harness = createHarness(() => null);
+
+    expect(() => {
+      // SAFETY: `new Function` binds parameters in the listed order, matching
+      // ShadowedSnippetEntry; `code` is a generated self-contained IIFE.
+      // oxlint-disable-next-line no-new-func
+      const run = new Function(
+        'document',
+        'localStorage',
+        'injected',
+        code
+      ) as ShadowedSnippetEntry;
+      run(harness.document, harness.localStorage, injected);
+    }).not.toThrow();
+
+    expect(injected).not.toHaveBeenCalled();
+    expect(harness.root.removeAttribute).toHaveBeenCalledWith(ATTRIBUTE);
+  });
+
+  it('round-trips a hostile mode name byte-for-byte', () => {
+    const record = JSON.stringify({
+      v: 1,
+      mode: 'mid"night',
+      theme: 'default',
+    });
+    const harness = runSnippetCode(
+      createAppearanceBootstrap(hostileTheme).code,
+      createHarness(() => record)
+    );
+
+    expect(harness.root.setAttribute).toHaveBeenCalledWith(
+      ATTRIBUTE,
+      'mid"night'
+    );
   });
 });

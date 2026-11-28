@@ -7,8 +7,8 @@ import {
   createTheme,
   createTransform,
   firstThatWorks,
-} from '../src';
-import { composeWithContext } from '../src/composeWithContext';
+} from '../../src';
+import { composeWithContext } from '../../src/composeWithContext';
 import { createGlobalStyles, createKeyframes, ds, tokens } from './test-system';
 import sharedQuarter, {
   sharedBoolean,
@@ -22,12 +22,12 @@ import type {
   LibraryBundle,
   VariantKeyOf,
   VocabularyOf,
-} from '../src';
+} from '../../src';
 import type {
   AnyBrandedComponent,
   SharedConfig,
   VariantPropsOf,
-} from '../src/types/component';
+} from '../../src/types/component';
 import type { CustomPropConfig, Prop, ThemedCSSProps } from '@animus-ui/core';
 import type {
   EmittedScales,
@@ -1286,7 +1286,7 @@ void (<ExtendedAlias _disabled={{ bg: 'red' }} />);
 void (<ExtendedAlias _enabled={{ p: 8 }} />);
 ds.styles({ _enabled: { _hover: { opacity: '0.8' } } });
 
-import type { ConditionsOf, SelectorsOf } from '../src';
+import type { ConditionsOf, SelectorsOf } from '../../src';
 
 type _CondsPublished = Assert<
   IsExact<
@@ -1909,7 +1909,7 @@ void TypeTests;
 // union of scale names when written by hand, as before.
 // ---------------------------------------------------------------------------
 
-import type { ThemeBuilder } from '../src';
+import type { ThemeBuilder } from '../../src';
 
 function EmittedScaleNames() {
   type _Union = ThemeBuilder<{}, 'colors'>;
@@ -2046,7 +2046,7 @@ void CalcTokenValues;
 // selector-alias props; X keeps its own type, aliases and `.extend()`.
 // ---------------------------------------------------------------------------
 
-import type { AnimusProps } from '../src';
+import type { AnimusProps } from '../../src';
 
 const PublicText = ds
   .styles({})

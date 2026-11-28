@@ -4,7 +4,7 @@ import { createSystem, createTheme } from '../src';
 
 import type { ConditionsOf, SelectorsOf } from '../src';
 
-export const tokens = createTheme()
+const tokens = createTheme()
   .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })
   .addScale({
     name: 'space',
@@ -47,8 +47,6 @@ const bundle = createSystem()
     _hoverChild: '&:hover > *',
   })
   .build();
-
-export const { createGlobalStyles, createKeyframes } = bundle;
 
 export const ds = bundle.seal();
 

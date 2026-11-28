@@ -1,4 +1,4 @@
-import { createTransform } from '../src';
+import { createTransform } from '../../src';
 
 // Callbacks another module imports into custom prop configs.
 export const sharedDouble = (val: string | number) => `${Number(val) * 2}px`;
