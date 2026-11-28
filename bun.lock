@@ -222,7 +222,6 @@
       "version": "0.1.1",
       "dependencies": {
         "@animus-ui/properties": "workspace:*",
-        "csstype": "^3.2.3",
       },
     },
     "packages/effect-ui": {
@@ -295,6 +294,7 @@
       },
       "optionalPeers": [
         "@animus-ui/layergate",
+        "webpack",
       ],
     },
     "packages/properties": {

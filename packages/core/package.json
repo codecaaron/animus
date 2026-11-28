@@ -81,8 +81,7 @@
     "compile": "bun check"
   },
   "dependencies": {
-    "@animus-ui/properties": "workspace:*",
-    "csstype": "^3.2.3"
+    "@animus-ui/properties": "workspace:*"
   },
   "engines": {
     "node": ">=22.12.0"

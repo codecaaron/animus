@@ -1,27 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
-import {
-  deriveCssKeywords,
-  KEYWORD_FILE,
-  renderSpecificationProperties,
-  SPECIFICATION_TYPES_FILE,
-} from '../scripts/css-keywords';
+import { deriveCssKeywords, OUTPUTS } from '../scripts/css-keywords';
 
 describe('css keywords', () => {
-  const derived = deriveCssKeywords();
-
-  test('the specification vocabulary matches @webref/css', () => {
-    expect(readFileSync(SPECIFICATION_TYPES_FILE, 'utf8')).toBe(
-      renderSpecificationProperties()
-    );
-  });
-
-  test('the extractor keyword table matches the generator', () => {
-    expect(JSON.parse(readFileSync(KEYWORD_FILE, 'utf8'))).toEqual(derived);
+  test.each(OUTPUTS)('%s matches the generator', (file, render) => {
+    expect(readFileSync(file, 'utf8')).toBe(render());
   });
 
   test('keeps the per-property keywords the strict types admit', () => {
+    const derived = deriveCssKeywords();
     expect(derived.globals).toEqual([
       '-moz-initial',
       'inherit',
