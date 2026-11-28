@@ -13,6 +13,12 @@ require_fresh_package_dist react
 require_fresh_package_dist effect-ui
 require_fresh_package_dist test-ds
 require_fresh_package_dist extract
+require_fresh_package_dist properties
+require_fresh_package_dist vite-plugin
+require_fresh_package_dist next-plugin
+require_fresh_package_dist unplugin
+require_fresh_package_dist layergate
+require_fresh_package_dist cli
 
 bun check -p packages/core/types/source/tsconfig.test-d.json
 bun check -p packages/react/types/source/tsconfig.test-d.json
@@ -44,7 +50,7 @@ check_published() {
   fi
   local failed=0 package fixture
   for package in "$@"; do
-    if ! grep -q "/packages/$package/dist/index\.d\.ts$" <<<"$listed"; then
+    if ! grep -Eq "/packages/$package/dist/index\.d\.m?ts$" <<<"$listed"; then
       echo "ERROR: $project on $label did not read packages/$package/dist declarations" >&2
       failed=1
     fi
@@ -75,6 +81,18 @@ PROJECTS=(
   "packages/effect-ui/types/published/tsconfig.json effect-ui"
   "packages/effect-ui/types/published/tsconfig.exact.json effect-ui"
   "packages/test-ds/types/published/tsconfig.json core react test-ds"
+  "packages/properties/types/published/tsconfig.json properties"
+  "packages/properties/types/published/tsconfig.exact.json properties"
+  "packages/vite-plugin/types/published/tsconfig.json vite-plugin"
+  "packages/vite-plugin/types/published/tsconfig.exact.json vite-plugin"
+  "packages/next-plugin/types/published/tsconfig.json next-plugin"
+  "packages/next-plugin/types/published/tsconfig.exact.json next-plugin"
+  "packages/unplugin/types/published/tsconfig.json unplugin"
+  "packages/unplugin/types/published/tsconfig.exact.json unplugin"
+  "packages/layergate/types/published/tsconfig.json layergate"
+  "packages/layergate/types/published/tsconfig.exact.json layergate"
+  "packages/cli/types/published/tsconfig.json cli"
+  "packages/cli/types/published/tsconfig.exact.json cli"
 )
 REPORTS="$(mktemp -d)"
 trap 'rm -rf "$REPORTS"' EXIT
