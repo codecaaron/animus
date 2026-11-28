@@ -324,7 +324,7 @@ export class PluginContext {
         targets: options.targets,
         keepDirSelector: options.keepDirSelector,
         shortClassNames: options.shortClassNames,
-        propOrderFile: options.propOrderFile,
+        lintFiles: options.lintFiles,
         minify: options.minify,
         staticCss: options.staticCss,
         layers: options.layers,

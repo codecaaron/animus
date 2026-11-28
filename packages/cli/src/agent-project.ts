@@ -67,7 +67,7 @@ export class AgentProject {
         options: {
           ...this.config.options,
           mode: 'development',
-          propOrderFile: false,
+          lintFiles: false,
           verbose: false,
         },
       };

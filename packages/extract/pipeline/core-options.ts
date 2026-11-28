@@ -59,7 +59,7 @@ export interface AnimusCoreOptions {
   targets?: string | string[];
   keepDirSelector?: boolean;
   shortClassNames?: { prefix: string };
-  propOrderFile?: boolean;
+  lintFiles?: boolean;
   minify?: boolean;
   staticCss?: StaticCssConfig;
   layers?: string[];
@@ -95,7 +95,7 @@ export const CORE_OPTION_KEYS: ReadonlySet<string> = new Set([
   'targets',
   'keepDirSelector',
   'shortClassNames',
-  'propOrderFile',
+  'lintFiles',
   'minify',
   'staticCss',
   'layers',
@@ -280,7 +280,7 @@ const CORE_VALUE_GATES: ReadonlyArray<{
     ok: isShortClassNames,
     expected: '{ prefix } with a letter, then letters and digits',
   },
-  { key: 'propOrderFile', ok: isBoolean, expected: 'a boolean' },
+  { key: 'lintFiles', ok: isBoolean, expected: 'a boolean' },
   { key: 'prefix', ok: isString, expected: 'a string' },
   {
     key: 'closedDynamicImports',

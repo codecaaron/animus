@@ -53,7 +53,6 @@ export {
   sessionArtifactDir,
   sessionsRootDir,
   PROP_ORDER_ARTIFACT,
-  propOrderPath,
   STYLES_ARTIFACT,
   stylesPath,
   SYSTEM_PROPS_ARTIFACT,

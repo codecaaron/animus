@@ -40,7 +40,7 @@ export type _Options = [
       | 'targets'
       | 'keepDirSelector'
       | 'shortClassNames'
-      | 'propOrderFile'
+      | 'lintFiles'
       | 'minify'
       | 'mode'
       | 'prefix'

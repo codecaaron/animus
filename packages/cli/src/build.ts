@@ -16,11 +16,10 @@ import {
   getSharedCss,
   getSharedFontPreloads,
   getSharedSystemProps,
-  propOrderPath,
   sessionsRootDir,
 } from '@animus-ui/extract/session';
 import { existsSync, rmdirSync, rmSync, writeFileSync } from 'fs';
-import { dirname, join, relative, resolve } from 'path';
+import { join, relative, resolve } from 'path';
 
 import { installShutdownSignals } from './signals';
 import {
@@ -226,7 +225,7 @@ export function reportDiscoveryOutcomes(
 
 export interface BuildFlags {
   kit?: boolean;
-  propOrderOnly?: boolean;
+  lintFilesOnly?: boolean;
 }
 
 function writeKitDescriptor(root: string, key: SessionKey): string {
@@ -252,9 +251,9 @@ export async function runBuild(
     (dir) => !existsSync(dir)
   );
 
-  const release = flags.propOrderOnly ? () => {} : acquireLock(outDir);
-  const run: ResolvedCliConfig = flags.propOrderOnly
-    ? { ...config, options: { ...config.options, propOrderFile: true } }
+  const release = flags.lintFilesOnly ? () => {} : acquireLock(outDir);
+  const run: ResolvedCliConfig = flags.lintFilesOnly
+    ? { ...config, options: { ...config.options, lintFiles: true } }
     : config;
   let session: ExtractionSession | null = null;
   const releaseClaims = createRunClaimRelease(() => session, release);
@@ -274,17 +273,14 @@ export async function runBuild(
       throw new ExtractionFailure(String(error));
     }
 
-    if (flags.propOrderOnly) {
-      const path = propOrderPath(config.root);
-      if (session.propOrderWrittenTo !== path) {
-        throw new ExtractionFailure(
-          `Analysis wrote no prop-order file at ${path}`
-        );
+    if (flags.lintFilesOnly) {
+      if (session.lintFilesWrittenTo !== tree) {
+        throw new ExtractionFailure(`Analysis wrote no lint files to ${tree}`);
       }
       reportDiscoveryOutcomes(config, session);
-      err(`prop order → ${path}`);
+      err(`lint files → ${tree}`);
       return {
-        outDir: dirname(path),
+        outDir: tree,
         componentCount: session.lastComponentCount ?? 0,
         fileCount: getAnalyzedHashes(session.key)?.size ?? 0,
       };

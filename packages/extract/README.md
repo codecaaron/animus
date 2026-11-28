@@ -1,6 +1,6 @@
 # @animus-ui/extract
 
-The Animus extractor, a Rust native module, and the extraction pipeline that `@animus-ui/vite-plugin`, `@animus-ui/next-plugin`, `@animus-ui/unplugin` and `@animus-ui/cli` share. Those packages depend on it, so a project installs it directly only to use the lint rule below.
+The Animus extractor, a Rust native module, and the extraction pipeline that `@animus-ui/vite-plugin`, `@animus-ui/next-plugin`, `@animus-ui/unplugin` and `@animus-ui/cli` share. Those packages depend on it, so a project installs it directly only to use the lint rules below.
 
 Prebuilt binaries ship for `darwin-arm64`, `linux-x64-gnu` and `linux-arm64-gnu`, and the package requires Node 22.12.0 or later.
 
@@ -10,9 +10,12 @@ Prebuilt binaries ship for `darwin-arm64`, `linux-x64-gnu` and `linux-arm64-gnu`
 npm install --save-dev @animus-ui/extract
 ```
 
-## Prop-order lint rule
+## Lint rules
 
-`@animus-ui/extract/oxlint` is an Oxlint JS plugin with one rule, `animus/prop-order`. It orders the props written on an Animus component's tag by stage: variant props, then states, then system props, then custom props.
+`@animus-ui/extract/oxlint` is an Oxlint JS plugin. Its rule `animus/prop-order` orders the props written on an Animus component's tag by stage: variant props, then states, then system props, then custom props.
+
+- `animus/diagnostics-error`, `animus/diagnostics-warn` and `animus/diagnostics-info` report the extractor's located diagnostics of that level at their position in the file, while the file is unchanged since the build.
+- `animus/no-raw-token-value` reports a literal style value equal to exactly one token of the scale its property reads, and fixes it to the token's key.
 
 ```json
 {
@@ -21,7 +24,7 @@ npm install --save-dev @animus-ui/extract
 }
 ```
 
-The rule reads `.animus/prop-order.json` at the project root. `animus prop-order`, from `@animus-ui/cli`, writes that file, and so does any extraction driver given `propOrderFile: true`.
+The rules read `.animus/prop-order.json`, `.animus/diagnostics.json` and `.animus/tokens.json` at the project root. `animus lint-files`, from `@animus-ui/cli`, writes them, and so does any extraction driver given `lintFiles: true`.
 
 Source: https://github.com/codecaaron/animus
 

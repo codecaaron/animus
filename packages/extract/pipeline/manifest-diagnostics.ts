@@ -57,6 +57,23 @@ export function warnLine(diagnostic: ManifestDiagnostic): string {
   return `${locationOf(diagnostic)}: ${diagnostic.component}: ${diagnostic.message}${droppedSuffix(diagnostic)}${codeSuffix(diagnostic)}`;
 }
 
+export function diagnosticText(diagnostic: ManifestDiagnostic): string | null {
+  const message = `${diagnostic.message}${droppedSuffix(diagnostic)}${codeSuffix(diagnostic)}`;
+  switch (diagnostic.kind) {
+    case 'bail':
+      return `${diagnostic.component} not extracted: ${message}`;
+    case 'skip':
+      return `${diagnostic.component}: skipped ${message}`;
+    case 'warn':
+    case 'error':
+    case 'info':
+    case STRICT_ERROR_KIND:
+      return `${diagnostic.component}: ${message}`;
+    default:
+      return null;
+  }
+}
+
 export const SELECTOR_UNSUPPORTED_SUBJECT =
   'animus.selector.unsupported-subject';
 
@@ -746,21 +763,12 @@ export function surfaceManifestDiagnostics(
   for (const diagnostic of diagnostics) {
     const level = effectiveLevel(diagnostic, policy);
     if (level === 'off') continue;
-    let body: string | null = null;
-    const message = `${diagnostic.message}${droppedSuffix(diagnostic)}`;
-    const located =
-      diagnostic.kind === 'warn' ||
-      diagnostic.kind === 'error' ||
-      diagnostic.kind === 'info' ||
-      diagnostic.kind === STRICT_ERROR_KIND;
-    if (diagnostic.kind === 'bail') {
-      body = `${locatedPrefix(diagnostic)}${diagnostic.component} not extracted: ${message}${codeSuffix(diagnostic)}`;
-    } else if (diagnostic.kind === 'skip') {
-      body = `${locatedPrefix(diagnostic)}${diagnostic.component}: skipped ${message}${codeSuffix(diagnostic)}`;
-    } else if (located) {
-      body = warnLine(diagnostic);
-    }
-    if (body === null) continue;
+    const text = diagnosticText(diagnostic);
+    if (text === null) continue;
+    const body =
+      diagnostic.kind === 'bail' || diagnostic.kind === 'skip'
+        ? `${locatedPrefix(diagnostic)}${text}`
+        : `${locationOf(diagnostic)}: ${text}`;
     if (level === 'info') {
       policy.info?.(`ℹ ${body}`);
       continue;
