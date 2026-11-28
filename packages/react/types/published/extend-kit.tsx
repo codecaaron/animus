@@ -61,3 +61,8 @@ export const renamed = inherited.addSelectors({
   // @ts-expect-error
   _motionReduce: '&:hover',
 });
+export const unprefixedCondition = createSystem().addConditions({
+  _tall: '@media (min-height: 60rem)',
+  // @ts-expect-error
+  tall: '@media (min-height: 60rem)',
+});

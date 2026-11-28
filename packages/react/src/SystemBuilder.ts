@@ -22,6 +22,7 @@ import {
   type SerializedConfig,
   type SystemBuilderStage,
   type SystemProp,
+  type UnprefixedConditionAlias,
   type UnprefixedSelectorAlias,
   type VocabularyNameCollision,
   type VocabularyRecord,
@@ -209,9 +210,11 @@ export interface SystemBuilder<
 
   addConditions<C extends Record<`_${string}`, AtRuleValue>>(
     conditions: C & {
-      [K in keyof C]: K extends BuiltInSelectorAlias | NarrowedAliases<Sels>
-        ? ReservedBySelectorRegistry<K & string>
-        : C[K];
+      [K in keyof C]: K extends `_${string}`
+        ? K extends BuiltInSelectorAlias | NarrowedAliases<Sels>
+          ? ReservedBySelectorRegistry<K>
+          : C[K]
+        : UnprefixedConditionAlias<`${K & (string | number)}`>;
     }
   ): SystemBuilder<
     PropReg,

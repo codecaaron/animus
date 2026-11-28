@@ -26,7 +26,7 @@ import { deepMerge, withDefaultKey } from './utils/deepMerge';
 import { assertDisjointStylingNames } from './utils/stylingNameCollisions';
 
 import type { ClassResolverConfig } from './runtime/resolveClasses';
-import type { BuilderClassProps } from './types/class-props';
+import type { BuilderClassResolver } from './types/class-props';
 import type { StylingNames, SystemPicks } from './types/styling-names';
 
 export interface VariantMethodOptions<
@@ -203,7 +203,7 @@ export interface AnimusCoreWithAll<
   compounds: CompoundEntry[];
   asClass<This extends { _buildComponentConfig(): ClassResolverConfig }>(
     this: This
-  ): ClassResolver<BuilderClassProps<This>>;
+  ): BuilderClassResolver<This>;
   _buildComponentConfig(): ClassResolverConfig;
 }
 
