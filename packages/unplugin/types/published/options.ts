@@ -48,9 +48,11 @@ export type _Options = [
       | 'stylesheets'
       | 'root'
       | 'watch'
+      | 'sourcemap'
     >
   >,
   Assert<Equal<NonNullable<AnimusUnpluginOptions['watch']>, boolean>>,
+  Assert<Equal<NonNullable<AnimusUnpluginOptions['sourcemap']>, boolean>>,
   Assert<
     Equal<
       NonNullable<AnimusUnpluginOptions['mode']>,

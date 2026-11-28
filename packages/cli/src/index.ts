@@ -3,6 +3,7 @@ import {
   REPLACEABLE_DEFAULT_EXCLUDE,
   STRUCTURAL_EXCLUDE,
 } from '@animus-ui/extract/pipeline';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -16,6 +17,7 @@ import {
 } from './config';
 import { formatCssAudit, runCssAudit } from './css-audit';
 import { runMcpServer } from './mcp';
+import { checkTokens, exportTokens } from './tokens';
 import {
   formatTypesAliasReport,
   PromotionIncompleteError,
@@ -96,6 +98,8 @@ Usage:
                               the tools describe_system, list_components
                               and check_source; the system stays loaded
                               between calls
+  animus tokens export [opts] Print the built theme as a DTCG JSON document
+  animus tokens check <file>  Report whether Animus can import a DTCG file
 
 Options:
   --system <path>     SystemInstance module (required unless configured)
@@ -131,7 +135,8 @@ Options:
   --json              css audit, types alias: print the report as one JSON
                       document on stdout instead of text on stderr
   --out <dir>         types alias: the packet directory (required); replaced
-                      only when it is a packet this command wrote
+                      only when it is a packet this command wrote.
+                      tokens export: the file to write instead of stdout
   --project <path>    types alias: the producer tsconfig the checks inherit
                       options from (default: tsconfig.json)
   --probes <dir>      types alias: consumer probe files (required), checked
@@ -284,6 +289,10 @@ export async function main(
     await runTypesAliasCommand(positionals.slice(1), values);
     return;
   }
+  if (command === 'tokens') {
+    await runTokensCommand(positionals.slice(1), values);
+    return;
+  }
   if (command === 'describe' || command === 'check' || command === 'mcp') {
     await runAgentCommand(command, positionals.slice(1), values, version);
     return;
@@ -402,6 +411,10 @@ const SUBCOMMANDS = new Map([
     { label: 'check', flags: new Set([...AGENT_FLAGS, 'stdin-filepath']) },
   ],
   ['mcp', { label: 'mcp', flags: AGENT_FLAGS }],
+  [
+    'tokens',
+    { label: 'tokens', flags: new Set(['system', 'root', 'config', 'out']) },
+  ],
 ]);
 
 async function readStdin(): Promise<string> {
@@ -485,6 +498,54 @@ async function runAgentCommand(
     process.exitCode = exitCodeFor(error);
   } finally {
     project?.close();
+  }
+}
+
+async function runTokensCommand(
+  operands: string[],
+  values: { system?: string; root?: string; config?: string; out?: string }
+): Promise<void> {
+  const [subcommand, ...rest] = operands;
+  if (subcommand === 'check') {
+    if (rest.length !== 1) {
+      reportUsageError("'tokens check' takes one DTCG document");
+      return;
+    }
+    if (Object.keys(values).length > 0) {
+      reportUsageError(
+        `--${Object.keys(values)[0]} is not an option of 'tokens check'`
+      );
+      return;
+    }
+  } else if (subcommand !== 'export' || rest.length > 0) {
+    reportUsageError(
+      subcommand === undefined
+        ? "'tokens' needs a subcommand: export or check <file>"
+        : `Unknown tokens subcommand '${operands.join(' ')}'`
+    );
+    return;
+  }
+  const cwd = process.cwd();
+  try {
+    if (subcommand === 'check') {
+      await checkTokens(resolve(cwd, rest[0]));
+      console.log(`${rest[0]}: Animus can import this document`);
+      process.exitCode = EXIT_OK;
+      return;
+    }
+    const config = await resolveCliConfig(
+      { system: values.system, root: values.root, config: values.config },
+      cwd
+    );
+    const rootNotice = inferredRootNotice(config, cwd);
+    if (rootNotice !== null) err(rootNotice);
+    const document = await exportTokens(config);
+    if (values.out === undefined) process.stdout.write(document);
+    else writeFileSync(resolve(cwd, values.out), document);
+    process.exitCode = EXIT_OK;
+  } catch (error) {
+    console.error(`[animus] ${String(readThrownMessage(error) ?? error)}`);
+    process.exitCode = exitCodeFor(error);
   }
 }
 
