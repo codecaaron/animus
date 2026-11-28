@@ -32,6 +32,7 @@ compose({ Root, Child }, { shared: { size: true } });
 - `@animus-ui/react/runtime` — what extracted code imports
 - `@animus-ui/react/compose`, `/compose-with-context` — slot families
 - `@animus-ui/react/appearance` — `useColorMode`
+- `@animus-ui/react/view-transition` — `ViewTransition`, React 19.3's `<ViewTransition>` taking view-transition refs in its class props
 
 ## Tests
 

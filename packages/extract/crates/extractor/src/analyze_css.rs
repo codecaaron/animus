@@ -482,8 +482,18 @@ pub struct CssDiagnostic {
     pub column: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub property: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
     #[serde(skip)]
     pub(crate) offset: Option<u32>,
+    #[serde(skip)]
+    pub(crate) site: Option<Box<crate::value_site::ValueSite>>,
+    #[serde(skip)]
+    pub(crate) seek: Option<Box<crate::value_site::Seek>>,
 }
 
 const DROPPED_TEXT_LIMIT: usize = 120;
@@ -515,7 +525,36 @@ impl CssDiagnostic {
         self
     }
 
+    pub(crate) fn concerning(mut self, property: &str) -> Self {
+        self.property = Some(property.to_string());
+        self
+    }
+
+    pub(crate) fn written(mut self, value: &str) -> Self {
+        self.value = Some(value.to_string());
+        self
+    }
+
+    pub(crate) fn because(mut self, reason: &'static str) -> Self {
+        self.reason = Some(reason);
+        self
+    }
+
+    pub(crate) fn seeking(mut self, seek: crate::value_site::Seek) -> Self {
+        self.seek = Some(Box::new(seek));
+        self
+    }
+
     pub(crate) fn locate(&mut self, lines: &mut crate::facts::SourceLines<'_>) {
+        if let Some(site) = self.site.take() {
+            if let Some((source, _)) = lines.of(&self.file) {
+                if let Some(found) = site.find(source) {
+                    self.offset = Some(found.start);
+                    self.value = source.get(found.start as usize..found.end as usize).map(str::to_string);
+                    self.property.get_or_insert(found.key);
+                }
+            }
+        }
         let Some(offset) = self.offset else { return };
         let Some((source, starts)) = lines.of(&self.file) else { return };
         self.offset = None;
@@ -524,6 +563,8 @@ impl CssDiagnostic {
         self.column = u32::try_from(column).ok();
     }
 }
+
+use crate::value_site::{Seek, Written};
 
 pub(crate) fn diagnostic_code_from_message(message: &str) -> Option<String> {
     let start = message.rfind("(animus.")?;
@@ -707,7 +748,12 @@ pub(crate) fn diagnostic(
         line: None,
         column: None,
         dropped: None,
+        property: None,
+        value: None,
+        reason: None,
         offset: None,
+        site: None,
+        seek: None,
     }
 }
 
@@ -1809,6 +1855,7 @@ fn unsupported_transform_reference(
         Some(UNSUPPORTED_TRANSFORM_REFERENCE),
     )
     .dropping(prop)
+    .concerning(prop)
 }
 
 fn unbound_transform_name(
@@ -1839,6 +1886,7 @@ fn unbound_transform_name(
         Some(UNBOUND_TRANSFORM_NAME),
     )
     .dropping(name)
+    .concerning(prop)
 }
 
 fn strict_token_miss(file: &str, component: &str, miss: &StrictTokenMiss) -> CssDiagnostic {
@@ -1866,6 +1914,13 @@ fn strict_token_miss(file: &str, component: &str, miss: &StrictTokenMiss) -> Css
         Some(STRICT_TOKEN_MISS),
     )
     .dropping(&authored)
+    .concerning(&miss.prop)
+    .seeking(Seek {
+        key: Some(miss.prop.clone()),
+        written: Written::Equals(miss.rejected.first().map_or_else(|| miss.value.clone(), |(_, entry)| entry.clone())),
+        breakpoint: miss.rejected.first().and_then(|(breakpoint, _)| breakpoint.clone()),
+        origin: miss.variant_origin.clone(),
+    })
 }
 
 fn extends(id: &str, ancestor: &str, parent_map: &FxHashMap<String, String>) -> bool {
@@ -1901,7 +1956,13 @@ fn drain_dropped_style_keys(
     use crate::theme::DroppedStyleKey;
     for dropped in sink.borrow_mut().drain(..) {
         let inheritors = if dropped.variant_origin.is_some() { inheritors } else { &[] };
-        let record = dropped_style_key(file, component, &dropped.dropped, inheritors);
+        let mut record = dropped_style_key(file, component, &dropped.dropped, inheritors);
+        if !matches!(
+            dropped.dropped,
+            DroppedStyleKey::FontFace { .. } | DroppedStyleKey::FontFacePreload { .. } | DroppedStyleKey::FontFaceGenericFirstWord { .. }
+        ) {
+            record = record.concerning(dropped.dropped.key());
+        }
         let held = match &dropped.dropped {
             DroppedStyleKey::UnsupportedAtRule { block: held, .. }
             | DroppedStyleKey::AtRulePlacement { block: held, .. }
@@ -2133,6 +2194,7 @@ fn unsupported_props_config(
         Some(UNSUPPORTED_PROPS_CONFIG),
     )
     .dropping(prop)
+    .concerning(prop)
 }
 
 fn unsupported_default_export(
@@ -2370,6 +2432,8 @@ fn raw_keyframe_alias(
         ),
         Some(crate::keyframe_aliases::RAW_ALIAS_STRING),
     )
+    .concerning(&declaration.property)
+    .seeking(Seek::value(None, Written::Equals(Value::String(alias.key.clone()))))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2452,7 +2516,10 @@ fn token_fits(property: &str, value: Option<&String>) -> bool {
     }
     let lower = value.to_ascii_lowercase();
     let colour = lower.starts_with('#')
-        || ["rgb(", "rgba(", "hsl(", "hsla(", "hwb(", "lab(", "lch(", "oklab(", "oklch(", "color("]
+        || [
+            "rgb(", "rgba(", "hsl(", "hsla(", "hwb(", "lab(", "lch(", "oklab(", "oklch(", "color(", "color-mix(", "light-dark(",
+            "contrast-color(",
+        ]
             .iter()
             .any(|function| lower.starts_with(function))
         || NAMED_COLOURS.iter().any(|named| named.eq_ignore_ascii_case(value));
@@ -2531,6 +2598,7 @@ fn warn_token_shaped_value(
         warn_unowned_token_value(decl, scale_check, file, component, diagnostics);
         return;
     };
+    let reason = if is_token_shaped_value(&decl.value) { "token-shaped" } else { "unknown-identifier" };
     let message = if is_token_shaped_value(&decl.value) {
         format!(
             "token-shaped value '{}' in '{}' did not resolve — likely an unresolved token: \
@@ -2550,7 +2618,14 @@ fn warn_token_shaped_value(
     } else {
         return;
     };
-    diagnostics.push(diagnostic(file, component, "warn", message, Some(TOKEN_SHAPED_VALUE)).dropping(&decl.value));
+    diagnostics.push(token_shaped(file, component, message, decl).because(reason));
+}
+
+fn token_shaped(file: &str, component: &str, message: String, decl: &CssDeclaration) -> CssDiagnostic {
+    diagnostic(file, component, "warn", message, Some(TOKEN_SHAPED_VALUE))
+        .dropping(&decl.value)
+        .concerning(&decl.property)
+        .seeking(Seek::value(None, Written::Equals(Value::String(decl.value.clone()))))
 }
 
 fn warn_unowned_token_value(
@@ -2581,7 +2656,7 @@ fn warn_unowned_token_value(
          '{{{path}}}', or register a prop for the property. The declaration is emitted as authored.",
         decl.value, decl.property, decl.property
     );
-    diagnostics.push(diagnostic(file, component, "warn", message, Some(TOKEN_SHAPED_VALUE)).dropping(&decl.value));
+    diagnostics.push(token_shaped(file, component, message, decl).because("unowned-token"));
 }
 
 const CUSTOM_IDENT_PROPERTIES: &[&str] = &[
@@ -2789,6 +2864,11 @@ fn record_external_candidates_in_decls(
                 .collect()
         };
         for token in tokens {
+            let written = if spans.is_empty() {
+                Written::Equals(Value::String(d.value.clone()))
+            } else {
+                Written::Contains(format!("{{{token}"))
+            };
             let mut candidate = diagnostic(
                 file,
                 component,
@@ -2796,7 +2876,9 @@ fn record_external_candidates_in_decls(
                 format!("'{}' in '{}' did not resolve against the consumer theme", token, d.property),
                 Some(EXTERNAL_TOKEN_CANDIDATE),
             )
-            .dropping(&token);
+            .dropping(&token)
+            .concerning(&d.property)
+            .seeking(Seek::value(None, written));
             candidate.token = Some(token);
             diagnostics.push(candidate);
         }
@@ -3393,7 +3475,8 @@ fn warn_invalid_opacity_modifiers(
                  so the colour does not take it as written — use one such as /50 or /2.5"
             ),
             Some(INVALID_OPACITY_MODIFIER),
-        ));
+        )
+        .seeking(Seek::value(None, Written::Contains(format!("{{{alias}}}")))));
     }
 }
 
@@ -5035,6 +5118,28 @@ fn route_values<'u>(
         .collect()
 }
 
+fn used_registered_blocks(blocks: &Value, files: &BTreeMap<String, FileFacts>) -> Value {
+    let uses: FxHashSet<&crate::registered_uses::RegisteredUse> = files.values().flat_map(|ff| &ff.registered_uses).collect();
+    let used = |collection: &str, key: &str| {
+        uses.iter().any(|used| used.collection == collection && used.key.as_deref().is_none_or(|used| used == key))
+    };
+    let kept: serde_json::Map<String, Value> = blocks
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(collection, entries)| {
+            let entries: serde_json::Map<String, Value> = entries
+                .as_object()?
+                .iter()
+                .filter(|(key, _)| used(collection, key))
+                .map(|(key, block)| (key.clone(), block.clone()))
+                .collect();
+            (!entries.is_empty()).then(|| (collection.clone(), Value::Object(entries)))
+        })
+        .collect();
+    Value::Object(kept)
+}
+
 fn locate_at_declarations(diagnostics: &mut [CssDiagnostic], files: &BTreeMap<String, FileFacts>) {
     for diagnostic in diagnostics.iter_mut().filter(|d| d.offset.is_none() && d.line.is_none()) {
         let chain = files
@@ -5042,6 +5147,10 @@ fn locate_at_declarations(diagnostics: &mut [CssDiagnostic], files: &BTreeMap<St
             .and_then(|ff| ff.chains.iter().find(|chain| chain.descriptor.binding == diagnostic.component));
         if let Some(chain) = chain {
             diagnostic.offset = Some(chain.descriptor.span.0);
+            if let Some(seek) = diagnostic.seek.take() {
+                diagnostic.site =
+                    Some(Box::new(crate::value_site::ValueSite { seek: *seek, stages: chain.descriptor.stages.clone() }));
+            }
         }
     }
 }
@@ -7637,7 +7746,14 @@ fn drain_transform_failures(
                 Some(TRANSFORM_UNSEALED_BINDING),
             ),
         }
-        .dropping(&failure.prop);
+        .dropping(&failure.prop)
+        .concerning(&failure.prop)
+        .seeking(Seek {
+            key: Some(failure.prop.clone()),
+            written: Written::Any,
+            breakpoint: None,
+            origin: failure.variant_origin.clone().map(|(axis, option)| (axis, Some(option))),
+        });
         match (&failure.failure, component_id) {
             (EvalError::InvalidResultShape { .. }, Some(id)) => {
                 deferred.push(DeferredComponentError {
@@ -8055,11 +8171,14 @@ fn run_with_system_floor(
                 let message =
                     format!("[skip] {}: property '{key}' — inherited from {parent}, which could not evaluate it", chain.descriptor.binding);
                 diagnostics.push(
-                    diagnostic(file_path, &chain.descriptor.binding, "skip", message, Some(SKIPPED_VALUE)).dropping(key),
+                    diagnostic(file_path, &chain.descriptor.binding, "skip", message, Some(SKIPPED_VALUE))
+                        .dropping(key)
+                        .concerning(key)
+                        .because("inherited"),
                 );
             }
         }
-        let own = chain.stages.iter().flat_map(|stage| stage.skipped.iter().map(|(key, _)| (stage.method.clone(), key.clone())));
+        let own = chain.stages.iter().flat_map(|stage| stage.skipped.iter().map(|skip| (stage.method.clone(), skip.property.clone())));
         skipped_keys.insert(component_id.clone(), own.chain(inherited).collect());
         let parent_configs = parent_map
             .get(component_id)
@@ -8269,23 +8388,32 @@ fn run_with_system_floor(
                         (line, source)
                     })
                     .collect();
+                let skips: Vec<(String, &crate::facts::SkippedFact)> = chain
+                    .stages
+                    .iter()
+                    .flat_map(|stage| &stage.skipped)
+                    .map(|skip| (crate::pipeline::skip_warning(&chain.descriptor.binding, &skip.property, &skip.reason), skip))
+                    .collect();
                 for warning in &out.skip_warnings {
                     if let Some(index) = replaced.iter().position(|line| line == warning) {
                         replaced.swap_remove(index);
                         continue;
                     }
                     let (message, code) = split_code(warning);
-                    let record = diagnostic(
+                    let mut record = diagnostic(
                         file_path,
                         &chain.descriptor.binding,
                         "skip",
                         message,
                         Some(code.as_deref().unwrap_or(SKIPPED_VALUE)),
                     );
+                    if let Some((_, skip)) = skips.iter().find(|(line, _)| line == warning) {
+                        record = record.concerning(&skip.property).because(skip.code);
+                    }
                     diagnostics.push(match located.iter().position(|(line, _)| line == warning) {
                         Some(index) => {
                             let (_, source) = located.swap_remove(index);
-                            record.at(source.start).dropping(&source.text)
+                            record.at(source.start).dropping(&source.text).written(&source.text)
                         }
                         None => record,
                     });
@@ -10953,10 +11081,15 @@ fn run_with_system_floor(
         });
     }
     let mut combined_global = global_css_raw;
+    let view_transitions = if inputs.dev_mode {
+        inputs.view_transition_blocks.clone()
+    } else {
+        inputs.view_transition_blocks.as_ref().map(|blocks| used_registered_blocks(blocks, files))
+    };
     let registered: [(&Option<Value>, crate::theme::BlockResolver, &str); 3] = [
         (&inputs.keyframes_blocks, crate::theme::resolve_keyframes_block, "keyframes"),
         (&inputs.position_try_blocks, crate::theme::resolve_position_try_block, "position try"),
-        (&inputs.view_transition_blocks, crate::theme::resolve_view_transition_block, "view transition"),
+        (&view_transitions, crate::theme::resolve_view_transition_block, "view transition"),
     ];
     for (blocks, resolve, kind) in registered {
         let Some(blocks) = blocks else { continue };

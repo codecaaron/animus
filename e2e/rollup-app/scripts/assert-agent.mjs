@@ -80,12 +80,14 @@ check(
 );
 const file = report?.files.find((entry) => entry.file === 'src/Draft.tsx');
 check(
-  'check reports the token miss with its code and line',
+  'check pins the token miss to the line and column of the offending value',
   file?.tokenMisses.some(
     (miss) =>
       miss.code === 'animus.props.strict-token-miss' &&
-      miss.dropped === '"blue.550"' &&
-      miss.line === 4
+      miss.property === 'bg' &&
+      miss.value === "'blue.550'" &&
+      miss.line === 4 &&
+      miss.column === 17
   ) === true,
   JSON.stringify(file?.tokenMisses)
 );

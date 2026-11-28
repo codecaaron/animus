@@ -1197,6 +1197,9 @@ impl ExtractEngine {
                 })
                 .collect();
 
+        let transition_collections: rustc_hash::FxHashSet<String> =
+            inputs.view_transition_blocks.as_ref().and_then(|v| v.as_object()).into_iter().flatten().map(|(name, _)| name.clone()).collect();
+        let mut registered_locals_by_file: BTreeMap<String, rustc_hash::FxHashMap<String, String>> = BTreeMap::new();
         let mut enriched_by_file: std::collections::BTreeMap<
             String,
             rustc_hash::FxHashMap<String, crate::static_value::StaticValue>,
@@ -1250,6 +1253,9 @@ impl ExtractEngine {
                 let mut registered = spelled.iter().filter_map(|(_, name)| registered_collections.get(name));
                 let first = registered.next();
                 if let Some(kf) = first.filter(|kf| registered.all(|other| other == *kf)) {
+                    if let Some((_, name)) = spelled.iter().find(|(_, name)| transition_collections.contains(name.as_str())) {
+                        registered_locals_by_file.entry(path.clone()).or_default().insert(imp.local.clone(), name.to_string());
+                    }
                     extra.insert(imp.local.clone(), kf.clone());
                     unsettled_extra.remove(&imp.local);
                     usage_extra.insert(imp.local.clone(), kf.clone());
@@ -1263,6 +1269,12 @@ impl ExtractEngine {
             for exp in exports {
                 if let Some(local) = &exp.local {
                     if let Some(kf) = registered_collections.get(&exp.exported) {
+                        if transition_collections.contains(&exp.exported) {
+                            registered_locals_by_file
+                                .entry(path.clone())
+                                .or_default()
+                                .insert(local.clone(), exp.exported.clone());
+                        }
                         extra.insert(local.clone(), kf.clone());
                         unsettled_extra.remove(local);
                         usage_extra.insert(local.clone(), kf.clone());
@@ -1338,6 +1350,9 @@ impl ExtractEngine {
             );
             if let Some(names) = global_declarations.get(ast.path.as_str()) {
                 file_facts.global_keys = facts::declaration_keys(ast.program(), ast.source(), names);
+            }
+            if let Some(locals) = registered_locals_by_file.get(&ast.path) {
+                file_facts.registered_uses = crate::registered_uses::scan(ast.program(), locals);
             }
             file_facts.synthesized_components = synthesized.remove(&ast.path).unwrap_or_default();
             self.facts.insert(ast.path.clone(), file_facts);

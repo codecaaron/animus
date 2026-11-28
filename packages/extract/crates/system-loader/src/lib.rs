@@ -44,6 +44,7 @@ pub struct SystemConfig {
     pub position_try_blocks: Option<String>,
     pub view_transition_blocks: Option<String>,
     pub vocabulary_witnesses: Option<String>,
+    pub theme_values: Option<String>,
     pub dependencies: Vec<String>,
     pub missing: Vec<String>,
     pub source_theme_manifests: Option<String>,
@@ -1163,6 +1164,7 @@ fn extract_system_config<'js>(
         .map_err(|e| format!("contextualVarsJson not found: {}", e))?;
     let declaration_scales_json: Option<String> = serialized.get("declarationScalesJson").ok();
     let property_records_json: Option<String> = serialized.get("propertyRecordsJson").ok();
+    let theme_values = read_theme_values(ctx, &theme_obj)?;
 
     if system_obj
         .get::<_, Function>("getVocabularyRecord")
@@ -1203,6 +1205,7 @@ fn extract_system_config<'js>(
         position_try_blocks,
         view_transition_blocks,
         vocabulary_witnesses,
+        theme_values,
         dependencies: Vec::new(),
         missing: Vec::new(),
         source_theme_manifests: None,
@@ -1488,6 +1491,64 @@ fn find_exports_with_method<'js>(
         }
     }
     found
+}
+
+const THEME_VALUES: &str = r#"(() => {
+  const theme = globalThis.__theme_ref;
+  const manifest = theme.manifest;
+  if (!manifest || typeof manifest !== 'object') return undefined;
+  const tokenMap = manifest.tokenMap || {};
+  const definitions = manifest.tokenDefinitions || {};
+  const modes = manifest.modes || {};
+  const names = Object.keys(modes);
+  const initial = typeof theme.mode === 'string' && names.includes(theme.mode) ? theme.mode : null;
+  const root = (initial !== null && modes[initial]) || {};
+  const opacity = (base, modifier) => {
+    if (modifier === undefined) return base;
+    const alpha = /^\d+(?:\.\d+)?$/.test(modifier) && Number(modifier) <= 100 ? Number(modifier) : Number.parseInt(modifier, 10);
+    if (Number.isNaN(alpha)) return base;
+    if (alpha === 0) return 'transparent';
+    return alpha === 100 ? base : `color-mix(in srgb, ${base} ${alpha}%, transparent)`;
+  };
+  const resolving = new Set();
+  const resolve = (path) => {
+    if (Object.prototype.hasOwnProperty.call(root, path)) return String(root[path]);
+    const definition = definitions[path];
+    if (!definition || typeof definition.value !== 'string') {
+      return tokenMap[path] === undefined ? undefined : String(tokenMap[path]);
+    }
+    if (definition.kind !== 'reference' || resolving.has(path)) return definition.value;
+    resolving.add(path);
+    const value = definition.value.replace(/\{([^}]+)\}/g, (written, reference) => {
+      const slash = reference.indexOf('/');
+      const target = resolve(slash === -1 ? reference : reference.slice(0, slash));
+      return target === undefined ? written : opacity(target, slash === -1 ? undefined : reference.slice(slash + 1));
+    });
+    resolving.delete(path);
+    return value;
+  };
+  const values = {};
+  for (const path of Object.keys(tokenMap)) {
+    const value = resolve(path);
+    if (value !== undefined) values[path] = value;
+  }
+  return JSON.stringify({
+    values,
+    colorModes: names.length === 0 ? null : {
+      attribute: 'data-color-mode',
+      modes: names,
+      default: initial,
+      systemPreference: manifest.systemPreference || null,
+      values: modes,
+    },
+  });
+})()"#;
+
+fn read_theme_values<'js>(ctx: &rquickjs::Ctx<'js>, theme: &Object<'js>) -> Result<Option<String>, String> {
+    let _ = ctx.globals().set("__theme_ref", theme.clone());
+    let result = ctx.eval::<Option<String>, _>(THEME_VALUES.as_bytes());
+    let _ = ctx.globals().remove("__theme_ref");
+    result.map_err(|e| format!("theme value record evaluation failed: {}", e))
 }
 
 struct VocabularyWires {

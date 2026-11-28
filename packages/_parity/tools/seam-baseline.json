@@ -44,14 +44,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_array' returned array for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -60,14 +62,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_bigint' returned bigint for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -76,14 +80,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_boolean' returned boolean for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -92,14 +98,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_boxed_string' returned object for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -108,14 +116,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_function' returned function for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -131,6 +141,7 @@
         "kind": "error",
         "line": 2,
         "message": "transform 'inline' returned object for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
+        "property": "zap",
         "severity": "error"
       }
     ]
@@ -140,14 +151,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_nan' returned non-finite-number for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -156,14 +169,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_negative_infinity' returned non-finite-number for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -172,14 +187,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_null' returned null for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -188,14 +205,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_object' returned object for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -204,14 +223,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_positive_infinity' returned non-finite-number for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -220,14 +241,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_symbol' returned symbol for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -236,14 +259,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_tostring_wrapper' returned object for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -252,14 +277,16 @@
     "diagnostics": [
       {
         "code": "animus.transform.invalid-result",
-        "column": 18,
+        "column": 35,
         "component": "C",
         "dropped": "zap",
         "file": "a.tsx",
         "kind": "error",
         "line": 2,
         "message": "transform 'bad_reject_undefined' returned undefined for prop 'zap' — transforms must return a string or finite number; rule-level styling ships as declaration scales (see composite-style-scales)",
-        "severity": "error"
+        "property": "zap",
+        "severity": "error",
+        "value": "4"
       }
     ]
   },
@@ -268,14 +295,16 @@
     "diagnostics": [
       {
         "code": "animus.props.strict-token-miss",
-        "column": 18,
+        "column": 33,
         "component": "C",
         "dropped": "\"8.0\"",
         "file": "a.tsx",
         "kind": "warn",
         "line": 2,
         "message": "prop 'p' value \"8.0\" is not a token of its strict scale; its styling is omitted — use a scale key, or declare the prop strict: false to accept raw values",
-        "severity": "error"
+        "property": "p",
+        "severity": "error",
+        "value": "'8.0'"
       }
     ]
   },
@@ -292,14 +321,16 @@
     "diagnostics": [
       {
         "code": "animus.props.strict-token-miss",
-        "column": 18,
+        "column": 40,
         "component": "C",
         "dropped": "\"2em\"",
         "file": "a.tsx",
         "kind": "warn",
         "line": 2,
         "message": "prop 'fontSize' value \"2em\" is not a token of its strict scale; its styling is omitted — use a scale key, or declare the prop strict: false to accept raw values",
-        "severity": "error"
+        "property": "fontSize",
+        "severity": "error",
+        "value": "'2em'"
       }
     ]
   },
@@ -315,6 +346,7 @@
         "kind": "warn",
         "line": 2,
         "message": "transform 'inline' threw for prop 'w' in a.tsx; raw value applied as fallback (transform 'inline' eval failed: boom)",
+        "property": "w",
         "severity": "warn"
       }
     ]

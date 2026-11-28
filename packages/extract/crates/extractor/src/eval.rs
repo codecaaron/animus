@@ -1371,7 +1371,7 @@ fn system_function_bindings(program: &Program<'_>, in_package: bool) -> FxHashMa
 pub(crate) struct LostCustomProps {
     pub transforms: Vec<(String, String)>,
     pub configs: Vec<(String, String)>,
-    pub skipped: Vec<(String, String)>,
+    pub skipped: Vec<crate::facts::SkippedFact>,
 }
 
 pub(crate) fn take_unevaluated_custom_props(value: &mut StaticValue) -> LostCustomProps {
@@ -1402,10 +1402,10 @@ pub(crate) fn take_unevaluated_custom_props(value: &mut StaticValue) -> LostCust
     lost
 }
 
-pub(crate) fn take_unevaluated(value: &mut StaticValue) -> Vec<(String, String)> {
+pub(crate) fn take_unevaluated(value: &mut StaticValue) -> Vec<crate::facts::SkippedFact> {
     take_unevaluated_segments(value)
         .into_iter()
-        .map(|(path, unevaluated)| (path.join("."), unevaluated.clause))
+        .map(|(path, unevaluated)| crate::facts::SkippedFact::new(path.join("."), unevaluated.clause, unevaluated.kind))
         .collect()
 }
 

@@ -1,6 +1,7 @@
 import { parseInternalWire } from './internal-wire';
 
 import type { ExternalPackageOutcome } from './discover-packages';
+import type { ExtractSkipReason } from './source-ingestion';
 import type { SystemConfig } from './system-config';
 
 export type ManifestDiagnostic = {
@@ -14,7 +15,17 @@ export type ManifestDiagnostic = {
   line?: number;
   column?: number;
   dropped?: string;
+  property?: string;
+  value?: string;
+  reason?: ManifestDiagnosticReason;
 };
+
+export type ManifestDiagnosticReason =
+  | ExtractSkipReason
+  | 'inherited'
+  | 'token-shaped'
+  | 'unknown-identifier'
+  | 'unowned-token';
 
 export function locationOf(
   diagnostic: Pick<ManifestDiagnostic, 'file' | 'line' | 'column'>

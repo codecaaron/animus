@@ -146,7 +146,14 @@ export type {
 export { adaptSvelteSource } from './svelte-source-adapter';
 export type {
   AnalysisSourceEntry,
+  ExtractCapturedTransform,
+  ExtractChainDescriptor,
   ExtractChainFact,
+  ExtractChainStage,
+  ExtractChainStageSpan,
+  ExtractChainTerminal,
+  ExtractSkippedProperty,
+  ExtractSkipReason,
   ExtractExportFact,
   ExtractFactsResult,
   ExtractFileFacts,
@@ -228,8 +235,19 @@ export {
 } from './run-analysis';
 export type { StaticCssComponentOverride, StaticCssConfig } from './static-css';
 export { serializeStaticCss } from './static-css';
-export type { SystemConfig, SystemLoadReads } from './system-config';
-export { loadSystemConfig, systemLoadReads } from './system-config';
+export type {
+  RegisteredKeyframes,
+  SystemColorModes,
+  SystemConfig,
+  SystemLoadReads,
+  SystemThemeValues,
+} from './system-config';
+export {
+  loadSystemConfig,
+  registeredKeyframes,
+  systemLoadReads,
+  systemThemeValues,
+} from './system-config';
 export type { HostExtensionPolicy } from './host-extensions';
 export {
   builtInExtensionPolicy,
@@ -247,6 +265,7 @@ export type { StructuralCheckInput } from './structural-self-check';
 export { runStructuralSelfCheck } from './structural-self-check';
 export { buildSystemPropsModule } from './system-props-module';
 export { readTsconfigAliasPairs, tsconfigChainPaths } from './tsconfig-paths';
+export type { JsonBlock, JsonValue } from './tsconfig-paths';
 export type {
   DynamicPropConfigEntry,
   DynamicPropMeta,
@@ -269,6 +288,7 @@ export type {
   DiagnosticLevels,
   DiagnosticPolicy,
   ManifestDiagnostic,
+  ManifestDiagnosticReason,
 } from './manifest-diagnostics';
 export {
   DIAGNOSTIC_LEVELS,

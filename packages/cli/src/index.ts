@@ -38,6 +38,7 @@ export type {
   DescribedComponent,
   DescribedCondition,
   DescribedGroup,
+  DescribedKeyframes,
   DescribedProp,
   DescribedScale,
   DescribedSelector,
@@ -81,9 +82,9 @@ Usage:
   animus describe [opts]      Print the design system as one JSON document
                               (the AnimusDescription type): tokens with
                               values and CSS variables, color modes, props,
-                              groups, selector and condition aliases, and
-                              each component's element, variants, states
-                              and prop groups
+                              groups, selector and condition aliases,
+                              keyframes, and each component's element,
+                              variants, states and prop groups
   animus check <file...> [opts]
                               Analyse the named sources against the system
                               without building or writing anything, and

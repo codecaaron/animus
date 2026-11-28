@@ -49,6 +49,7 @@ import {
   clearEngineCache,
   collectExternalPackageSources,
   contentHash,
+  createEngineApi,
   createExcludeMatcher,
   createSourceCorpus,
   createSourceIdentity,
@@ -77,6 +78,7 @@ import {
   outputSourceDiagnostic,
   outputTreesDiagnostic,
   loweredDirDiagnostic,
+  parseFilesJson,
   postProcessCss,
   readTsconfigAliasPairs,
   projectExternalFileOwners,
@@ -166,6 +168,7 @@ import {
   claimExclusiveSessionOwner,
   createBuildId,
   engineApi,
+  engineFactory,
   findSession,
   joinSession,
   sessionKey,
@@ -191,6 +194,10 @@ import { logBuildTimings, timingRequested } from './timing';
 
 import type { PackageReadRecord } from '../pipeline/alias-agreement';
 import type { OnUndiscoverable } from '../pipeline/discover-files';
+import type {
+  AnalyzeProjectInputs,
+  ExtractorEngine,
+} from '../pipeline/engine-adapter';
 import type { ListedLoad } from '../pipeline/host-expansions';
 import type { DiscoveryResolver } from '../pipeline/host-package-resolver';
 import type {
@@ -201,6 +208,7 @@ import type {
   HostLoadExpander,
   KitDescriptorRecord,
 } from '../pipeline/index';
+import type { FullProjectManifest } from '../pipeline/manifest-schema';
 import type { ExtractModuleFactsResult } from '../pipeline/source-ingestion';
 import type { SessionResolutionContext } from './resolve-packages';
 import type { SessionKey, SystemLoad } from './singleton';
@@ -501,6 +509,56 @@ export class ExtractionSession {
 
   get heldSources(): ReadonlyMap<string, { hash: string; source: string }> {
     return this.fileCache;
+  }
+
+  private lastAnalysisInputs: AnalyzeProjectInputs | null = null;
+
+  get analysisInputs(): AnalyzeProjectInputs | null {
+    return this.lastAnalysisInputs;
+  }
+
+  analyzeWith(
+    sources: ReadonlyArray<{ path: string; source: string }>,
+    options: { devMode?: boolean } = {}
+  ): FullProjectManifest {
+    const inputs = this.lastAnalysisInputs;
+    if (inputs === null) {
+      throw new Error(
+        '[animus] analyzeWith needs a completed analysis of the project first'
+      );
+    }
+    const replaced = new Set(sources.map((entry) => entry.path));
+    const kept = parseFilesJson(inputs.filesJson, 'analyzeWith').filter(
+      (entry) => !replaced.has(entry.path)
+    );
+    let engine: ExtractorEngine | null = null;
+    const api = createEngineApi({
+      label: 'animus analyzeWith',
+      loadNativeEngine: engineFactory,
+      store: {
+        getEngine: () => engine,
+        setEngine: (next) => {
+          engine = next;
+        },
+        getSentSources: () => null,
+        setSentSources: () => {},
+        getDriftWarned: () => true,
+        setDriftWarned: () => {},
+      },
+    })();
+    api.analyzeProject({
+      ...inputs,
+      filesJson: JSON.stringify([
+        ...kept,
+        ...sources.map(({ path, source }) => ({
+          path,
+          source,
+          hash: contentHash(source),
+        })),
+      ]),
+      devMode: options.devMode ?? inputs.devMode,
+    });
+    return JSON.parse(api.fullManifestJson!()) as FullProjectManifest;
   }
   private stagedPublication: Omit<
     SessionPublication,
@@ -2588,6 +2646,7 @@ export class ExtractionSession {
       kitDescriptors: this.kitDescriptors,
       ...(devMode && { unitFallback: this.unitFallback }),
     });
+    this.lastAnalysisInputs = result.inputs;
     if (result.manifest) {
       assertRuntimeImportSuppliesTerminals(this.runtimeImport, result.manifest);
     }

@@ -16,6 +16,7 @@ import {
 
 import type { EngineApi } from './engine-adapter';
 import type { ExtensionOrder } from './native-resolution';
+import type { JsonValue } from './tsconfig-paths';
 
 export interface RawSourceEntry {
   path: string;
@@ -94,17 +95,73 @@ export interface ExtractExportFact {
   original: string | null;
 }
 
+export type ExtractChainTerminal =
+  | 'asElement'
+  | 'asPart'
+  | 'asComponent'
+  | 'asClass';
+
+export interface ExtractChainStageSpan {
+  method: string;
+  argSpan: [number, number];
+  secondArgSpan: [number, number] | null;
+}
+
+export interface ExtractChainDescriptor {
+  binding: string;
+  terminal: ExtractChainTerminal;
+  tag: string;
+  stages: ExtractChainStageSpan[];
+  extractable: boolean;
+  bailReason: string | null;
+  span: [number, number];
+  extendsFrom: string | null;
+  followedBuilder?: string;
+  forward?: true | string[];
+}
+
+export type ExtractSkipReason =
+  | 'computed-key'
+  | 'call'
+  | 'spread'
+  | 'reference'
+  | 'function'
+  | 'template'
+  | 'operator'
+  | 'accessor'
+  | 'selector'
+  | 'unsupported'
+  | 'captured-transform';
+
+export interface ExtractSkippedProperty {
+  property: string;
+  reason: string;
+  code: ExtractSkipReason;
+}
+
+export interface ExtractCapturedTransform {
+  key: string;
+  source: string;
+}
+
+export interface ExtractChainStage {
+  method: string;
+  value: JsonValue;
+  secondValue: JsonValue;
+  skipped: ExtractSkippedProperty[];
+  captured: ExtractCapturedTransform[];
+  evalError: string | null;
+}
+
 export interface ExtractChainFact {
-  descriptor: {
-    binding: string;
-    terminal: string;
-    extractable: boolean;
-  };
+  className: string;
+  descriptor: ExtractChainDescriptor;
+  stages: ExtractChainStage[];
   fatalError: string | null;
 }
 
 export interface ExtractModuleChainFact {
-  descriptor: ExtractChainFact['descriptor'];
+  descriptor: ExtractChainDescriptor;
   fatalError?: string | null;
 }
 

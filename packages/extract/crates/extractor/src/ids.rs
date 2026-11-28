@@ -53,7 +53,7 @@ pub fn definition_fingerprint(stages: &[crate::facts::StageFacts], parent: Optio
                 &stage.method,
                 &stage.value,
                 &stage.second_value,
-                stage.skipped.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+                stage.skipped.iter().map(|skip| &skip.property).collect::<Vec<_>>(),
                 stage
                     .captured
                     .iter()
