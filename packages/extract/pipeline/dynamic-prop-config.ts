@@ -3,35 +3,25 @@ interface ValuePropMeta {
   slotClass: string;
   property?: string | null;
   properties?: readonly string[] | null;
-  /** The bound transform's readable name, for diagnostics. */
   transformName?: string | null;
-  /** The bound definition's key in the runtime `transforms` registry. */
   transformId?: string | null;
   transformFnSource?: string | null;
   scaleValues?: Record<string, string | number> | null;
   negative?: boolean;
   strict?: boolean;
   keywords?: readonly string[];
-  /** The custom property a write of the prop also sets. */
   currentVar?: string | null;
-  /**
-   * Development only: the conditions (`_` for the base) at which a
-   * production build keeps this prop's slot, empty when it keeps none.
-   */
   productionConditions?: readonly string[];
   tables?: TableKeys;
   kind?: never;
 }
 
-/** Where a meta's tables sit in `animusTables`; a table without a key is
- *  inlined. */
 export interface TableKeys {
   scaleValues?: string;
   keywords?: string;
   declarationScaleValues?: string;
 }
 
-/** The tables runtime configs share, each by its key. */
 export interface RuntimeTables {
   scaleValues: Record<string, Record<string, string | number>>;
   keywords: Record<string, readonly string[]>;
@@ -46,10 +36,6 @@ interface DeclarationPropMeta {
   slotClass: string;
   memberVars: Record<string, string>;
   declarationScaleValues: Record<string, Record<string, string>>;
-  /**
-   * Development only: the conditions (`_` for the base) at which a
-   * production build keeps this prop's slot, empty when it keeps none.
-   */
   productionConditions?: readonly string[];
   tables?: TableKeys;
 }

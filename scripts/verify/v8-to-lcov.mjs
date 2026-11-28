@@ -11,7 +11,7 @@ if (!rawDir || !outFile || !rootArg) {
   process.exit(2);
 }
 const rootUrl = pathToFileURL(`${rootArg}/`).href;
-const EXTENT_TOLERANCE = 300; // CJS wrapper / BOM slack
+const EXTENT_TOLERANCE = 300;
 
 const files = new Map();
 const record = (srcPath, line, count, granularity) => {
@@ -64,8 +64,6 @@ const remapLines = (script, sm) => {
   for (const r of ranges) {
     counts.fill(r.count, r.startOffset, Math.min(r.endOffset, total));
   }
-  // Sampling at the segment's exact generated column: one generated line mixes
-  // executed and never-called tokens, and a per-line aggregate smears counts.
   const countAt = (line, col) => {
     const lineEnd = Math.min(lineStarts[line + 1] - 1, total);
     for (let i = lineStarts[line] + col; i < lineEnd; i++) {
@@ -111,8 +109,6 @@ const remapFunctions = (script, sm) => {
   );
   if (!sources.length) return;
 
-  // Bundle concatenation preserves source order, which the order-preserving
-  // match below depends on.
   const decls = [];
   for (const srcPath of sources) {
     const lines = readSrc(srcPath);
@@ -173,7 +169,7 @@ for (const name of readdirSync(rawDir)) {
   try {
     dump = JSON.parse(readFileSync(join(rawDir, name), 'utf8'));
   } catch {
-    continue; // a partial flush from a killed worker
+    continue;
   }
   const cache = dump['source-map-cache'] ?? {};
   for (const script of dump.result ?? []) {

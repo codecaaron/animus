@@ -1,5 +1,3 @@
-/** Only `--refresh-baseline` writes under `baselines/`; an ordinary run and a
- *  failing run never do. */
 import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -256,8 +254,6 @@ async function refreshBaselines(intent: string): Promise<void> {
     );
   }
 
-  /** Runs the engine, so the pair below is produced in the declared order:
-   *  production first, then development. */
   const refreshMode = async (devMode: boolean) => {
     const mode = modeOf(devMode);
     const first = runExtractor(devMode, { RAYON_NUM_THREADS: '1' });

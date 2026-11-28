@@ -68,10 +68,6 @@ export function App() {
         </Box>
       </Family.Root>
 
-      {/* `top` and `zIndex` resolve only through the positioning group that
-          test-ds registers and src/ds.ts does not. `top={12}` also proves the
-          group's `size` transform survives the merge by emitting 12px, so the
-          number is load-bearing. */}
       <Box p={16} gap={8} top={12} zIndex={10}>
         <TestDsCard>Cross-package test-ds Card</TestDsCard>
       </Box>
@@ -79,13 +75,9 @@ export function App() {
       <Stack direction="row" gap={8}>
         <Pulse>Pulse</Pulse>
         <Fade>Fade In</Fade>
-        {/* KitPulse renders beside the app-local Pulse and Fade so usage
-            reconciliation keeps all three animation references. */}
         <KitPulse>Kit Pulse</KitPulse>
       </Stack>
 
-      {/* Every option of both components must render, or usage reconciliation
-          prunes it before assertVariantDeclarationParity compares them. */}
       <Stack direction="row" gap={8}>
         <KitSized size="sm">Kit sm</KitSized>
         <KitSized size="md">Kit md</KitSized>
@@ -95,8 +87,6 @@ export function App() {
         <InlineSized size="lg">Inline lg</InlineSized>
       </Stack>
 
-      {/* The wrapper supplies both ancestor contexts: `data-active` for
-          ActiveItem and the `group` class for GroupItem's `_groupHover`. */}
       <div className="group" data-active="true">
         <ActiveItem>Active A</ActiveItem>
         <ActiveItem>Active B</ActiveItem>

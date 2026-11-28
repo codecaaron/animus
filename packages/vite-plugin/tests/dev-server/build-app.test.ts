@@ -8,7 +8,6 @@ import { createDevFixture } from './fixture';
 
 import type { Logger, ViteBuilder } from 'vite-plus';
 
-/** Fails the client build while `failing.client` is set. */
 const failing = { client: false };
 const failClient = {
   name: 'fail-client',
@@ -20,7 +19,6 @@ const failClient = {
   },
 };
 
-/** Delays every SSR transform, so the client environment closes first. */
 const slowSsr = {
   name: 'slow-ssr',
   enforce: 'pre' as const,
@@ -63,18 +61,11 @@ function filesUnder(dir: string): string[] {
   );
 }
 
-/**
- * A custom `buildApp` builds a shared plugin's environments in parallel: the
- * first to close must not retire the Session and engine the others still
- * transform with.
- */
 describe('environments built in parallel', () => {
   it('the first environment to close leaves the others their Session', async () => {
     const fixture = createDevFixture();
     try {
       const input = join(fixture.root, 'src', 'main.ts');
-      // SAFETY: vite-plus runs Vite's builder and consumes the same plugin
-      // hooks; only the nominal declarations differ, and tsc overflows on them.
       const startParallelBuild = createBuilder as StartParallelBuild;
       const builder = await startParallelBuild({
         root: fixture.root,
@@ -111,16 +102,11 @@ describe('environments built in parallel', () => {
     }
   });
 
-  // Contract: a build reports what it extracted once, whichever
-  // environment analyses first, and 'System loaded' prints the system
-  // load's own time, not the whole pipeline's.
   it('reports its extraction once, and the system load by its own time', async () => {
     const fixture = createDevFixture();
     try {
       const lines: string[] = [];
       const input = join(fixture.root, 'src', 'main.ts');
-      // SAFETY: vite-plus runs Vite's builder and consumes the same plugin
-      // hooks; only the nominal declarations differ, and tsc overflows on them.
       const startLoggedBuild = createBuilder as (
         config: Omit<ParallelBuildConfig, 'logLevel'> & {
           customLogger: Logger;
@@ -172,7 +158,6 @@ describe('environments built in parallel', () => {
   it('a builder reused while an earlier build still runs builds after it', async () => {
     const fixture = createDevFixture();
     try {
-      // Every environment build either app starts, in order.
       const builds: Array<Promise<object | void>> = [];
       const builder = await parallelBuilder(fixture.root, async (app) => {
         const started = [
@@ -182,8 +167,6 @@ describe('environments built in parallel', () => {
         builds.push(...started);
         await Promise.all(started);
       });
-      // The client fails at once; the slow SSR build is still running when
-      // the builder is reused.
       failing.client = true;
       await expect(builder.buildApp()).rejects.toThrow(
         'planned client failure'
@@ -207,7 +190,6 @@ describe('environments built in parallel', () => {
   it('two environments under one name build one after the other', async () => {
     const fixture = createDevFixture();
     try {
-      // A second, distinct environment object under the client's name.
       const builder = await parallelBuilder(fixture.root, async (app) => {
         const twin = new BuildEnvironment('client', app.config);
         await twin.init();
@@ -224,17 +206,10 @@ describe('environments built in parallel', () => {
   });
 });
 
-/**
- * Contract: every finding line a real build prints ends with its own Animus
- * code in brackets, names that code once, and writes no code in parentheses,
- * whether the system loader, the host or the engine raised it. Source
- * ingestion lines, which keep their legacy codes, are out of its scope.
- */
 describe('finding lines of a real build', () => {
   it('end with their own code, named once', async () => {
     const fixture = createDevFixture();
     try {
-      // A selector alias with no subject outside quotes (a host finding).
       fixture.write(
         'src/ds.ts',
         `import { createSystem } from '@animus-ui/react';
@@ -251,8 +226,6 @@ export const ds = createSystem()
   .seal();
 `
       );
-      // A registration in a function the system does not reach (a loader
-      // finding).
       fixture.write(
         'src/side.ts',
         `import { createSystem } from '@animus-ui/react';
@@ -262,8 +235,6 @@ export function later() {
 }
 `
       );
-      // Skips whose reason carries its code (engine findings), written
-      // inline and held in a const, whose reason names it after the code.
       fixture.write(
         'src/Probe.ts',
         `import { ds } from './ds';
@@ -278,7 +249,6 @@ export const Held = ds.styles(held).asElement('div');
 `
       );
       const lines: string[] = [];
-      // SAFETY: as above.
       const startLoggedBuild = createBuilder as (config: {
         root: string;
         configFile: false;
@@ -294,7 +264,6 @@ export const Held = ds.styles(held).asElement('div');
         root: fixture.root,
         configFile: false,
         customLogger: recordingLogger(lines),
-        // Verbose, so info findings print too.
         plugins: [animusExtract({ system: './src/ds.ts', verbose: true })],
         build: {
           outDir: 'dist',
@@ -315,7 +284,6 @@ export const Held = ds.styles(held).asElement('div');
           'animus.system.registration-unproved',
         ])
       );
-      // The engine's skip and the host's alias finding share a code.
       expect(
         findings.filter((line) => /(Probe|Held): skipped/.test(line))
       ).toHaveLength(2);
@@ -329,7 +297,6 @@ export const Held = ds.styles(held).asElement('div');
   });
 });
 
-/** A logger that records every line it is given. */
 function recordingLogger(lines: string[]): Logger {
   const record = (message: string) => {
     lines.push(message);
@@ -345,8 +312,6 @@ function recordingLogger(lines: string[]): Logger {
   };
 }
 
-/** A builder whose app builds client and SSR in parallel, SSR slowly,
- *  unless `buildApp` builds otherwise. */
 function parallelBuilder(
   root: string,
   buildApp: (app: ViteBuilder) => Promise<void> = async (app) => {
@@ -357,7 +322,6 @@ function parallelBuilder(
   }
 ) {
   const input = join(root, 'src', 'main.ts');
-  // SAFETY: as above.
   const startParallelBuild = createBuilder as StartParallelBuild;
   return startParallelBuild({
     root,

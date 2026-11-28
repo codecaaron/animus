@@ -84,43 +84,26 @@ import type {
   UnpluginFactory,
 } from 'unplugin';
 
-/** Extension-free: esbuild picks loaders by extension. No `\0` prefix:
- *  webpack's virtual-module bridge requires plain ids. */
 export const STYLES_VIRTUAL_ID = 'animus:styles';
 
 export const PROPS_VIRTUAL_ID = 'animus:system-props';
 
-/** What webpack requests in place of the session's system-props id: webpack
- *  hands a scheme-shaped request such as `virtual:…` to its scheme handlers,
- *  never the resolver, so only a plain id reaches `resolveId` and the
- *  virtual-module bridge behind it. */
 const WEBPACK_PROPS_REQUEST = '@animus-ui/unplugin/system-props';
 
 export const CSS_ASSET_NAME = 'animus.css';
 
-/** Emitted beside the stylesheet when a face preloads: its hrefs are
- *  relative to the stylesheet, for `renderFontPreloads`. */
 export const FONT_PRELOADS_ASSET_NAME = 'animus-font-preloads.json';
-/** With `stylesheets: 'split'`, the stylesheet's files in link order, names
- *  relative to `animus.css`, each `animus.<slice>.<hash>.css` beside it. */
 export const STYLESHEETS_ASSET_NAME = 'animus-stylesheets.json';
 
-/** A slice file this host publishes, by its name. */
 const SLICE_FILE_RE = new RegExp(
   `^animus\\.(?:${STYLESHEET_SLICES.join('|')})\\.[0-9a-f]{8}\\.css$`
 );
 
-/** The directory a Rollup or Rolldown output writes to, when it names one. */
 function outputDirOf(output: { dir?: string; file?: string }): string | null {
   if (output.dir !== undefined) return resolve(output.dir);
   return output.file === undefined ? null : dirname(resolve(output.file));
 }
 
-/**
- * Removes from `outDir` the slice files an earlier build published and this
- * one does not, and the slices index when this build publishes none: a
- * reader that finds the index must find this build's slices.
- */
 function pruneSlices(outDir: string | null, kept: readonly string[]): void {
   if (outDir === null) return;
   let names: string[];
@@ -152,8 +135,6 @@ export interface HostState {
   fontPreloads: FontPreload[];
   systemPropsJs: string;
   kitRedirects: Map<string, string>;
-  /** Specifier → its redirect target's side effects; absent leaves the
-   *  bundler's own classification. */
   kitSideEffects: Map<string, boolean>;
   redirectTargets: Set<string>;
   externalPackageDirs: string[];
@@ -166,13 +147,8 @@ export interface HostState {
       ) => TransformFileResult)
     | null;
   sessionDir: string | null;
-  /** The build of the root this plugin instance analyses, once a pipeline
-   *  run's session joined it. */
   key: SessionKey | null;
-  /** The files the run's analysis extracted components from, and the
-   *  extensions it dropped over their parent. */
   served: ServedFiles;
-  /** Every file the run's analysis read, absolute. */
   analyzedFiles: string[];
 }
 
@@ -266,19 +242,14 @@ export function transformWithEngine(
       path: string,
       manifestJson: string
     ) => TransformFileResult;
-    /** The root-relative files the analysis extracted components from,
-     *  which must transform, and those it dropped over their parent. */
     served?: ServedFiles;
   }
 ): string | null {
   const filename = relative(ctx.rootDir, resolve(id)).split('\\').join('/');
-  // A dropped extension is never served raw, even beside components that
-  // did extract (SA1).
   const drop = ctx.served?.dropped.get(filename);
   if (drop !== undefined) throw new Error(droppedExtensionMessage(drop));
   const result = ctx.transformFile(code, filename, ctx.manifestJson);
   if (result.hasComponents || result.annotated) return result.code;
-  // Serving it raw would ship builder code (SA1).
   if (ctx.served?.listed.has(filename)) {
     throw new Error(
       `[animus] the analysis extracted components from ${filename}, but its ` +
@@ -288,15 +259,11 @@ export function transformWithEngine(
   return null;
 }
 
-/** What a manifest's transform serves, parsed once per run. */
 function manifestServedFiles(manifestJson: string | null): ServedFiles {
   if (manifestJson === null) return { listed: new Set(), dropped: new Map() };
-  // SAFETY: the session's own published manifest.
   return servedFiles(JSON.parse(manifestJson) as PublishedManifest);
 }
 
-/** Whether esbuild's `external` option names `specifier`: exactly, as the
- *  package a subpath belongs to, or through a `*` wildcard. */
 function isEsbuildExternal(
   specifier: string,
   external: readonly string[] | undefined
@@ -319,24 +286,20 @@ function moduleFilePath(id: string): string {
   return query === -1 ? id : id.slice(0, query);
 }
 
-/** Whether a hook context is a Rollup-family one that resolves imports. */
 function canResolve(
   context: UnpluginBuildContext & UnpluginContext
 ): context is UnpluginBuildContext & UnpluginContext & RollupResolveContext {
   return 'resolve' in context;
 }
 
-/** Whether a hook context names the environment it builds (Vite). */
 function hasEnvironment(
   context: UnpluginBuildContext
 ): context is UnpluginBuildContext & { environment: BuildingEnvironment } {
   return 'environment' in context;
 }
 
-/** Marks the esbuild resolve that `esbuild.setup` makes for itself. */
 const KIT_SOURCE_RESOLVE = 'animus:kit-source-resolve';
 
-/** The slice of a Rollup-family plugin context that resolves an import. */
 interface RollupResolveContext {
   resolve(
     id: string,
@@ -349,7 +312,6 @@ interface RollupResolveContext {
   } | null>;
 }
 
-/** What a render hook reports through. */
 interface OwnOutputReporter {
   warn(message: string): void;
   error(message: string): never;
@@ -377,20 +339,16 @@ interface RspackLikeCompiler extends WebpackLikeCompiler {
   };
 }
 
-/** The experiments webpack's default rules are built from. */
 interface WebpackRuleExperiments {
   css?: boolean | 'auto';
   asyncWebAssembly?: boolean | 'auto';
   syncWebAssembly?: boolean;
 }
 
-/** Normalized webpack options, as far as their default rules. */
 interface WebpackNormalizedOptions {
   module?: { defaultRules?: ReadonlyArray<WebpackRuleEntry> };
 }
 
-/** Rules as comparable text: a RegExp by its source and flags, a function
- *  by its text. */
 function ruleText(rules: ReadonlyArray<WebpackRuleEntry> | undefined): string {
   return JSON.stringify(rules ?? null, (_key, value: WebpackRuleValue) =>
     value instanceof RegExp
@@ -401,7 +359,6 @@ function ruleText(rules: ReadonlyArray<WebpackRuleEntry> | undefined): string {
   );
 }
 
-/** A value inside a rule, as the comparison reads it. */
 type WebpackRuleValue =
   | RegExp
   | ((...args: never[]) => boolean)
@@ -412,9 +369,6 @@ type WebpackRuleValue =
   | readonly WebpackRuleValue[]
   | { [key: string]: WebpackRuleValue };
 
-/** Whether `module.defaultRules` is webpack's own default list: the list
- *  webpack's defaults give the compiler's experiments, unchanged. Throws
- *  where webpack's option API is not available. */
 function defaultRulesAreWebpacks(compiler: WebpackLikeCompiler): boolean {
   const config = compiler.webpack?.config;
   if (config === undefined) {
@@ -432,8 +386,6 @@ function defaultRulesAreWebpacks(compiler: WebpackLikeCompiler): boolean {
   );
 }
 
-/** A webpack parser's wrapped-context options, which build a template or
- *  concatenated request's context. */
 interface WrappedContextOptions {
   wrappedContextRegExp?: RegExp;
   wrappedContextRecursive?: boolean;
@@ -463,10 +415,7 @@ interface WebpackLikeCompiler {
       >;
     };
   };
-  /** Set once `watch()` starts, before the first compilation. */
   watchMode?: boolean;
-  /** webpack's resolvers, whose options decide a context's alternative
-   *  requests. */
   resolverFactory?: {
     get(
       type: 'normal' | 'context',
@@ -487,7 +436,6 @@ interface WebpackLikeCompiler {
   webpack?: {
     version?: string;
     DefinePlugin?: new (defs: Record<string, string>) => WebpackLikeApplied;
-    /** webpack's own option normalization and defaults. */
     config?: {
       getNormalizedWebpackOptions(config: {
         experiments: WebpackRuleExperiments;
@@ -503,8 +451,6 @@ interface WebpackLikeCompiler {
     done: { tap: (name: string, fn: () => void) => void };
     afterEmit?: { tap: (name: string, fn: () => void) => void };
     failed?: { tap: (name: string, fn: () => void) => void };
-    /** `close()` of a watch, which webpack fires in place of `done` when it
-     *  closes mid-compile. */
     watchClose?: { tap: (name: string, fn: () => void) => void };
     normalModuleFactory: {
       tap: (
@@ -523,8 +469,6 @@ interface WebpackLikeCompiler {
     };
   };
 }
-/** The part of webpack's resolve data the kit classification reads and
- *  writes. */
 interface KitResolveData {
   request: string;
   createData?: {
@@ -536,8 +480,6 @@ interface WebpackLikeApplied {
   apply: (compiler: WebpackLikeCompiler) => void;
 }
 
-/** Whether every webpack JavaScript parser keeps the default wrapped
- *  context, `/.*\/` and recursive. */
 function wrappedContextDefaults(
   parser: Record<string, WrappedContextOptions | undefined> | undefined
 ): boolean {
@@ -552,8 +494,6 @@ function wrappedContextDefaults(
     );
 }
 
-/** A Rollup-family plugin context, which resolves through the bundler's
- *  own plugin pipeline. */
 interface ResolvingContext {
   resolve(
     source: string,
@@ -568,8 +508,6 @@ function hasPluginResolve(
   return 'resolve' in context;
 }
 
-/** The bundler's resolution through a Rollup-family plugin context (Rollup,
- *  Rolldown, Vite); none where the context cannot resolve. */
 function pluginResolver(
   context: UnpluginBuildContext | ResolvingContext
 ): HostResolve | null {
@@ -589,40 +527,19 @@ export const unpluginFactory: UnpluginFactory<
 > = (rawOptions, meta) => {
   const { root, options, watch } = resolveHostOptions(rawOptions);
   const state = createHostState();
-  // One build per plugin instance: each pipeline run's session joins it.
   const buildId = createBuildId();
   let activeSession: ExtractionSession | null = null;
   let modeOracle: AnimusMode | null = null;
-  /** Whether the host is watching, where an error-level diagnostic reports
-   *  and the pipeline still publishes. Only a build fails on one. Rollup's
-   *  oracle is its watch mode; webpack's is its `mode`, so it reads
-   *  `watchMode` instead, and Vite reads its command. esbuild gives neither,
-   *  so its author says so with the `watch` option. */
   let watching = (): boolean => modeOracle === 'development';
   let esbuildOptions: EsbuildOptionsLike | null = null;
-  /** The bundler's export conditions, in its order, for the system loader;
-   *  Rollup exposes none. */
   let hostConditions: readonly string[] = [];
-  /** The bundler's extension order, as its resolved configuration holds
-   *  it; the built-in policy for a host none is read from (Rolldown). */
   let hostExtensions: HostExtensionPolicy | undefined;
   let hostAssets: HostAssetClassification =
     builtInAssetClassification('noHost');
-  /** How the bundler expands computed loads (spec §6.3); none where its
-   *  expansion is not reproduced. */
   let hostLoadExpander: HostLoadExpander | undefined;
-  /** The bundler's own resolution, which package discovery asks first
-   *  (spec §2.2 A4); none where the host exposes no resolver. */
   let hostResolver: HostResolve | null = null;
-  /** What Rollup and Rolldown named at render, which they name only after
-   *  analysis: this process's later builds exclude it. */
   let learnedOutputTargets = noOutputTargets();
-  /** Where the bundler writes, which discovery excludes whatever the
-   *  user's `exclude` list: read when a run starts, after the bundler
-   *  applied its defaults. */
   let hostOutputTargets = (): OutputTargets => learnedOutputTargets;
-  /** Hooks can fire before buildStart (webpack's make taps run
-   *  concurrently), so joiners await this before awaiting the pipeline. */
   let signalPipelineStarted!: () => void;
   const pipelineStarted = new Promise<void>((res) => {
     signalPipelineStarted = res;
@@ -631,7 +548,6 @@ export const unpluginFactory: UnpluginFactory<
   const effectiveMode = (): AnimusMode =>
     resolveHostMode(options.mode, modeOracle);
 
-  /** Hosts whose `resolveId` result carries `moduleSideEffects`. */
   const rollupLike =
     meta.framework === 'rollup' ||
     meta.framework === 'rolldown' ||
@@ -642,8 +558,6 @@ export const unpluginFactory: UnpluginFactory<
     meta.framework !== 'webpack' &&
     meta.framework !== 'rspack';
 
-  // Rollup, Rolldown, esbuild and Vite leave an `import(expr)` they cannot
-  // read unbundled; webpack and Rspack bundle it as a directory context.
   const unbundledComputedImports =
     meta.framework === 'rollup' ||
     meta.framework === 'rolldown' ||
@@ -652,11 +566,6 @@ export const unpluginFactory: UnpluginFactory<
 
   async function startPipeline(): Promise<void> {
     signalPipelineStarted();
-    // A webpack compile that ended without done or failed (it restarts one
-    // an edit invalidated, and skips both) left its Session joined and its
-    // claim held: retire it before this run claims the build again. A
-    // webpack compiler runs one compile at a time; the Rollup family can
-    // start environments in parallel, so they keep theirs.
     if (
       activeSession !== null &&
       (meta.framework === 'webpack' || meta.framework === 'rspack')
@@ -668,8 +577,6 @@ export const unpluginFactory: UnpluginFactory<
       await runClaimedPipeline();
     } catch (error) {
       releaseClaim();
-      // esbuild cannot tell a watch from a build: the author who meant a
-      // watch learns the option from the failure.
       if (
         meta.framework === 'esbuild' &&
         !watch &&
@@ -710,15 +617,11 @@ export const unpluginFactory: UnpluginFactory<
         systemPropsModuleId: TURBOPACK_SYSTEM_PROPS_ID,
       };
       session.structuralExclude = outputExclusions(root, hostOutputTargets());
-      // Each full pass re-reads the tsconfig aliases.
       session.aliasesFromTsconfig = true;
       state.key = session.key;
       try {
         await session.runFullPipeline();
       } catch (error) {
-        // A failed load still names what to watch for the retry: the
-        // Session's plan holds the files it read and the paths it found
-        // absent.
         const plan = session.watchPlan();
         state.watchPaths = [...plan.files, ...plan.missing];
         throw error;
@@ -742,10 +645,6 @@ export const unpluginFactory: UnpluginFactory<
       state.analyzedFiles = [...analyzed.keys()].map((key) =>
         resolve(root, key)
       );
-      // Rollup watches only its module graph: the analysed files join the
-      // Session's plan (an absent path's creation rebuilds against a system
-      // that loads it). Its directories need no watch: Rollup's graph holds
-      // the kit sources an import reaches.
       const plan = session.watchPlan();
       state.watchPaths = [
         ...new Set([...state.analyzedFiles, ...plan.files, ...plan.missing]),
@@ -754,10 +653,6 @@ export const unpluginFactory: UnpluginFactory<
     });
   }
 
-  /** The Rollup family's environment builds: a Vite buildApp can build
-   *  environments in parallel on one plugin instance, sharing one pipeline
-   *  and one Session. webpack-like hosts run one compile at a time and are
-   *  not tracked. */
   const builds = new EnvironmentBuilds();
   const tracksEnvironments =
     meta.framework === 'rollup' ||
@@ -768,9 +663,6 @@ export const unpluginFactory: UnpluginFactory<
     return hasEnvironment(context) ? context.environment : builds.single;
   }
 
-  /** Opens this hook's environment build once no build under its name is
-   *  open; whether another environment's build is open, whose pipeline this
-   *  build shares. */
   async function openEnvironmentBuild(
     context: UnpluginBuildContext
   ): Promise<boolean> {
@@ -778,8 +670,6 @@ export const unpluginFactory: UnpluginFactory<
     return builds.open(environmentOf(context));
   }
 
-  /** Ends this hook's environment build; whether none is left open. Only
-   *  the build that opened an entry ends it. */
   function closeEnvironmentBuild(context: UnpluginBuildContext): boolean {
     if (!tracksEnvironments) return true;
     return builds.end(environmentOf(context));
@@ -790,8 +680,6 @@ export const unpluginFactory: UnpluginFactory<
     await state.pipeline;
   }
 
-  // The slice files the last emitted stylesheet published, which the
-  // output directory keeps once the bundler has written its files.
   let publishedSlices: string[] = [];
 
   function emitCssAsset(context: UnpluginBuildContext): void {
@@ -812,8 +700,6 @@ export const unpluginFactory: UnpluginFactory<
         ? null
         : JSON.stringify(state.fontPreloads);
     if (meta.framework === 'esbuild') {
-      // unplugin's esbuild emitFile silently no-ops without `outdir`, so
-      // the host writes the stylesheet itself.
       const outDir =
         esbuildOptions?.outdir ??
         (esbuildOptions?.outfile ? dirname(esbuildOptions.outfile) : null);
@@ -827,7 +713,6 @@ export const unpluginFactory: UnpluginFactory<
               message
             ),
           ],
-          // eslint-disable-next-line no-console
           (line) => console.warn(line)
         );
       if (outDir === null) {
@@ -856,8 +741,6 @@ export const unpluginFactory: UnpluginFactory<
         writeFileSync(join(absOut, STYLESHEETS_ASSET_NAME), sliceManifest);
       }
       pruneSlices(absOut, publishedSlices);
-      // The host writes this directory itself, so it also removes a
-      // manifest an earlier build left once no face preloads.
       const preloadsPath = join(absOut, FONT_PRELOADS_ASSET_NAME);
       if (preloadManifest === null) rmSync(preloadsPath, { force: true });
       else writeFileSync(preloadsPath, preloadManifest);
@@ -900,8 +783,6 @@ export const unpluginFactory: UnpluginFactory<
     }
   }
 
-  /** Reports the plugin's own findings, prefixed, under the `diagnostics`
-   *  levels and strictness, which `policy` may narrow. */
   function reportFindings(
     diagnostics: ManifestDiagnostic[],
     warn: (line: string) => void,
@@ -913,13 +794,11 @@ export const unpluginFactory: UnpluginFactory<
       {
         levels: options.diagnostics,
         strict: options.strict,
-        // At the verbose tier, as the session's info lines print.
         info: (line) => {
           if (
             resolveVerbosity(options.verbose, process.env.ANIMUS_DEBUG) !==
             'quiet'
           ) {
-            // eslint-disable-next-line no-console
             console.error(`[animus] ${line}`);
           }
         },
@@ -928,9 +807,6 @@ export const unpluginFactory: UnpluginFactory<
     );
   }
 
-  /** Rollup and Rolldown name their output only at render, after
-   *  analysis: this process's later builds exclude it, and an analysis that
-   *  already read a file there is reported, failing a build under `strict`. */
   function checkOwnOutput(
     context: OwnOutputReporter,
     output: { dir?: string; file?: string }
@@ -939,15 +815,12 @@ export const unpluginFactory: UnpluginFactory<
     learnedOutputTargets = mergeOutputTargets([learnedOutputTargets, targets]);
     const finding = analysedOutputs(root, targets, state.analyzedFiles);
     if (finding === null) return;
-    // Strict fails a build, never a watch.
     reportFindings([finding], (line) => context.warn(line), {
       strict: options.strict && !watching(),
       reportErrors: (message) => context.error(message),
     });
   }
 
-  /** Analysis is a filesystem walk, so watch mode misses edits to
-   *  analyzed-but-unimported files. esbuild has no watch-file seam. */
   function registerWatchTargets(context: UnpluginBuildContext): void {
     if (meta.framework === 'esbuild') return;
     for (const path of state.watchPaths) {
@@ -964,8 +837,6 @@ export const unpluginFactory: UnpluginFactory<
     async buildStart() {
       if (rollupLike) hostResolver = pluginResolver(this);
       try {
-        // Another environment's build already runs this build's pipeline
-        // (a parallel Vite buildApp): share it rather than claim again.
         if (await openEnvironmentBuild(this)) await joinPipeline();
         else await startPipeline();
       } finally {
@@ -987,12 +858,8 @@ export const unpluginFactory: UnpluginFactory<
           isPathWithinRoot(dir, moduleFilePath(importer))
         )
       ) {
-        // A kit module's import, which the package's list may misclassify.
-        // Under Rollup, Rolldown and Vite, unplugin calls `resolveId` with
-        // the bundler's own plugin context, which resolves.
         if (!canResolve(this)) return null;
         const resolved = await this.resolve(id, importer, { skipSelf: true });
-        // An external resolution stays as another resolver leaves it.
         if (
           resolved === null ||
           resolved.external ||
@@ -1017,14 +884,10 @@ export const unpluginFactory: UnpluginFactory<
       ) {
         return null;
       }
-      // esbuild redirects in `esbuild.setup`, where the classification holds.
       if (meta.framework === 'esbuild') return null;
       await joinPipeline();
       const target = state.kitRedirects.get(id);
       if (target === undefined) return null;
-      // A plain path would lose the package's `sideEffects` for the target.
-      // Rollup reads `moduleSideEffects`; webpack is classified in
-      // `wireWebpackLike`.
       const moduleSideEffects = state.kitSideEffects.get(id);
       if (moduleSideEffects === undefined) return target;
       const redirect: ExternalIdResult & { moduleSideEffects: boolean } = {
@@ -1053,8 +916,6 @@ export const unpluginFactory: UnpluginFactory<
       }
       const filePath = moduleFilePath(id);
       if (state.redirectTargets.has(filePath)) {
-        // esbuild scopes plugin-resolved paths to the plugin namespace,
-        // where no default filesystem loader exists.
         return { code: readFileSync(filePath, 'utf-8'), map: null };
       }
       return null;
@@ -1074,12 +935,8 @@ export const unpluginFactory: UnpluginFactory<
       await joinPipeline();
       const filePath = moduleFilePath(id);
       let output = code;
-      // The key is the build a pipeline run joined; before one, there is
-      // no analysis to read.
       const key = state.key;
       if (key !== null && isEngineTransformExtension(filePath)) {
-        // Captured once per pipeline run: a per-module engineApi() call
-        // pays a require for every module in the graph.
         const transformFile =
           state.transformFile ?? engineApi(key).transformFile;
         const transformed = transformWithEngine(output, filePath, {
@@ -1104,7 +961,6 @@ export const unpluginFactory: UnpluginFactory<
       try {
         emitCssAsset(this);
       } finally {
-        // The last environment's build retires the shared one.
         if (closeEnvironmentBuild(this)) {
           disposeSessionDir(state);
           releaseClaim();
@@ -1113,8 +969,6 @@ export const unpluginFactory: UnpluginFactory<
     },
 
     vite: {
-      // Vite runs the normalized buildStart, so its own signals decide:
-      // serving or `build.watch` runs another turn.
       configResolved(config: {
         root: string;
         command: string;
@@ -1143,7 +997,6 @@ export const unpluginFactory: UnpluginFactory<
     },
 
     rollup: {
-      // unplugin runs this instead of the normalized buildStart.
       async buildStart(inputOptions: { plugins?: Array<{ name?: string }> }) {
         hostExtensions = rollupExtensionPolicy(
           (inputOptions?.plugins ?? []).some(
@@ -1157,8 +1010,6 @@ export const unpluginFactory: UnpluginFactory<
         modeOracle = this.meta?.watchMode ? 'development' : 'production';
         hostResolver = pluginResolver(this);
         try {
-          // The build buildEnd retires is the one opened here, as in the
-          // normalized buildStart.
           if (await openEnvironmentBuild(this)) await joinPipeline();
           else await startPipeline();
         } finally {
@@ -1200,13 +1051,7 @@ export const unpluginFactory: UnpluginFactory<
     },
 
     esbuild: {
-      /** unplugin's esbuild resolve drops `moduleSideEffects` and puts the
-       *  target in its own namespace, where no package classifies it. A
-       *  redirect resolved here stays in the `file` namespace and carries the
-       *  replaced entry's classification. */
       setup(build) {
-        // A kit module's relative import, which the package's list may
-        // misclassify; `pluginData` marks this hook's own resolve.
         build.onResolve({ filter: /^\./ }, async (args) => {
           if (args.pluginData === KIT_SOURCE_RESOLVE) return undefined;
           await joinPipeline();
@@ -1223,7 +1068,6 @@ export const unpluginFactory: UnpluginFactory<
             kind: args.kind,
             pluginData: KIT_SOURCE_RESOLVE,
           });
-          // An external resolution stays as another resolver leaves it.
           if (
             resolved.errors.length > 0 ||
             resolved.external ||
@@ -1240,8 +1084,6 @@ export const unpluginFactory: UnpluginFactory<
         });
         build.onResolve({ filter: /^[^./\0]/ }, async (args) => {
           if (args.path.startsWith('animus:')) return undefined;
-          // The host's `external` keeps a kit out of the bundle, redirect
-          // or not, as unplugin's own esbuild resolve honours it.
           if (isEsbuildExternal(args.path, build.initialOptions.external)) {
             return undefined;
           }
@@ -1269,11 +1111,7 @@ export const unpluginFactory: UnpluginFactory<
     },
   };
 
-  /** Rspack's resolve data carries no rule settings, so a module rule per
-   *  classification marks each redirect target, read when it resolves. */
   function classifyRspackRedirects(compiler: RspackLikeCompiler): void {
-    // A source that any specifier reaches with side effects keeps them: an
-    // unused pure alias of it must not drop an effect another import needs.
     const classification = (resource: string): boolean | undefined => {
       let pure = false;
       for (const [specifier, target] of state.kitRedirects) {
@@ -1293,9 +1131,6 @@ export const unpluginFactory: UnpluginFactory<
         test: (resource: string) => classification(resource) === false,
         sideEffects: false,
       },
-      // Last, so it wins: a kit module's own import of a source module the
-      // package's list may misread keeps its effects, even where a pure
-      // redirect reaches the same file from the application.
       {
         test: (resource: string) =>
           keepsKitSourceEffects(resource, state.externalPackageDirs),
@@ -1308,10 +1143,6 @@ export const unpluginFactory: UnpluginFactory<
     );
   }
 
-  /** Webpack would classify a redirect target by its own path against the
-   *  package's `sideEffects`, so the replaced entry's classification is set
-   *  as a rule's would be. Rspack's resolve data is not known to carry
-   *  rule settings, so rspack keeps its own classification. */
   function classifyWebpackRedirects(compiler: WebpackLikeCompiler): void {
     compiler.hooks.normalModuleFactory.tap(PLUGIN_NAME, (nmf) => {
       nmf.hooks.afterResolve.tap(PLUGIN_NAME, (resolveData) => {
@@ -1338,7 +1169,6 @@ export const unpluginFactory: UnpluginFactory<
   function wireWebpackLike(compiler: WebpackLikeCompiler): void {
     modeOracle =
       compiler.options.mode === 'development' ? 'development' : 'production';
-    // `...`, the bundler's own defaults, names no condition.
     hostConditions = (compiler.options.resolve?.conditionNames ?? []).filter(
       (name) => name !== '...'
     );
@@ -1347,17 +1177,13 @@ export const unpluginFactory: UnpluginFactory<
       compiler.options.resolve ?? {},
       compiler.webpack?.version ?? compiler.rspack?.rspackVersion
     );
-    // webpack's rules are not modelled: a conditional rule may never apply,
-    // so the built-in list answers (spec §2.2 A8).
     hostAssets = builtInAssetClassification(
       'hostOptionUnreadable',
       `${meta.framework === 'rspack' ? 'rspack' : 'webpack'} rules not modelled`
     );
     watching = () => compiler.watchMode === true;
-    // Read per run: webpack applies its output default after plugins.
     hostOutputTargets = () =>
       webpackOutputTargets(compiler.options.output?.path);
-    // Rspack builds contexts in its own implementation, not reproduced.
     const resolverFactory = compiler.resolverFactory;
     hostLoadExpander =
       meta.framework === 'webpack' && resolverFactory !== undefined
@@ -1380,14 +1206,12 @@ export const unpluginFactory: UnpluginFactory<
                     (entry) => entry.name
                   )
                 ),
-                // enhanced-resolve follows links unless told not to.
                 symlinks:
                   (read.symlinks !== false) === (context.symlinks !== false)
                     ? read.symlinks !== false
                     : undefined,
               };
             },
-            // Read for every expansion: a plugin can add a rule later.
             options: () => ({
               rules: compiler.options.module?.rules ?? [],
               defaultRulesAreWebpacks: defaultRulesAreWebpacks(compiler),
@@ -1408,13 +1232,10 @@ export const unpluginFactory: UnpluginFactory<
     new DefinePlugin({
       __ANIMUS_DEV__: JSON.stringify(effectiveMode() === 'development'),
     }).apply(compiler);
-    // Once the assets are on disk, so an earlier build's slices go.
     compiler.hooks.afterEmit?.tap(PLUGIN_NAME, () => {
       const outDir = compiler.options.output?.path;
       if (outDir !== undefined) pruneSlices(outDir, publishedSlices);
     });
-    // buildEnd maps to the emit hook here, which a failed compilation
-    // never reaches.
     compiler.hooks.done.tap(PLUGIN_NAME, () => {
       disposeSessionDir(state);
       releaseClaim();
@@ -1423,7 +1244,6 @@ export const unpluginFactory: UnpluginFactory<
       disposeSessionDir(state);
       releaseClaim();
     });
-    // A watch closed mid-compile fires neither: the build retires here.
     compiler.hooks.watchClose?.tap(PLUGIN_NAME, () => {
       disposeSessionDir(state);
       releaseClaim();

@@ -9,16 +9,11 @@ import { describe, expect, it } from 'vitest';
 
 import { readsVariable, trailingPriority } from '../src/runtime/value-scan';
 
-/** The runtime reads a dynamic value's priority and current-variable reads
- *  without the tokenizer; each case must read exactly as the tokenizer's
- *  `importantPriority` and `variableReads` read it. */
 const CASES = [
-  // No priority.
   'red',
   '',
   'important',
   'red important',
-  // The shorthand.
   'red!',
   '12px!',
   'var(--x)!',
@@ -26,7 +21,6 @@ const CASES = [
   'red/**/!',
   '!',
   'red!!',
-  // The full form, in any case, spaced, commented or escaped.
   'red !important',
   'red!important',
   'red ! important',
@@ -40,7 +34,6 @@ const CASES = [
   'red !important;',
   'red !imp',
   '!important',
-  // A `!` that is not trailing, or not a delimiter.
   'a ! b !important',
   'calc(1px!) !important',
   'calc(1px !important)',
@@ -57,18 +50,15 @@ const CASES = [
   'red /* ! */ !important',
   'u\\72l(a!b)!',
   '"unterminated !important\n" !important',
-  // A backslash before CRLF continues the string past one newline.
   '"a\\\r\n!" !important',
   '"a\\\r\nred!"!',
   'fooUrl(a!)!',
-  // After a number, `url` is its unit, so its `(` opens no url token.
   '2url(a!b)!',
   '.5url(!) !important',
 ];
 
 const CURRENT = '--current-bg';
 const READS = [
-  // Reads, in any case, escaped, spaced, commented, nested or in a fallback.
   'var(--current-bg)',
   'VAR(--current-bg)',
   'Var(--current-bg)',
@@ -85,7 +75,6 @@ const READS = [
   'calc(1px + var(--current-bg))',
   'var(--current-bg',
   'linear-gradient(red, var(--current-bg)), url(a.png)',
-  // No read: another name, a string, a comment, a url(), or no var function.
   'red',
   'var(--current-bg-x)',
   'var(--current-bgx)',

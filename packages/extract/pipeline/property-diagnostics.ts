@@ -38,17 +38,11 @@ export interface CustomPropertyCheckInput {
 }
 
 interface Declaration {
-  /** A custom property's decoded name, or any other property's name
-   *  lowercased. */
   property: string;
   custom: boolean;
-  /** As written, without surrounding whitespace. */
   value: string;
-  /** The value's component values, without surrounding whitespace. */
   values: readonly ComponentValue[];
-  /** The enclosing rule, unique within one sheet. */
   rule: number;
-  /** Enclosing preludes, outermost first, without comments. */
   context: readonly string[];
 }
 
@@ -59,14 +53,6 @@ interface Finding {
   owner: { file: string; component: string };
 }
 
-/**
- * Reports custom properties that will not behave as their CSS suggests: a
- * property that refers to itself, a fallback a registered initial value
- * applies ahead of, and an animated property that cannot interpolate. Sheets
- * are read through the shared CSS tokenizer, as the prefix pass reads them:
- * comments are trivia, quoted text holds no names, and escapes and function
- * case are decoded. The CSS itself is never changed.
- */
 export function checkCustomProperties(
   input: CustomPropertyCheckInput
 ): ManifestDiagnostic[] {
@@ -111,8 +97,6 @@ export function checkCustomProperties(
         .map((d) => d.rule)
     );
     for (const declaration of parsed) {
-      // The owner is looked up only for a finding: scanning every component
-      // for every declaration costs more than the checks themselves.
       const found = (code: string, property: string, message: string) =>
         findings.push({ code, property, message, owner: owner(declaration) });
       const reads = variableReads(declaration.values);
@@ -160,7 +144,6 @@ export function checkCustomProperties(
         );
       }
       for (const animated of animatedProperties(declaration, discreteRules)) {
-        // `allow-discrete` states that a discrete step is intended.
         if (animated.discrete || !declared.has(animated.name)) continue;
         const reason = interpolationGap(registered.get(animated.name));
         if (reason === null) continue;
@@ -175,15 +158,6 @@ export function checkCustomProperties(
   return toDiagnostics(findings);
 }
 
-/**
- * Whether a sheet can hold a finding, shown by its text before anything is
- * parsed: a custom property reading its own name, a `var(` with a fallback
- * of a registration that has an initial value, a declared contextual
- * variable's name in a transition's value or a keyframes block, or a `var(`
- * of a currentVar name when two or more props write one. An escape or a
- * comment can hide a name or a function from the text, so a sheet with
- * either is always parsed.
- */
 function mayHoldFinding(
   css: string,
   withInitialValue: readonly string[],
@@ -198,7 +172,6 @@ function mayHoldFinding(
       new RegExp(String.raw`var\(\s*${escapeRegExp(name)}\s*,`, 'i').test(css)
     ) ||
     animatesDeclared(css, declared) ||
-    // A cycle needs two currentVar writes, one read through `var()`.
     (currentVars.size > 1 &&
       [...currentVars].some((name) =>
         new RegExp(String.raw`var\(\s*${escapeRegExp(name)}`, 'i').test(css)
@@ -206,19 +179,8 @@ function mayHoldFinding(
   );
 }
 
-/** Text that may begin a `transition` or `transition-property` declaration,
- *  through its colon; it also matches elsewhere, so a match is only a
- *  candidate. */
 const TRANSITION_KEY = /transition(?:-property)?[\t\n\f\r ]*:/gi;
 
-/**
- * Whether a declared contextual variable's name stands in a transition's
- * value or a keyframes block: the only places the animation check reads.
- * The names alone are common, since a prop with currentVar writes one in
- * every rule it styles, so each transition value and keyframes block is
- * bounded as `componentValues` reads it. A match that is not a real
- * declaration or at-rule only adds text to look at, so none is missed.
- */
 function animatesDeclared(css: string, declared: readonly string[]): boolean {
   if (!declared.some((name) => css.includes(name))) return false;
   const holdsName = (start: number, end: number) => {
@@ -239,9 +201,6 @@ function animatesDeclared(css: string, declared: readonly string[]): boolean {
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** A custom-property declaration key, as the text shows one: anything but
- *  CSS whitespace and the characters that end a name, so a non-ASCII space
- *  stays part of the name, as CSS reads it. */
 const CUSTOM_PROPERTY_KEY = /(--[^\t\n\f\r :;{}()"'\\/]+)[\t\n\f\r ]*:/g;
 
 const VAR_OPEN = /var\(\s*/iy;
@@ -254,13 +213,6 @@ const isNameCode = (c: number) =>
   c === 0x5f ||
   c >= 0x80;
 
-/**
- * Whether a custom-property declaration has `var(` of its own whole name in
- * its value, bounded as `componentValues` bounds one (`segmentEnd`): a
- * quoted string or an unquoted `url()` is one token, so a `;` or a bracket
- * inside it ends nothing. The search inside the value matches `var` in any
- * case and reads strings too, so this errs toward parsing.
- */
 function readsOwnName(css: string): boolean {
   for (const match of css.matchAll(CUSTOM_PROPERTY_KEY)) {
     const name = match[1];
@@ -282,7 +234,6 @@ function readsOwnName(css: string): boolean {
   return false;
 }
 
-/** `items` as text without comments, at-keywords decoded. */
 function textOf(css: string, items: readonly ComponentValue[]): string {
   let text = '';
   const add = (token: CssToken) => {
@@ -306,8 +257,6 @@ function textOf(css: string, items: readonly ComponentValue[]): string {
   return text.trim();
 }
 
-/** Declarations in a sheet: one `property: value` per `;` inside a `{}`
- *  block, read from component values, so comments separate nothing. */
 function declarations(css: string): Declaration[] {
   const found: Declaration[] = [];
   let rules = 0;
@@ -342,8 +291,6 @@ function declarations(css: string): Declaration[] {
   return found;
 }
 
-/** The declaration a `;`-separated segment holds, if any. A bad string or
- *  url makes a declaration invalid, so browsers drop it, and so does this. */
 function declarationOf(
   css: string,
   segment: readonly ComponentValue[]
@@ -393,7 +340,6 @@ function trimSpace(items: readonly ComponentValue[]): ComponentValue[] {
   return items.slice(start, end);
 }
 
-/** Whether the value is exactly `var()` of the declared property. */
 function isSelfReference(
   declaration: Declaration,
   reads: readonly VariableRead[]
@@ -408,9 +354,6 @@ function isSelfReference(
   );
 }
 
-/** Whether a read of the declared property sits outside every other read's
- *  fallback, as in `--a: var(--a, red)` or `--a: calc(var(--a) + 1px)`: cyclic
- *  whatever the fallback, as the bare `var(--a)` is. */
 function readsItselfDirectly(
   declaration: Declaration,
   reads: readonly VariableRead[]
@@ -423,8 +366,6 @@ function readsItselfDirectly(
   );
 }
 
-/** Whether `read` sits outside every other read's fallback, so it is taken
- *  whenever the declaration is. */
 function isDirectRead(
   read: VariableRead,
   reads: readonly VariableRead[]
@@ -438,14 +379,11 @@ function isDirectRead(
   );
 }
 
-/** Each custom property a `currentVar` writes, with the props writing it. */
 function currentVarWriters(
   propConfigJson: string | undefined
 ): Map<string, string[]> {
   const writers = new Map<string, string[]>();
   if (propConfigJson === undefined) return writers;
-  // SAFETY: `propConfigJson` is the system's own serialized prop config, one
-  // object per prop whose `currentVar`, when set, is the custom property name.
   const config = JSON.parse(propConfigJson) as Record<
     string,
     { currentVar?: string }
@@ -460,13 +398,6 @@ function currentVarWriters(
   return writers;
 }
 
-/**
- * Cycles among the `currentVar` writes of one rule, read directly. One rule
- * is one element under one set of conditions, so its writes are always
- * active together; writes in different rules, or a read only inside another
- * read's fallback, are left alone. Each cycle is listed once, in declaration
- * order.
- */
 function currentVarCycles(
   parsed: readonly Declaration[],
   currentVars: ReadonlySet<string>
@@ -476,7 +407,6 @@ function currentVarCycles(
   for (const declaration of parsed) {
     if (!declaration.custom || !currentVars.has(declaration.property)) continue;
     const writes = byRule.get(declaration.rule) ?? new Map();
-    // A later declaration of a name wins within its rule, as in CSS.
     writes.set(declaration.property, declaration);
     byRule.set(declaration.rule, writes);
   }
@@ -507,7 +437,6 @@ function currentVarCycles(
   return cycles;
 }
 
-/** Tarjan's strongly connected components of a small graph. */
 function stronglyConnected(edges: ReadonlyMap<string, string[]>): string[][] {
   const index = new Map<string, number>();
   const low = new Map<string, number>();
@@ -542,8 +471,6 @@ function stronglyConnected(edges: ReadonlyMap<string, string[]>): string[][] {
   return components;
 }
 
-/** Whether every read of the declared property sits inside another read's
- *  fallback, as in `--a: var(--b, var(--a))`. */
 function readsItselfOnlyInFallback(
   declaration: Declaration,
   reads: readonly VariableRead[]
@@ -563,8 +490,6 @@ function readsItselfOnlyInFallback(
   );
 }
 
-/** Custom properties this declaration sets in a keyframe or names in a
- *  transition. */
 function animatedProperties(
   declaration: Declaration,
   discreteRules: ReadonlySet<number>
@@ -587,8 +512,6 @@ function animatedProperties(
   ) {
     return [];
   }
-  // A bare `--x` names the item's property wherever it stands, before or
-  // after its duration; a value read from a variable sits inside var().
   return topLevelItems(declaration.values).flatMap((item) => {
     const named = item.find(
       (value) =>
@@ -617,7 +540,6 @@ function isDiscrete(item: readonly ComponentValue[]): boolean {
   );
 }
 
-/** The comma-separated items of a value, each its top-level values. */
 function topLevelItems(values: readonly ComponentValue[]): ComponentValue[][] {
   const items: ComponentValue[][] = [[]];
   for (const value of values) {
@@ -627,7 +549,6 @@ function topLevelItems(values: readonly ComponentValue[]): ComponentValue[][] {
   return items;
 }
 
-/** Why a property cannot interpolate, or `null` when it can. */
 function interpolationGap(
   registration: PropertyRegistration | undefined
 ): string | null {
@@ -674,7 +595,6 @@ function globalOwner(declaration: Declaration): Finding['owner'] {
   };
 }
 
-/** One diagnostic per code, property and owner. */
 function toDiagnostics(findings: readonly Finding[]): ManifestDiagnostic[] {
   const seen = new Set<string>();
   const diagnostics: ManifestDiagnostic[] = [];

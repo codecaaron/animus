@@ -1,11 +1,3 @@
-/**
- * CSS tokens as CSS Syntax Level 3 reads them, with their source offsets.
- * Comments are trivia and make no token. Identifiers, function names,
- * at-keywords, hashes and units are decoded, escapes included. A quoted
- * string and an unquoted `url()` are each one opaque token, so nothing inside
- * them reads as a name or a function.
- */
-
 export type CssTokenType =
   | 'whitespace'
   | 'ident'
@@ -36,10 +28,7 @@ export interface CssToken {
   type: CssTokenType;
   start: number;
   end: number;
-  /** The decoded name of an ident, function, at-keyword or hash, the
-   *  decoded unit of a dimension, or a delim's character; otherwise `''`. */
   value: string;
-  /** A number, percentage or dimension's numeric value; otherwise `0`. */
   number: number;
 }
 
@@ -60,7 +49,6 @@ const isIdentChar = (c: number) => isIdentStart(c) || isDigit(c) || c === 0x2d;
 const isNonPrintable = (c: number) =>
   (c >= 0 && c <= 0x08) || c === 0x0b || (c >= 0x0e && c <= 0x1f) || c === 0x7f;
 
-/** Whether a `\` at `index` starts an escape. */
 const isEscape = (css: string, index: number) =>
   at(css, index) === 0x5c && !isNewline(at(css, index + 1));
 
@@ -79,7 +67,6 @@ function startsNumber(css: string, index: number): boolean {
   return isDigit(c) || (c === 0x2e && isDigit(at(css, index + signed + 1)));
 }
 
-/** The code point the escape at `index` stands for, and the index after it. */
 function readEscape(css: string, index: number): [string, number] {
   let i = index + 1;
   if (i >= css.length) return ['\ufffd', i];
@@ -100,7 +87,6 @@ function readEscape(css: string, index: number): [string, number] {
   return [String.fromCodePoint(valid ? value : 0xfffd), i];
 }
 
-/** The identifier sequence at `index`, decoded, and the index after it. */
 function readName(css: string, index: number): [string, number] {
   let name = '';
   let from = index;
@@ -119,8 +105,6 @@ function readName(css: string, index: number): [string, number] {
   }
 }
 
-/** The identifier starting at `index`, decoded, or `undefined` when none
- *  starts there. */
 export function identifierAt(
   css: string,
   index: number
@@ -130,7 +114,6 @@ export function identifierAt(
   return { name, end };
 }
 
-/** `name` decoded when it is one whole identifier, else as written. */
 export function decodedIdentifier(name: string): string {
   const read = identifierAt(name, 0);
   return read?.end === name.length ? read.name : name;
@@ -169,7 +152,6 @@ function badUrlEnd(css: string, index: number): number {
   }
 }
 
-/** An unquoted `url(` body starting at `index`. */
 function readUrl(css: string, index: number): ['url' | 'bad-url', number] {
   let i = index;
   while (isWhitespace(at(css, i))) i += 1;
@@ -219,15 +201,10 @@ const SINGLE = new Map<string, CssTokenType>(
   (['(', ')', '[', ']', '{', '}', ',', ':', ';'] as const).map((c) => [c, c])
 );
 
-// The token `nextToken` read last, `undefined` for a comment, which makes
-// no token. Module slots rather than a returned object, so reading a token
-// allocates nothing beyond the token itself.
 let tokenType: CssTokenType | undefined;
 let tokenValue = '';
 let tokenNumber = 0;
 
-/** Reads the token at `index`, a token boundary, into `tokenType`,
- *  `tokenValue` and `tokenNumber`, and returns the index after it. */
 function nextToken(css: string, index: number): number {
   const c = css.charCodeAt(index);
   if (c === 0x2f && at(css, index + 1) === 0x2a) {
@@ -324,7 +301,6 @@ function nextToken(css: string, index: number): number {
   return index + 1;
 }
 
-/** Every token of `css`, in order. */
 export function tokenize(css: string): CssToken[] {
   const tokens: CssToken[] = [];
   let index = 0;
@@ -344,13 +320,6 @@ export function tokenize(css: string): CssToken[] {
   return tokens;
 }
 
-/**
- * Where the component values from `from` end, with the blocks they open
- * closed as `componentValues` closes them: after the block `from` opens,
- * or, for a segment, at its first `;`, `{` or `}` outside those blocks. An
- * unclosed block ends after its last token, as `componentValues` ends it,
- * so a trailing comment is not part of it; a segment ends at the text's end.
- */
 function nestEnd(css: string, from: number, block: boolean): number {
   const closers: CssTokenType[] = [];
   let index = from;
@@ -381,35 +350,18 @@ function nestEnd(css: string, from: number, block: boolean): number {
   return block ? lastEnd : css.length;
 }
 
-/**
- * Where the segment of component values starting at `from`, a token
- * boundary, ends: the offset of the first `;`, `{` or `}` token outside the
- * blocks the segment opens, or the text's end. A declaration starting at
- * `from` ends there, as `componentValues` reads it: a quoted string or an
- * unquoted `url()` is one token, so nothing inside it ends the segment.
- */
 export function segmentEnd(css: string, from: number): number {
   return nestEnd(css, from, false);
 }
 
-/**
- * The offset after the block the token at `open` opens (a function, or a
- * `(`, `[` or `{`), closed as `componentValues` closes it. Unclosed, the
- * block ends after its last token, a trailing comment excluded, which is
- * its `ComponentValue.end`.
- */
 export function blockEnd(css: string, open: number): number {
   return nestEnd(css, open, true);
 }
 
-/** A component value: a function, or a `()`, `[]` or `{}` block, with its
- *  contents, or a single token. Offsets span the whole value. */
 export type ComponentValue =
   | {
       kind: 'block';
-      /** The function token, or the `(`, `[` or `{` token. */
       open: CssToken;
-      /** `undefined` when the block is never closed. */
       close: CssToken | undefined;
       children: ComponentValue[];
       start: number;
@@ -426,11 +378,6 @@ const CLOSERS = new Map<CssTokenType, CssTokenType>([
   ['{', '}'],
 ]);
 
-/**
- * `tokens` as component values. Only the innermost open block's own closer
- * closes it; any other closer stays a token, and a block left open closes at
- * the end, as CSS reads them.
- */
 export function componentValues(tokens: readonly CssToken[]): ComponentValue[] {
   const root: ComponentValue[] = [];
   const open: Array<{ block: Block; closer: CssTokenType }> = [];
@@ -466,7 +413,6 @@ export function componentValues(tokens: readonly CssToken[]): ComponentValue[] {
   return root;
 }
 
-/** Whether `test` holds for a value at any depth. */
 export function someValue(
   values: readonly ComponentValue[],
   test: (value: ComponentValue) => boolean
@@ -477,9 +423,6 @@ export function someValue(
   );
 }
 
-/** A `var()` read: the decoded custom-property name, the call's offsets,
- *  and its fallback's: after the comma, the first value's start, and before
- *  the closing parenthesis. */
 export interface VariableRead {
   name: string;
   start: number;
@@ -487,15 +430,9 @@ export interface VariableRead {
   fallback: { start: number; first: number; end: number } | undefined;
 }
 
-/** Whether `value` is whitespace. */
 export const isSpace = (value: ComponentValue | undefined) =>
   value?.kind === 'token' && value.token.type === 'whitespace';
 
-/**
- * Every `var()` call in `values` at any depth, fallbacks included, outer
- * calls first: a function whose decoded name is `var` in any case, and whose
- * first argument is a custom-property name.
- */
 export function variableReads(
   values: readonly ComponentValue[]
 ): VariableRead[] {
@@ -529,22 +466,13 @@ export function variableReads(
   return reads;
 }
 
-/** How a value spells the `!important` it ends with: `hidden !important`,
- *  any case and spacing, or the shorthand `hidden!`. */
 export type ImportantSpelling = 'important' | 'shorthand';
 
 export interface ImportantPriority {
   spelling: ImportantSpelling;
-  /** Where the value before the priority ends. */
   end: number;
 }
 
-/**
- * The `!important` `css` ends with; kept in step with `important_priority`
- * in the Rust engine. The value has one `!`, a delim token, so a `!` inside
- * a string, a `url()` or an escape is no priority, and neither is a lone `!`
- * or `!important`.
- */
 export function importantPriority(css: string): ImportantPriority | undefined {
   const trimmed = css.trimEnd();
   const endsImportant =

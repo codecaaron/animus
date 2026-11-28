@@ -16,8 +16,6 @@ import type { JsonObject, JsonValue } from '@animus-ui/assertions';
 const FIXTURES_ROOT = join(__dirname, '..', 'fixtures');
 const FIXTURE_DIR = join(FIXTURES_ROOT, 'components', 'svelte-usage');
 
-/** Types the direct-path require below: a package specifier can resolve to
- *  the `.d.ts` instead, leaving every engine export undefined. */
 interface NativeFactExtractor {
   extractFacts(filesJson: string): string;
 }
@@ -77,7 +75,6 @@ describe('isolated native Svelte usage projection', () => {
   });
 
   test('barrel hops: same-name AND renamed re-exports prune through the real index and engine', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const nativeEngine: NativeFactExtractor = require('../../extract/extractor.js');
     const extractFacts = (filesJson: string) =>
       nativeEngine.extractFacts(filesJson);
@@ -153,7 +150,6 @@ describe('isolated native Svelte usage projection', () => {
       }),
     ]);
     expect(badgeComponent?.system_prop_names).toContain('gap');
-    // The runtime derives the slot's names from the binding's scope.
     expect(badgeComponent?.replacement).toContain('"scope":["animus","badge_');
     expect(css).toMatch(
       /\.animus-dyn-gap_badge_[0-9a-f]{8}\s*\{\s*gap: var\(--animus-gap_badge_[0-9a-f]{8}\)/

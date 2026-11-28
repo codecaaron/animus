@@ -85,7 +85,6 @@ export const Fancy = Button.extend()
   .asElement('button');
 `;
 
-/** JSX usage keeps the variant alive through reconciliation pruning. */
 const USAGE_SOURCE = `import { Fancy } from './Fancy';
 
 export const App = () => <Fancy tone="loud" />;
@@ -157,8 +156,6 @@ describe.skipIf(!prereq.ok)(
         }),
         state,
         steps: [
-          // A throwaway edit: the turn after cold absorbs a one-time
-          // cold-artifact recheck.
           () =>
             project.write('src/Button.ts', buttonSource(false) + '// touch\n'),
           () => project.write('src/Button.ts', buttonSource(true)),
@@ -184,8 +181,6 @@ describe.skipIf(!prereq.ok)(
       expect(fancyAfterEdit.length).toBeGreaterThanOrEqual(1);
       const merged = fancyAfterEdit[fancyAfterEdit.length - 1];
       expect(merged.code).toContain('createComponent');
-      // The inherited axis, which has no default, as the official runtime
-      // receives it.
       expect(merged.code).toMatch(/"variants":\s*\{\s*"tone":\s*\{\s*\}/);
 
       const buttonEditTurns = state.modifiedByTurn.size

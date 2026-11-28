@@ -1,13 +1,3 @@
-/**
- * Framework-neutral Animus, as an author writes it: themes, the system
- * builder, the cascade chain ending in `.asClass()`, scales, transforms,
- * conditions, selectors and the appearance controller. A binding package
- * (`@animus-ui/react`, `@animus-ui/effect-ui`) adds its terminals on top and
- * re-exports this entry; what a binding builds on beyond it ships from
- * `./binding` and `./runtime`. This package imports no framework.
- */
-// The chain stages are exported by name so a declaration file a consumer
-// emits for a builder held mid-chain can name its type.
 export {
   AnimusCore,
   type AnimusCoreWithAll,

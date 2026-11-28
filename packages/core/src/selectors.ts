@@ -1,10 +1,5 @@
 import type { BuiltInSelectorAlias } from './types/config';
 
-/**
- * `order` is cascade precedence inside a layer: a later entry overrides an
- * earlier one at equal specificity.
- */
-
 export interface SelectorAlias {
   selector: string;
   order: number;
@@ -12,17 +7,8 @@ export interface SelectorAlias {
 
 export type SelectorAliasMap = Record<string, SelectorAlias>;
 
-/**
- * Module augmentation publishes custom aliases as typed `_` keys. Augmenting
- * either `Selectors` or `Conditions` makes the whole `_` namespace validating.
- */
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
 export interface Selectors {}
 
-/**
- * Every built-in alias, keyed exactly by `BuiltInSelectorAlias`: an alias
- * missing from either, or only in one, fails the `satisfies` check.
- */
 const BUILT_IN_SELECTOR_TABLE = {
   _link: { selector: '&:link', order: 10 },
   _visited: { selector: '&:visited', order: 20 },
@@ -59,10 +45,6 @@ const BUILT_IN_SELECTOR_TABLE = {
     order: 160,
   },
 
-  // `_disabled`'s set, negated: interactive and not disabled, for
-  // `_enabled: { _hover: … }`. One `:not()` over the list keeps the
-  // specificity of a single pseudo-class, as `_hover` and `_disabled` have,
-  // so a plain `_hover` beside it still applies.
   _enabled: {
     selector:
       '&:not(:disabled, [disabled], [aria-disabled="true"], [data-disabled])',
@@ -88,10 +70,6 @@ const BUILT_IN_SELECTOR_TABLE = {
 
 export const BUILT_IN_SELECTORS: SelectorAliasMap = BUILT_IN_SELECTOR_TABLE;
 
-/**
- * Order allocation continues past the highest existing order (floor 490, so
- * the first custom alias is 500); restarting per call would collide.
- */
 export function mergeSelectors(
   base: SelectorAliasMap,
   custom: Record<string, string>

@@ -40,34 +40,25 @@ type IsExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 const _testTransform = createTransform('testTransform', (v) => `${v}px`);
 
-// Logical sizes take numbers, as their physical counterparts do.
 ds.styles({ inlineSize: 50 });
-// `cornerShape` is typed, though the pinned csstype predates it.
 ds.styles({ cornerShape: 'squircle' });
-// A style value takes `!important`, and a trailing `!` means the same.
 ds.styles({ visibility: 'hidden!', boxSizing: 'border-box !important' });
 
-// Contract: each `firstThatWorks` member types against the receiving
-// property, and a list holds two or more.
 ds.styles({ position: firstThatWorks('sticky', '-webkit-sticky', 'fixed') });
 ds.styles({ position: { _: 'static', sm: firstThatWorks('sticky', 'fixed') } });
-// @ts-expect-error — 'stickyy' is no `position` value
+// @ts-expect-error
 ds.styles({ position: firstThatWorks('sticky', 'stickyy') });
-// @ts-expect-error — one member is no fallback list
+// @ts-expect-error
 firstThatWorks('sticky');
 
-// Contract: the artifact factories take exact keys, so an invalid key
-// beside a valid one is a type error, before the factory throws on it.
 const artifacts = createSystem().build();
-// @ts-expect-error — `color` is no @position-try descriptor
+// @ts-expect-error
 artifacts.createPositionTry({ bad: { width: '100px', color: 'red' } });
 artifacts.createViewTransitions({
-  // @ts-expect-error — `wrongSlot` is no view-transition slot
+  // @ts-expect-error
   bad: { group: { opacity: 0 }, wrongSlot: { opacity: 1 } },
 });
 
-// Contract: a hand-written ref of the public shape, with no `toJSON`,
-// stays a valid keyframes reference.
 const handWritten: KeyframeRef<'pulse'> = {
   __brand: 'KeyframeRef',
   __name: 'pulse',
@@ -96,7 +87,7 @@ const sizeClass = ds
   .variant({ prop: 'size', variants: { sm: { p: 4 }, lg: { p: 16 } } })
   .asClass();
 
-// @ts-expect-error — asClass resolver inputs are typed: 'xl' is not a size option
+// @ts-expect-error
 sizeClass({ size: 'xl' });
 
 const StatefulBox = ds
@@ -114,7 +105,7 @@ const SpaceOnly = ds
 
 ds.styles({ display: 'flex' })
   .variant({ prop: 'p', variants: { tight: { display: 'grid' } } })
-  // @ts-expect-error — `space` admits `p`, which the variant already names
+  // @ts-expect-error
   .system({ space: true });
 
 const TextOnly = ds
@@ -158,42 +149,38 @@ function TypeTests() {
   <BtnBox ref={btnRef} />;
   <InputBox ref={inputRef} />;
 
-  // @ts-expect-error — HTMLButtonElement ref on a div component
+  // @ts-expect-error
   <DivBox ref={btnRef} />;
-  // @ts-expect-error — HTMLDivElement ref on a button component
+  // @ts-expect-error
   <BtnBox ref={divRef} />;
-  // @ts-expect-error — HTMLDivElement ref on an input component
+  // @ts-expect-error
   <InputBox ref={divRef} />;
 
   <VariantBtn size="sm" />;
   <VariantBtn size="lg" />;
   <VariantBtn />;
 
-  // @ts-expect-error — "xl" is not a declared variant
+  // @ts-expect-error
   <VariantBtn size="xl" />;
-  // @ts-expect-error — number is not a valid variant value
+  // @ts-expect-error
   <VariantBtn size={42} />;
 
   <StatefulBox loading />;
   <StatefulBox disabled={false} />;
   <StatefulBox loading disabled />;
 
-  // @ts-expect-error — "active" is not a declared state
+  // @ts-expect-error
   <StatefulBox active />;
 
   <SpaceOnly p={8} />;
   <SpaceOnly m={16} />;
   <TextOnly fontSize={16} />;
-  // Strict length props accept the string zero, as strict extraction and the
-  // runtime do.
   <TextOnly fontSize="0" />;
 
   <DivBox className="extra">children here</DivBox>;
   <DivBox className="x">click</DivBox>;
   <StatefulBox>content</StatefulBox>;
 
-  // Children take any React node, on the default element and through `as`,
-  // and refuse anything else.
   <DivBox>
     <span />
   </DivBox>;
@@ -212,9 +199,9 @@ function TypeTests() {
     <span />
     {[<span key="one" />, 'two']}
   </DivBox>;
-  // @ts-expect-error — an object is not a React node
+  // @ts-expect-error
   <DivBox>{{ label: 'x' }}</DivBox>;
-  // @ts-expect-error — an object is not a React node, through `as` too
+  // @ts-expect-error
   <DivBox as="a">{{ label: 'x' }}</DivBox>;
 
   type TestProps = { display: string; '&:hover': { color: string } };
@@ -237,11 +224,11 @@ function TypeTests() {
     unknown extends InferredNested ? false : true
   >;
 
-  // @ts-expect-error — boolean is not a valid CSS or system prop value
+  // @ts-expect-error
   ds.styles({ '&:hover': { p: true } });
-  // @ts-expect-error — boolean is not a valid CSS property value
+  // @ts-expect-error
   ds.styles({ '&:hover': { display: true } });
-  // @ts-expect-error — 199 is not in the space scale (0 | 4 | 8 | 16)
+  // @ts-expect-error
   ds.styles({ '&:hover': { p: 199 } });
 
   ds.styles({
@@ -263,9 +250,9 @@ function TypeTests() {
     '& + &': { p: 8 },
     '&:focus-visible, .group:hover &': { outline: '2px solid' },
   });
-  // @ts-expect-error — ancestor selector bodies validate like any block body
+  // @ts-expect-error
   ds.styles({ '.group:hover &': { p: true } });
-  // @ts-expect-error — 199 is not in the space scale inside an ancestor block
+  // @ts-expect-error
   ds.styles({ '[data-active="true"] &': { p: 199 } });
 
   ds.styles({ display: 'flex' }).variant({
@@ -337,7 +324,7 @@ function TypeTests() {
     .styles({ display: 'flex' })
     .variant({ prop: 'size', variants: { sm: { p: 4 } } })
     .compound({ size: 'sm' }, { p: 0 });
-  // @ts-expect-error — .variant() not available after .compound()
+  // @ts-expect-error
   _compoundsInstance.variant({ variants: { fill: { p: 0 } } });
 
   ds.styles({ display: 'flex' })
@@ -372,10 +359,10 @@ function TypeTests() {
   <SpaceOnly mb={-8} />;
   <SpaceOnly mx={-16} />;
 
-  // @ts-expect-error — -99 is not a negated scale key (scale is 0|4|8|16)
+  // @ts-expect-error
   <SpaceOnly m={-99} />;
 
-  // @ts-expect-error — padding does not support negative scale values
+  // @ts-expect-error
   <SpaceOnly p={-4} />;
 
   <BtnBox type="submit" />;
@@ -383,10 +370,10 @@ function TypeTests() {
   <InputBox placeholder="type here" />;
   <DivBox role="banner" />;
 
-  // @ts-expect-error — 'type' as submit is not valid on div
+  // @ts-expect-error
   <DivBox type="submit" />;
 
-  // @ts-expect-error — native `as` selects its element's props: `disabled` is not an anchor prop
+  // @ts-expect-error
   <BtnBox as="a" disabled />;
 
   const SizedInput = ds
@@ -399,7 +386,7 @@ function TypeTests() {
 
   <SizedInput size="sm" />;
   <SizedInput size="lg" />;
-  // @ts-expect-error — number is not a valid variant value (HTML size overridden)
+  // @ts-expect-error
   <SizedInput size={20} />;
 
   <SizedInput size="sm" placeholder="type here" />;
@@ -426,17 +413,14 @@ function TypeTests() {
   <StrictLooseBox p={4} />;
   <StrictLooseBox p={16} />;
 
-  // @ts-expect-error — strict scale: '2.5rem' is not a scale key
+  // @ts-expect-error
   <StrictLooseBox p="2.5rem" />;
 
-  // @ts-expect-error — strict scale: 13 is not a scale key
+  // @ts-expect-error
   <StrictLooseBox p={13} />;
   <StrictLooseBox p="inherit" />;
   <SpaceOnly m="auto" />;
 
-  // A custom prop's named scale types precisely only when the scale is a
-  // literal; the extracted config is strict either way, so a widened scale
-  // admits values the build and runtime omit.
   const SatisfiesScale = ds
     .props({
       size: { property: 'width', scale: 'space' } satisfies CustomPropConfig,
@@ -456,10 +440,10 @@ function TypeTests() {
 
   <SatisfiesScale size={13} />;
   <PropertyConstScale size={4} />;
-  // @ts-expect-error — a literal scale keeps the strict token type
+  // @ts-expect-error
   <PropertyConstScale size={13} />;
   <ConstScale size={4} />;
-  // @ts-expect-error — a literal scale keeps the strict token type
+  // @ts-expect-error
   <ConstScale size={13} />;
   <LooseScale size={13} />;
   <LooseScale size="2.5rem" />;
@@ -516,10 +500,6 @@ function TypeTests() {
     IsExact<RootVariants['size'], 'sm' | 'lg' | undefined>
   >;
 
-  // An axis's options come from its `variants` table alone. Built
-  // declarations print optional fields as `?: X | undefined`, which fails
-  // `VariantConfig` in a consumer compiled with exactOptionalPropertyTypes;
-  // here a `prop` that `VariantConfig` rejects stands in for that.
   type PrintedVariants = VariantPropsOf<{
     extend: () => {
       variants: { tone: { prop?: number; variants: { a: {}; b: {} } } };
@@ -565,11 +545,11 @@ function TypeTests() {
   <Composed.Control size="lg" />;
   <Composed.Label size="lg">text</Composed.Label>;
 
-  // @ts-expect-error — composed Root has no .extend()
+  // @ts-expect-error
   Composed.Root.extend;
-  // @ts-expect-error — composed Control has no .extend()
+  // @ts-expect-error
   Composed.Control.extend;
-  // @ts-expect-error — composed Label has no .extend()
+  // @ts-expect-error
   Composed.Label.extend;
 
   compose(
@@ -584,7 +564,7 @@ function TypeTests() {
 
   compose(
     { Root: SlotRoot, Control: SlotControl, Label: SlotLabel },
-    // @ts-expect-error — 'toggled' is not a Root variant key
+    // @ts-expect-error
     { shared: { toggled: true } }
   );
 
@@ -601,7 +581,7 @@ function TypeTests() {
 
   compose(
     { Root: SlotRoot, Control: SlotControl },
-    // @ts-expect-error — compose() has no context option
+    // @ts-expect-error
     { shared: { size: true }, context: true }
   );
 
@@ -611,7 +591,7 @@ function TypeTests() {
 
   <SlotRoot asChild={false}>children</SlotRoot>;
 
-  // @ts-expect-error — asChild must be boolean, not string
+  // @ts-expect-error
   <SlotRoot asChild="yes">children</SlotRoot>;
 
   const WrappedRoot = ds
@@ -658,7 +638,7 @@ function TypeTests() {
 
   compose(
     { Root: WrappedRoot, Control: WrappedControl },
-    // @ts-expect-error — 'toggled' is not a variant key on the wrapped Root
+    // @ts-expect-error
     { shared: { toggled: true } }
   );
 
@@ -667,11 +647,11 @@ function TypeTests() {
     { shared: { size: true } }
   );
 
-  // @ts-expect-error — no exact "Root" slot
+  // @ts-expect-error
   compose({ Control: SlotControl, Label: SlotLabel }, { shared: {} });
-  // @ts-expect-error — lowercase "root" is not Root (exact-key, case-sensitive)
+  // @ts-expect-error
   compose({ root: SlotRoot, Control: SlotControl }, { shared: {} });
-  // @ts-expect-error — composeWithContext carries the same requirement
+  // @ts-expect-error
   composeWithContext({ Control: SlotControl }, { shared: {} });
 
   const Kept = compose(
@@ -732,13 +712,13 @@ function TypeTests() {
   >;
 
   createTheme()
-    // @ts-expect-error — manifest is installed by build(), not a token scale
+    // @ts-expect-error
     .addScale({ name: 'manifest', values: { entry: 'x' } });
   createTheme()
-    // @ts-expect-error — breakpoints are structural, not a token scale
+    // @ts-expect-error
     .extendScale('breakpoints', () => ({ wide: 1440 }));
   createTheme()
-    // @ts-expect-error — contextual vars can only attach to token scales
+    // @ts-expect-error
     .declareContextualVars({ breakpoints: ['wide'] });
 
   type Builder2Theme = ReturnType<(typeof _scaleBuilder2)['build']>;
@@ -824,7 +804,7 @@ function TypeTests() {
   createTheme()
     .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })
     .addColors({ red: '#f00' })
-    // @ts-expect-error — 'bogus' is not a scale in the theme
+    // @ts-expect-error
     .declareContextualVars({ bogus: ['x'] });
 
   ds.styles({ bg: 'current-bg' }).asElement('div');
@@ -832,9 +812,9 @@ function TypeTests() {
   ds.styles({ color: 'current-bg' }).asElement('div');
   ds.styles({ fill: 'current-bg' }).asElement('div');
 
-  // @ts-expect-error — 'current-bg' is not in fontSizes scale
+  // @ts-expect-error
   ds.styles({ fontSize: 'current-bg' }).asElement('div');
-  // @ts-expect-error — 'current-bg' is not in space scale
+  // @ts-expect-error
   ds.styles({ p: 'current-bg' }).asElement('div');
 
   const _ctxBuilder = createTheme()
@@ -883,7 +863,7 @@ function TypeTests() {
     .addColors({ red: '#f00' })
     .declareContextualVars(
       { colors: ['current-bg'] },
-      // @ts-expect-error — 'not-declared' is not a declared contextual var name
+      // @ts-expect-error
       { 'not-declared': { syntax: '<color>', inherits: true } }
     );
 
@@ -912,12 +892,12 @@ function TypeTests() {
     .system({ surface: true, p: true, ratio: true })
     .asElement('div');
 
-  // @ts-expect-error — 'bogus' is not a group name or prop name
+  // @ts-expect-error
   ds.styles({ display: 'flex' }).system({ bogus: true }).asElement('div');
-  // @ts-expect-error — 'nonexistent' is not in the system
+  // @ts-expect-error
   ds.styles({ display: 'flex' }).system({ nonexistent: true }).asElement('div');
 
-  // @ts-expect-error — 'layout' is not a group name (it's 'arrange' in test fixture)
+  // @ts-expect-error
   ds.styles({ display: 'flex' }).system({ layout: true }).asElement('div');
 
   const { system: overlapDs } = createSystem()
@@ -939,7 +919,7 @@ function TypeTests() {
     .system({ flex: true, gridTemplateColumns: true })
     .asElement('div');
 
-  // @ts-expect-error — 'nope' is not a group or prop name
+  // @ts-expect-error
   overlapDs.styles({}).system({ nope: true }).asElement('div');
 
   const { system: ungroupedDs } = createSystem()
@@ -961,7 +941,7 @@ function TypeTests() {
     .system({ space: true, customRatio: true })
     .asElement('div');
 
-  // @ts-expect-error — 'fake' is not registered
+  // @ts-expect-error
   ungroupedDs.styles({}).system({ fake: true }).asElement('div');
 
   const SinglePropBox = ds
@@ -973,9 +953,9 @@ function TypeTests() {
   <SinglePropBox p={16} />;
   <SinglePropBox p={{ _: 4, md: 16 }} />;
 
-  // @ts-expect-error — 'xxl' is not a configured breakpoint key
+  // @ts-expect-error
   <SinglePropBox p={{ _: 4, xxl: 16 }} />;
-  // @ts-expect-error — 'mobile' is not a configured breakpoint key
+  // @ts-expect-error
   <SinglePropBox p={{ _: 4, mobile: 8 }} />;
 
   const GroupBox = ds
@@ -998,12 +978,12 @@ function TypeTests() {
 
   createSystem()
     .addProps({ gap: { property: 'gap' } as const })
-    // @ts-expect-error — 'gap' is already a prop name
+    // @ts-expect-error
     .addGroup('gap', { spacing: { property: 'gap' } as const });
 
   createSystem()
     .addGroup('space', { p: { property: 'padding' } as const })
-    // @ts-expect-error — 'space' collides with group name
+    // @ts-expect-error
     .addProps({ space: { property: 'padding' } as const });
 
   const BaseCard = ds
@@ -1049,7 +1029,6 @@ function TypeTests() {
   <BigCard size="xl" />;
   <BigCard size="sm" intent="primary" />;
 
-  // Inherited options are valid defaults when an extension redeclares the axis.
   BaseCard.extend().variant({
     prop: 'size',
     defaultVariant: 'sm',
@@ -1118,20 +1097,20 @@ function TypeTests() {
 
   <Level3 tone="muted" density="tight" elevation="low" />;
 
-  // @ts-expect-error — the styles() stage is not a terminal
+  // @ts-expect-error
   ds.styles({ display: 'flex' }).extend();
 
   ds.styles({ display: 'flex' })
     .variant({ prop: 'tone', variants: { muted: { opacity: '0.5' } } })
-    // @ts-expect-error — the variant() stage is not a terminal
+    // @ts-expect-error
     .extend();
 
-  // @ts-expect-error — the system() stage is not a terminal
+  // @ts-expect-error
   ds.styles({ display: 'flex' }).system({ space: true }).extend();
 
   BaseCard.extend()
     .styles({ display: 'grid' })
-    // @ts-expect-error — an extension chain is not a terminal until it ends in one
+    // @ts-expect-error
     .extend();
 
   const ReExtendedLevel3 = Level3.extend()
@@ -1153,13 +1132,11 @@ ds.styles({}).props({
 ds.styles({}).props({
   sizing: {
     property: 'width',
-    // @ts-expect-error — a transform returns a string or a number, not a CSS object
+    // @ts-expect-error
     transform: (val: string | number) => ({ width: `${val}px` }),
   },
 });
 
-// Module-local callback references bind like inline callbacks, keeping each
-// custom prop's own input constraints.
 const localDouble = (val: string | number) => `${Number(val) * 2}px`;
 const localTwice = localDouble;
 function localHalf(val: string | number) {
@@ -1181,19 +1158,18 @@ const LocalRefs = ds
   })
   .asElement('div');
 void (<LocalRefs wide={13} tall="2rem" thin={{ _: 4 }} ring="4px" tone="sm" />);
-// @ts-expect-error — a boolean is not a width value
+// @ts-expect-error
 void (<LocalRefs wide={true} />);
-// @ts-expect-error — a strict scale keeps its token type through a reference
+// @ts-expect-error
 void (<LocalRefs tone="banana" />);
-// @ts-expect-error — referencing callbacks adds no arbitrary component keys
+// @ts-expect-error
 void (<LocalRefs widee={13} />);
 const localBoolean = (val: boolean) => String(val);
 ds.styles({}).props({
-  // @ts-expect-error — a referenced callback must accept the transform input
+  // @ts-expect-error
   bad: { property: 'width', transform: localBoolean },
 });
 
-// Imported callback references bind like local ones, aliases included.
 const ImportedRefs = ds
   .styles({})
   .props({
@@ -1211,19 +1187,17 @@ const ImportedRefs = ds
 void (
   <ImportedRefs wide={13} thin={{ _: 4 }} fourth="1rem" ring="4px" tone="sm" />
 );
-// @ts-expect-error — a boolean is not a width value
+// @ts-expect-error
 void (<ImportedRefs wide={true} />);
-// @ts-expect-error — a strict scale keeps its token type through an import
+// @ts-expect-error
 void (<ImportedRefs tone="banana" />);
-// @ts-expect-error — importing callbacks adds no arbitrary component keys
+// @ts-expect-error
 void (<ImportedRefs widee={13} />);
 ds.styles({}).props({
-  // @ts-expect-error — an imported callback must accept the transform input
+  // @ts-expect-error
   bad: { property: 'width', transform: sharedBoolean },
 });
 
-// Extensions keep inherited custom props; a redeclared prop replaces the
-// inherited declaration whole, and the parent keeps its own.
 const InheritBase = ds
   .styles({})
   .props({
@@ -1247,17 +1221,17 @@ void (<InheritGrand wide={{ _: 4 }} tone="sm" />);
 void (<InheritOverride wide={13} tone="lg" extra={2} />);
 void (<InheritOverrideChild wide="2rem" tone="lg" extra={{ _: 1 }} />);
 void (<InheritBase tone="sm" />);
-// @ts-expect-error — an inherited strict scale keeps its token type
+// @ts-expect-error
 void (<InheritChild tone="banana" />);
-// @ts-expect-error — an inherited callback keeps its input type
+// @ts-expect-error
 void (<InheritGrand wide={true} />);
-// @ts-expect-error — inheriting adds no arbitrary component keys
+// @ts-expect-error
 void (<InheritChild widee={13} />);
-// @ts-expect-error — the override replaced the inherited scale
+// @ts-expect-error
 void (<InheritOverride tone="sm" />);
-// @ts-expect-error — a grandchild inherits the override, not the original
+// @ts-expect-error
 void (<InheritOverrideChild tone="sm" />);
-// @ts-expect-error — an extension's added prop never reaches its parent
+// @ts-expect-error
 void (<InheritBase extra={2} />);
 
 const AliasBox = ds
@@ -1274,7 +1248,7 @@ void (<AliasBox _focusVisible={{ p: 8, bg: 'primary' }} />);
 
 void (<AliasBox p={8} bg="primary" _hover={{ bg: 'red' }} />);
 
-// @ts-expect-error — _groupHover is not a built-in alias
+// @ts-expect-error
 void (<AliasBox _groupHover={{ p: 8 }} />);
 
 const ExtendedAlias = AliasBox.extend()
@@ -1282,7 +1256,6 @@ const ExtendedAlias = AliasBox.extend()
   .asElement('section');
 void (<ExtendedAlias _hover={{ p: 8 }} />);
 void (<ExtendedAlias _disabled={{ bg: 'red' }} />);
-// `_enabled` is built in: an alias prop, and a styles key that nests a hover.
 void (<ExtendedAlias _enabled={{ p: 8 }} />);
 ds.styles({ _enabled: { _hover: { opacity: '0.8' } } });
 
@@ -1312,24 +1285,20 @@ ds.styles({ display: 'flex' }).states({
   loading: { _motionReduce: { transition: 'none' } },
 });
 
-// test-system.ts augments the alias interfaces globally, so this file compiles
-// in validating mode: unknown `_` and `@` keys resolve to the rejection arms.
-// The permissive counterpart cannot live here — augmentation is global to the
-// compilation — so the vite-app fixture build covers that mode instead.
-// @ts-expect-error — _motionReduc is not a registered condition/selector alias
+// @ts-expect-error
 ds.styles({ _motionReduc: { transition: 'none' } });
-// @ts-expect-error — _bogusAlias is unregistered (UnknownConditionAlias)
+// @ts-expect-error
 ds.styles({ _bogusAlias: { p: 4 } });
-// @ts-expect-error — '@containr …' is a misspelled at-rule prefix (UnknownAtRule)
+// @ts-expect-error
 ds.styles({ '@containr card (min-width: 400px)': { p: 8 } });
-// @ts-expect-error — '@medai …' misspelled prefix
+// @ts-expect-error
 ds.styles({ '@medai (min-width: 400px)': { p: 8 } });
 
 ds.styles({ _motionReduce: { p: 8 } });
-// @ts-expect-error — 199 is not in the space scale, inside a condition alias
+// @ts-expect-error
 ds.styles({ _motionReduce: { p: 199 } });
 ds.styles({ _hover: { _cardSm: { p: 4 } } });
-// @ts-expect-error — 199 not in scale at depth 2 (checking survives recursion)
+// @ts-expect-error
 ds.styles({ _hover: { _cardSm: { p: 199 } } });
 
 ds.styles({
@@ -1357,7 +1326,7 @@ ds.styles({
           _motionReduce: {
             '&::after': {
               _hoverChild: {
-                // @ts-expect-error — 199 not in space scale at depth 8
+                // @ts-expect-error
                 p: 199,
               },
             },
@@ -1377,28 +1346,28 @@ ds.styles({ '@supports (display: grid)': { display: 'grid' } });
 ds.styles({ '@container card (min-width: 400px)': { p: 8 } });
 ds.styles({ '@container (min-width: 400px)': { p: 8 } });
 ds.styles({ '&[data-state="open"]': { p: 4, display: 'block' } });
-// @ts-expect-error — '@supprts …' misspelled prefix rejected by shape
+// @ts-expect-error
 ds.styles({ '@supprts (display: grid)': { display: 'grid' } });
 
 ds.styles({ _hoverChild: { p: 4, bg: 'primary' } });
 void (<AliasBox _hoverChild={{ p: 8 }} />);
 void (<AliasBox _hoverChild={{ bg: 'primary' }} />);
-// @ts-expect-error — _hoverChil is a typo of the registered custom selector
+// @ts-expect-error
 ds.styles({ _hoverChil: { p: 4 } });
-// @ts-expect-error — _hoverChil typo rejected at the callsite too
+// @ts-expect-error
 void (<AliasBox _hoverChil={{ p: 8 }} />);
 
 ds.styles({ outlineWidth: { _: '1px', sm: '2px' } });
 ds.styles({ outlineWidth: '1px' });
 ds.styles({ outlineColor: { _: 'red', sm: 'blue' } });
-// @ts-expect-error — 'xxl' is not a configured breakpoint key
+// @ts-expect-error
 ds.styles({ outlineWidth: { _: '1px', xxl: '2px' } });
-// @ts-expect-error — boolean is not a valid pass-through value in a responsive slot
+// @ts-expect-error
 ds.styles({ outlineWidth: { _: '1px', sm: true } });
 
-// @ts-expect-error — selector string rejected as a condition value at the type level
+// @ts-expect-error
 void createSystem().addConditions({ _open: '&[data-state="open"]' });
-// @ts-expect-error — unsupported at-rule (@keyframes) rejected as a condition value
+// @ts-expect-error
 void createSystem().addConditions({ _spin: '@keyframes spin' });
 void createSystem().addConditions({
   _fineHover: '@media (hover: hover) and (pointer: fine)',
@@ -1406,7 +1375,7 @@ void createSystem().addConditions({
 
 {
   const CondBox = ds.styles({ display: 'flex' }).asElement('div');
-  // @ts-expect-error — a registered condition alias is not a component prop
+  // @ts-expect-error
   void (<CondBox _motionReduce={{ p: 4 }} />);
 }
 
@@ -1414,22 +1383,20 @@ ds.styles({ p: '2cqi' });
 ds.styles({ p: '50cqw' });
 ds.styles({ m: '2cqi' });
 ds.styles({ p: { _: 8, sm: '2cqi' } });
-// @ts-expect-error — '2vw' is a viewport unit, not one of the six container
-// units; a strict scale prop rejects non-container unit strings
+// @ts-expect-error
 ds.styles({ p: '2vw' });
-// @ts-expect-error — 'cqi' has no numeric part; the `${number}` prefix is
-// load-bearing, so a bare container-unit suffix is not a value
+// @ts-expect-error
 ds.styles({ p: 'cqi' });
 
 ds.styles({ '@container card (min-width: 400px)': { p: '2cqi' } });
 ds.styles({ _motionReduce: { p: '50cqw' } });
-// @ts-expect-error — non-container unit still rejected at depth
+// @ts-expect-error
 ds.styles({ '@container card (min-width: 400px)': { p: '2vw' } });
 ds.styles({ '&:hover': { outlineWidth: { _: '1px', sm: '2px' } } });
 ds.styles({
   '@supports (display: grid)': { outlineWidth: { _: '1px', sm: '2px' } },
 });
-// @ts-expect-error — bad breakpoint key rejected in a nested pass-through map
+// @ts-expect-error
 ds.styles({ '&:hover': { outlineWidth: { _: '1px', xxl: '2px' } } });
 
 ds.styles({ _motionReduce: { transition: 'none' } });
@@ -1443,11 +1410,11 @@ ds.styles({ _osDark: { colorScheme: 'dark' } });
 ds.styles({ _osLight: { colorScheme: 'light' } });
 
 ds.styles({ _osDark: { p: 8 } });
-// @ts-expect-error — 199 is not in the space scale, inside a built-in condition
+// @ts-expect-error
 ds.styles({ _osDark: { p: 199 } });
 ds.styles({ _hover: { _print: { p: 4 } } });
 
-// @ts-expect-error — _osDrak is a typo of the built-in _osDark
+// @ts-expect-error
 ds.styles({ _osDrak: { display: 'none' } });
 
 void createSystem().addConditions({
@@ -1458,17 +1425,17 @@ void createSystem().addConditions({
 });
 
 {
-  // @ts-expect-error — _expanded is a built-in SELECTOR alias
+  // @ts-expect-error
   void createSystem().addConditions({ _expanded: '@media (min-width: 40em)' });
-  // @ts-expect-error — _print is a built-in CONDITION alias
+  // @ts-expect-error
   void createSystem().addSelectors({ _print: '&[data-print]' });
 
   const userSels = createSystem().addSelectors({ _open: '&[data-open]' });
-  // @ts-expect-error — _open is already registered as a USER selector alias
+  // @ts-expect-error
   void userSels.addConditions({ _open: '@media (hover: hover)' });
 
   const userConds = createSystem().addConditions({ _paper: '@media print' });
-  // @ts-expect-error — _paper is already registered as a USER condition alias
+  // @ts-expect-error
   void userConds.addSelectors({ _paper: '&[data-paper]' });
 
   void createSystem().addSelectors({
@@ -1480,9 +1447,9 @@ void createSystem().addConditions({
     .addSelectors({ _kitSel: '&[data-kit]' })
     .build().system;
   const kitConsumer = createSystem().extend(kitSys);
-  // @ts-expect-error — _kitCond arrived as a CONDITION alias through extend()
+  // @ts-expect-error
   void kitConsumer.addSelectors({ _kitCond: '&[data-x]' });
-  // @ts-expect-error — _kitSel arrived as a SELECTOR alias through extend()
+  // @ts-expect-error
   void kitConsumer.addConditions({ _kitSel: '@media print' });
 
   const widenedConds: Record<`_${string}`, `@media${string}`> = {
@@ -1490,7 +1457,7 @@ void createSystem().addConditions({
   };
   const widened = createSystem().addConditions(widenedConds);
   void widened.addSelectors({ _hoverChild: '&:hover > *' });
-  // @ts-expect-error — a built-in CONDITION alias still rejects after widening
+  // @ts-expect-error
   void widened.addSelectors({ _print: '&[data-print]' });
 
   const widenedBuilt = widened
@@ -1499,7 +1466,7 @@ void createSystem().addConditions({
   type _WidenedContributesNothing = Assert<
     IsExact<ConditionsOf<typeof widenedBuilt.system>, '_dense'>
   >;
-  // @ts-expect-error — _madeUpAlias is unregistered (UnknownConditionAlias)
+  // @ts-expect-error
   ds.styles({ _madeUpAlias: { p: 4 } });
 
   const liveGate = createSystem()
@@ -1525,7 +1492,7 @@ void createKeyframes({
   },
 });
 
-// @ts-expect-error — 'nonexistent' is not a key of the colors scale
+// @ts-expect-error
 void createKeyframes({ broken: { '0%': { bg: 'nonexistent' } } });
 
 void createGlobalStyles({
@@ -1551,13 +1518,13 @@ void createGlobalStyles(
   { body: { p: 16 } },
   {
     fontFaces: [
-      // @ts-expect-error — 'variant' is not a FontFace descriptor
+      // @ts-expect-error
       { family: 'Inter', src: [{ url: '/f.woff2' }], variant: 'small-caps' },
     ],
   }
 );
 
-// @ts-expect-error — 'nonexistent' is not a key of the colors scale
+// @ts-expect-error
 void createGlobalStyles({ body: { bg: 'nonexistent' } });
 
 void createGlobalStyles([
@@ -1565,12 +1532,9 @@ void createGlobalStyles([
 ]);
 
 void createGlobalStyles([
-  // @ts-expect-error — 'variant' is not a FontFace descriptor
+  // @ts-expect-error
   { family: 'Inter', src: [{ url: '/f.woff2' }], variant: 'small-caps' },
 ]);
-
-// strictFunctionTypes is off in this project, so only the class-component case
-// below is non-vacuous here; the other arms hold for strict consumers.
 
 interface BadgeProps {
   label: string;
@@ -1613,10 +1577,10 @@ const _StyledClassBadge = ds
 
 void (<StyledBadge label="hi" className="extra" tone="calm" />);
 
-// @ts-expect-error — `label` is required by the wrapped Badge
+// @ts-expect-error
 void (<StyledBadge tone="calm" />);
 
-// @ts-expect-error — asComponent props are closed: `notAProp` is not a prop
+// @ts-expect-error
 void (<StyledBadge label="hi" notAProp={1} />);
 
 const ExtendedBadge = StyledBadge.extend()
@@ -1658,7 +1622,7 @@ void (<ExtendedBadge label="hi" />);
     .build();
   void consumer.styles({}).system({ kitSurface: true, space: true });
 
-  // @ts-expect-error — 'extend'-stage builder has no callable from()
+  // @ts-expect-error
   void createSystem()
     .addGroup('space', { m: { property: 'margin' } })
     .from(kitDs);
@@ -1666,10 +1630,10 @@ void (<ExtendedBadge label="hi" />);
   const { system: aliased } = createSystem({ includes: [kitDs] })
     .addGroup('space', { m: { property: 'margin' } })
     .build();
-  // @ts-expect-error — 'kitSurface' is not a group on the alias consumer
+  // @ts-expect-error
   void aliased.styles({}).system({ kitSurface: true, space: true });
 
-  // @ts-expect-error — plain object is neither shape
+  // @ts-expect-error
   void createSystem().from({ notASystem: true });
 
   const publishedBundle: LibraryBundle = kitBundle;
@@ -1678,7 +1642,7 @@ void (<ExtendedBadge label="hi" />);
     .addGroup('space', { m: { property: 'margin' } })
     .build();
   void fromPublished.styles({}).system({ space: true });
-  // @ts-expect-error — annotated bundle admits no source types
+  // @ts-expect-error
   void fromPublished.styles({}).system({ kitSurface: true });
   void createTheme().from(publishedBundle).addColors({ ink: '#111' }).build();
 }
@@ -1710,12 +1674,12 @@ void (<ExtendedBadge label="hi" />);
     .build();
   void consumer.styles({}).system({ kitSurface: true, space: true });
 
-  // @ts-expect-error — 'extend'-stage builder has no callable extend()
+  // @ts-expect-error
   void createSystem()
     .addProps({ m: { property: 'margin' } })
     .extend(kitDs);
 
-  // @ts-expect-error — plain object is neither shape
+  // @ts-expect-error
   void createSystem().extend({ notASystem: true });
 
   const publishedBundle: LibraryBundle = kitBundle;
@@ -1724,7 +1688,7 @@ void (<ExtendedBadge label="hi" />);
     .addGroup('space', { m: { property: 'margin' } })
     .build();
   void extendPublished.styles({}).system({ space: true });
-  // @ts-expect-error — annotated bundle admits no source types
+  // @ts-expect-error
   void extendPublished.styles({}).system({ kitSurface: true });
 }
 
@@ -1764,7 +1728,7 @@ void (<ExtendedBadge label="hi" />);
     .extendScale('kitSpace', () => ({ 8: '0.5rem' }))
     .build();
 
-  // @ts-expect-error — 'extend'-stage builder has no callable extend()
+  // @ts-expect-error
   void createTheme().addColors({ ink: '#111111' }).extend(kitTheme);
 
   void createTheme().addColors({ ink: '#111111' }).from(kitTheme).build();
@@ -1787,14 +1751,14 @@ void (<ExtendedBadge label="hi" />);
     .extend(new ThemeWithMethod())
     .build();
   void extendedClassTheme.spacing.sm;
-  // @ts-expect-error — runtime composition skips function-valued members
+  // @ts-expect-error
   extendedClassTheme.ghostMethod();
 
   const maybeCallable: { slot: string | (() => string) } = {
     slot: () => 'runtime skips this value',
   };
   const extendedMaybeCallable = createTheme().extend(maybeCallable).build();
-  // @ts-expect-error — maybe-callable values cannot be promised as copied data
+  // @ts-expect-error
   extendedMaybeCallable.slot;
 }
 
@@ -1815,7 +1779,6 @@ void (<ExtendedBadge label="hi" />);
 
   const plainSealed = createSystem().build().seal();
   type _EmptyVocab = Assert<IsExact<VocabularyOf<typeof plainSealed>, never>>;
-  // Extending an empty sealed system adds no vocabulary.
   const hostOfEmpty = createSystem().extend(plainSealed).build();
   type _HostOfEmptyVocab = Assert<
     IsExact<VocabularyOf<ReturnType<typeof hostOfEmpty.seal>>, never>
@@ -1825,22 +1788,22 @@ void (<ExtendedBadge label="hi" />);
   const motion = dupBundle.createKeyframes({ spin: { '0%': { opacity: 0 } } });
   void dupBundle
     .registerKeyframes({ motion })
-    // @ts-expect-error — "motion" is already registered vocabulary
+    // @ts-expect-error
     .registerKeyframes({ motion });
 
-  // @ts-expect-error — sealed instances have no registerKeyframes member
+  // @ts-expect-error
   void sealedKit.registerKeyframes;
 
   void createSystem()
     .build()
-    // @ts-expect-error — shape mismatch: not a Keyframes collection
+    // @ts-expect-error
     .registerKeyframes({ bogus: { frames: {} } });
 
   const consumerBundle = createSystem().extend(sealedKit).build();
   const consumerMotion = consumerBundle.createKeyframes({
     blink: { '0%': { opacity: 1 } },
   });
-  // @ts-expect-error — "kitMotion" is inherited vocabulary from the kit
+  // @ts-expect-error
   void consumerBundle.registerKeyframes({ kitMotion: consumerMotion });
   const consumerSealed = consumerBundle
     .registerKeyframes({ appMotion: consumerMotion })
@@ -1850,14 +1813,14 @@ void (<ExtendedBadge label="hi" />);
   >;
 
   const viaLiteral = createSystem().extend({ system: sealedKit }).build();
-  // @ts-expect-error — "kitMotion" arrives through the bundle's sealed half
+  // @ts-expect-error
   void viaLiteral.registerKeyframes({ kitMotion: consumerMotion });
 
   const publishedVocabBundle: LibraryBundle<'kitMotion'> = {
     system: sealedKit,
   };
   const viaAnnotated = createSystem().extend(publishedVocabBundle).build();
-  // @ts-expect-error — "kitMotion" arrives through the annotated bundle axis
+  // @ts-expect-error
   void viaAnnotated.registerKeyframes({ kitMotion: consumerMotion });
 
   const publishedErased: LibraryBundle = { system: sealedKit };
@@ -1869,8 +1832,6 @@ void (<ExtendedBadge label="hi" />);
     IsExact<VocabularyOf<typeof erasedSealed>, 'kitMotion'>
   >;
 
-  // Unsealed extend(<built instance>).build() must stay cheap: the vocabulary
-  // axis must not push inference into TS2589/TS2859 territory.
   const unsealedKit = createSystem()
     .addGroup('kitSurface', { kitGlow: { property: 'boxShadow' } })
     .build().system;
@@ -1881,7 +1842,7 @@ void (<ExtendedBadge label="hi" />);
     .build();
 
   const widened: Record<string, typeof kitMotion> = { anything: kitMotion };
-  // @ts-expect-error — index-signature maps cannot register vocabulary
+  // @ts-expect-error
   void createSystem().build().registerKeyframes(widened);
 
   const gsBundle = createSystem().build();
@@ -1891,7 +1852,7 @@ void (<ExtendedBadge label="hi" />);
   const gsReset = gsBundle.createGlobalStyles({ body: { margin: 0 } });
   void gsBundle
     .registerKeyframes({ motion: gsMotion })
-    // @ts-expect-error — "motion" is already registered vocabulary
+    // @ts-expect-error
     .registerGlobalStyles({ motion: gsReset });
   const gsSealed = gsBundle
     .registerKeyframes({ motion: gsMotion })
@@ -1904,18 +1865,12 @@ void (<ExtendedBadge label="hi" />);
 
 void TypeTests;
 
-// ---------------------------------------------------------------------------
-// ThemeBuilder's emitted scales: an ordered set since 0.1.31, and still a
-// union of scale names when written by hand, as before.
-// ---------------------------------------------------------------------------
-
 import type { ThemeBuilder } from '../../src';
 
 function EmittedScaleNames() {
   type _Union = ThemeBuilder<{}, 'colors'>;
   type _UnionOfTwo = ThemeBuilder<{}, 'colors' | 'space'>;
 
-  // `__emitted` is an internal marker: an ordered set, with no tuple index.
   const emittedTheme = createTheme()
     .addScale({ name: 'space', values: { 1: '4px' }, emit: true })
     .addColors({ ink: '#000' })
@@ -1923,16 +1878,11 @@ function EmittedScaleNames() {
   type _EmittedSet = Assert<
     IsExact<typeof emittedTheme.__emitted, { space: true; colors: true }>
   >;
-  // @ts-expect-error — the marker is a set: it has no tuple index
+  // @ts-expect-error
   type _EmittedTuple = (typeof emittedTheme.__emitted)[0];
 }
 
 void EmittedScaleNames;
-
-// ---------------------------------------------------------------------------
-// Contract: addScale takes an interface as it takes a type alias, keeps a
-// nested record's optional keys, and still rejects a value no scale holds.
-// ---------------------------------------------------------------------------
 
 function InterfaceScales() {
   interface Elements {
@@ -1947,25 +1897,19 @@ function InterfaceScales() {
   }
   createTheme().addScale({ name: 'elements', values: {} as Elements });
   createTheme().addScale({ name: 'tones', values: {} as Tones });
-  // @ts-expect-error — a boolean is no scale value
+  // @ts-expect-error
   createTheme().addScale({ name: 'bad', values: {} as NotAScale });
-  // @ts-expect-error — nor a nested one
+  // @ts-expect-error
   createTheme().addScale({ name: 'bad', values: {} as { a: { _: boolean } } });
-  // An optional nested key stays optional.
   createTheme().addScale({
     name: 'conditional',
     values: { x: {} as { _?: string; hover?: string } },
   });
-  // @ts-expect-error — a function is no scale value
+  // @ts-expect-error
   createTheme().addScale({ name: 'bad', values: { x: () => 42 } });
 }
 
 void InterfaceScales;
-
-// ---------------------------------------------------------------------------
-// Contract: a variant keyed `'true'`/`'false'` takes booleans, and so does
-// its `defaultVariant`; any other variant takes none.
-// ---------------------------------------------------------------------------
 
 const FitColumn = ds
   .styles({})
@@ -1984,13 +1928,13 @@ function BooleanVariants() {
   void (<FitColumn fit />);
   void (<FitColumn fit={false} />);
   void (<FitColumn fit="true" />);
-  // @ts-expect-error — a variant without boolean keys takes no boolean
+  // @ts-expect-error
   void (<SizedBox size />);
-  // @ts-expect-error — nor other strings on a boolean variant
+  // @ts-expect-error
   void (<FitColumn fit="yes" />);
   ds.styles({}).variant({
     prop: 'size',
-    // @ts-expect-error — `true` needs a `'true'` key
+    // @ts-expect-error
     defaultVariant: true,
     variants: { small: {} },
   });
@@ -1998,22 +1942,11 @@ function BooleanVariants() {
 
 void BooleanVariants;
 
-// ---------------------------------------------------------------------------
-// Contract: a variant option key is a VariantKeyOf of its key domain, even
-// generically, so a helper can return or forward the key it was given.
-// ---------------------------------------------------------------------------
-
 function optionKey<K extends string>(key: K): VariantKeyOf<K> {
   return key;
 }
 
 void optionKey;
-
-// ---------------------------------------------------------------------------
-// Contract: a strict theme scale takes, in a style block, a calc() that
-// references one of the theme's scales; a component prop does not, since a
-// value that arrives at runtime keeps its references unresolved.
-// ---------------------------------------------------------------------------
 
 const CalcBox = ds
   .styles({ mt: 'calc({space.4} * -1)', mb: 'calc(100% - {fontSizes.16})' })
@@ -2027,24 +1960,19 @@ const CalcBox = ds
 type CalcBoxPadding = ComponentPropsWithRef<typeof CalcBox>['p'];
 
 function CalcTokenValues() {
-  // @ts-expect-error — a component prop takes no token calc()
+  // @ts-expect-error
   const _runtime: CalcBoxPadding = 'calc({space.4} + 2px)';
-  // @ts-expect-error — nor written in JSX
+  // @ts-expect-error
   void (<CalcBox mt="calc({space.8} * -1)" />);
-  // @ts-expect-error — a calc() without a token reference
+  // @ts-expect-error
   ds.styles({ mt: 'calc(1px * 2)' });
-  // @ts-expect-error — a scale the theme does not have
+  // @ts-expect-error
   ds.styles({ mt: 'calc({spaces.4} * -1)' });
-  // @ts-expect-error — a reference outside calc()
+  // @ts-expect-error
   ds.styles({ mt: '{space.4} * 2' });
 }
 
 void CalcTokenValues;
-
-// ---------------------------------------------------------------------------
-// Contract: AnimusProps<typeof X> is what a consumer passes X, without the
-// selector-alias props; X keeps its own type, aliases and `.extend()`.
-// ---------------------------------------------------------------------------
 
 import type { AnimusProps } from '../../src';
 
@@ -2075,22 +2003,15 @@ function PublicProps() {
   const action: PublicActionProps = { label: 'go', p: 8 };
   void [text, action, WrappedText, PublicText.extend()];
   void (<PublicText _hover={{ mt: 4 }} />);
-  // @ts-expect-error — a selector alias is no public prop
+  // @ts-expect-error
   const _alias: PublicTextProps = { _hover: { mt: 4 } };
-  // @ts-expect-error — off-scale
+  // @ts-expect-error
   const _offScale: PublicTextProps = { mt: 17 };
-  // @ts-expect-error — the target's own required prop
+  // @ts-expect-error
   const _missing: PublicActionProps = { p: 8 };
 }
 
 void PublicProps;
-
-// ---------------------------------------------------------------------------
-// Contract: asComponent() forwards a variant or state, by name or with
-// `true`, only to a target whose prop accepts the value it delivers; any
-// other `forward` is a type error naming the name. A forwarded variant
-// without a default is required where the target requires its prop.
-// ---------------------------------------------------------------------------
 
 interface ForwardTargetProps {
   size?: 'small' | 'large';
@@ -2136,30 +2057,27 @@ function AsComponentForward() {
     forward: true,
   });
   void (<Undefaulted size="large" />);
-  // @ts-expect-error — size has no default and the target requires it
+  // @ts-expect-error
   void (<Undefaulted />);
-  // @ts-expect-error — the target's size does not accept 'large'
+  // @ts-expect-error
   forwardBase.asComponent(NarrowTarget, { forward: ['size'] });
-  // @ts-expect-error — `true` includes error, which the target has no prop for
+  // @ts-expect-error
   forwardBase.asComponent(LabelTarget, { forward: true });
-  // @ts-expect-error — not a variant or state of the builder
+  // @ts-expect-error
   forwardBase.asComponent(ForwardTarget, { forward: ['label'] });
 }
 
 void AsComponentForward;
 
-// Contract: varRef accepts exactly the theme's token paths (and a runtime
-// string): a typo is a type error.
-// Contract: varRef's return is always `string | undefined`.
 const varRefColor = tokens.varRef('colors.red');
 type _VarRefNullable = Assert<IsExact<typeof varRefColor, string | undefined>>;
 void tokens.varRef('space.8');
 void tokens.varRef('colors.primary');
-// @ts-expect-error — a misspelled token path
+// @ts-expect-error
 void tokens.varRef('colors.rde');
-// @ts-expect-error — a scale the theme does not have
+// @ts-expect-error
 void tokens.varRef('sizes.8');
-// @ts-expect-error — breakpoints are structural, not a token scale
+// @ts-expect-error
 void tokens.varRef('breakpoints.sm');
 declare const varRefPath: string;
 declare const varRefTone: string;
@@ -2169,24 +2087,18 @@ type _VarRefRuntime = Assert<IsExact<typeof varRefRuntime, string | undefined>>;
 type _VarRefTemplate = Assert<
   IsExact<typeof varRefTemplate, string | undefined>
 >;
-// A nested `_` default by its own path and by its parent's, which an
-// emitted scale's variable takes.
 const varRefNested = createTheme()
   .addColors({ gray: { _: '#888', 500: '#555' } })
   .build();
 void varRefNested.varRef('colors.gray');
 void varRefNested.varRef('colors.gray._');
 void varRefNested.varRef('colors.gray.500');
-// A scale that emits no variables resolves `_` only by its own path.
 const varRefRaw = createTheme()
   .addScale({ name: 'space', values: { inset: { _: '1px', lg: '2px' } } })
   .build();
 void varRefRaw.varRef('space.inset._');
-// @ts-expect-error — the parent path of a non-emitted `_` names no token
+// @ts-expect-error
 void varRefRaw.varRef('space.inset');
-// A `Theme` augmented from two built themes, a library's and an app's that
-// extends it (gamut's shape), extends one `varRef`, which checks the paths
-// of the theme it is called on.
 const varRefLibrary = createTheme()
   .addScale({ name: 'space', values: { 8: '0.5rem' } })
   .addColors({ red: '#f00' })
@@ -2198,19 +2110,14 @@ interface VarRefBoth extends VarRefLibraryTheme, VarRefAppTheme {}
 declare const varRefBoth: VarRefBoth;
 void varRefBoth.varRef('space.8');
 void varRefBoth.varRef('colors.red');
-// @ts-expect-error — still a misspelled token path
+// @ts-expect-error
 void varRefBoth.varRef('colors.rde');
-// Contract: every surviving token from each extended theme remains a valid
-// varRef path: successive `extend()` calls merge a shared scale as the
-// runtime does.
 const varRefMerged = createTheme()
   .extend(createTheme().addColors({ red: '#f00' }).build())
   .extend(createTheme().addColors({ blue: '#00f' }).build())
   .build();
 void varRefMerged.varRef('colors.red');
 void varRefMerged.varRef('colors.blue');
-// Contract: declared interface scales and equivalent object-type scales
-// expose the same token paths.
 interface VarRefSpace {
   sm: string;
   lg: number;

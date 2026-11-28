@@ -1,6 +1,3 @@
-/** The supported consumer surface is the `animus` binary; the programmatic
- *  exports may change without semver ceremony. */
-
 import {
   AnimusConfigError,
   REPLACEABLE_DEFAULT_EXCLUDE,
@@ -34,8 +31,6 @@ export const EXIT_OK = 0;
 export const EXIT_EXTRACTION = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_ENVIRONMENT = 3;
-/** Nothing in this module returns it: `bin/animus.mjs` decides the install
- *  failure class, since this module is the one that did not load. */
 export const EXIT_INSTALL = 4;
 
 const USAGE = `animus — standalone Animus extraction
@@ -123,13 +118,9 @@ interface ErrorMessageHolder {
 }
 
 function readThrownMessage<Thrown>(error: Thrown): ErrorMessageValue {
-  // SAFETY: exposes only the optional `message` property these catch paths
-  // already read; the runtime value is untouched, so its behavior stands.
   return (error as Thrown & ErrorMessageHolder).message;
 }
 
-/** Unclassified throws share the extraction class: an unknown throw during
- *  a build is a failed extraction to a supervisor. */
 export function exitCodeFor<Thrown>(error: Thrown): number {
   if (error instanceof UsageFailure || error instanceof AnimusConfigError) {
     return EXIT_USAGE;
@@ -171,8 +162,6 @@ const CLI_OPTIONS = {
   version: { type: 'boolean' },
 } as const;
 
-/** The command `argv` names, read past each string option's value, for
- *  arguments that did not parse. */
 function commandOf(argv: readonly string[]): string | undefined {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -190,8 +179,6 @@ function commandOf(argv: readonly string[]): string | undefined {
   return undefined;
 }
 
-/** `version` is the installed package's, which `bin/animus.mjs` reads from
- *  its package.json and passes in. */
 export async function main(
   argv: string[] = process.argv.slice(2),
   version?: string
@@ -206,7 +193,6 @@ export async function main(
   } catch (error) {
     const reason = String(readThrownMessage(error));
     reportUsageError(reason);
-    // The arguments did not parse: `types` and `--json` are read from them.
     if (commandOf(argv) === 'types' && argv.includes('--json')) {
       printTypesAliasOutcome(EXIT_USAGE, [reason]);
     }
@@ -230,9 +216,6 @@ export async function main(
   }
 
   const command = positionals[0];
-  // `css audit` and `types alias` read only their own flags, and the build
-  // commands none of theirs: such a flag is a mistake, never silently
-  // ignored.
   const subcommand = SUBCOMMANDS.get(command);
   const ownFlags = subcommand?.flags ?? BUILD_FLAGS;
   const foreign = Object.keys(values).filter((flag) => !ownFlags.has(flag));
@@ -252,8 +235,6 @@ export async function main(
     await runTypesAliasCommand(positionals.slice(1), values);
     return;
   }
-  // Command shape is decided from argv alone, before any filesystem work,
-  // and the narrowing is what makes the dispatch below total.
   if (positionals.length > 1) {
     reportUsageError(
       `Unexpected argument '${positionals[1]}' — one command per invocation`
@@ -290,7 +271,6 @@ export async function main(
     if (rootNotice !== null) err(rootNotice);
 
     if (command === 'print-config' || values['print-config']) {
-      // The only stdout surface: one complete JSON document.
       console.log(JSON.stringify(projectResolvedConfig(config), null, 2));
       process.exitCode = EXIT_OK;
       return;
@@ -317,8 +297,6 @@ export async function main(
   }
 }
 
-/** The flags `css audit` reads; the build commands read none of the
- *  audit's own. */
 const CSS_AUDIT_FLAGS = new Set([
   'root',
   'config',
@@ -335,7 +313,6 @@ const TYPES_ALIAS_FLAGS = new Set([
   'tsc',
   'json',
 ]);
-/** The flags the build commands read. */
 const BUILD_FLAGS = new Set([
   'system',
   'root',
@@ -358,9 +335,6 @@ const SUBCOMMANDS = new Map([
   ['types', { label: 'types alias', flags: TYPES_ALIAS_FLAGS }],
 ]);
 
-/** `animus css audit`: reads, measures and reports; it never writes the
- *  project, and exits 0 unless its input is unreadable. Its paths resolve
- *  as `animus build`'s do: the manifest is in the artifact directory. */
 async function runCssAuditCommand(
   subcommand: string[],
   values: {
@@ -399,9 +373,6 @@ async function runCssAuditCommand(
   }
 }
 
-/** What `types alias --json` reports of an exit: promoted, a refused
- *  usage, no TypeScript, or else a failed check or unreadable
- *  declarations. */
 function typesAliasOutcome(exitCode: number): string {
   switch (exitCode) {
     case EXIT_OK:
@@ -415,8 +386,6 @@ function typesAliasOutcome(exitCode: number): string {
   }
 }
 
-/** The one JSON document `types alias --json` prints on stdout at an exit:
- *  its outcome, exit code and reasons, and on promotion the report. */
 function printTypesAliasOutcome(
   exitCode: number,
   reasons: string[],
@@ -428,7 +397,6 @@ function printTypesAliasOutcome(
   );
 }
 
-/** The document `types --json` prints for `--help` or `--version`. */
 interface TypesAliasInfo {
   outcome: 'help' | 'version';
   exitCode: number;
@@ -436,8 +404,6 @@ interface TypesAliasInfo {
   version?: string;
 }
 
-/** `--help` or `--version` beside `types --json`: a document saying so, with
- *  the version, on stdout; the usage text stays on stderr. */
 function printTypesAliasInfo(
   outcome: TypesAliasInfo['outcome'],
   version?: string
@@ -447,11 +413,6 @@ function printTypesAliasInfo(
   console.log(JSON.stringify(document, null, 2));
 }
 
-/** `animus types alias <declDir>`: paths resolve against the working
- *  directory, as a package build script passes them. With `--json`, every
- *  exit prints one JSON document on stdout: its outcome, exit code and
- *  reasons, the lines the text mode prints, and on promotion the report;
- *  the text still goes to stderr. */
 async function runTypesAliasCommand(
   subcommand: string[],
   values: {

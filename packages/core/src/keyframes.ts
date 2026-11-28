@@ -1,10 +1,5 @@
 import { fnv1a, type NamedRef, namedEntries, serializeBlock } from './named';
 
-/**
- * Frame values take raw CSS or `{scale.key}` token references; a bare scale
- * key is not resolved. The extractor substitutes refs with the hashed name.
- */
-
 export type KeyframeFrameMap = Record<string, Record<string, unknown>>;
 
 export type KeyframeRef<Name extends string> = NamedRef<'KeyframeRef', Name>;
@@ -42,8 +37,6 @@ export function keyframes<Map extends Record<string, KeyframeFrameMap>>(
       frames,
     })
   );
-  // SAFETY: `entries` and `refs` hold exactly the keys of `map`, each built
-  // from that key's frames.
   return {
     __brand: 'Keyframes' as const,
     __frames: entries,

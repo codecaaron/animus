@@ -5,10 +5,6 @@ import { analyzeProject } from './run-pipeline';
 import type { KeyframesBlocks } from './run-pipeline';
 import type { KeyframeFrameMap } from '@animus-ui/react';
 
-/**
- * The `globalStyleBlocksJson` payload narrowed to the one selector form these
- * fixtures use: a structured `@keyframes <name>` block.
- */
 type StructuredKeyframeBlocks = {
   [exportName: string]: { [keyframesSelector: string]: KeyframeFrameMap };
 };
@@ -27,13 +23,10 @@ const run = (
   globalBlocks: StructuredKeyframeBlocks | null,
   keyframesBlocks: KeyframesBlocks | null
 ) => {
-  const manifestJson = analyzeProject(
-    JSON.stringify([]), // no component files: this case reads the global layer
-    {
-      globalStyleBlocksJson: globalBlocks ? JSON.stringify(globalBlocks) : null,
-      keyframesJson: keyframesBlocks ? JSON.stringify(keyframesBlocks) : null,
-    }
-  );
+  const manifestJson = analyzeProject(JSON.stringify([]), {
+    globalStyleBlocksJson: globalBlocks ? JSON.stringify(globalBlocks) : null,
+    keyframesJson: keyframesBlocks ? JSON.stringify(keyframesBlocks) : null,
+  });
   const manifest = JSON.parse(manifestJson);
   return manifest.sheets?.global ?? manifest.css ?? '';
 };

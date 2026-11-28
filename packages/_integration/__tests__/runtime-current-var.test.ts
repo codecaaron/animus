@@ -8,11 +8,6 @@ import { expect, test } from 'vitest';
 import { resolveClasses } from '../../core/src/runtime/resolveClasses';
 import { analyzeProject } from './run-pipeline';
 
-/**
- * A prop with `currentVar` writes it from its runtime slot as a static write
- * does, so a descendant reading the variable sees the runtime value. A value
- * that reads the variable itself takes the slot that leaves it alone.
- */
 const currentVarSystem = () => {
   const theme = createTheme()
     .addBreakpoints({ sm: 640 })

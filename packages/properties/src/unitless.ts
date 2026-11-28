@@ -1,6 +1,4 @@
 export const UNITLESS_PROPERTIES = new Set([
-  // Keyframe names ending in digits (`animus-kf-1w7pb41`) would otherwise take
-  // a `px` suffix; `animation-name` never carries a number.
   'animation-name',
   'animation-iteration-count',
   'aspect-ratio',
@@ -46,8 +44,6 @@ export const UNITLESS_PROPERTIES = new Set([
   'widows',
   'z-index',
   'zoom',
-  // The vendor-prefixed spellings csstype lists for the properties above,
-  // obsolete ones included.
   '-moz-animation-iteration-count',
   '-moz-animation-name',
   '-moz-box-flex',
@@ -77,11 +73,6 @@ export const UNITLESS_PROPERTIES = new Set([
   '-webkit-order',
 ]);
 
-/**
- * A style key's vendor prefix and the CSS prefix it stands for:
- * `WebkitLineClamp` is `-webkit-line-clamp`, `msFlex` is `-ms-flex`. The
- * extractor reads this table through `property_table.json`.
- */
 export const VENDOR_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['Webkit', '-webkit-'],
   ['Moz', '-moz-'],
@@ -89,7 +80,6 @@ export const VENDOR_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['O', '-o-'],
 ];
 
-/** The camelCase style key of a CSS property name. */
 function styleKey(property: string): string {
   const vendor = VENDOR_PREFIXES.find(([, prefix]) =>
     property.startsWith(prefix)
@@ -108,8 +98,6 @@ for (const property of UNITLESS_PROPERTIES) {
   UNITLESS_PROPERTY_SPELLINGS.add(styleKey(property));
 }
 
-/** Accepts either spelling: `line-height` or `lineHeight`,
- *  `-webkit-line-clamp` or `WebkitLineClamp`. */
 export function isUnitlessProperty(property: string): boolean {
   return UNITLESS_PROPERTY_SPELLINGS.has(property);
 }

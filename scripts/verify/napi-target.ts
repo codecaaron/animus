@@ -48,12 +48,8 @@ interface HostDiagnosticReport {
 export function detectHostLibc(platform: string = process.platform): HostLibc {
   if (platform !== 'linux') return null;
   try {
-    // `process.report` is absent on runtimes that publish no diagnostic report,
-    // and `getReport` must be called on its owner to keep its receiver.
     const processReport = process.report;
     if (processReport?.getReport === undefined) return null;
-    // SAFETY: @types/node declares `getReport()` as a bare `object`; only the
-    // two optional fields of `HostDiagnosticReport` are read from it.
     const report = processReport.getReport() as HostDiagnosticReport;
     if (report.header?.glibcVersionRuntime) return 'gnu';
     const shared = report.sharedObjects ?? [];
@@ -78,8 +74,6 @@ if (import.meta.main) {
   try {
     process.stdout.write(`${resolveHostBinaryPath()}\n`);
   } catch (error) {
-    // SAFETY: the only throw reachable here is `UnsupportedHostError`, which
-    // extends Error; the report probe swallows its own failures.
     process.stderr.write(`${(error as Error).message}\n`);
     process.exitCode = 1;
   }

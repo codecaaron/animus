@@ -198,7 +198,6 @@ describe.skipIf(!prereq.ok)(`persistent cache restart [${FIXTURE.id}]`, () => {
     const session1EpochPath = lastSessionEpochPath();
     const artifactAfterSession1 = epochArtifact(session1EpochPath);
 
-    // The sleep clears the watcher's too-new window before the restart.
     await sleep(1100);
     const warm = await runSession({ webpack, project });
     const warmArtifact = epochArtifact(session1EpochPath);

@@ -1,8 +1,3 @@
-/**
- * Participants of one Next build under different export conditions: the
- * client compiler resolves with `browser`, the server's with `node`.
- * Against the real engine.
- */
 import {
   mkdirSync,
   readFileSync,
@@ -38,8 +33,6 @@ afterEach(() => {
   disposeTempRoots();
 });
 
-/** A project whose kit's root entry differs by condition. `systemImport`
- *  is what the system module imports from the kit. */
 function createProject(systemImport: string): string {
   const root = realpathSync(makeTempRoot('animus-conditions-'));
   mkdirSync(join(root, 'src'), { recursive: true });
@@ -76,8 +69,6 @@ import { ${group} } from '@animus-ui/core/groups';
 
 export const ds = createSystem().addGroup('${group}', ${group}).build().seal();
 `;
-  // The two root entries define different systems; the definition subpath
-  // is one file under either condition.
   writeFileSync(
     join(kit, 'src', 'browser.ts'),
     kitSystem('color') + "export const brand = '#111111';\n"
@@ -109,8 +100,6 @@ export const ds = createSystem({ includes: [kit] }).addGroup('layout', layout).b
   return root;
 }
 
-/** A compiler that resolves with `condition`, as webpack's target default
- *  gives Next's client (`browser`) and server (`node`) compilers. */
 function createCompiler(root: string, name: string, condition: string) {
   const run: RunHandler[] = [];
   const watchRun: RunHandler[] = [];
@@ -143,7 +132,6 @@ function createCompiler(root: string, name: string, condition: string) {
   return {
     compiler,
     run: () => run[0](compiler),
-    /** One watch turn reporting `modified`, or none as a first turn. */
     watchRun: (modified?: string[]) => {
       compiler.modifiedFiles = modified ? new Set(modified) : undefined;
       return watchRun[0](compiler);
@@ -154,8 +142,6 @@ function createCompiler(root: string, name: string, condition: string) {
 
 type Side = 'client' | 'server';
 
-/** One build's two compilers, run in `order`: the build's CSS, or what the
- *  second compiler's run rejected with. */
 async function runBuild(
   root: string,
   order: readonly [Side, Side]
@@ -192,14 +178,9 @@ const ORDERS = [
 ] as const;
 
 describe('one agreed system authority', () => {
-  /** Contract: a build's system never depends on which participant arrives
-   *  first (SA5, SE-2). Compilers whose conditions select one system share
-   *  it in either order; conditions that select different systems fail the
-   *  build in either order, naming both. */
   test("a build's system never depends on which participant arrives first", async () => {
     for (const order of ORDERS) {
       resetAnimusGlobals();
-      // The system reads a kit subpath with one target under every condition.
       const outcome = await runBuild(
         createProject('@kits/ui/definition'),
         order
@@ -210,12 +191,9 @@ describe('one agreed system authority', () => {
     }
     for (const order of ORDERS) {
       resetAnimusGlobals();
-      // The system reads the kit root, which `browser` and `node` select
-      // differently.
       const outcome = await runBuild(createProject('@kits/ui'), order);
       expect('rejected' in outcome, order.join(' then ')).toBe(true);
       if (!('rejected' in outcome)) continue;
-      // The plugin throws from the dist copy of the class: match its code.
       expect(outcome.rejected).toMatchObject({
         code: 'SessionConfigurationConflict',
       });
@@ -224,9 +202,6 @@ describe('one agreed system authority', () => {
     }
   }, 60000);
 
-  /** Contract: the authority is the committed system's. A reload whose
-   *  analysis fails commits nothing, so the authority, and the proofs other
-   *  contexts made against it, stay the committed system's. */
   test('a failed reload leaves the committed authority', async () => {
     const root = createProject('@kits/ui/definition');
     const participant = (condition: string) => {
@@ -243,8 +218,6 @@ describe('one agreed system authority', () => {
     await owner.runFullPipeline();
     await other.agreeWithSystemAuthority();
 
-    // The edit selects the kit root, which differs by condition, and a
-    // file that cannot parse fails the reload's analysis.
     const systemPath = join(root, 'src', 'system.ts');
     writeFileSync(
       systemPath,
@@ -266,9 +239,6 @@ describe('one agreed system authority', () => {
     await expect(other.agreeWithSystemAuthority()).resolves.toBeUndefined();
   }, 60000);
 
-  /** Contract: a reload's proofs are its own. A reload can change what
-   *  another context resolves while the owner's system stays the same, so
-   *  each committed reload discards every other context's proof. */
   test('a reload discards every other context proof', async () => {
     const root = createProject('@kits/ui');
     const manifestPath = join(
@@ -291,7 +261,6 @@ describe('one agreed system authority', () => {
           },
         })
       );
-    // Both conditions select one file: the contexts agree.
     exportsTo('./src/definition.ts');
     const participant = (condition: string) => {
       const session = new ExtractionSession(
@@ -307,8 +276,6 @@ describe('one agreed system authority', () => {
     await owner.runFullPipeline();
     await other.agreeWithSystemAuthority();
 
-    // The manifest moves `node` to another file; the owner's reload commits
-    // the same system it had.
     exportsTo('./src/node.ts');
     const systemPath = join(root, 'src', 'system.ts');
     writeFileSync(systemPath, readFileSync(systemPath, 'utf-8'));
@@ -323,9 +290,6 @@ describe('one agreed system authority', () => {
     );
   }, 60000);
 
-  /** Contract: a participant attaching again writes nothing of its own. A
-   *  build still live answers through its current publisher, so the
-   *  participant's retained system never republishes. */
   test('a participant attaching again writes through the current publisher', async () => {
     const root = createProject('@kits/ui/definition');
     const client = createCompiler(root, 'client', 'browser');
@@ -340,7 +304,6 @@ describe('one agreed system authority', () => {
     await server.watchRun();
     client.watchClose();
 
-    // The server takes over with the kit's new brand.
     const definition = join(
       root,
       'node_modules',
@@ -356,7 +319,6 @@ describe('one agreed system authority', () => {
     await server.watchRun([definition]);
     expect(getSharedCss(sessionKey('b', root))).toContain('#444444');
 
-    // The client attaches again and reports an edit.
     await client.watchRun();
     const appPath = join(root, 'src', 'App.tsx');
     writeFileSync(appPath, 'export const App = 2;\n');

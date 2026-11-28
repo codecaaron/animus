@@ -5,8 +5,6 @@ import { ds } from './kit';
 import type { Assert, Equal } from './guards';
 import type { VariantPropsOf } from '@animus-ui/react';
 
-// A wrapper forwarding its own optional props: an explicit `undefined`
-// is a prop left out, in both configs.
 const Button = ds
   .styles({})
   .variant({ prop: 'size', defaultVariant: 'md', variants: { sm: {}, md: {} } })
@@ -43,13 +41,13 @@ export type _VariantPropsOf = Assert<
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — only undefined is new: options stay closed */}
+    {/* @ts-expect-error */}
     <Button size="lg" />
-    {/* @ts-expect-error — states stay boolean */}
+    {/* @ts-expect-error */}
     <Button busy="yes" />
-    {/* @ts-expect-error — a declaration prop keeps its keys */}
+    {/* @ts-expect-error */}
     <Button look="quiet" />
-    {/* @ts-expect-error — at every breakpoint */}
+    {/* @ts-expect-error */}
     <Button look={{ _: 'quiet' }} />
   </>
 );

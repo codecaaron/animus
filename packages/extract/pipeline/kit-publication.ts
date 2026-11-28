@@ -23,12 +23,10 @@ import { isJsonBlock, isJsonString } from './tsconfig-paths';
 
 import type { JsonValue } from './tsconfig-paths';
 
-/** The engine's run-time module specifiers per file. */
 export interface ModuleSpecifierReader {
   moduleSpecifiers: (fileEntriesJson: string) => string;
 }
 
-/** Source a kit publishes and the loader or a bundler parses for imports. */
 const CODE_EXTENSIONS = new Set([
   '.ts',
   '.tsx',
@@ -42,16 +40,10 @@ const CODE_EXTENSIONS = new Set([
 
 const posixPath = (path: string) => path.split(sep).join('/');
 
-/** The files `npm pack` publishes, or why npm could not list them. */
 type PublishedFiles =
   | { kind: 'listed'; files: Set<string> }
   | { kind: 'failed'; reason: string };
 
-/**
- * The package-relative files `npm pack` publishes, read with npm's own rules
- * (`files`, `.npmignore`, `.gitignore` and the files npm always includes)
- * through a dry run that runs no scripts and needs no network.
- */
 function npmPublishedFiles(pkgRoot: string): PublishedFiles {
   const windows = process.platform === 'win32';
   const run = spawnSync(
@@ -99,9 +91,6 @@ function npmPublishedFiles(pkgRoot: string): PublishedFiles {
   };
 }
 
-/** Each `animus` target in the manifest's `exports`, at any depth of
- *  conditions or fallback arrays, with its subpath; and each `animus` value
- *  the check cannot read as a target. */
 interface AnimusTargets {
   targets: Array<[subpath: string, target: string]>;
   unreadable: Array<[subpath: string, value: string]>;
@@ -129,8 +118,6 @@ function animusTargets(manifest: JsonValue): AnimusTargets {
   return { targets, unreadable };
 }
 
-/** Every file in the package outside `node_modules` and `.git`,
- *  package-relative. */
 function packageFiles(pkgRoot: string, dir = ''): string[] {
   return readdirSync(join(pkgRoot, dir), { withFileTypes: true }).flatMap(
     (entry) => {
@@ -145,8 +132,6 @@ function packageFiles(pkgRoot: string, dir = ''): string[] {
   );
 }
 
-/** A `*` target pattern as a matcher of package-relative files. Node puts
- *  one subpath into every `*`, so each later `*` repeats the first match. */
 function targetPattern(target: string): RegExp {
   const body = posixPath(target)
     .replace(/^\.\//, '')
@@ -158,15 +143,6 @@ function targetPattern(target: string): RegExp {
   return new RegExp(`^${body}$`);
 }
 
-/**
- * Why the kit at `pkgRoot` would fail an installed consumer: each `animus`
- * source target, at any condition depth or as a pattern, and each file its
- * relative imports reach, must be in the package and among the files `npm
- * pack` publishes, and each bare package import a declared dependency.
- * Each line names the file, the import and the cause; none means the
- * published source is complete. With `artifactDir`, a build's artifact
- * directory inside the package that `npm pack` would publish is a line too.
- */
 export function kitPublicationFailures(
   pkgRoot: string,
   engine: ModuleSpecifierReader,
@@ -226,7 +202,6 @@ export function kitPublicationFailures(
         `package.json: the "animus" target of exports["${subpath}"], ${target}, is outside the package`
       );
     } else if (target.includes('*')) {
-      // A pattern names every file it matches, and each must publish.
       files ??= packageFiles(pkgRoot);
       const pattern = targetPattern(target);
       const matched = files.filter((file) => pattern.test(file));
@@ -312,8 +287,6 @@ export function kitPublicationFailures(
       );
     }
   }
-  // A build writes its artifacts into the package, where npm publishes them
-  // unless `files`, `.npmignore` or `.gitignore` leaves them out.
   const artifacts = artifactDir === undefined ? '' : rel(artifactDir);
   if (artifacts !== '' && !outside(artifacts)) {
     const shipped = [...publication.files].filter((file) =>

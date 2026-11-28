@@ -35,7 +35,6 @@ export const double = (value) => \`\${Number(value) * FACTOR}px\`;
 `,
 };
 
-// Every callback of the parent is private to its module or imported there.
 const PARENTS = {
   path: 'fixtures/inherited-custom-parents.tsx',
   source: `import { ds } from './inherited-custom-system';
@@ -156,8 +155,6 @@ describe('custom props inherited through extend()', () => {
         })
       )}`
     );
-    // Each replacement runs with only its own module's bindings in scope, so
-    // a callback carried into another module as text cannot resolve.
     const runtime = {
       ...shared,
       createComponent,
@@ -196,8 +193,6 @@ describe('custom props inherited through extend()', () => {
 
   const render = (binding: keyof Levels, props: ProbeProps) => {
     const html = renderToString(createElement(components[binding], props));
-    // Each level's slot variables end in its own binding and component
-    // hash; the values are what the levels share.
     const style = Object.fromEntries(
       (/style="([^"]*)"/.exec(html)?.[1] ?? '')
         .split(';')

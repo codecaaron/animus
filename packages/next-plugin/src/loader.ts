@@ -29,9 +29,6 @@ export default function animusLoader(
   source: string
 ): string {
   const opts = this.getOptions?.() ?? {};
-  // The build the config wrapper created, of the root its plugin analyses.
-  // withAnimus always names it: a loader without one is set up by hand, and
-  // serving raw would ship builder code (SA1).
   if (opts.build === undefined) {
     throw new AnimusConfigError(
       `[animus-extract] the Animus loader for ` +
@@ -41,8 +38,6 @@ export default function animusLoader(
   }
   const key = sessionKey(opts.build, opts.root ?? this.rootContext);
 
-  // In every mode: a persistent cache restores a module only while the
-  // epoch of the session that built it still agrees with this analysis.
   if (this.addDependency !== undefined) {
     const sessionDir = getSessionArtifactDir(key);
     if (sessionDir) {
@@ -55,9 +50,6 @@ export default function animusLoader(
   }
 
   let manifestJson = getManifestJson(key);
-  // No analysis means the build's analysis failed, or did not run for this
-  // compiler: a failure, never a raw serve (SA1). A failed analysis reports
-  // itself on the compilation.
   if (!manifestJson) {
     throw new Error(
       `[animus-extract] no analysis is available to transform ` +
@@ -92,8 +84,6 @@ export default function animusLoader(
   const watching = this.mode !== 'production';
   if (!watching || this.addDependency === undefined) return code;
 
-  // watchRun analyzed the edited files before this compilation, so these
-  // hashes are the same generation as the manifest.
   const extended = extendedFiles(manifestJson, filename);
   for (const file of extended) {
     this.addDependency(join(this.rootContext, file));

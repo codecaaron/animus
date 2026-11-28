@@ -155,7 +155,6 @@ describe('transform resolution', () => {
 });
 
 describe('configured size transform', () => {
-  // Inline rather than under fixtures/components, which is also the parity corpus.
   const entry = {
     path: 'fixtures/sizes.tsx',
     source: `import { ds } from './setup';
@@ -229,11 +228,8 @@ describe('configured transform admission', () => {
     return `${Number(value) / BASE}rem`;
   }
   const identRem = createTransform('identRem', identRemFn);
-  // Parses as sloppy script only; the runtime module is strict.
   const sloppy = createTransform(
     'sloppy',
-    // SAFETY: the constructed function takes one value and returns a string;
-    // only its source text matters here, and admission must reject it.
     Function('value', 'var interface = 1; return value + 010;') as (
       value: string | number
     ) => string
@@ -729,8 +725,6 @@ export const reset = { __brand: 'GlobalStyleBlock', styles: { html: { '@bogus (.
             sourceExport: 'reset',
             styles: { html: { '@bogus (.x)': { opacity: 0 } } },
           },
-          // No exporting binding names its declaration, so it is not located,
-          // though a declaration in its module shares its registration name.
           unrelated: {
             source: 'globals.ts',
             styles: { body: { '@bogus (.x)': { opacity: 1 } } },
@@ -829,8 +823,6 @@ export const More = () => <><Outer p={{ _: 8, wide: 16 } as any} /><Tone tone={{
       d.column,
       d.severity,
     ]);
-  // A value passed on to a component that takes it, and one a transform
-  // takes, are reported where they are written; an empty object loses nothing.
   expect(reported.sort()).toEqual([
     ['Box', 4, 33, 'error'],
     ['Card', 3, 21, 'error'],
@@ -1078,7 +1070,6 @@ export const App = () => <Box />;
 `,
         },
       ]).css;
-    // Each spelling is a definition of its own, so it names its own class.
     const rules = (value: string) =>
       css(value).replace(/animus-Box-[0-9a-f]{8}/g, 'animus-Box');
     expect(css('hidden!')).toContain('visibility: hidden !important');
@@ -1101,12 +1092,6 @@ export const App = () => <Box />;
 });
 
 describe('stable constant style objects', () => {
-  // Contract: a stable const object read through a spread, a member path or
-  // a constant computed key extracts exactly as the same styles written
-  // inline; a key the spread overwrites with a value the extractor lost is
-  // dropped, keeping its position for a later known write; an object some
-  // use may change refuses those reads with that use named, and still
-  // extracts when read by name, as before they existed.
   test('extract like inline styles, and an escaped object refuses', () => {
     const source = (name: string, styles: string, prelude = '') => ({
       path: `fixtures/${name}.tsx`,
@@ -1165,8 +1150,6 @@ export const Use${name} = () => <${name} />;`,
     expect(JSON.stringify(escaped.manifest.diagnostics)).toContain(
       'preset is passed to decorate() in fixtures/Escaped.tsx on line 4'
     );
-    // Read by name, the escaped object refuses too: the runtime reads
-    // whatever it holds then, never the value it was declared with.
     const named = runPipeline([source('Named', 'preset', prelude)]);
     assertNoUnresolvedTokens(named.css);
     expect(body(named.css, 'Named')).toBeUndefined();

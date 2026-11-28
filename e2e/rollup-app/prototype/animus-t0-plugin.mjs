@@ -1,5 +1,3 @@
-// Prototype measurement arm, not the product path: one ExtractionSession runs
-// in-process at buildStart and transforms read the retained engine state.
 import {
   engineApi,
   ExtractionSession,
@@ -23,7 +21,6 @@ export function animusT0({ root, system }) {
   return {
     name: 'animus-t0',
     async buildStart() {
-      // Mode is pinned: host and CLI payloads legally differ otherwise.
       const session = new ExtractionSession({
         system,
         strict: true,
@@ -47,8 +44,6 @@ export function animusT0({ root, system }) {
     },
     load(id) {
       if (id === RESOLVED_CSS) {
-        // CSS-as-string module: the render gate reads the sheet from the
-        // bundle; a real host would emit a CSS asset instead.
         return `export default ${JSON.stringify(getSharedCss())};`;
       }
       if (id === RESOLVED_PROPS) {
@@ -62,8 +57,6 @@ export function animusT0({ root, system }) {
       const { transformFile } = engineApi();
       const result = transformFile(source, filename, getManifestJson() ?? '');
       let code = result.hasComponents ? result.code : source;
-      // One stylesheet import for the whole bundle: strip everywhere, the
-      // entry re-imports explicitly.
       code = code.replace(CSS_IMPORT_RE, '');
       return code === source ? null : { code, map: null };
     },

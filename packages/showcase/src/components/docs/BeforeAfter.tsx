@@ -3,8 +3,6 @@ import { SyntaxBlock } from '../surfaces/SyntaxBlock';
 
 import type { Language } from '../surfaces/SyntaxBlock';
 
-// ─── Styled Elements ────────────────────────────────────────────
-
 const BAContainer = ds
   .styles({
     display: 'grid',
@@ -80,8 +78,6 @@ const BATag = ds
     },
   })
   .asElement('span');
-
-// ─── Component ──────────────────────────────────────────────────
 
 interface Pane {
   label: string;

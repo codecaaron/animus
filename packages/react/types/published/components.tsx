@@ -44,8 +44,6 @@ const Badge = ds
 type ButtonProps = ComponentPropsWithRef<typeof Button>;
 type BadgeProps = ComponentProps<typeof Badge>;
 
-// A terminal keeps its element's own props and ref, and adds what the builder
-// admitted.
 export type _Element = [
   Assert<Equal<IsAny<ButtonProps>, false>>,
   Assert<Equal<ButtonProps['type'], 'submit' | 'reset' | 'button' | undefined>>,
@@ -58,7 +56,6 @@ export type _Element = [
   >,
 ];
 
-// A wrapped component keeps its own props exactly, beside the admitted ones.
 export type _Wrapped = [
   Assert<Equal<IsAny<BadgeProps>, false>>,
   Assert<Equal<BadgeProps['label'], string>>,
@@ -85,27 +82,23 @@ export const accepted = (
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — `as` selects its element's props: an anchor has no `disabled` */}
+    {/* @ts-expect-error */}
     <Button as="a" disabled />
-    {/* @ts-expect-error — `as` names an element or a component */}
+    {/* @ts-expect-error */}
     <Button as="notATag" />
-    {/* @ts-expect-error — asChild is boolean */}
+    {/* @ts-expect-error */}
     <Button asChild="yes" />
-    {/* @ts-expect-error — className is a string */}
+    {/* @ts-expect-error */}
     <Button className={1} />
-    {/* @ts-expect-error — the wrapped component's required prop stays required */}
+    {/* @ts-expect-error */}
     <Badge size="sm" />
-    {/* @ts-expect-error — and its own props keep their types */}
+    {/* @ts-expect-error */}
     <Badge label="hi" tone="loud" />
-    {/* @ts-expect-error — its props are closed */}
+    {/* @ts-expect-error */}
     <Badge label="hi" notAProp={1} />
   </>
 );
 
-// A target's own className type reaches its wrapper, since the runtime hands a
-// callback through: one of Base UI's shape takes a callback of its state. A
-// target without a callback, or without className, and an element take a
-// string.
 interface ToggleState {
   pressed: boolean;
 }
@@ -144,16 +137,15 @@ export const classNames = (
   <>
     <Chip className={(state) => (state.pressed ? 'on' : undefined)} />
     <Chip className={maybeClass} />
-    {/* @ts-expect-error — the callback gets the target's own state */}
+    {/* @ts-expect-error */}
     <Chip className={(state) => (state.open ? 'on' : undefined)} />
-    {/* @ts-expect-error — a target without a callback takes a string */}
+    {/* @ts-expect-error */}
     <Badge label="hi" className={() => 'on'} />
-    {/* @ts-expect-error — and so does an element */}
+    {/* @ts-expect-error */}
     <Button className={() => 'on'} />
   </>
 );
 
-// Annotating with React's own prop types, as kits do.
 export const AnnotatedBox: ForwardRefExoticComponent<
   ComponentPropsWithoutRef<'div'> & RefAttributes<HTMLDivElement>
 > = ds.styles({}).asElement('div');
@@ -161,7 +153,6 @@ export const AnnotatedBadge: ForwardRefExoticComponent<
   LabelProps & RefAttributes<HTMLSpanElement>
 > = ds.styles({}).asComponent(Label);
 
-// asClass() resolves the props the builder admitted.
 const buttonClass = ds
   .styles({ display: 'inline-flex' })
   .variant({ prop: 'size', variants: { sm: {}, lg: {} } })
@@ -176,7 +167,7 @@ export const classes = [
   buttonClass.attrs({ size: undefined }),
   extendedClass({ size: 'lg', tone: 'calm' }),
 ];
-// @ts-expect-error — asClass keeps its options
+// @ts-expect-error
 export const badClass = buttonClass({ size: 'xl' });
-// @ts-expect-error — and an extension's
+// @ts-expect-error
 export const badExtendedClass = extendedClass({ tone: 'loud' });

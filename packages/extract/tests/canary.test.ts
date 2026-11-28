@@ -31,8 +31,6 @@ describe('extractor system loader NAPI boundary', () => {
   test('loadSystemModule returns a fully-populated NapiSystemConfig', () => {
     const config = extractor.loadSystemModule(systemPath, root);
 
-    // NAPI class instances expose fields as getters, not own enumerable
-    // properties, so toMatchObject cannot see them; pick explicitly.
     expect({
       propConfig: config.propConfig,
       groupRegistry: config.groupRegistry,
@@ -166,8 +164,6 @@ describe('assembleStylesheet: split mode', () => {
 describe('assembleStylesheet: @property registration split', () => {
   const { assembleStylesheet: assemble } = require('../dist/index.mjs');
 
-  // Exactly the shape createTheme's serialize().variableCss produces for a
-  // registered contextual var.
   const VARIABLE_CSS = [
     '@property --current-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }',
     '',
@@ -222,10 +218,6 @@ describe('assembleStylesheet: @property registration split', () => {
   });
 });
 
-// Contract: extraction opens the file the host resolver opens. A configured
-// Vite `resolve.extensions` does not describe Vite's resolution: a real Vite
-// 8.2.2 build with `['.js']` loads `./only` as `only.tsx`. So the order is
-// unreadable, and discovery and the native resolver keep the built-in one.
 test("a configured Vite extension list is unreadable, and './only' still finds only.tsx", () => {
   const policy = viteExtensionPolicy(['.js']);
   const root = mkdtempSync(join(tmpdir(), 'animus-vite-configured-'));
@@ -256,13 +248,6 @@ test("a configured Vite extension list is unreadable, and './only' still finds o
   });
 });
 
-// Contract: analysis never opens a different file than a case-insensitive
-// host would (spec §2.2 A2, A8). `./x` beside `X.ts` (red) and `x.tsx`
-// (blue): where the filesystem opens `x.ts` as `X.ts`, the probe is
-// Incomplete, the finding names both spellings, and the child is never
-// linked to `x.tsx`; where it does not, the exact `x.tsx` is read, as the
-// host reads it. The same for an APFS-only pair, `ς` beside `Σ.ts` and an
-// exact `ς.tsx`.
 test.each([
   ['x', 'X.ts', 'x.tsx'],
   ['ς', 'Σ.ts', 'ς.tsx'],
@@ -319,14 +304,6 @@ test.each([
   }
 );
 
-// Contract: a Svelte resolver call whose import the host opens under another
-// spelling is an opening of the analysis (spec §2.2 A8), though it is
-// attributed to no module: the finding is reported and nothing is pruned,
-// so the variant it renders keeps its CSS. The opening reaches the engine
-// on the host's own context wire. spike-codex's witness: Known
-// reads `./Definition` (quiet, the control that lets pruning run); Usage
-// reads `./definition` (loud), which a case-insensitive host opens as
-// `Definition.ts`, beside a `definition.tsx` exporting another badge.
 test('a mismatched Svelte resolver call keeps the variant it renders', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'animus-svelte-open-')));
   const sources = {
@@ -366,8 +343,6 @@ test('a mismatched Svelte resolver call keeps the variant it renders', async () 
   )(prepared.bases, prepared.identity);
   const manifest = JSON.parse(engine.analyzePrepared(evidence));
   rmSync(root, { recursive: true, force: true });
-  // The badge the loud call reaches: `Definition.ts`'s where the
-  // filesystem opens the variant, else the exact `definition.tsx`'s.
   const components: Record<string, { file: string; class_name: string }> =
     manifest.components;
   const reached = Object.values(components).find(
@@ -386,13 +361,6 @@ test('a mismatched Svelte resolver call keeps the variant it renders', async () 
   }).toEqual({ loud: true, mismatch: opensVariant });
 });
 
-// Contract: the probe stops at the host's first candidate (spec §2.2 A8).
-// Under an order that tries `.json` first, `./a` beside `a.json` and `a.ts`
-// ends at `a.json`, which the host loads as opaque JSON: the child is never
-// linked to `a.ts`, and the skipped source is reported, since analysis would
-// otherwise have read `a.ts`. The same for an asset, `a.png` before `a.tsx`.
-// Under the default order `a.ts` is the parent. A host-classified asset with
-// no later analysed candidate ends a probe with no finding.
 test.each([
   ['a.json', 'a.ts', ['.json', '.ts', '.js'], null, 1],
   ['a.png', 'a.tsx', ['.png', '.tsx', '.ts'], null, 1],
@@ -450,11 +418,6 @@ test.each([
   }
 );
 
-// Contract: a Svelte resolver call stops at the host's first candidate too
-// (spec §2.2 A8). Under an order that tries `.json` first, Usage's
-// `./badge` opens `badge.json`, which analysis never reads: the call is
-// attributed to no module, never to the later `badge.ts`, and is reported
-// as a skipped source.
 test('a Svelte resolver call stops at an unanalysed host-first file', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'animus-svelte-skip-')));
   const sources = {
@@ -503,13 +466,6 @@ test('a Svelte resolver call stops at an unanalysed host-first file', async () =
   }).toEqual({ attributed: false, skipped: 1 });
 });
 
-// Contract: a bindingless import is probed like any other (spec §2.2 A8):
-// the host loads it for its effects. Under the CLI's built-in
-// classification, a file it opens that analysis never reads (`.data`, a
-// `.js` with a query that keeps it code) leaves usage incomplete, so R's
-// `lg`, which only that file could render, keeps its CSS, and the import is
-// reported: no opening stops pruning silently. A stylesheet, JSON, an SVG,
-// or a file `?raw` loads as a string, is opaque, and `lg` is pruned.
 test.each([
   ['./selected.data', true],
   ['./selected.js?foo', true],
@@ -558,9 +514,6 @@ test.each([
   }).toEqual({ sm: true, lg: kept, warned: kept ? 1 : 0 });
 });
 
-// Contract: a default-bound JSON import is opaque data (spec §2.2 A8): it
-// stops no pruning, and its values are never read statically, so a prop it
-// feeds keeps every option.
 test.each([
   ['<R size="sm" data-cfg={cfg} />', false],
   ['<R size={cfg.size} />', true],
@@ -595,19 +548,6 @@ test.each([
   }).toEqual({ sm: true, lg: kept });
 });
 
-// Contract: an unread package reaches no app source except through an alias
-// or a dependency (spec §6.3). A load of `@reg/pkg` keeps `pad` extractable
-// when the host finds the package installed from a registry, in a pnpm store
-// too, and declaring no local package, or finds it local (a workspace link or
-// a `file:` copy) whose code, read from its entry, loads nothing that holds
-// `pad`: a builtin or its own files. A local package the registry package
-// declares directly, through a registry dependency or as a `file:` copy
-// under node_modules, a workspace link whose code loads the kit or the app,
-// declared or not, even where the app names the kit's module through a
-// symlinked directory, one whose manifest cannot be read, whose code reaches
-// app source by a relative path, or through a symlinked file of its own, or
-// makes a computed load, or a `react` alias onto the module that holds
-// `pad` keeps the opening.
 test.each([
   ['installed from a registry', {}, 'tokens.ts', true],
   ['in a pnpm store', { store: true }, 'tokens.ts', true],
@@ -760,7 +700,6 @@ test.each([
     } else {
       manifest('node_modules/@reg/pkg', '@reg/pkg', registry);
     }
-    // The package's entry, which a local package's reach reads.
     writeFileSync(
       join(root, 'node_modules/@reg/pkg/index.cjs'),
       layout.code ?? ''
@@ -799,9 +738,6 @@ test.each([
   }
 );
 
-// Contract: the same, across analyses in one process. A registry package
-// that gains a declared local dependency between two analyses, with the
-// lockfile unchanged, reaches it in the second.
 test('a registry package that gains a local dependency reaches it in the next analysis', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'animus-registry-')));
   const manifest = (dir: string, name: string, dependencies = {}) => {

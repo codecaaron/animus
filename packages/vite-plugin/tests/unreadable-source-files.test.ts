@@ -35,8 +35,6 @@ afterEach(() => {
   disposeTempRoots();
 });
 
-/** An app whose system extends a kit package; `lock` names the file, under
- *  the app or the kit, that cannot be read. */
 function workspace(lock?: (dirs: { app: string; kit: string }) => string) {
   const dirs = createKitWorkspace();
   writeFileSync(join(dirs.app, 'src', 'Local.tsx'), 'export const L = 1;\n');
@@ -44,7 +42,6 @@ function workspace(lock?: (dirs: { app: string; kit: string }) => string) {
     const file = lock(dirs);
     chmodSync(file, 0o000);
     lockedFiles.push(file);
-    // A root user can read a 0o000 file; then every check below is vacuous.
     expect(() => readFileSync(file, 'utf-8')).toThrow();
   }
   return dirs;
@@ -71,10 +68,7 @@ async function productionBuild(app: string, strict: boolean) {
       },
     }),
     analyzeProject: (inputs: AnalyzeProjectInputs) => {
-      // SAFETY: the context holds the host's own JSON.stringify output,
-      // or nothing when the host knows of no unseen source.
       const json = inputs.analysisContextJson;
-      // SAFETY: as above, the context's wire shape.
       const skipped = JSON.parse(json ?? '{}') as {
         skippedSources?: string[];
       };

@@ -1,11 +1,4 @@
-/**
- * @vitest-environment node
- *
- * Configured transform bindings in development: a system edit that changes a
- * bound callback republishes the component CSS and the runtime registry entry
- * together under the same binding, and a failed system reload publishes
- * neither.
- */
+/** @vitest-environment node */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { probeEnginePrerequisites } from '../../../extract/tests/engine-prerequisites';
@@ -18,8 +11,6 @@ import type { DevArtifacts, DevServerAdapter } from './scenario';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-/** `wide` and `tall` share one callable; a project declaration reuses its
- *  readable name. */
 function bindingSystemSource(factor: number): string {
   return `import { createSystem, createTransform } from '@animus-ui/react';
 import { color, space } from '@animus-ui/core/groups';
@@ -67,14 +58,12 @@ type Registry = {
   transforms: Record<string, (value: number) => string>;
 };
 
-/** The served registry module, evaluated as the browser would. */
 async function registryOf(served: DevArtifacts): Promise<Registry> {
   return import(
     `data:text/javascript,${encodeURIComponent(served.systemProps)}`
   );
 }
 
-/** The runtime result of the binding `prop` resolves through. */
 async function runtimeValue(
   served: DevArtifacts,
   prop: string,
@@ -104,7 +93,6 @@ suite('configured transform bindings in development', () => {
     fixture.write('src/ds.ts', bindingSystemSource(2));
     fixture.write('src/Gauge.ts', GAUGE);
     fixture.write('src/Meter.tsx', GAUGE_USAGE);
-    // Sorts after ds.ts, the position where a same-named declaration won.
     fixture.write('src/zz-decoy.ts', SAME_NAMED_DECLARATION);
     adapter = createViteDevAdapter();
     await adapter.start(fixture.root);
@@ -163,7 +151,6 @@ suite('configured transform bindings in development', () => {
 
     fixture.write('src/ds.ts', 'export const ds = createSystem(\n');
 
-    // The reset invalidates the static module even when the load fails.
     const after = await until(
       async () => {
         const served = await adapter.read();

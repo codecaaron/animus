@@ -1,8 +1,3 @@
-/**
- * The extraction emitter rewrites `compose()` calls to this form. It stays
- * hook- and context-free so composed families work in server components.
- */
-
 import {
   createElement,
   type ForwardRefExoticComponent,

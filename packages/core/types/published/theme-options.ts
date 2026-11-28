@@ -15,7 +15,7 @@ export const undeclaredSystemPreferenceMode = createTheme()
   .addColorModes('paper', modes, {
     systemPreference: {
       light: 'paper',
-      // @ts-expect-error — an undeclared mode is also a build error
+      // @ts-expect-error
       dark: 'nocturne',
     },
   });
@@ -26,7 +26,7 @@ export const systemAsSystemPreferenceMode = createTheme()
   .addColorModes('paper', modes, {
     systemPreference: {
       light: 'paper',
-      // @ts-expect-error — 'system' is never a declared mode name
+      // @ts-expect-error
       dark: 'system',
     },
   });
@@ -35,7 +35,7 @@ export const missingDarkAxis = createTheme()
   .addBreakpoints(breakpoints)
   .addColors(colors)
   .addColorModes('paper', modes, {
-    // @ts-expect-error — the option type forbids the missing dark axis
+    // @ts-expect-error
     systemPreference: { light: 'paper' },
   });
 
@@ -46,7 +46,7 @@ export const undeclaredBrowserColorSchemeMode = createTheme()
     browserColorScheme: {
       paper: 'light',
       midnight: 'dark',
-      // @ts-expect-error — an undeclared mode is also a build error
+      // @ts-expect-error
       nocturne: 'dark',
     },
   });
@@ -66,7 +66,7 @@ export const earlierCallModes = createTheme()
     'paper',
     { sepia: { fg: 'ash', bg: 'bone' } },
     {
-      // @ts-expect-error — the option type is local to one addColorModes call
+      // @ts-expect-error
       systemPreference: { light: 'paper', dark: 'midnight' },
       browserColorScheme: { sepia: 'normal' },
     }
@@ -78,18 +78,18 @@ const built = createTheme()
   .addColorModes('paper', modes)
   .build();
 
-// @ts-expect-error — modes is runtime-only, not on BuiltTheme type
+// @ts-expect-error
 export const builtModes = built.modes;
 
-// @ts-expect-error — mode is runtime-only, not on BuiltTheme type
+// @ts-expect-error
 export const builtMode = built.mode;
 
 export const contextualVarsBeforeColors = createTheme()
   .addBreakpoints(breakpoints)
-  // @ts-expect-error — type correctly rejects: colors not added yet
+  // @ts-expect-error
   .declareContextualVars({ colors: ['bg'] });
 
 export const nestedNonColor = createTheme().addColors({
-  // @ts-expect-error — addColors rejects a nested non-color value
+  // @ts-expect-error
   nested: { deep: { invalid: 123 } },
 });

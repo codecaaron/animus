@@ -8,24 +8,14 @@ export type ManifestDiagnostic = {
   component: string;
   kind: string;
   message: string;
-  /** Structured token path (`scale.key`); present only on
-   *  `external-token-candidate` diagnostics. */
   token?: string;
   code?: string;
-  /** `"error"` fails strict builds; `"warn"`/absent never does; `"info"`
-   *  prints only at the verbose tier. A property
-   *  of the code, never chosen per emission site: `DIAGNOSTIC_SEVERITY` for
-   *  codes minted here, the engine's `diagnostic_severity_for_code` for its
-   *  own. */
   severity?: string;
-  /** 1-based line and column in `file`, where the engine located the record. */
   line?: number;
   column?: number;
-  /** The dropped key or expression as written, bounded in length. */
   dropped?: string;
 };
 
-/** `file`, then its line and column where the record has them. */
 export function locationOf(
   diagnostic: Pick<ManifestDiagnostic, 'file' | 'line' | 'column'>
 ): string {
@@ -36,63 +26,40 @@ export function locationOf(
   return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}`;
 }
 
-/** A located record's `file:line:column: `; nothing for one without a line,
- *  whose message names its file. */
 function locatedPrefix(diagnostic: ManifestDiagnostic): string {
   return diagnostic.line === undefined ? '' : `${locationOf(diagnostic)}: `;
 }
 
-/** What the record dropped, when its message does not already quote it. */
 function droppedSuffix(diagnostic: ManifestDiagnostic): string {
   return diagnostic.dropped && !diagnostic.message.includes(diagnostic.dropped)
     ? ` — dropped: ${diagnostic.dropped}`
     : '';
 }
 
-/** The record's code, unless its message already ends with it. */
 function codeSuffix(diagnostic: ManifestDiagnostic): string {
   if (!diagnostic.code) return '';
   const suffix = ` [${diagnostic.code}]`;
-  // A line ends with its own code, whatever its message names.
   return diagnostic.message.endsWith(suffix) ? '' : suffix;
 }
 
-/** A warn-kind record's line after its mark:
- *  `file:line:column: component: message [code]`. */
 export function warnLine(diagnostic: ManifestDiagnostic): string {
   return `${locationOf(diagnostic)}: ${diagnostic.component}: ${diagnostic.message}${droppedSuffix(diagnostic)}${codeSuffix(diagnostic)}`;
 }
 
-/** Stable code for selector forms with no substitutable subject; the
- *  extraction engine mints the same string. */
 export const SELECTOR_UNSUPPORTED_SUBJECT =
   'animus.selector.unsupported-subject';
 
 export interface DiagnosticPolicy {
-  /** When true, error-severity diagnostics throw instead of warning. */
   strict?: boolean;
   prepend?: ManifestDiagnostic[];
-  /** Receives info-severity lines; without it they are not printed. */
   info?: (message: string) => void;
-  /** The levels the host's `diagnostics` option sets. An entry beats
-   *  `strict` and the code's own severity. */
   levels?: DiagnosticLevels;
-  /** The codes this build knows. With `levels`, a key that matches none of
-   *  them warns once. */
   knownCodes?: ReadonlySet<string>;
-  /** A development session's error sink: the error-level diagnostics are
-   *  reported here instead of thrown, and the session keeps running. Only a
-   *  build fails on them. */
   reportErrors?: (message: string) => void;
 }
 
-/** What the `diagnostics` option sets a code to, like an ESLint rule level:
- *  `off` prints nothing, `info` and `warn` print at that level, and `error`
- *  fails the build as a strict failure does. */
 export type DiagnosticLevel = 'off' | 'info' | 'warn' | 'error';
 
-/** Levels by exact code, by a prefix ending in `.*` (`animus.style.*`), or
- *  by kind (`kind:bail`, `kind:skip`, `kind:warn`, `kind:error`). */
 export type DiagnosticLevels = Readonly<Record<string, DiagnosticLevel>>;
 
 export const DIAGNOSTIC_LEVELS: ReadonlySet<string> = new Set([
@@ -102,8 +69,6 @@ export const DIAGNOSTIC_LEVELS: ReadonlySet<string> = new Set([
   'error',
 ]);
 
-/** A key that selects every record of a kind: `kind:bail`, `kind:skip`,
- *  `kind:warn` or `kind:error`. */
 const KIND_KEY = 'kind:';
 const DIAGNOSTIC_KINDS: ReadonlySet<string> = new Set([
   'bail',
@@ -112,8 +77,6 @@ const DIAGNOSTIC_KINDS: ReadonlySet<string> = new Set([
   'error',
 ]);
 
-/** The level `levels` sets for `code`: its exact entry, else the entry of
- *  the longest prefix it starts with. */
 function codeLevel(
   code: string | undefined,
   levels: DiagnosticLevels
@@ -131,7 +94,6 @@ function codeLevel(
   return longest?.level;
 }
 
-/** The level `levels` sets for a record: its code's level, else its kind's. */
 function levelFor(
   { code, kind }: Pick<ManifestDiagnostic, 'code' | 'kind'>,
   levels: DiagnosticLevels | undefined
@@ -144,9 +106,6 @@ function levelFor(
   );
 }
 
-/** The level a record prints at: the option's entry for its code, else
- *  `error` for a hard error (an `error`-kind record) or an error-severity
- *  record under `strict`, `info` for an `info`-kind record, else its own. */
 export function effectiveLevel(
   diagnostic: ManifestDiagnostic,
   policy: Pick<DiagnosticPolicy, 'levels' | 'strict'>
@@ -160,10 +119,6 @@ export function effectiveLevel(
   return policy.strict && diagnostic.severity === 'error' ? 'error' : 'warn';
 }
 
-/** Every code Animus is known to report: the engine's table, as the native
- *  module publishes it (`diagnosticCodes()`), the pipeline's, and the asset
- *  code. The system package mints vocabulary codes at run time, so a valid
- *  code can be missing. */
 export function knownDiagnosticCodes(
   engineCodesJson: string
 ): ReadonlySet<string> {
@@ -176,7 +131,6 @@ export function knownDiagnosticCodes(
   return new Set([...engineCodes, ...DIAGNOSTIC_SEVERITY.keys()]);
 }
 
-/** The keys of `levels` that name no known code, exactly or as a prefix. */
 function unknownDiagnosticKeys(
   levels: DiagnosticLevels,
   known: ReadonlySet<string>
@@ -191,17 +145,10 @@ function unknownDiagnosticKeys(
   });
 }
 
-/** The failure of diagnostics at `error` level, from `strict` or the
- *  `diagnostics` option: a host fails the build on it whatever its own
- *  strictness. It prints as the plain `Error` strict always threw. */
 export class DiagnosticFailure extends Error {}
 
-/** Level options already checked against the known codes: one warning per
- *  unknown key, however often a host analyzes. */
 const checkedLevels = new WeakSet<DiagnosticLevels>();
 
-/** True when the selector carries at least one substitutable `&` subject
- *  outside quoted text. */
 export function hasSelectorSubject(value: string): boolean {
   let quote: string | null = null;
   let escaped = false;
@@ -225,16 +172,10 @@ export function hasSelectorSubject(value: string): boolean {
   return false;
 }
 
-/**
- * Coded diagnostics for selector-shaped alias values with no substitutable
- * subject; alias values never reach the evaluator's own key guard.
- */
 export function collectSelectorAliasDiagnostics(
   selectorAliasesJson: string | null | undefined
 ): ManifestDiagnostic[] {
   if (!selectorAliasesJson) return [];
-  // A parse failure throws: an empty diagnostic list reads as "every
-  // registered alias validated", the outcome this collector exists to deny.
   const aliases = parseInternalWire<Record<string, string>>(
     selectorAliasesJson,
     "selectorAliasesJson (the system loader's selector-alias registry)"
@@ -257,194 +198,106 @@ export function collectSelectorAliasDiagnostics(
 
 export const UNREADABLE_SOURCE_FILE = 'animus.ingestion.unreadable-source-file';
 
-/** Why usage is not proven project-wide (the verbose slot provenance). */
 export const USAGE_UNPROVEN = 'animus.usage.unproven';
 
-/** The system slots kept, by rule and by prop (the verbose slot
- *  provenance). */
 export const SLOTS_KEPT = 'animus.slots.kept';
 
-/** The component slots kept, by rule and by component (the verbose slot
- *  provenance). */
 export const COMPONENT_SLOTS_KEPT = 'animus.component-slots.kept';
 
-/** A directory discovery could not list, or an entry it could not stat. */
 export const UNREADABLE_DISCOVERY_PATH = 'animus.discovery.unreadable-path';
 
-/** A pattern the user's `exclude` list adds matched no discovered path. */
 export const EXCLUDE_UNMATCHED = 'animus.discovery.exclude-unmatched';
 
-/** Most of the analysed source sits under trees that look like build
- *  output. */
 export const OUTPUT_TREES = 'animus.discovery.output-trees';
 
-/** A source path resolves into an output directory: it is not analysed. */
 export const OUTPUT_SOURCE = 'animus.discovery.output-source';
 
-/** An include specifier resolves to no package. */
 export const UNRESOLVABLE_INCLUDE = 'animus.discovery.unresolvable-include';
 
-/** An included package's dist entry is older than its newest source. */
 export const STALE_DIST_INCLUDE = 'animus.discovery.stale-dist-include';
 
-/** An included package's source root is on another volume than the
- *  project root: the package is not extracted or watched. */
 export const CROSS_VOLUME_SOURCE = 'animus.discovery.cross-volume-source';
 
-/** An `asset()` specifier resolves to no file. */
 export const UNRESOLVABLE_ASSET = 'animus.asset.unresolvable-specifier';
 
-/** Lightning CSS failed on a stylesheet, which ships unprocessed. */
 export const POST_PROCESSING_FAILED = 'animus.css.post-processing-failed';
 
-/** A component no module renders, and none extends, is left out of the
- *  build's CSS. */
 export const COMPONENT_ELIMINATED = 'animus.reconcile.component-eliminated';
 
-/** A component a development build keeps that production would leave out. */
 export const COMPONENT_ELIMINABLE = 'animus.reconcile.component-eliminable';
 
-/** An `asset()` placeholder reached emitted output unsubstituted: a broken
- *  URL in the browser. */
 export const UNSUBSTITUTED_ASSET_CODE =
   'animus.asset.unsubstituted-placeholder';
 
-/** A component of an included package references a token the consumer
- *  theme does not define, though the package's own theme does. */
 export const EXTERNAL_TOKEN_UNDEFINED = 'animus.token.external-undefined';
 
-/** A host option asks for something this host does not do. */
 export const OPTION_UNSUPPORTED = 'animus.options.unsupported';
 
-/** A host option spelled the deprecated way. */
 export const OPTION_DEPRECATED = 'animus.options.deprecated';
 
-/** The project's `.gitignore` does not ignore Animus's generated
- *  artifacts. */
 export const ARTIFACTS_NOT_IGNORED = 'animus.next.artifacts-not-ignored';
 
-/** Under Turbopack, the current directory holds no Next config: Animus
- *  reads the app from it. */
 export const TURBOPACK_CWD_ROOT = 'animus.next.turbopack-cwd-root';
 
-/** Turbopack cannot carry a package's `sideEffects` to the source Animus
- *  redirects it to. */
 export const TURBOPACK_SIDE_EFFECTS = 'animus.next.turbopack-side-effects';
 
-/** A bundler build that writes nothing: the extracted stylesheet is not
- *  produced. */
 export const STYLESHEET_UNWRITTEN = 'animus.bundle.stylesheet-unwritten';
 
-/** The analysis read a file the build itself writes. */
 export const ANALYSED_OUTPUT = 'animus.discovery.analysed-output';
 
-/** A page preloads a font URL Animus also preloads. */
 export const DUPLICATE_FONT_PRELOAD = 'animus.font.duplicate-preload';
 
-/** `removeUnbundledComponents` removed the CSS of components no output
- *  file includes: its summary. */
 export const COMPONENTS_REMOVED = 'animus.bundle.components-removed';
 
-/** `removeUnbundledComponents` kept CSS it would otherwise remove: every
- *  component's, or one file whole. */
 export const REMOVAL_KEPT = 'animus.bundle.removal-kept';
 
-/** The `verify` option's structural self-check failed. */
 export const SELF_CHECK_FAILED = 'animus.verify.self-check-failed';
 
-/** `removeUnbundledComponents` could not read a stylesheet, so it kept it
- *  whole. */
 export const REMOVAL_UNREADABLE = 'animus.bundle.removal-unreadable';
 
-/** A production client chunk ships `@animus-ui/react`'s builder. */
 export const SYSTEM_BUILDER_SHIPPED = 'animus.bundle.system-builder-shipped';
 
-/** A kit the system extends resolved, yet discovery found none of its files. */
 export const NO_KIT_FILES = 'animus.discovery.no-kit-files';
 
-/** A kit with no `animus` export condition whose exports do not all target
- *  TypeScript source: discovery guesses its source from `src/`. */
 export const KIT_WITHOUT_SOURCE_CONDITION =
   'animus.discovery.kit-without-source-condition';
 
-/** A kit Animus redirects to its source declares no `sideEffects` field, so
- *  a bundler keeps every module of that source, builder code included. */
 export const KIT_WITHOUT_SIDE_EFFECTS =
   'animus.discovery.kit-without-side-effects';
 
-/** A redirected kit's `sideEffects` field is one Animus cannot read: neither
- *  a boolean nor a list, or a glob in syntax its matcher lacks. */
 export const KIT_UNREAD_SIDE_EFFECTS =
   'animus.discovery.kit-unread-side-effects';
 
-/** A kit's `animus` export condition names a file that is missing or outside
- *  its package, so that entry is read from its runtime target instead. */
 export const INVALID_KIT_SOURCE_CONDITION =
   'animus.discovery.invalid-source-condition';
 
-/** A kit the application imports whose system the application's system
- *  does not include: its components are not extracted. */
 export const KIT_SYSTEM_NOT_INCLUDED = 'animus.kit.system-not-included';
 
-/** A system file's `createSystem` binding that discovery could not follow to
- *  Animus's factory, so it is no root. */
 export const UNPROVEN_ROOT_BINDING = 'animus.discovery.unproven-root-binding';
 
-/** A system builder, a `createSystem` chain not yet built, leaves the
- *  bindings and chains discovery follows, so kits extended on it from there
- *  are not read as members. */
 export const UNFOLLOWED_SYSTEM_BUILDER =
   'animus.discovery.unfollowed-system-builder';
 
-/** A system file calls `createSystem` with no import or local binding. The
- *  system loader evaluates the file without auto-imports, where the name is
- *  undefined, so the call is no root. */
 export const UNIMPORTED_CREATE_SYSTEM =
   'animus.discovery.unimported-create-system';
 
-/** A tsconfig path alias the host bundler resolves to another file than
- *  analysis does (spec §2.2 A7): report only. */
 export const ALIAS_MISMATCH = 'animus.discovery.alias-mismatch';
 
-/** A package the host bundler resolves to a file in no package of its own,
- *  where discovery reads the installed package instead (spec §2.2 A4):
- *  report only. */
 export const PACKAGE_MISMATCH = 'animus.discovery.package-mismatch';
 
-/** A system-file kit whose analysed instance is not the one the system
- *  load evaluated (spec §2.2 A4): its components would be extracted
- *  against another instance's vocabulary. */
 export const SYSTEM_INSTANCE_MISMATCH =
   'animus.discovery.system-instance-mismatch';
 
-/** An import the host resolves, from its importer, into another instance
- *  of a discovered package whose file is not analysed and that no source
- *  redirect covers: the importer would render unextracted builder code
- *  (spec §2.2 A4, SA1). */
 export const UNREAD_PACKAGE_INSTANCE =
   'animus.discovery.unread-package-instance';
 
-/** An import the host resolves, from its importer, into another instance
- *  of a discovered package, which a request-keyed source redirect replaces
- *  with the instance discovery read (spec §2.2 A4). */
 export const REPLACED_PACKAGE_INSTANCE =
   'animus.discovery.replaced-package-instance';
 
-/** What a skipped source file costs: the analysis never sees what it
- *  renders. */
 export const SKIPPED_SOURCE_COST =
   'skipped: its renders are not seen, so nothing is pruned and every component, variant option and state is kept until it is analyzed';
 
-/**
- * A configured source file that could not be read is a LOST INPUT: the
- * emitted artifacts silently lack whatever that file declared.
- */
-/** Whether a failed source read means the file was deleted after discovery
- *  (an editor's delete-and-recreate, a branch switch): a deletion, not lost
- *  input. */
 export function isDeletedSource<Thrown>(error: Thrown): boolean {
-  // SAFETY: `error` is a failed read's throw; `?.code` reads through whatever
-  // it is and only `ENOENT` is acted on.
   return (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
@@ -462,10 +315,6 @@ export function unreadableSourceDiagnostic<Thrown>(
   };
 }
 
-/** A path discovery could not list or stat: files under it may be missing
- *  from the analysis (a kit's known entry is still read by name). A warning,
- *  not a lost input, because the file set is what discovery finds; it holds
- *  no pruning off. */
 export function unreadableDiscoveryPathDiagnostic<Thrown>(
   relPath: string,
   error: Thrown
@@ -480,16 +329,8 @@ export function unreadableDiscoveryPathDiagnostic<Thrown>(
   };
 }
 
-/** The kind of an error-severity host finding: an error under `strict`,
- *  a warning otherwise. No `kind:` key selects it: `kind:error` names hard
- *  errors, which fail any build. */
 export const STRICT_ERROR_KIND = 'strict-error';
 
-/** A host's finding about `file`, as a record the diagnostics policy
- *  reports: printed `file: component: message [code]`, at its code's
- *  severity, so an error-severity finding fails a strict build. Its kind
- *  follows its severity, so a `kind:warn` key selects only warn-severity
- *  findings. */
 export function hostFinding(
   code: string,
   file: string,
@@ -507,8 +348,6 @@ export function hostFinding(
   };
 }
 
-/** An `asset()` specifier no file answers: its URL stays as written, which
- *  fails a strict build. */
 export function unresolvableAssetDiagnostic(
   specifier: string
 ): ManifestDiagnostic {
@@ -520,8 +359,6 @@ export function unresolvableAssetDiagnostic(
   );
 }
 
-/** One warning for each `exclude` pattern that matched nothing: a misspelt
- *  pattern, or one whose files have moved. */
 export function unmatchedExcludeDiagnostics(
   patterns: readonly string[]
 ): ManifestDiagnostic[] {
@@ -535,21 +372,11 @@ export function unmatchedExcludeDiagnostics(
   );
 }
 
-/** The builders of `@animus-ui/react` a chunk renders, each with an import
- *  chain from an entry to a module that holds it (empty where none is
- *  known). */
 export interface ShippedBuilders {
-  /** `createSystem`, the system builder. */
   readonly system?: readonly string[];
-  /** `createTheme`, the theme builder. */
   readonly theme?: readonly string[];
 }
 
-/** `chunk` ships `builders`. Each chain shows how the bundle reaches a
- *  module holding its builder, not which read keeps it. Informational: an
- *  app that reads its system or theme at runtime ships its builder by
- *  design, and the record names the statements that keep one nothing
- *  reads. */
 export function systemBuilderShippedDiagnostic(
   chunk: string,
   builders: ShippedBuilders
@@ -561,7 +388,6 @@ export function systemBuilderShippedDiagnostic(
       : system
         ? "the system builder (Animus's createSystem)"
         : "the theme builder (Animus's createTheme)";
-  // One clause per builder named that has a chain.
   const clauses = (
     [
       ['system', system],
@@ -588,8 +414,6 @@ export function systemBuilderShippedDiagnostic(
   };
 }
 
-/** One warning per kit the system extends that resolved, yet yielded no
- *  files: none of its components are extracted. */
 export function noKitFilesDiagnostics(
   outcomes: readonly ExternalPackageOutcome[]
 ): ManifestDiagnostic[] {
@@ -606,89 +430,50 @@ export function noKitFilesDiagnostics(
     }));
 }
 
-/** A kit's descriptor declares a format this Animus does not read. */
 export const KIT_UNSUPPORTED_FORMAT = 'animus.kit.unsupported-format';
 
-/** A kit's descriptor records a definition its shipped source no longer
- *  declares. */
 export const KIT_STALE_DESCRIPTOR = 'animus.kit.stale-descriptor';
 
-/** The collision entry code minted by the system package's merge. */
 export const VOCABULARY_COLLISION = 'animus.vocabulary.collision';
 
-/** A theme `@property` registration browsers would ignore; it is not emitted. */
 export const INVALID_PROPERTY_REGISTRATION =
   'animus.theme.invalid-property-registration';
 
-/** A registration in owned code the exported system does not reach: the
- *  loader runs only what the system reaches, so it was not applied. */
 export const REGISTRATION_UNREACHED = 'animus.system.registration-unreached';
 
-/** A call in unreached owned code that may be a registration, unproved: it
- *  sits in a function, or its receiver is not traced to an Animus builder. */
 export const REGISTRATION_UNPROVED = 'animus.system.registration-unproved';
 
-/** Owned code the loader could not check for unreached registrations. */
 export const AUDIT_INCOMPLETE = 'animus.system.audit-incomplete';
 
-/** Minted when a sealed kit with registered vocabulary is consumed through
- *  the deprecated `from()`/`includes:` verbs. */
 export const VOCABULARY_LEGACY_VERB = 'animus.vocabulary.legacy-verb';
 
-/** A `var()` fallback that never applies: the property is registered with an
- *  initial value. */
 export const PROPERTY_FALLBACK_SUPPRESSED =
   'animus.property.fallback-suppressed';
 
-/** The same, where the fallback heads a chain of further `var()` reads. */
 export const PROPERTY_FALLBACK_CHAIN_SUPPRESSED =
   'animus.property.fallback-chain-suppressed';
 
-/** A declared property set in keyframes or transitioned without a typed
- *  registration, so it does not interpolate. */
 export const PROPERTY_UNREGISTERED_ANIMATION =
   'animus.property.unregistered-animation';
 
-/** A custom property whose resolved value is `var()` of itself, which makes
- *  it invalid at computed-value time. */
 export const PROPERTY_SELF_REFERENCE = 'animus.property.self-reference';
 
-/** A custom property that reads itself only inside another `var()`'s
- *  fallback: cyclic wherever that fallback is used. */
 export const PROPERTY_FALLBACK_SELF_REFERENCE =
   'animus.property.fallback-self-reference';
 
-/** Custom properties that `currentVar` writes in one rule, each reading
- *  another directly, so every property in the cycle is invalid at
- *  computed-value time. */
 export const PROPERTY_CURRENT_VAR_CYCLE = 'animus.property.current-var-cycle';
 
-/** Under `prefixContextualVars`, a final name that collides with a runtime
- *  transport variable or a theme variable of the same spelling. */
 export const PREFIX_NAME_CONFLICT = 'animus.prefix.name-conflict';
 
-/** A contextual variable declared on a scale that also holds a token of its
- *  name: scale reads resolve to the token. */
 export const PROPERTY_LEGACY_TOKEN_COLLISION =
   'animus.property.legacy-token-collision';
 
-/** A theme property declared on a scale that also holds a token of its
- *  name. */
 export const PROPERTY_TOKEN_COLLISION = 'animus.property.token-collision';
 
-/** A typed font face whose preload costs first paint: its file is not WOFF2
- *  or WOFF, or is larger than the preload budget. */
 export const FONT_FACE_PRELOAD_COSTLY = 'animus.style.font-face-preload-costly';
 
-/** Post-processing or the host's minification lowered an authored `:dir()`
- *  to `:lang()`, which an element that sets only `dir` does not match. */
 export const LOWERED_DIR_SELECTOR = 'animus.selector.lowered-dir';
 
-/**
- * A lost or unreadable configured input, or a classified unsupported Animus
- * declaration, is `error` — what `--strict` refuses; degradation that still
- * emits complete output is `warn`; output that may be intended is `info`.
- */
 type DiagnosticSeverity = 'error' | 'warn' | 'info';
 
 const DIAGNOSTIC_SEVERITY: ReadonlyMap<string, DiagnosticSeverity> = new Map([
@@ -755,18 +540,12 @@ const DIAGNOSTIC_SEVERITY: ReadonlyMap<string, DiagnosticSeverity> = new Map([
   [LOWERED_DIR_SELECTOR, 'warn'],
 ]);
 
-/** An unlisted code is `warn`: a witness kind from a newer system package
- *  must not fail the strict build of a host that predates its writer. */
 export function severityFor(code: string | undefined): DiagnosticSeverity {
   return (
     (code === undefined ? undefined : DIAGNOSTIC_SEVERITY.get(code)) ?? 'warn'
   );
 }
 
-/**
- * The one mapper of a sealed system's witness entries for every host: the
- * loader's evaluation host shims `console`, so the record is the channel.
- */
 export function vocabularyWitnessDiagnostics(
   vocabularyWitnessesJson: string | null | undefined
 ): ManifestDiagnostic[] {
@@ -819,8 +598,6 @@ export function vocabularyWitnessDiagnostics(
   return diagnostics;
 }
 
-/** One finding the system loader reports about owned code it did not run,
- *  as the loader's wire carries it. */
 type LoadFinding = {
   code: string;
   file: string;
@@ -830,9 +607,6 @@ type LoadFinding = {
   reason: string;
 };
 
-/** The loader's findings about owned code the system does not reach, each
- *  located where the code sits: a warning by default, an error-severity
- *  record for a proved omission, so strict fails on it. */
 export function loadFindingDiagnostics(
   loadFindingsJson: string | null | undefined
 ): ManifestDiagnostic[] {
@@ -849,7 +623,6 @@ export function loadFindingDiagnostics(
       code: finding.code,
       severity: severityFor(finding.code),
     };
-    // An unreadable module has no location to give.
     if (finding.line > 0) {
       diagnostic.line = finding.line;
       diagnostic.column = finding.column;
@@ -858,9 +631,6 @@ export function loadFindingDiagnostics(
   });
 }
 
-/** The diagnostics a loaded system's own records carry: vocabulary
- *  witnesses, invalid `@property` registrations, and the loader's findings
- *  about owned code the system does not reach. */
 export function systemLoadDiagnostics(
   system: Pick<
     SystemConfig,
@@ -882,8 +652,6 @@ export function systemLoadDiagnostics(
       severity: severityFor(INVALID_PROPERTY_REGISTRATION),
     })
   );
-  // A conflict leaves the emitted names ambiguous, so it is an error in
-  // every mode, never a warning.
   const conflicts = (system.prefixNameConflicts ?? []).map(
     ({ name, final, reason }): ManifestDiagnostic => ({
       file: 'system',
@@ -906,13 +674,6 @@ export function systemLoadDiagnostics(
   ];
 }
 
-/**
- * Each declared property whose name is also a token on a scale it is
- * declared on. A scale read of that key, a prop value or a `{scale.key}`
- * reference, resolves to the token, so the property is unreachable through
- * the scale. A legacy declaration warns and the token stays the winner; any
- * other is an error in every mode.
- */
 function tokenCollisionDiagnostics(
   system: Pick<SystemConfig, 'scalesJson' | 'propertyRecordsJson'>
 ): ManifestDiagnostic[] {
@@ -952,17 +713,11 @@ function tokenCollisionDiagnostics(
     });
 }
 
-/**
- * The single strict-escalation policy point for both extraction plugins:
- * error-severity diagnostics throw together under `strict`, else warn. A
- * development session reports them through `reportErrors` instead.
- */
 export function surfaceManifestDiagnostics(
   manifest: { diagnostics?: ManifestDiagnostic[] },
   warn: (message: string) => void,
   policy: DiagnosticPolicy = {}
 ): void {
-  // A Set: a system's hard error arrives both prepended and in the manifest.
   const errors = new Set<string>();
   if (policy.levels && policy.knownCodes && !checkedLevels.has(policy.levels)) {
     checkedLevels.add(policy.levels);
@@ -980,10 +735,8 @@ export function surfaceManifestDiagnostics(
   for (const diagnostic of diagnostics) {
     const level = effectiveLevel(diagnostic, policy);
     if (level === 'off') continue;
-    // What the record's line says after its mark.
     let body: string | null = null;
     const message = `${diagnostic.message}${droppedSuffix(diagnostic)}`;
-    // A warn-, error- or info-kind record is about a file, not a component.
     const located =
       diagnostic.kind === 'warn' ||
       diagnostic.kind === 'error' ||
@@ -1002,7 +755,6 @@ export function surfaceManifestDiagnostics(
       continue;
     }
     if (level === 'error') {
-      // An error record prints as every other finding line does.
       errors.add(`[animus] ✖ ${body}`);
       continue;
     }

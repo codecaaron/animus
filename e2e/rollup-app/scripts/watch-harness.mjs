@@ -1,5 +1,3 @@
-// The published-set readers are the session's own: the writer hashes raw
-// bytes, so re-reading them as utf-8 would mangle binary payload entries.
 import {
   decodeCommitRecord,
   verifyCommitRecord,
@@ -41,8 +39,6 @@ export const until = (probe, label, timeoutMs = 90_000, intervalMs = 50) =>
     tick();
   });
 
-/** Apply `mutate` and wait for `probe`, reapplying on a silent window —
- *  macOS FSEvents can drop a change written just after registration. */
 export const mutateUntil = async (mutate, probe, label, attempts = 6) => {
   for (let attempt = 1; attempt <= attempts; attempt++) {
     mutate();
@@ -88,8 +84,6 @@ export const spawnAnimus = (args) => {
     signal(name) {
       if (child.exitCode === null) child.kill(name);
     },
-    // Clearing the deadline once the race settles lets the process end as
-    // soon as its work does, instead of when the timer would have fired.
     exit(timeoutMs = 30_000) {
       let timer;
       const deadline = new Promise((_, rej) => {

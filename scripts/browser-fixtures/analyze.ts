@@ -1,7 +1,3 @@
-/**
- * A fixture project analyzed by the built extraction engine (`vp run
- * build:extractor`), as a host runs it, for cases that render real output.
- */
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +20,6 @@ export interface FixtureProject {
   config: { propConfig: string; groupRegistry: string };
 }
 
-/** The analysis manifest of `project`'s one file. */
 export function analyzeFixture({
   path,
   source,

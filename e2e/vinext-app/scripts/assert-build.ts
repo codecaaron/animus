@@ -14,8 +14,6 @@ import { resolve } from 'node:path';
 
 const APP_ROOT = resolve(import.meta.dirname, '..');
 const DIST = resolve(APP_ROOT, 'dist');
-// Wrangler serves dist/client, so the CSS proof must run there rather than
-// over dist/server.
 const CLIENT_ROOT = resolve(DIST, 'client');
 
 async function main(): Promise<void> {
@@ -34,7 +32,6 @@ async function main(): Promise<void> {
   assertNoPlaceholders(css);
   assertClassNameFormat(css, { prefix: 'animus-' });
 
-  // JS/hydration discovery keeps its own scope over the whole build root.
   const jsFiles = await findJsFiles(DIST);
   const js = await readAllConcat(jsFiles);
   if (!js.includes('Vinext RSC canary')) {

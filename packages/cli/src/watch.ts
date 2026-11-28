@@ -108,8 +108,6 @@ interface WatchStartup {
   publication: PublishOutcome;
 }
 
-/** Resolves with the process exit code at shutdown. Startup failures throw,
- *  so a supervisor sees either `watch ready` or a nonzero exit, never a hang. */
 export async function runWatch(
   config: ResolvedCliConfig,
   flags: WatchFlags
@@ -120,8 +118,6 @@ export async function runWatch(
 
   const release = acquireLock(outDir);
 
-  // The session tree survives while the watch runs — transform consumers
-  // may read it — and is given up at the ending.
   let constructed: ExtractionSession | null = null;
   const releaseClaims = createRunClaimRelease(() => constructed, release);
   let watcher: TurbopackWatcherHandle | null = null;
@@ -129,11 +125,8 @@ export async function runWatch(
   let startup: WatchStartup;
   try {
     const created = createCliSession(config);
-    // An error-level diagnostic reports and the watch keeps running.
     created.development = true;
     constructed = created;
-    // Registered before the first analysis and holding what it observes:
-    // the watcher never re-diffs, so an edit in that window never arrives.
     const claim = startTurbopackWatcher(created, root, { holdEvents: true });
     if (claim.kind === 'started') watcher = claim.handle;
 
@@ -146,8 +139,6 @@ export async function runWatch(
     reportDiscoveryOutcomes(config, created);
     startup = { session: created, claim, publication };
   } catch (error) {
-    // The watcher registry is process-global: a startup failure that left
-    // the root claimed makes the next in-process run report a duplicate.
     watcher?.close();
     releaseClaims();
     throw error;
@@ -159,8 +150,6 @@ export async function runWatch(
   let lastPublishedKey = currentPayloadKey(session.key);
 
   return new Promise<number>((resolvePromise) => {
-    // The session watcher unrefs every handle, so the CLI holds its own
-    // ref'd keepalive as the process owner.
     const keepalive = setInterval(() => {}, 2 ** 30);
 
     let shuttingDown: Promise<void> | null = null;
@@ -177,11 +166,7 @@ export async function runWatch(
       if (finished) return;
       finished = true;
       releaseClaims();
-      // Removed only here: the listeners stay armed through the drain so a
-      // second signal reaches the escalation, not the kernel default.
       removeShutdownSignals();
-      // Cleared last: an otherwise-empty event loop would exit before the
-      // lock release and tree removal ran.
       clearInterval(keepalive);
       reportShutdown(reason, drain);
       resolvePromise(code);
@@ -196,8 +181,6 @@ export async function runWatch(
         `watch shutdown starting reason=${reason} — draining the in-flight ` +
           `cycle before releasing ${outDir} (signal again to exit at once)`
       );
-      // Drained before the tree is removed: an in-flight write re-creates
-      // it (mkdirSync) after the removal and outlives the lock release.
       let bound: ReturnType<typeof setTimeout> | null = null;
       try {
         await Promise.race([
@@ -208,9 +191,7 @@ export async function runWatch(
           }),
         ]);
       } catch {
-        // A rejected cycle already reported itself.
       } finally {
-        // An unref'd timer still holds its handle until it fires.
         if (bound !== null) clearTimeout(bound);
       }
       finish(code, reason);
@@ -234,10 +215,7 @@ export async function runWatch(
       },
     });
 
-    /** True when --fail-on-degraded tripped and shutdown has begun. */
     const reportDegradation = (): boolean => {
-      // Liveness, not handle presence: a watcher that died after
-      // registration (EMFILE/ENOSPC) leaves a handle observing nothing.
       const degraded = collectDegradedRoots({
         projectRoot: root,
         projectWatch:
@@ -262,8 +240,6 @@ export async function runWatch(
       return false;
     };
 
-    // Publication policy only; ingestion stays the session's. Assigned
-    // before held events are delivered, so every cycle it drives is seen.
     session.onCycleSettled = (cause) => {
       if (shuttingDown !== null) return;
       if (cause !== null) {
@@ -290,8 +266,6 @@ export async function runWatch(
       reportDegradation();
     };
 
-    // A dead watcher drives no further cycles, so the per-publication
-    // report would never run again; death reports once here instead.
     if (watcher) {
       watcher.onDied = () => {
         if (shuttingDown === null) reportDegradation();
@@ -301,13 +275,9 @@ export async function runWatch(
     void (async () => {
       try {
         await watcher?.deliverHeldEvents();
-      } catch {
-        // A rejected cycle already reported itself through onCycleSettled.
-      }
+      } catch {}
       if (shuttingDown !== null) return;
 
-      // The degradation report precedes readiness, so an orchestrator
-      // waiting on `watch ready` has already seen every unwatched root.
       if (reportDegradation()) return;
 
       err(

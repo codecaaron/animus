@@ -45,7 +45,6 @@ const ds = createSystem()
   .build()
   .seal();
 
-// 1. Component with a REQUIRED variant (`intent`, no defaultVariant) + optional variant + state + system + custom prop
 const Alert = ds
   .styles({ display: 'flex' })
   .variant({
@@ -72,7 +71,6 @@ const Alert = ds
   })
   .asElement('div');
 
-// Valid full cascade chain: variants -> states -> system -> custom -> Html
 const validAlert: TestHtmlElement<'div'> = Alert(h)
   .intent('danger')
   .size('sm')
@@ -85,38 +83,33 @@ const validAlert: TestHtmlElement<'div'> = Alert(h)
 
 acceptDiv(validAlert);
 
-// Valid skipping intermediate layers once required variant is satisfied
 acceptDiv(Alert(h).intent('info'));
 acceptDiv(Alert(h).intent('info').p('8px'));
 
-// Unrepresentable state: `intent` is required — cannot skip to states, system, custom, HTML, or render!
-// @ts-expect-error required variant 'intent' is not set yet
+// @ts-expect-error
 Alert(h).dismissible();
-// @ts-expect-error required variant 'intent' is not set yet
+// @ts-expect-error
 Alert(h).p('8px');
-// @ts-expect-error required variant 'intent' is not set yet
+// @ts-expect-error
 Alert(h).id('oops');
-// @ts-expect-error required variant 'intent' is not set yet
+// @ts-expect-error
 Alert(h).children('oops');
-// @ts-expect-error required variant 'intent' is not set yet
+// @ts-expect-error
 acceptDiv(Alert(h));
-// Setting only an optional variant still keeps `intent` required!
-// @ts-expect-error required variant 'intent' is still missing
+// @ts-expect-error
 acceptDiv(Alert(h).size('sm'));
 
-// Out-of-cascade-order calls are compile-time errors:
-// @ts-expect-error variants cannot be called after states
+// @ts-expect-error
 Alert(h).intent('danger').dismissible().size('sm');
-// @ts-expect-error variants cannot be called after system props
+// @ts-expect-error
 Alert(h).intent('danger').p('8px').size('sm');
-// @ts-expect-error states cannot be called after system props
+// @ts-expect-error
 Alert(h).intent('danger').p('8px').dismissible();
-// @ts-expect-error system props cannot be called after custom props
+// @ts-expect-error
 Alert(h).intent('danger').lineClamp(2).p('8px');
-// @ts-expect-error Animus methods cannot be called after .children()
+// @ts-expect-error
 Alert(h).intent('danger').children('done').p('8px');
 
-// 2. Void element preserves Html.VoidElement (has .value(), no .children())
 const Field = ds
   .styles({ display: 'block' })
   .system({ space: true })
@@ -124,10 +117,9 @@ const Field = ds
 
 const validField: TestVoidElement<'input'> = Field(h).p('4px').value('hello');
 void validField;
-// @ts-expect-error void element has no children()
+// @ts-expect-error
 Field(h).children('nope');
 
-// 3. `.asPart(tags?)` — polymorphic & tag-union View.Part decorator with tag-bound contract
 const Interactive = ds
   .styles({ display: 'inline-flex' })
   .variant({
@@ -144,22 +136,17 @@ const Interactive = ds
   })
   .asPart(['button', 'a']);
 
-// `h.button` unlocks immediately (whenTag: 'a' does not match)
 acceptButton(Interactive(h.button).tone('ghost').children('Click'));
-// `h.a` requires `href` before unlocking Html.Element<'a'>
-// @ts-expect-error missing required 'href' attribute when bound to <a>
+// @ts-expect-error
 acceptAnchor(Interactive(h.a).tone('solid'));
-// @ts-expect-error cannot call .children() before discharging 'href'
+// @ts-expect-error
 Interactive(h.a).children('Missing href');
-// Discharging `href` unlocks full Html.Element<'a'>
 acceptAnchor(
   Interactive(h.a).tone('ghost').attr('href', '/docs').children('Docs')
 );
-// Disallowed tag rejected at compile time
-// @ts-expect-error 'div' is not in ['button', 'a']
+// @ts-expect-error
 Interactive(h.div);
 
-// 4. Variant-bound contract (`kind: 'iconOnly'` requires `aria-label` or `aria-labelledby`)
 const ActionBtn = ds
   .styles({ display: 'inline-flex' })
   .variant({
@@ -178,11 +165,10 @@ const ActionBtn = ds
 
 acceptButton(ActionBtn(h).children('Save'));
 acceptButton(ActionBtn(h).kind('solid').children('Save'));
-// @ts-expect-error iconOnly requires aria-label or aria-labelledby
+// @ts-expect-error
 ActionBtn(h).kind('iconOnly').children('×');
-// @ts-expect-error setting unrelated attr does not discharge aria-label
+// @ts-expect-error
 ActionBtn(h).kind('iconOnly').attr('id', 'btn-1').children('×');
-// Either aria-label or aria-labelledby discharges the contract
 acceptButton(
   ActionBtn(h).kind('iconOnly').attr('aria-label', 'Close').children('×')
 );
@@ -190,7 +176,6 @@ acceptButton(
   ActionBtn(h).kind('iconOnly').attr('aria-labelledby', 'lbl').children('×')
 );
 
-// 5. State-discharged contract (`decorative()` discharges `alt`)
 const Picture = ds
   .styles({ display: 'block' })
   .states({
@@ -202,14 +187,13 @@ const Picture = ds
   })
   .asElement('img');
 
-// @ts-expect-error alt is required unless decorative() is active
+// @ts-expect-error
 acceptImg(Picture(h));
 acceptImg(Picture(h).attr('alt', 'Hero banner'));
 acceptImg(Picture(h).decorative());
-// @ts-expect-error decorative(false) does not discharge alt
+// @ts-expect-error
 acceptImg(Picture(h).decorative(false));
 
-// 6. Strict compose() typing + required-variant discharging on shared child slots
 const CardRoot = ds
   .styles({ display: 'grid' })
   .variant({
@@ -233,10 +217,8 @@ const Card = compose(
   { shared: { size: ['Title'] } }
 );
 
-// Standalone CardTitle still requires `.size(...)`
-// @ts-expect-error standalone CardTitle requires 'size'
+// @ts-expect-error
 CardTitle(h).children('Unset');
-// Inside Card, shared `size` is discharged on Card.Title while explicit override stays valid
 const composedTitle: TestHtmlElement<'h2'> =
   Card.Title(h).children('Inherited');
 const overriddenTitle: TestHtmlElement<'h2'> = Card.Title(h)
@@ -244,18 +226,16 @@ const overriddenTitle: TestHtmlElement<'h2'> = Card.Title(h)
   .children('Override');
 void composedTitle;
 void overriddenTitle;
-// Root still requires `size`
-// @ts-expect-error Card.Root still requires 'size'
+// @ts-expect-error
 Card.Root(h).children('Missing size');
 
-// Invalid compose shared configs are compile-time errors:
 compose(
   { Root: CardRoot, Title: CardTitle, Body: CardBody },
-  // @ts-expect-error 'typo' is not a variant on Root
+  // @ts-expect-error
   { shared: { typo: ['Title'] } }
 );
 compose(
   { Root: CardRoot, Title: CardTitle, Body: CardBody },
-  // @ts-expect-error CardBody does not declare variant 'size'
+  // @ts-expect-error
   { shared: { size: ['Body'] } }
 );

@@ -1,9 +1,3 @@
-/**
- * What every host adapter shares: file identity by realpath, which files
- * the plan owns (declared sheets, and listed dependencies by the package
- * that holds them), whether a stylesheet reaches an owned file, and how a
- * diagnostic prints.
- */
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 
@@ -13,11 +7,9 @@ import type { LayergateDiagnostic, ParsedSheet } from './compile';
 import type { LayergatePlan } from './plan';
 import type { ImportStatement, Sheet } from './sheet';
 
-/** A path with forward slashes, normalized. */
 export const slashes = (path: string) =>
   posix.normalize(path.replace(/\\/g, '/'));
 
-/** A path through symlinks, with forward slashes. */
 export function real(path: string): string {
   try {
     return slashes(realpathSync(path));
@@ -26,11 +18,8 @@ export function real(path: string): string {
   }
 }
 
-/** A module id's file, without its query, by realpath. */
 export const fileOf = (id: string) => real(id.split('?')[0]!);
 
-/** Resolves each of `specifiers`, a plan's `what` list, with `resolveOne`;
- *  one that resolves to nothing fails, naming it. */
 export function resolveEach(
   specifiers: readonly string[],
   what: string,
@@ -55,7 +44,6 @@ interface PackageInfo {
   name: string;
 }
 
-/** The nearest `package.json` above `dir`: its directory and name. */
 function packageOf(
   dir: string,
   cache: Map<string, PackageInfo | null>
@@ -70,7 +58,6 @@ function packageOf(
     }
     visited.push(current);
     try {
-      // SAFETY: a package.json, whose `name`, when present, is a string.
       const { name } = JSON.parse(
         readFileSync(join(current, 'package.json'), 'utf8')
       ) as { name?: string };
@@ -86,14 +73,11 @@ function packageOf(
   return found;
 }
 
-/** Which files a plan owns, by realpath: a declared sheet, or a file of a
- *  listed dependency, a package other than the app's (`root`'s). */
 export function ownership(plan: LayergatePlan) {
   const packages = new Map<string, PackageInfo | null>();
   let app: PackageInfo | null = null;
   let declared: string[] = [];
   return {
-    /** Sets the app root and the declared sheets, by realpath. */
     reset(root: string, sheets: string[]) {
       app = packageOf(real(root), packages);
       declared = sheets;
@@ -101,7 +85,6 @@ export function ownership(plan: LayergatePlan) {
     get declared(): readonly string[] {
       return declared;
     },
-    /** Whether the plan can own anything at all. */
     owning: () => declared.length > 0 || plan.dependencies !== false,
     owns(file: string): boolean {
       if (declared.includes(file)) return true;
@@ -114,16 +97,12 @@ export function ownership(plan: LayergatePlan) {
 }
 
 export interface ReachOptions {
-  /** The file an `@import` in `importer` reaches, or null. */
   resolve(specifier: string, importer: string): Promise<string | null>;
   read(file: string): Promise<string>;
   owns(file: string): boolean;
-  /** Parsed files to reuse. */
   parsed?: ReadonlyMap<string, { sheet: Sheet }>;
 }
 
-/** Whether the stylesheet `file`, whose `@import`s are `imports`, reaches
- *  an owned file: resolved only, never compiled. */
 export async function reachesOwned(
   file: string,
   imports: readonly ImportStatement[],
@@ -144,29 +123,19 @@ export async function reachesOwned(
   return false;
 }
 
-/**
- * What a host keeps between compiles: parsed files, the files each
- * finished stylesheet (a unit) read, and whether a stylesheet reaches an
- * owned file, each kept until a file it depends on changes.
- */
 export class Units {
-  /** Parsed files, for `compileUnit`'s `cache`. */
   readonly parsed = new Map<string, ParsedSheet>();
   private readonly filesByUnit = new Map<string, Set<string>>();
   private readonly unitsByFile = new Map<string, Set<string>>();
   private readonly reached = new Map<string, boolean>();
   private readonly realpaths = new Map<string, string>();
 
-  /** `file` by realpath, the identity ownership, opt-outs and the declared
-   *  sheets are decided by, wherever a host reads it from. */
   canonical(file: string): string {
     let path = this.realpaths.get(file);
     if (path === undefined) this.realpaths.set(file, (path = real(file)));
     return path;
   }
 
-  /** Records the files `unit` read. Returns the files no unit reads any
-   *  more, whose parses are forgotten. */
   record(unit: string, files: readonly string[]): string[] {
     const current = new Set(files);
     const forgotten: string[] = [];
@@ -189,13 +158,10 @@ export class Units {
     return forgotten;
   }
 
-  /** Whether a finished stylesheet read `file`. */
   reads(file: string): boolean {
     return this.unitsByFile.has(file);
   }
 
-  /** Forgets `file`'s parse and every reach answer, and returns the units
-   *  that read it. */
   changed(file: string): ReadonlySet<string> {
     this.parsed.delete(file);
     this.realpaths.delete(file);
@@ -203,7 +169,6 @@ export class Units {
     return this.unitsByFile.get(file) ?? new Set();
   }
 
-  /** `reachesOwned`, answered once per file until a file changes. */
   async reaches(
     file: string,
     imports: readonly ImportStatement[],

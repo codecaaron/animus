@@ -106,8 +106,6 @@ function setUpExternalProject(): ExternalProjectSetup {
   writeFileSync(join(kitRoot, 'src', 'index.js'), "module.exports = 'kit';\n");
   writeFileSync(join(kitRoot, 'src', 'card.js'), "module.exports = 'card';\n");
 
-  // The canned loadSystemModule never reads this file; the real
-  // extractSystemFilePackages does, and that is what declares the kit.
   project.write(
     'src/system.ts',
     `import { createSystem } from '@animus-ui/react';\n` +

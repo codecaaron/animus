@@ -1,11 +1,3 @@
-/**
- * A CSS Syntax Level 3 tokenizer that keeps each token's source span. Names
- * are decoded (`@l\61yer` is the at-keyword `layer`), so a statement is
- * classified by what it means, never by how it is spelled; the source text
- * itself is never reprinted.
- * https://www.w3.org/TR/css-syntax-3/#tokenization
- */
-
 export type TokenType =
   | 'ident'
   | 'function'
@@ -35,12 +27,8 @@ export type TokenType =
 
 export interface Token {
   type: TokenType;
-  /** Source span, `end` exclusive. */
   start: number;
   end: number;
-  /** The decoded name or text: an ident's or function's name (without
-   *  `(`), an at-keyword's or hash's name, a string's or url's contents, a
-   *  delim's character. Empty for punctuation. */
   value: string;
 }
 
@@ -69,12 +57,10 @@ const isNonPrintable = (c: string | undefined) => {
   );
 };
 
-/** Whether the two code points at `at` start a valid escape. */
 function validEscape(css: string, at: number): boolean {
   return css[at] === '\\' && !isNewline(css[at + 1]) && at + 1 < css.length;
 }
 
-/** Whether the three code points at `at` would start an identifier. */
 function startsIdent(css: string, at: number): boolean {
   const c = css[at];
   if (c === '-')
@@ -87,7 +73,6 @@ function startsIdent(css: string, at: number): boolean {
   return validEscape(css, at);
 }
 
-/** Whether the three code points at `at` would start a number. */
 function startsNumber(css: string, at: number): boolean {
   const c = css[at];
   if (c === '+' || c === '-') {
@@ -103,7 +88,6 @@ export function tokenize(css: string): Token[] {
   const tokens: Token[] = [];
   let at = 0;
 
-  /** Consumes an escape after its `\`, returning the code point. */
   const escape = (): string => {
     let hex = '';
     while (hex.length < 6 && isHex(css[at])) hex += css[at++];
@@ -265,7 +249,6 @@ export function tokenize(css: string): Token[] {
     tokens.push({ type: 'ident', start, end: at, value });
   };
 
-  // A byte-order mark the decoder left in is no content.
   if (css.charCodeAt(0) === 0xfeff) {
     at = 1;
     tokens.push({ type: 'whitespace', start: 0, end: 1, value: '' });

@@ -1,21 +1,5 @@
 #!/usr/bin/env bun
 
-// measure:type-budget — what the style-object types cost the checker.
-// A measurement, not a gate: it fails only when a fixture does not compile.
-//
-// Every fixture compiles through packages/react/types/source/tsconfig.test-d.json
-// with its include narrowed to the system source and that one fixture, since
-// each fixture declares its own theme. Generated fixtures vary one dimension
-// at a time: declared contextual variables, style positions (one style object
-// passed to .styles(), a variant option or a state) and nested selector
-// depth. The floor fixture declares a system and writes no style object, so
-// a fixture's own cost is its delta over the floor.
-//
-// Usage:
-//   bun scripts/type-budget/measure.ts [--runs <n>] [--write]
-// Prints each fixture's instantiations, types and median check time, with
-// deltas against scripts/type-budget/baseline.json. --write re-records it.
-
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -35,7 +19,6 @@ interface FixtureLoad {
 
 interface Fixture {
   name: string;
-  /** Absent for a committed fixture, which is measured as written. */
   load?: FixtureLoad;
   source: string;
 }
@@ -74,9 +57,7 @@ const TYPE_TEST_CONFIG = join(
   ROOT,
   'packages/react/types/source/tsconfig.test-d.json'
 );
-/** The binding the fixtures author against: its chain ends in `.asElement()`. */
 const SYSTEM_SRC = join(ROOT, 'packages/react/src');
-/** Where the prop groups ship from. */
 const CORE_SRC = join(ROOT, 'packages/core/src');
 const OPEN_SIGNATURE_FIXTURE = join(
   ROOT,
@@ -118,7 +99,6 @@ function styleObject(load: FixtureLoad, position: number): string {
   return object;
 }
 
-/** Up to four positions per component: styles, two variant options, a state. */
 function component(load: FixtureLoad, index: number, count: number): string {
   const at = (offset: number): string => styleObject(load, index * 4 + offset);
   let chain = `ds.styles(${at(0)})`;
@@ -196,7 +176,6 @@ function fixtures(): Fixture[] {
   ];
 }
 
-/** Writes the fixture's tsconfig, and its source when generated. */
 function prepare(fixture: Fixture): string {
   const dir = join(WORK_DIR, fixture.name);
   mkdirSync(dir, { recursive: true });

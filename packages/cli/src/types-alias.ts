@@ -1,16 +1,3 @@
-/** Shared registry aliases for ordinary compiler declaration output.
- *
- *  Declaration emit spells a system's prop and group registries out in full
- *  wherever a component's inferred type carries them. This module finds each
- *  system declaration (the anchor), records its two registry types as
- *  structure, and replaces every structurally identical subtree elsewhere
- *  with a reference to an alias read from the anchor. Equality is structural
- *  with every name resolved to its declaration's identity — a module file or
- *  package directory plus the exported name — never printed text alone and
- *  never assignability. A subtree the matcher cannot fully resolve is left as
- *  emitted, so the rewrite can only fail to shrink a packet, not change a
- *  type. */
-
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import {
@@ -47,17 +34,11 @@ import type {
   TSTypeParameterInstantiation,
 } from 'oxc-parser';
 
-/** The isolated helper module, at the packet root. No user module re-exports
- *  it, so its names cannot collide with a package's own exports. */
 export const ALIAS_HELPER_FILE = '__animus_registry__.d.ts';
 
 const SYSTEM_PACKAGE = '@animus-ui/react';
-/** The package that declares `Theme`, `Selectors` and `Conditions`; an
- *  augmentation names it, or the binding that re-exports them. */
 const CORE_PACKAGE = '@animus-ui/core';
 const SYSTEM_TYPES = new Set(['SystemInstance', 'SealedSystemInstance']);
-/** The registry type arguments of SystemInstance, in order, and the public
- *  property each is read back through. */
 const REGISTRY_MEMBERS = [
   ['PR', 'propRegistry'],
   ['GR', 'groupRegistry'],
@@ -66,17 +47,13 @@ const REGISTRY_MEMBERS = [
 type RegistryMember = (typeof REGISTRY_MEMBERS)[number][1];
 
 export interface RegistryAlias {
-  /** The helper module's exported name, e.g. `ds_PR`. */
   name: string;
-  /** How the helper module imports the anchor, and the export it reads. */
   anchorSpecifier: string;
   anchorExport: string;
   member: RegistryMember;
   tokens: readonly string[];
 }
 
-/** A system declaration whose registries were not aliased, and why. The
- *  run goes on; it is reported, not refused. */
 export interface SkippedAnchor {
   file: string;
   anchorExport: string;
@@ -87,22 +64,14 @@ export interface AliasReplacement {
   start: number;
   end: number;
   alias: RegistryAlias;
-  /** Whether the subtree named a binding of its own file (an import or a
-   *  local declaration), so its text does not stand alone outside it. */
   usesFileBindings: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// File scope
-
-/** Top-level bindings of one declaration file, each mapped to the identity
- *  of what it names (null: an import that does not resolve). */
 class FileScope {
   readonly bindings = new Map<string, string | null>();
   #systemModule: string | null | undefined;
 
   constructor(
-    /** The file's final absolute location. */
     readonly file: string,
     program: Program,
     readonly identities: ModuleIdentities
@@ -144,8 +113,6 @@ class FileScope {
     }
   }
 
-  /** The identity of @animus-ui/react as this file resolves it, or null
-   *  where it resolves another package or none. */
   get systemModule(): string | null {
     if (this.#systemModule === undefined) {
       const system = this.identities.locatePackage(
@@ -192,7 +159,6 @@ class FileScope {
         }
         return;
       case 'TSModuleDeclaration':
-        // `declare module 'x'` and `declare global` bind nothing here.
         if (
           declaration.id.type === 'Identifier' &&
           declaration.kind !== 'global'
@@ -227,8 +193,6 @@ function isDeclaration(
   }
 }
 
-/** `declare global` or `declare module 'x'`: a block that changes another
- *  scope and binds nothing in the file. */
 function isAugmentation(
   statement: Program['body'][number]
 ): statement is Extract<Declaration, { type: 'TSModuleDeclaration' }> {
@@ -243,7 +207,6 @@ type ExportStatement = Extract<
   { type: 'ExportNamedDeclaration' }
 >;
 
-/** Each exported `const` of `body` with a declared type. */
 function* annotatedConsts(body: Program['body']): Generator<{
   statement: ExportStatement;
   name: string;
@@ -280,15 +243,6 @@ function moduleExportName(
   return name.type === 'Identifier' ? name.name : name.value;
 }
 
-// ---------------------------------------------------------------------------
-// Structural serialization
-//
-// One token stream per type: node kinds, every modifier that changes the
-// type, literal values, binder names, and each reference as the identity it
-// resolves to. Two subtrees are interchangeable exactly when their streams
-// are equal. A construct outside the supported set aborts (false), which
-// keeps the subtree out of every match.
-
 interface TokenSink {
   accept(token: string): boolean;
 }
@@ -317,13 +271,9 @@ class TokenComparer implements TokenSink {
 interface SerializeContext {
   scope: FileScope;
   sink: TokenSink;
-  /** Names a type parameter, mapped key or `infer` binds here. */
   binders: string[];
-  /** Collects the `infer` names of the conditional whose extends clause is
-   *  being read; null outside one. */
   inferNames: string[] | null;
   usesFileBindings: boolean;
-  /** Whether a name resolved to a declaration of the file itself. */
   usesLocalBindings: boolean;
 }
 
@@ -342,8 +292,6 @@ function serializeContext(
   };
 }
 
-/** A type literal's or intersection's first token, which the matcher reads
- *  before serializing a candidate at all. */
 function headToken(node: TSTypeLiteral | TSIntersectionType): string {
   return node.type === 'TSTypeLiteral'
     ? `members:${node.members.length}`
@@ -398,7 +346,6 @@ function qualifier(name: TSImportTypeQualifier): string {
 }
 
 function importType(context: SerializeContext, node: TSImportType): boolean {
-  // Import attributes can change resolution mode; leave such references be.
   if (node.options !== null) return false;
   const target = context.scope.identities.identify(
     node.source.value,
@@ -451,7 +398,6 @@ function literal(context: SerializeContext, node: TSLiteral): boolean {
         : emit(context, `number:${String(value)}`);
     }
     case 'TemplateLiteral':
-      // A substitution-free template literal type is its string.
       if (node.expressions.length !== 0 || node.quasis.length !== 1) {
         return false;
       }
@@ -471,9 +417,6 @@ function literal(context: SerializeContext, node: TSLiteral): boolean {
   }
 }
 
-/** A property name: `a`, `'a'` and `['a']` are one property. `1` and `'1'`
- *  name one property but give different `keyof` types, so the token keeps
- *  the key's kind. A computed reference keys on what it resolves to. */
 function propertyKey(
   context: SerializeContext,
   key: PropertyKey,
@@ -726,9 +669,6 @@ function type(context: SerializeContext, node: TSTupleElement): boolean {
         optionalType(context, node.typeParameter.constraint)
       );
     case 'TSConditionalType': {
-      // `infer` binds in the extends clause and the true branch only. A
-      // scratch read of the clause collects its names first; a conditional
-      // nested in it collects its own.
       const infers: string[] = [];
       const scratch: SerializeContext = {
         ...context,
@@ -775,11 +715,7 @@ function type(context: SerializeContext, node: TSTupleElement): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Parsing
-
 export interface ParsedDeclaration {
-  /** Packet-relative path, or the absolute path of a file outside it. */
   rel: string;
   text: string;
   program: Program;
@@ -787,8 +723,6 @@ export interface ParsedDeclaration {
   scope: FileScope;
 }
 
-// Raw transfer skips JSON deserialization of the AST. 0.153 accepts it but
-// does not declare it in ParserOptions.
 const PARSE_OPTIONS: ParserOptions & { experimentalRawTransfer: boolean } = {
   lang: 'dts',
   sourceType: 'module',
@@ -797,8 +731,6 @@ const PARSE_OPTIONS: ParserOptions & { experimentalRawTransfer: boolean } = {
   experimentalRawTransfer: rawTransferSupported(),
 };
 
-/** `file` is where the declaration will be read from: by default its place
- *  in the packet. */
 export function parseDeclaration(
   rel: string,
   text: string,
@@ -821,24 +753,17 @@ export function parseDeclaration(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Anchors
-
 interface SystemDeclaration {
   exportName: string;
   registries: readonly TSType[];
-  /** The declaration statement, which its own aliases must not rewrite. */
   start: number;
   end: number;
 }
 
-/** Files that could declare a system: a cheap prefilter before parsing. */
 export function mayDeclareSystem(text: string): boolean {
   return text.includes('SystemInstance');
 }
 
-/** `export declare const X: SystemInstance<…>` or `SealedSystemInstance<…>`
- *  from @animus-ui/react, each with its registry type arguments. */
 function findSystemDeclarations(
   parsed: ParsedDeclaration
 ): SystemDeclaration[] {
@@ -863,8 +788,6 @@ function findSystemDeclarations(
   return found;
 }
 
-/** The name and type arguments of `node` when it names one of `names` from
- *  the installed @animus-ui/react, by identity. */
 function systemTypeReference(
   node: TSType,
   scope: FileScope,
@@ -897,7 +820,6 @@ function systemTypeReference(
   return null;
 }
 
-/** Records a system's two registries as aliases, or says why it cannot. */
 function registryAliases(
   scope: FileScope,
   specifier: string,
@@ -917,7 +839,6 @@ function registryAliases(
     ) {
       return `its ${property} is not a type literal`;
     }
-    // An empty registry is `{}`, which every empty object type matches.
     if (headToken(registry).endsWith(':0')) return `its ${property} is empty`;
     const recorder = new TokenRecorder();
     if (!type(serializeContext(scope, recorder, []), registry)) {
@@ -941,23 +862,15 @@ function registryAliases(
 export interface AnchorSet {
   aliases: RegistryAlias[];
   skipped: SkippedAnchor[];
-  /** Per packet file, the anchor statements its aliases must not rewrite. */
   anchorSpans: Map<string, Array<readonly [number, number]>>;
-  /** The declaration file each anchor's helper import loads. */
   anchorFiles: Map<RegistryAlias, string>;
-  /** The declaration file of every anchor, aliased or skipped: whose
-   *  augmentations an entry's consumers expect. */
   anchorRoots: Set<string>;
 }
 
-/** The helper module's import of a packet anchor: `src/ds.d.ts` → `./src/ds.js`. */
 function packetAnchorSpecifier(rel: string): string {
   return `./${rel.replace(/\.d\.(m|c)?ts$/, (_, flavor: string | undefined) => `.${flavor ?? ''}js`)}`;
 }
 
-/** Every system the packet declares, then each `<specifier>#<export>`
- *  request for one outside it. A request names a system or fails: it never
- *  silently aliases nothing. */
 export function collectAnchors(
   packetCandidates: Iterable<ParsedDeclaration>,
   requests: readonly string[],
@@ -1019,7 +932,6 @@ export function collectAnchors(
         `--anchor ${request} is not <package specifier>#<export>`
       );
     }
-    // Resolved as the helper module, which imports it, resolves it.
     const entry = identities.resolvePackageEntry(
       specifier,
       identities.packetRoot,
@@ -1040,8 +952,6 @@ export function collectAnchors(
   return set;
 }
 
-/** The system `name` exports from `file`, following `export { a as name }
- *  from` and `export * from` re-exports to the declaring file. */
 function locateExportedSystem(
   file: string,
   name: string,
@@ -1089,30 +999,13 @@ function locateExportedSystem(
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// One pass per file: matching, import edges, augmentation
-
 export interface DeclarationScan {
-  /** Outermost subtrees identical to an alias's registry, in order. */
   replacements: AliasReplacement[];
-  /** The declaration files this one imports, as emitted: packet files at
-   *  their place in the packet, others where they are. */
   imports: Set<string>;
-  /** The file's own import statements, which a registry naming one of its
-   *  bindings needs beside it to resolve. */
   importStatements: string;
-  /** Whether it changes the global scope or another module: a `declare
-   *  module '…'` or `declare global` block, a script (no import or export,
-   *  so every declaration is global), or a `/// <reference lib>`. */
   augments: boolean;
-  /** Whether it augments `@animus-ui/core` or `@animus-ui/react` (`Theme`,
-   *  `Selectors`, `Conditions`): the augmentations every entry must reach. */
   augmentsSystem: boolean;
-  /** Whether any import carries attributes or a `resolution-mode`, which
-   *  can change what it resolves to: such a file is never rewritten. */
   attributed: boolean;
-  /** Registry-shaped occurrences left as emitted because they name a
-   *  declaration of the file itself, which no witness can stand beside. */
   localOccurrences: number;
 }
 
@@ -1122,10 +1015,7 @@ function isChildList(child: WalkChild): child is ReadonlyArray<Node | null> {
   return Array.isArray(child);
 }
 
-/** Visits each node `node` holds. */
 function eachChild(node: Node, visit: (child: Node) => void): void {
-  // SAFETY: visitorKeys lists exactly the fields of each node type that
-  // hold child nodes or arrays of them.
   const fields = node as Node & { readonly [key: string]: WalkChild };
   for (const key of visitorKeys[node.type] ?? []) {
     const child = fields[key];
@@ -1149,10 +1039,6 @@ const MODULE_SYNTAX = new Set([
   'TSNamespaceExportDeclaration',
 ]);
 
-/** Walks `parsed` once. A matched subtree is not entered: the comparison
- *  already read it, and binders inside it are scoped to it. Ambient module
- *  and namespace bodies are never matched: their own scopes can shadow the
- *  file's bindings. */
 export function scanDeclaration(
   parsed: ParsedDeclaration,
   aliases: readonly RegistryAlias[],
@@ -1216,8 +1102,6 @@ export function scanDeclaration(
     else edge(target.startsWith('.') ? target : `./${target}`);
   }
 
-  // Every name bound so far in the file: a superset of the binders around
-  // any node, since a binder is entered before the types it scopes.
   const seenBinders = new Set<string>();
   const heads = new Set(aliases.map((alias) => alias.tokens[0]));
   let namespaceDepth = 0;
@@ -1277,30 +1161,20 @@ export function scanDeclaration(
   return scan;
 }
 
-// ---------------------------------------------------------------------------
-// Component names
-
 const COMPONENT_TYPES = new Set(['AnimusComponent', 'AnimusWrappedComponent']);
 
-/** A component declaration whose type becomes a local alias, `XComponent`,
- *  the name a hover and an error show in place of the expanded type. */
 export interface ComponentName {
-  /** The declared type's span: it moves into the alias. */
   start: number;
   end: number;
-  /** The statement's end, where the alias is declared. */
   after: number;
   name: string;
 }
 
 export interface DeclarationNames {
   components: ComponentName[];
-  /** Where `export {};` goes, so the aliases stay local; null when the file
-   *  already has it or declares no component alias. */
   closeAt: number | null;
 }
 
-/** A file whose components keep their emitted types. */
 export const NO_NAMES: DeclarationNames = { components: [], closeAt: null };
 
 function isEmptyExport(statement: Program['body'][number]): boolean {
@@ -1312,7 +1186,6 @@ function isEmptyExport(statement: Program['body'][number]): boolean {
   );
 }
 
-/** Every identifier's decoded name in `program`. */
 function identifierNames(program: Program): Set<string> {
   const names = new Set<string>();
   const visit = (node: Node): void => {
@@ -1323,11 +1196,6 @@ function identifierNames(program: Program): Set<string> {
   return names;
 }
 
-/** The names a declaration file's components take. A module declaration
- *  file exports even what it leaves unexported unless it says `export {}`,
- *  so a file that relies on that names nothing; one with `export =` too. A
- *  name the file's text mentions anywhere is not taken: it may mean
- *  something else in scope, a global or an ambient declaration. */
 export function nameComponents(parsed: ParsedDeclaration): DeclarationNames {
   const body = parsed.program.body;
   if (body.some((statement) => statement.type === 'TSExportAssignment')) {
@@ -1343,8 +1211,6 @@ export function nameComponents(parsed: ParsedDeclaration): DeclarationNames {
     return NO_NAMES;
   }
 
-  // An escaped identifier (`Box\u0043omponent`) is the name it decodes to:
-  // the AST holds each identifier decoded, the text each comment and string.
   let identifiers: Set<string> | null = null;
   const mentioned = (name: string): boolean => {
     identifiers ??= identifierNames(parsed.program);
@@ -1385,10 +1251,6 @@ export function nameComponents(parsed: ParsedDeclaration): DeclarationNames {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Rewriting
-
-/** The import a rewritten file uses to reach the helper module. */
 export function helperReference(rel: string, alias: RegistryAlias): string {
   let path = toPosix(
     relative(dirname(rel), ALIAS_HELPER_FILE.replace(/\.d\.ts$/, '.js'))
@@ -1397,7 +1259,6 @@ export function helperReference(rel: string, alias: RegistryAlias): string {
   return `import("${path}").${alias.name}`;
 }
 
-/** The rewritten text, and the edits a declaration map must follow. */
 export interface RewrittenDeclaration {
   text: string;
   edits: TextEdit[];
@@ -1409,8 +1270,6 @@ interface Change {
   text: string;
 }
 
-/** `original` from `start` to `end` with `changes` (sorted, disjoint, all
- *  inside it) applied. */
 function splice(
   original: string,
   start: number,
@@ -1443,7 +1302,6 @@ export function rewriteDeclaration(
     end: replacement.end,
     text: helperReference(rel, replacement.alias),
   }));
-  /** `original` between `start` and `end`, with the aliases inside it. */
   const span = (start: number, end: number): string =>
     splice(
       original,
@@ -1478,8 +1336,6 @@ export function rewriteDeclaration(
   return splice(original, 0, original.length, changes);
 }
 
-/** The helper module: each alias is read from its anchor's public registry
- *  property, so the anchor's declaration stays the only spelling. */
 export function helperModule(aliases: readonly RegistryAlias[]): string {
   const lines = [
     '// Generated by `animus types alias`: each registry type, read from the',
@@ -1493,11 +1349,6 @@ export function helperModule(aliases: readonly RegistryAlias[]): string {
   return `${lines.join('\n')}\n`;
 }
 
-// ---------------------------------------------------------------------------
-// Probes
-
-/** Every module a probe file names statically: imports, re-exports, import
- *  types and `import('…')` with a literal. */
 export function probeSpecifiers(file: string, text: string): string[] {
   const parsed = parseSync(file, text, {
     lang: file.endsWith('.tsx') ? 'tsx' : 'ts',

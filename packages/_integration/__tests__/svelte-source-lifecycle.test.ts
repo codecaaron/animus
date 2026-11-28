@@ -51,8 +51,6 @@ function fixture(relativePath: string, path: string = relativePath): RawEntry {
 }
 
 function extractFacts(filesJson: string): string {
-  // SAFETY: `ingestSourceEntries` is this seam's only caller and serializes
-  // exactly the `{ path, source }` entries handed to it.
   const entries = JSON.parse(filesJson) as RawEntry[];
   const { manifest } = runPipeline(entries);
   return JSON.stringify({

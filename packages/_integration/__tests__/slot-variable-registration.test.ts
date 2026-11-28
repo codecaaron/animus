@@ -3,12 +3,6 @@ import { expect, test } from 'vitest';
 
 import { analyzeProject } from './run-pipeline';
 
-/**
- * Every variable a value slot's rule reads is registered non-inheriting, and
- * nothing else is: a slot reads its variable on the element carrying both its
- * class and the inline value, while a currentVar and a declaration prop's
- * member variables are read by descendants and keep inheriting.
- */
 const theme = createTheme()
   .addBreakpoints({ sm: 640 })
   .addColors({ ink: '#111' })

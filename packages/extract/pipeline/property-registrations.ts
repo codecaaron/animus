@@ -8,7 +8,6 @@ import { transform as lcssTransform } from 'lightningcss';
 
 import type { FoldedInitialValue } from '@animus-ui/properties';
 
-/** A theme `@property` registration that browsers would ignore. */
 export interface InvalidPropertyRegistration {
   name: string;
   reason: string;
@@ -17,14 +16,11 @@ export interface InvalidPropertyRegistration {
 const PROPERTY_AT_RULE = /@property\s+/gi;
 const RULE_BODY = /\s*\{[^}]*\}\n?/y;
 
-/** Each `@property` rule, through one newline after it, with its name read
- *  as CSS tokenizes an identifier: escapes decoded, non-ASCII included. */
 function propertyRules(
   css: string
 ): Array<{ start: number; end: number; name: string }> {
   const rules: Array<{ start: number; end: number; name: string }> = [];
   for (const match of css.matchAll(PROPERTY_AT_RULE)) {
-    // Text inside a rule, such as a quoted initial value, starts none.
     if (match.index < (rules.at(-1)?.end ?? 0)) continue;
     const name = identifierAt(css, match.index + match[0].length);
     if (!name?.name.startsWith('--')) continue;
@@ -40,7 +36,6 @@ function propertyRules(
   return rules;
 }
 
-/** The data types a registration's `syntax` may name. */
 const SYNTAX_TYPES = new Set([
   'angle',
   'color',
@@ -65,15 +60,6 @@ const INITIAL_VALUE = /(initial-value\s*:\s*)([^;}]*)/;
 
 const MATH_FUNCTION = /\b(?:calc|min|max|clamp)\(/i;
 
-/**
- * Removes the `@property` rules browsers would ignore — an unknown syntax
- * component, a syntax other than `*` without an initial value, an initial
- * value that substitutes another value or depends on context, math that
- * breaks calculation syntax, or a value the syntax does not accept.
- * Minifying a stylesheet that contains such a rule can also fail. An
- * all-absolute math initial value is written as its computed value, which
- * the minifier reads.
- */
 export function splitInvalidPropertyRegistrations(css: string) {
   const invalid: InvalidPropertyRegistration[] = [];
   let kept = '';
@@ -88,13 +74,11 @@ export function splitInvalidPropertyRegistrations(css: string) {
   return { css: kept + css.slice(copied), invalid };
 }
 
-/** What a kept `@property` rule registers. */
 export interface PropertyRegistration {
   syntax: string;
   initialValue: string | undefined;
 }
 
-/** The registrations in `css`, by custom-property name. */
 export function propertyRegistrations(
   css: string
 ): Map<string, PropertyRegistration> {
@@ -112,8 +96,6 @@ function readRegistration(rule: string): PropertyRegistration {
   };
 }
 
-/** The rule to keep, with an all-absolute math initial value folded, or why
- *  a browser would ignore it. */
 function checkRegistration(
   rule: string
 ): { rule: string } | { reason: string } {

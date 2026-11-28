@@ -11,8 +11,6 @@ export const Card = ds
     _motionReduce: {
       transition: 'none',
     },
-    // This app never registers `_osDark`, so it resolves through the default
-    // built-in set. The assert script pins its emission.
     _osDark: {
       borderColor: 'border',
     },

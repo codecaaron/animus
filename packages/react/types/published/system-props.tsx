@@ -10,7 +10,6 @@ const Box = ds
   .asElement('div');
 
 type Props = ComponentProps<typeof Box>;
-/** A prop's single values, without its responsive object or `undefined`. */
 type Single<T> = Exclude<T, object | undefined>;
 
 type CssWide =
@@ -36,7 +35,6 @@ export type _NeitherAnyNorNever = [
   Assert<Equal<IsAny<Props['inset']>, false>>,
 ];
 
-/** A prop value as a call site writes it: any breakpoint may be left `undefined`. */
 type PropValue<V> =
   | V
   | {
@@ -48,8 +46,6 @@ type PropValue<V> =
       xl?: V | undefined;
     };
 
-// A strict scale on a map: its keys, the property's keywords, and the
-// values every strict prop admits, zero as a string or a number among them.
 export type _StrictMapScale = Assert<
   Equal<
     Props['gutter'],
@@ -60,8 +56,6 @@ export type _StrictMapScale = Assert<
   >
 >;
 
-// A style input checks a value without TS inferring from it, and what the
-// builder stores keeps the value's whole domain: zero included, never `never`.
 const _styled = ds.styles({ p: 0 });
 type StoredP = Single<(typeof _styled)['baseStyles']['p']>;
 export type _StoredStyle = [
@@ -69,7 +63,6 @@ export type _StoredStyle = [
   Assert<Equal<Extract<StoredP, 0 | '0'>, 0 | '0'>>,
 ];
 
-// A strict theme scale stays closed; a loose one is open to raw CSS.
 export type _Openness = [
   Assert<Equal<IsOpenString<Single<Props['p']>>, false>>,
   Assert<Equal<IsOpenString<Single<Props['bg']>>, false>>,
@@ -77,7 +70,6 @@ export type _Openness = [
   Assert<Equal<IsOpenString<Single<Props['inset']>>, true>>,
 ];
 
-// Tokens, and references to them.
 export type _Tokens = [
   Assert<Equal<Extract<Single<Props['bg']>, 'ink' | 'paper'>, 'ink' | 'paper'>>,
   Assert<
@@ -94,7 +86,6 @@ export type _Tokens = [
   >,
 ];
 
-// The admitted groups' props, and no others.
 export type _Groups = [
   Assert<
     Equal<'p' | 'mx' | 'bg' | 'color' extends keyof Props ? true : false, true>
@@ -111,8 +102,6 @@ export const accepted = (
   </>
 );
 
-// A component's padding props: a loose or unscaled one takes any number, as
-// extraction and the runtime write it in px; a strict one keeps to its scale.
 const Card = ds
   .styles({})
   .props({
@@ -126,13 +115,11 @@ export const numericLengths = (
   <>
     <Card pad={13} bare={13} tight="page" />
     <Card pad={{ _: 13, md: 2.5 }} bare={{ _: 2.5 }} />
-    {/* @ts-expect-error — a strict scale still rejects a number it lacks */}
+    {/* @ts-expect-error */}
     <Card tight={13} />
   </>
 );
 
-// On a strict scale, zero is admitted only where the property's value is a
-// single length; elsewhere the scale wins, and zero must be one of its keys.
 const Zeroes = ds
   .styles({})
   .props({
@@ -157,46 +144,46 @@ export const zeroLengths = (
   <>
     <Zeroes m={0} p={0} gap={0} rows={1} cols={2} opacity="faint" />
     <Zeroes m="0" p="0" gap={{ _: '0', md: 0 }} textDecoration="none" />
-    {/* @ts-expect-error — a grid template is no single length */}
+    {/* @ts-expect-error */}
     <Zeroes rows={0} />
-    {/* @ts-expect-error — nor as a string */}
+    {/* @ts-expect-error */}
     <Zeroes rows="0" />
-    {/* @ts-expect-error — at any breakpoint */}
+    {/* @ts-expect-error */}
     <Zeroes cols={{ _: 1, md: 0 }} />
-    {/* @ts-expect-error — the string zero */}
+    {/* @ts-expect-error */}
     <Zeroes cols="0" />
-    {/* @ts-expect-error — opacity takes its scale's keys */}
+    {/* @ts-expect-error */}
     <Zeroes opacity={0} />
-    {/* @ts-expect-error — the string zero */}
+    {/* @ts-expect-error */}
     <Zeroes opacity="0" />
-    {/* @ts-expect-error — a size-like name that takes no length */}
+    {/* @ts-expect-error */}
     <Zeroes leading={0} />
-    {/* @ts-expect-error — a text-decoration shorthand is no single length */}
+    {/* @ts-expect-error */}
     <Zeroes textDecoration={0} />
-    {/* @ts-expect-error — the string zero */}
+    {/* @ts-expect-error */}
     <Zeroes textDecoration="0" />
   </>
 );
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — a strict space scale rejects a raw length */}
+    {/* @ts-expect-error */}
     <Box p="7px" />
-    {/* @ts-expect-error — and a key it does not have */}
+    {/* @ts-expect-error */}
     <Box p={7} />
-    {/* @ts-expect-error — padding takes no negative key */}
+    {/* @ts-expect-error */}
     <Box p={-4} />
-    {/* @ts-expect-error — a strict map scale rejects other words */}
+    {/* @ts-expect-error */}
     <Box gutter="huge" />
-    {/* @ts-expect-error — a color scale rejects an unknown token */}
+    {/* @ts-expect-error */}
     <Box bg="nope" />
-    {/* @ts-expect-error — a reference names the scale's own tokens */}
+    {/* @ts-expect-error */}
     <Box bg="{colors.nope}" />
-    {/* @ts-expect-error — a responsive value names declared breakpoints */}
+    {/* @ts-expect-error */}
     <Box p={{ xxl: 4 }} />
-    {/* @ts-expect-error — and keeps the scale at each breakpoint */}
+    {/* @ts-expect-error */}
     <Box p={{ sm: 7 }} />
-    {/* @ts-expect-error — a group the component did not admit */}
+    {/* @ts-expect-error */}
     <Box fontSize={14} />
   </>
 );

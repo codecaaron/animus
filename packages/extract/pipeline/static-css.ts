@@ -1,13 +1,7 @@
-/** The `staticCss` option declares emission the JSX scanner cannot observe
- *  (config-driven variants, spread props); the engine applies it as usage. */
-
 import { stableStringify } from './utils';
 
 export interface StaticCssComponentOverride {
-  /** `'*'` = every option of every declared variant prop; per-prop `'*'` or
-   *  an explicit option list otherwise. */
   variants?: '*' | Record<string, '*' | string[]>;
-  /** `'*'` = every declared state; or an explicit list. */
   states?: '*' | string[];
   dynamicProps?: string[];
 }

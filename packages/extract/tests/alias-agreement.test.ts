@@ -22,9 +22,6 @@ import {
 import { buildPathAliasesJson } from '../pipeline/path-aliases';
 
 describe('compareAliases', () => {
-  // Contract: an alias the host resolves to another physical file than the
-  // analysis does is reported, and an agreeing one is not; a request the
-  // host's resolver fails on is unavailable, never a failure (spec §2.2 A7).
   test('reports an alias the host resolves elsewhere', async () => {
     const root = realpathSync(
       mkdtempSync(join(tmpdir(), 'animus-alias-agreement-'))
@@ -61,8 +58,6 @@ describe('compareAliases', () => {
         pathAliasesJson,
         order: undefined,
         readings: {},
-        // The parser's decoded specifiers, whatever the source spells, with
-        // the engine's own expansion of each one a path alias names.
         moduleSpecifiers: (_files, aliasesJson) =>
           JSON.stringify({
             files: { 'src/App.tsx': specifiers },
@@ -110,8 +105,6 @@ describe('compareAliases', () => {
         caseVariant: caseInsensitive
           ? await compare(() => join(root, 'src/UI/Button.tsx'))
           : none,
-        // A resolver that fails on one request leaves that request
-        // unavailable and the others compared.
         failing: await compare(
           (specifier) => {
             if (specifier === '@ui/Blocked') throw new Error('blocked');
@@ -119,7 +112,6 @@ describe('compareAliases', () => {
           },
           ['@ui/Blocked', '@ui/Button']
         ),
-        // `'@ui\\u002fButton'` in the source: the decoded specifier counts.
         escaped: await compare(
           () => join(root, 'src/alt/Button.tsx'),
           ['@ui/Button'],
@@ -138,8 +130,6 @@ describe('compareAliases', () => {
       expect(resolved.every((specifier) => specifier.startsWith('@ui'))).toBe(
         true
       );
-      // An unchanged file is not resolved again; a changed alias set
-      // compares every file again.
       const cache = new AliasAgreementCache();
       const host = () => join(root, 'src/alt/Button.tsx');
       await compare(host, ['@ui/Button'], entry('a'), cache);
@@ -156,12 +146,6 @@ describe('compareAliases', () => {
 });
 
 describe('package instances', () => {
-  // Contract: an import the host resolves, from its importer, to a file
-  // extraction never read is reported (spec §2.2 A4, SA1): another
-  // instance's file is an error, or a warning where a source redirect
-  // serves the instance read instead; an unanalysed file of the instance
-  // read that declares builder chains (a compiled subpath) is an error. An
-  // analysed file, or one with no chains, is no finding.
   test('an importer resolving another instance is reported', async () => {
     const root = realpathSync(
       mkdtempSync(join(tmpdir(), 'animus-package-instances-'))
@@ -173,7 +157,6 @@ describe('package instances', () => {
       writeFileSync(join(dir, 'package.json'), '{"name":"kit"}');
       writeFileSync(join(dir, 'dist', 'index.js'), 'export const Box = 1;\n');
     }
-    // A compiled subpath of the instance read: builder chains, unanalysed.
     writeFileSync(join(read, 'dist', 'other.js'), 'builder\n');
     writeFileSync(join(read, 'dist', 'util.js'), 'helper\n');
     const compare = (resolved: string, redirected: string[] = []) =>
@@ -223,13 +206,6 @@ describe('package instances', () => {
     }
   });
 
-  // Contract: a host answer inside the package read is that instance, even
-  // under a nested manifest carrying the package's name (`dist/lib`), and so
-  // is a dev server's dependency-cache copy of it (`node_modules/.vite/
-  // deps`). Neither is reported as another instance, and neither goes quiet:
-  // an unredirected one that declares builder chains is still
-  // unread-package-instance, an error, since the browser would render it
-  // unstyled (the optimizer's copy served past the transform).
   test('a nested manifest or a dependency cache copy is the instance read, still reported', async () => {
     const root = realpathSync(
       mkdtempSync(join(tmpdir(), 'animus-package-identity-'))
@@ -295,10 +271,6 @@ describe('package instances', () => {
     }
   });
 
-  // Contract: a copy of the package installed in the instance read's own
-  // node_modules is another instance, never folded into it as a nested
-  // manifest: the host's answer there is reported as one, a warning where
-  // a source redirect serves the instance read, else an error.
   test('a dependency installed inside the instance read is another instance', async () => {
     const root = realpathSync(
       mkdtempSync(join(tmpdir(), 'animus-nested-instance-'))

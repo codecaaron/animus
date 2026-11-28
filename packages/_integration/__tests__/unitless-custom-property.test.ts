@@ -9,12 +9,6 @@ import { inlineTables, runPipeline } from './run-pipeline';
 
 import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
-/**
- * A number reaching a prop that writes only custom properties, with no unit
- * and no transform, keeps its unitless value and warns: at build time for a
- * literal, and in the runtime for a runtime value. Zero, a transformed value
- * and a key of the prop's scale do not warn, whatever value the key holds.
- */
 test('a unitless number on a custom-property-only prop warns at build and at runtime, and stays unitless', () => {
   const { manifest, css } = runPipeline([
     {
@@ -77,13 +71,6 @@ export const Measured = ({ height }: { height: number }) => <Panel placeholderHe
   warn.mockRestore();
 });
 
-/**
- * Contract: a prop whose every custom property is registered with a numeric
- * syntax, `<integer>` or `<number>`, takes a number without a unit and warns
- * neither at build time nor in the runtime; a prop writing an undeclared
- * custom property, or a `currentVar` not registered with a numeric syntax,
- * still warns at both.
- */
 test('a prop writing only properties registered with a numeric syntax takes a number without warning', () => {
   const propertyRecordsJson = JSON.stringify([
     {

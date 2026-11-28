@@ -5,9 +5,6 @@ import { isDeletedSource } from './manifest-diagnostics';
 
 import type { ExcludeMatcher } from './core-options';
 
-/** Called with a directory discovery could not list, or an entry it could
- *  not stat, and the error: whatever is under it is not discovered. An entry
- *  deleted during the walk is not reported. */
 export type OnUndiscoverable = <Thrown>(path: string, error: Thrown) => void;
 
 function pathCharRank(code: number): number {

@@ -1,10 +1,3 @@
-/**
- * webpack's `watchOptions.ignored`, read as Watchpack reads it, so Animus can
- * wrap it: its own epoch file stays ignored, and the files and directories it
- * registers are watched whatever the host ignores (Next ignores every
- * `node_modules` path, where an installed source kit lives).
- */
-
 import { isExcludedPackageRelativePath } from '@animus-ui/extract/pipeline';
 import { sep } from 'path';
 
@@ -19,13 +12,10 @@ export type WatchIgnored =
   | null
   | undefined;
 
-/** A webpack config's watch options, as far as Animus reads them. */
 export interface WatchOptions {
   ignored?: WatchIgnored;
 }
 
-/** The value arrives from a consumer's `next.config`, so the union above is a
- *  model of what webpack accepts, not a proof about the value in hand. */
 const isWatchIgnoreString = (ignored: WatchIgnored): ignored is string =>
   typeof ignored === 'string';
 
@@ -33,8 +23,6 @@ const isWatchIgnoreMatcher = (
   ignored: WatchIgnored
 ): ignored is WatchIgnoreMatcher => typeof ignored === 'function';
 
-/** A glob as Watchpack compiles it (`glob-to-regexp` with `globstar` and
- *  `extended`, then matching the path or anything under it). */
 function globSource(glob: string): string {
   let source = '';
   let inGroup = false;
@@ -94,7 +82,6 @@ function globSource(glob: string): string {
   return `^${source}(?:$|\\/)`;
 }
 
-/** What `ignored` ignores, as Watchpack decides it; nothing when unset. */
 export function ignoredMatcher(ignored: WatchIgnored): WatchIgnoreMatcher {
   const slashed = (path: string) => path.replace(/\\/g, '/');
   if (ignored === undefined || ignored === null) return () => false;
@@ -115,21 +102,14 @@ export function ignoredMatcher(ignored: WatchIgnored): WatchIgnoreMatcher {
   return (path) => pattern.test(slashed(path));
 }
 
-/** Windows paths compare without case, as `path.win32.relative` does. */
 const comparable =
   process.platform === 'win32'
     ? (path: string) => path.toLowerCase()
     : (path: string) => path;
 
-/** Whether a path is one of `directories` or lies under one where a kit's
- *  sources can live: never in the kit's own `node_modules` or another path
- *  ingestion excludes, which stay as the host decides. A prefix test:
- *  webpack's watcher asks for every path it watches. */
 export function withinDirectories(
   directories: readonly string[]
 ): (path: string) => boolean {
-  // Deepest first: a root admitted inside another decides by its own
-  // exclusions, as ingestion does.
   const prefixes = directories
     .map((dir) => comparable(dir.endsWith(sep) ? dir : dir + sep))
     .sort((a, b) => b.length - a.length);

@@ -170,8 +170,6 @@ describe('SystemBuilder extend()', () => {
     );
   });
 
-  // Function equality cannot be inferred from source text: equal-looking
-  // functions may capture different closure values.
   it('coalesces repeated extension of one cached kit instance', () => {
     const buildDualKit = () =>
       createSystem()
@@ -198,8 +196,6 @@ describe('SystemBuilder extend()', () => {
       .build()
       .system.toConfig();
 
-    // `transforms` carries live function references, so the serialized fields
-    // and the transform key set are the comparable surface.
     expect(twice.propConfig).toEqual(once.propConfig);
     expect(twice.groupRegistry).toEqual(once.groupRegistry);
     expect(twice.selectorAliases).toEqual(once.selectorAliases);
@@ -207,8 +203,6 @@ describe('SystemBuilder extend()', () => {
     expect(Object.keys(twice.transforms)).toEqual(Object.keys(once.transforms));
   });
 
-  // Byte-identical source with divergent closure captures coalesces and the
-  // first registration wins; identity comparison false-conflicts dual installs.
   it('coalesces equal-source transforms that capture different closure values (documented residual)', () => {
     const buildUnitKit = (unit: string) =>
       createSystem()

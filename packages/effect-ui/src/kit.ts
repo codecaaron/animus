@@ -213,21 +213,13 @@ type SharedVariantMapOfSlots<
   ? {}
   : Partial<UnionToIntersection<SlotVariantsOf<Slots[keyof Slots]>>>;
 
-// ── Structural `@effect/ui` `Component.Headless` support (zero `@effect/ui` import) ──
-
 export interface EffectUiHeadlessAny {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generic Effect UI Headless call signature
   (...args: any[]): any;
   readonly '~@effect/ui/Component/Headless': {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- covariant/invariant brand extraction
     readonly _Props: (value: any) => any;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- covariant brand extraction
     readonly _Events: (value: never) => any;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- covariant brand extraction
     readonly _Parts: (value: never) => any;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- covariant brand extraction
     readonly _R: (value: never) => any;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- contravariant brand extraction
     readonly _Sh: (value: any) => void;
   };
 }
@@ -317,7 +309,6 @@ type ReboundEffectUiChild<RawChild, Msg, TotalR, ViewOut> = Omit<
   RawChild,
   'onEmit' | 'onFailure' | 'fallback' | 'view' | '~R'
 > & {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches @effect/ui View.Child onEmit shape
   readonly onEmit: (events: any) => Msg | undefined;
   readonly onFailure: RawChild extends {
     readonly onFailure: ((failure: infer F) => infer _Out) | undefined;
@@ -329,7 +320,6 @@ type ReboundEffectUiChild<RawChild, Msg, TotalR, ViewOut> = Omit<
   }
     ? ((result: Res) => ViewOut) | undefined
     : undefined;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches @effect/ui View.Child view shape
   readonly view: ((parts: any) => ViewOut) | undefined;
   readonly '~R'?: (_: never) => TotalR;
 };
@@ -369,12 +359,9 @@ function applyClosureVariants(
   let next = builder;
   for (const [key, value] of Object.entries(variants)) {
     if (value === undefined) continue;
-    // SAFETY: runtime Animus builders expose each declared variant as a method
-    // on their derived prototype.
     const host = next as StyleMethodHost;
     const method = host[key];
     if (typeof method === 'function') {
-      // SAFETY: verified callable variant method on the derived prototype.
       next = (method as (val: EffectUiStyleValue) => EffectUiBuilderLike).call(
         next,
         value
@@ -384,20 +371,6 @@ function applyClosureVariants(
   return next;
 }
 
-/**
- * Composes Animus Effect UI primitives directly onto a headless `@effect/ui-kit`
- * component (`Dialog`, `Collapsible`, `Tabs`, `Accordion`, `Menu`, `Popover`,
- * `Select`, `Tooltip`, etc.).
- *
- * Inside `view: (parts) => ...`:
- * - `.asElement(tag)` slots auto-supply `h[tag]` (`c.trigger().tone('ghost')`)
- *   while still accepting an explicit builder override (`c.trigger(h.button)`).
- * - `.asPart(tags?)` slots accept any matching tag builder (`d.title(h.h2).size('lg')`)
- *   and apply both the kit part and the Animus style builder.
- * - Optional kit parts (`d.portal()`, `c.panel()`) preserve `Builder | undefined`.
- * - Closure-scoped `variants` propagate across sibling and top-layer parts
- *   (`trigger` + `portal`/`popup`) with zero React Context and full SSR parity.
- */
 export function composeKit<
   Headless extends EffectUiHeadlessAny,
   Slots extends Readonly<Record<string, AnyEffectUiSlot>>,
@@ -441,13 +414,7 @@ export function composeKit<
   ViewOut
 >;
 export function composeKit<
-  Headless extends (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generic headless component parameter
-    h: any,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generic headless options parameter
-    options: any
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generic headless child return
-  ) => any,
+  Headless extends (h: any, options: any) => any,
   Slots extends Readonly<Record<string, AnyEffectUiSlot>>,
   const Discharges extends {
     readonly [K in keyof Slots]?: readonly string[];
@@ -493,7 +460,6 @@ export function composeKit(
   }
 ): (host: never, options: never) => object {
   const invokeHeadless = headless;
-  // SAFETY: slots values are callable Animus factories optionally branded with `ANIMUS_DEFAULT_TAG`.
   const slotMap = slots as Readonly<Record<string, TaggedFactory>>;
 
   return function styledHeadless(
@@ -520,7 +486,6 @@ export function composeKit(
 
           if (isBuilderLike(first)) {
             baseBuilder = first;
-            // SAFETY: trailing arguments are forwarded verbatim to `rawPart`.
             extraArgs = args.slice(1) as never[];
           } else if (defaultTag !== undefined) {
             const tagBuilder = host[defaultTag];
@@ -530,7 +495,6 @@ export function composeKit(
               );
             }
             baseBuilder = tagBuilder;
-            // SAFETY: all arguments are trailing part arguments when default tag is used.
             extraArgs = args as never[];
           } else {
             throw new Error(
@@ -540,19 +504,16 @@ export function composeKit(
 
           const kitBuilt = rawPart(baseBuilder, ...extraArgs);
           if (!kitBuilt) return undefined;
-          // SAFETY: `slotFactory` accepts an existing `EffectUiBuilderLike`.
           const styled = (
             slotFactory as (el: EffectUiBuilderLike) => EffectUiBuilderLike
           )(kitBuilt);
           return applyClosureVariants(styled, variants);
         };
-        // SAFETY: `wrappedPart` conforms to the headless kit `PartFn` call contract.
         decorated[partName] = wrappedPart as PartFn;
       }
 
       return view(decorated);
     };
-    // SAFETY: forwards all headless options with the decorated `view` callback.
     const headlessOptions = {
       ...restOptions,
       view: forwardedView,

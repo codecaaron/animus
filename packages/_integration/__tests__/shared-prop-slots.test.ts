@@ -5,12 +5,6 @@ import { expect, test } from 'vitest';
 import { resolveClasses } from '../../core/src/runtime/resolveClasses';
 import { analyzeProject, inlineTables, transformFile } from './run-pipeline';
 
-/**
- * Props alike in the properties they write, the current variable and the
- * transform share one slot variable and rule. Of props that one element sets
- * on one CSS property, the later-defined takes effect, literal or runtime,
- * whatever their order on the element.
- */
 const theme = createTheme().addBreakpoints({ sm: 640 }).build().serialize();
 const config = createSystem()
   .addGroup('probe', {
@@ -85,8 +79,6 @@ test('props on one property with one transform share a slot; the later-defined p
 });
 
 test('of literal and runtime props on one property, the later-defined takes effect', () => {
-  // The extension lists its props sorted, `height` after `h`, and still
-  // keeps the order the system defines them in.
   expect(code).toContain('"systemPropNames":["h","height","rawH"]');
   const table = { height: ['h', 'rawH'], h: ['rawH'] };
   expect(tables).toEqual([table, table]);
@@ -94,8 +86,6 @@ test('of literal and runtime props on one property, the later-defined takes effe
   const [, h50] = resolve({ h: '50px' }).classes;
   const [, height20] = resolve({ height: '20px' }).classes;
   const [, height60] = resolve({ height: '60px' }).classes;
-  // The pairs' rules sort in opposite orders, so no stylesheet order picks h
-  // for both.
   const before = (a: string, b: string) =>
     css.indexOf(`.${a}`) < css.indexOf(`.${b}`);
   expect(before(h10, height20)).not.toBe(before(h50, height60));

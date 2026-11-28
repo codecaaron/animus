@@ -4,7 +4,6 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-// Built on its own: the app's main build excludes this directory.
 export default defineConfig({
   root: dirname(fileURLToPath(import.meta.url)),
   plugins: [

@@ -71,10 +71,6 @@ async function loadEntry(
   return { path: file, source: raw };
 }
 
-/** `entry` and each sibling fixture it imports, transitively (`./x`
- *  naming `x.tsx` or `x.ts` in `dir`): a unit holds the modules its entry
- *  imports, as a host's file set does. The system module is declared, not
- *  held (`systemModulesOf`). */
 function withSiblings(dir: string, entry: string): string[] {
   const held = [entry];
   for (let at = 0; at < held.length; at++) {
@@ -116,15 +112,11 @@ export async function enumerateUnits(): Promise<CorpusUnit[]> {
   for (const entry of readdirSync(INTEGRATION_FIXTURES).sort()) {
     const full = join(INTEGRATION_FIXTURES, entry);
     if (statSync(full).isDirectory()) {
-      // `.ts` counts: a unit's only analyzable chain may live in a definition
-      // file. `.svelte` is excluded — it is adapted before ingestion.
       const files = readdirSync(full)
         .filter(
           (f) => f.endsWith('.tsx') || f.endsWith('.ts') || f.endsWith('.mdx')
         )
         .sort();
-      // A directory that enumerates nothing must not mint a unit: an empty
-      // unit is a permanently-green row that asserts nothing.
       if (files.length === 0) continue;
       units.push({
         id: `integration/${entry}`,

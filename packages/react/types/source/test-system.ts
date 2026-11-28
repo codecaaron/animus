@@ -53,8 +53,6 @@ export const { createGlobalStyles, createKeyframes } = bundle;
 export const ds = bundle.seal();
 
 declare module '../../src' {
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Conditions extends Record<ConditionsOf<typeof ds>, true> {}
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Selectors extends Record<SelectorsOf<typeof ds>, true> {}
 }

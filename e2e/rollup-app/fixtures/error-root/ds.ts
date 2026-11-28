@@ -1,5 +1,3 @@
-// `createTransform` captures source so the sandbox evaluates it; a bare arrow
-// would degrade to the warn-and-fallback path instead of an error diagnostic.
 import { createSystem, createTheme, createTransform } from '@animus-ui/react';
 
 export const theme = createTheme()

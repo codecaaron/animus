@@ -8,9 +8,6 @@ import type {
 } from './dynamic-prop-config';
 import type { ProjectManifest } from './manifest-schema';
 
-/** Compiles the exact entry text in strict mode, the mode of the ES module it
- *  lands in, without evaluating it: one malformed entry would otherwise fail
- *  the whole module. */
 function parsesAsEntry(entry: string): boolean {
   try {
     Function(`'use strict'; return {\n${entry}};`);
@@ -20,10 +17,6 @@ function parsesAsEntry(entry: string): boolean {
   }
 }
 
-/** Delivers the loaded system's configured transform sources that analysis
- *  admitted, keyed by definition and wrapped as `({source})` like the
- *  build-time evaluator registers them. Static evaluation uses the same
- *  definitions, so a same-named project declaration reaches neither path. */
 function transformsSource(
   admittedTransforms: ProjectManifest['admitted_transforms']
 ): string {
@@ -34,9 +27,6 @@ function transformsSource(
   return entries.length > 0 ? `{\n${entries.join('')}}` : '{}';
 }
 
-/** The system's dynamic config as source, each table its meta keys in
- *  `animusTables` referenced there rather than inlined, and each bound
- *  transform read from the module's `transforms`. */
 function dynamicPropConfigSource(
   config: DynamicPropConfig,
   dynamicProps: Record<string, DynamicPropMeta>
@@ -66,9 +56,6 @@ function dynamicPropConfigSource(
   return `{${entries.join(',')}}`;
 }
 
-/** Each shared `systemPropNames` list, its source as analysis rendered it,
- *  as its own export, so a bundle keeps only the lists its components
- *  reference. */
 function propNameListsSource(
   lists: ProjectManifest['prop_name_lists']
 ): string {
@@ -89,20 +76,17 @@ export function buildSystemPropsModule(opts: {
 }): string {
   const dynamicPropConfig = buildDynamicPropConfig(opts.dynamicProps);
   return (
-    // Every config that references a table imports this one export.
     (opts.runtimeTables
       ? `export const animusTables = ${JSON.stringify(opts.runtimeTables)};\n`
       : '') +
     `export const systemPropMap = ${opts.systemPropMapJson};\n` +
     `export const systemPropGroups = ${opts.groupRegistryJson};\n` +
     propNameListsSource(opts.propNameLists) +
-    // A config narrows the system's one table to its own props.
     (opts.supersededBy
       ? `export const supersededBy = ${JSON.stringify(opts.supersededBy)};\n`
       : '') +
     `export const transforms = ${transformsSource(opts.admittedTransforms)};\n` +
     `export const dynamicPropConfig = ${dynamicPropConfigSource(dynamicPropConfig, opts.dynamicProps)};\n` +
-    // Only a component reading a typed system prop imports the list.
     (opts.typedSystemProps.length > 0
       ? `export const typedSystemProps = ${JSON.stringify(opts.typedSystemProps)};\n`
       : '')

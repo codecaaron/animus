@@ -58,11 +58,6 @@ const COLOR_FUNCTION_PREFIXES = [
   'color-mix(',
 ];
 
-/**
- * A hex or functional colour. Named colours and keywords are not literals:
- * in a colour mode they stay palette lookups, so a palette key never reads as
- * a CSS name.
- */
 function isLiteralColor(value: string): boolean {
   const v = value.trim();
   if (/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v)) {
@@ -83,7 +78,6 @@ function isValidCSSColor(value: unknown): boolean {
 
   if (isLiteralColor(v)) return true;
 
-  // Named colors pass unvalidated — the browser is the authority.
   if (/^[a-zA-Z]+$/.test(v)) return true;
 
   return false;
@@ -140,16 +134,8 @@ function validateModeAliases(
   }
 }
 
-/**
- * The system preference is the ABSENCE of `data-color-mode`; a mode named
- * `system` would defeat the `:root:not([data-color-mode])` guard.
- */
 const RESERVED_MODE_NAME = 'system';
 
-/**
- * `satisfies` proves each entry is a structural key, not that the list is
- * complete: a new `ThemeStructuralKey` must be added here by hand.
- */
 const RESERVED_THEME_KEY_LIST = [
   'breakpoints',
   'modes',
@@ -169,16 +155,11 @@ const RESERVED_THEME_KEYS: ReadonlySet<string> = new Set(
 
 const COLOR_SCHEME_VALUES = new Set(['light', 'dark', 'normal']);
 
-/** OS-preference axis → the `color-scheme` a mode mapped to it must carry. */
 const MAPPING_FORCED_SCHEMES = [
   ['light', 'light'],
   ['dark', 'dark'],
 ] as const;
 
-/**
- * `undefined` when neither side supplied one, so an unconfigured theme never
- * gains the key.
- */
 function mergeOptionObject<T>(
   existing: unknown,
   incoming: unknown
@@ -202,10 +183,6 @@ function validateReservedModeNames(modeNames: string[]): void {
   }
 }
 
-/**
- * Fills mapping-named modes with their forced schemes, then validates. Takes
- * the MERGED mode set: a later declaration can un-total a carried map.
- */
 function resolveColorModeOptions(
   modeNames: string[],
   systemPreference: SystemPreferenceConfig | undefined,
@@ -259,8 +236,6 @@ function resolveColorModeOptions(
     }
   }
 
-  // A partial map lets an explicit mode inherit the previous mode's
-  // browser-native scheme.
   for (const modeName of modeNames) {
     if (!(modeName in browserColorScheme)) {
       throw new Error(
@@ -284,10 +259,6 @@ function resolveColorModeOptions(
   return browserColorScheme;
 }
 
-/**
- * Validates against the MERGED mode set: composition merges modes without
- * passing through `addColorModes`, so `build()` runs this again.
- */
 function validateModeBases(
   modeNames: string[],
   modeBases: Record<string, string> | undefined
@@ -342,22 +313,12 @@ function validateColors(colors: Record<string, unknown>): void {
   }
 }
 
-/** Identity mapping that caches the type, preventing TS2589 depth growth. */
 export type Flatten<T> = { [K in keyof T]: T[K] };
 
-/**
- * `T` without the keys `K`, its other keys in `T`'s own order. `Omit` maps
- * over a `keyof` union instead, so an emitted declaration lists the keys in
- * the type checker's order, which follows the order files were checked in
- * and changes between builds.
- */
 type OrderedOmit<T, K> = { [P in keyof T as P extends K ? never : P]: T[P] };
 
 type MergeRecord<Base, Incoming> = OrderedOmit<Base, keyof Incoming> & Incoming;
 
-/** An object type keyed by each name in `Names`. A literal tuple keys it
- *  in the tuple's order: a `Record` over `Names[number]` would print in the
- *  type checker's order. Any other array keeps that `Record`. */
 type NamedKeys<
   Names extends readonly string[],
   Value,
@@ -369,15 +330,9 @@ type NamedKeys<
       ]: Value;
     };
 
-/** The scales a theme emits as CSS variables, as an object type whose keys
- *  print in the order the scales were added: a union of their names would
- *  print in the type checker's order. */
 type EmittedSet = Record<string, true>;
 type NoEmitted = Record<never, true>;
-/** The emitted scales as `ThemeBuilder` takes them: the ordered set, or a
- *  union of scale names, as written before 0.1.31. */
 type EmittedNames = EmittedSet | string;
-/** A union of scale names read as the set of its members. */
 type AsEmittedSet<Names> = [Names] extends [string]
   ? Record<Names & string, true>
   : Names;
@@ -385,10 +340,6 @@ type WithEmitted<Set, Added> = {
   [K in keyof (AsEmittedSet<Set> & Added)]: true;
 };
 
-/**
- * Var NAMES across all scales. Derives from the already-inferred `Vars`, so it
- * never feeds back into inference or perturbs literal-key narrowing.
- */
 type ContextualVarNames<Vars> = {
   [K in keyof Vars]: Vars[K] extends readonly (infer N extends string)[]
     ? N
@@ -397,18 +348,10 @@ type ContextualVarNames<Vars> = {
 
 type ThemeScaleKeys<T> = Exclude<keyof T & string, ThemeStructuralKey>;
 
-/** A nested `_` default, by its parent's path: the key `variableMap` gives
- *  an emitted one (`gray._` is `gray`). */
 type FoldedDefault<Key extends string> = Key extends `${infer Parent}._`
   ? Parent
   : never;
 
-/** The dot paths `varRef` accepts on a built theme, its token paths: each
- *  scale's own (flat) keys, numeric ones included, and, in an emitted scale,
- *  each nested `_` default by its parent's path, which only an emitted
- *  scale's variable map holds. A scale is any object but an array, an
- *  interface-typed one included; a scale whose name starts with `_`, and a
- *  method, is never a token scale. */
 type VarRefPath<Theme> = {
   [
     Scale in Exclude<ThemeScaleKeys<Theme>, `_${string}`>
@@ -427,23 +370,9 @@ type VarRefPath<Theme> = {
         : never;
 }[Exclude<ThemeScaleKeys<Theme>, `_${string}`>];
 
-/** A string type with infinitely many members, `string` or a template
- *  pattern such as `` `colors.${string}` ``: a path known only at run time. */
 type OpenString<S extends string> = {} extends Record<S, true> ? true : false;
 
-/**
- * `varRef`, the same member on every built theme: its paths are those of the
- * theme it is called on (`this`), so a `Theme` augmented from two built
- * themes (a library's and an app's) extends one `varRef`, not two that
- * differ. A type literal, not an interface, so a built theme keeps the
- * implicit index signature `Record<string, unknown>` checks read.
- */
 type ThemeVarRef = {
-  /** Dot-path token → `var()` ref, or the raw value if not emitted. A
-   *  literal path must name one of the theme's token paths; a path known only
-   *  at run time is accepted. Either may find nothing (a contextual
-   *  variable's name, a value of `undefined`, a key the type cannot prove),
-   *  so the result is always `string | undefined`. */
   varRef<Self, Path extends string>(
     this: Self,
     tokenPath: OpenString<Path> extends true
@@ -454,12 +383,9 @@ type ThemeVarRef = {
   ): string | undefined;
 };
 
-/** Theme data plus boundary members, non-enumerable at runtime. */
 type BuiltTheme<T, Emitted extends EmittedNames> = {
   [K in keyof T]: T[K];
 } & {
-  /** The emitted scales, in the order they were added. Non-enumerable at
-   *  runtime. */
   readonly __emitted: AsEmittedSet<Emitted>;
   manifest: ThemeManifest;
   serialize(): SerializedTheme;
@@ -468,40 +394,14 @@ type BuiltTheme<T, Emitted extends EmittedNames> = {
 interface BuilderState {
   theme: Record<string, unknown>;
   emittedScales: Set<string>;
-  /** One record per declared custom property, contextual variables included. */
   properties: PropertyStore;
-  /**
-   * A source manifest without the v2 discriminant: the authored graph is
-   * unknowable, so `build()` suppresses all v2 fields instead of fabricating.
-   */
   hasLegacyManifestSource: boolean;
-  /**
-   * Flattened leaf path → 1-based index of the `extend()` call that first
-   * defined it; sibling conflicts name both sources by that index.
-   */
   extendProvenance: Map<string, number>;
   extendCount: number;
-  /**
-   * Mode names carried in by `extend()`. Exempt from the coverage gate — a
-   * kit's own alias asymmetry must round-trip unchanged.
-   */
   inheritedModes: Set<string>;
-  /**
-   * Alias dot-paths from extended sources: a consumer-declared mode must cover
-   * them or name a base.
-   */
   inheritedModeAliases: Set<string>;
-  /**
-   * Token path dropped by `addScale({ replace: true })` → the replaced scale.
-   * A reference to one that is never re-added fails `build()`.
-   */
   droppedTokenPaths: Map<string, string>;
-  /**
-   * Declaration scales by name, kept out of `theme` so the scalar flatten
-   * never sees their records. Records are replaced whole, never merged.
-   */
   declarationScales: Record<string, DeclarationScaleValues>;
-  /** `scale.key` → the 1-based `extend()` call that first defined it. */
   declarationProvenance: Map<string, number>;
 }
 
@@ -535,17 +435,12 @@ function copyState(
     inheritedModes: new Set(state.inheritedModes),
     inheritedModeAliases: new Set(state.inheritedModeAliases),
     droppedTokenPaths: new Map(state.droppedTokenPaths),
-    // Builder steps replace scale maps; private records are immutable.
     declarationScales: { ...state.declarationScales },
     declarationProvenance: new Map(state.declarationProvenance),
   };
   return next;
 }
 
-/**
- * Leaf-path flatten WITHOUT the `_` identity collapse, so a leaf and a branch
- * can never share a spelling and a prefix relation is a real divergence.
- */
 function flattenLeafPathsExact(
   object: Record<string, unknown>,
   path?: string
@@ -566,10 +461,6 @@ function flattenLeafPathsExact(
   return result;
 }
 
-/**
- * `merge` adopts and MUTATES nested source objects, so every builder step deep
- * copies first: a consumed kit's theme and prior state must survive intact.
- */
 function deepCopyPlain<Value>(value: Value): Value {
   if (Array.isArray(value)) {
     return value.map(deepCopyPlain) as unknown as Value;
@@ -609,7 +500,6 @@ function plainDataEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-/** The declaration scales a built theme carries for composition. */
 function declarationScalesOf(
   source: unknown
 ): Record<string, DeclarationScaleValues> {
@@ -620,7 +510,6 @@ function declarationScalesOf(
     : {};
 }
 
-/** Key-level fold: an overlay record replaces the base record whole. */
 function overlayDeclarationScales(
   base: Record<string, DeclarationScaleValues>,
   overlay: Record<string, DeclarationScaleValues>
@@ -638,7 +527,6 @@ type DeclarationScalesOfTheme<T> = T extends {
   ? Scales
   : {};
 
-/** Per-scale key union; `Over` records win, as runtime composition does. */
 type MergeDeclarationScales<Base, Over> = Flatten<{
   [Scale in keyof Base | keyof Over]: Scale extends keyof Over
     ? Scale extends keyof Base
@@ -649,7 +537,6 @@ type MergeDeclarationScales<Base, Over> = Flatten<{
       : never;
 }>;
 
-/** A theme without declaration scales keeps its type unchanged. */
 type WithDeclarationScales<Merged, Scales> = [keyof Scales] extends [never]
   ? Merged
   : Flatten<
@@ -681,8 +568,6 @@ type ThemeDataOf<Source> = {
   ]: Source[Key];
 };
 
-/** Whether `T` is an object the runtime `merge` walks into: not an array
- *  or a function. */
 type IsMergedObject<T> = T extends readonly unknown[]
   ? false
   : T extends (...args: never[]) => unknown
@@ -691,12 +576,6 @@ type IsMergedObject<T> = T extends readonly unknown[]
       ? true
       : false;
 
-/** One key of inherited theme data, as the runtime `merge` writes it: an
- *  object over an object keeps both one level down (a built theme's scales
- *  and breakpoints are flat, so one level is all of them), and anything
- *  else takes the later value. A base keyed by `string`, such as a fresh
- *  theme's `breakpoints`, holds no key yet, so the later value replaces it,
- *  as merging into an empty object does. */
 type MergeThemeKey<Base, Incoming> = string extends keyof Base
   ? Incoming
   : IsMergedObject<Base> extends true
@@ -705,9 +584,6 @@ type MergeThemeKey<Base, Incoming> = string extends keyof Base
       : Incoming
     : Incoming;
 
-/** Inherited theme data over the base, each key merged as the runtime
- *  merges it, so every surviving token of each extended theme stays in the
- *  type: its prop values, token paths, breakpoints and `varRef` paths. */
 type MergeThemeData<Base, Source> = Flatten<
   MergeRecord<
     Base,
@@ -720,7 +596,6 @@ type MergeThemeData<Base, Source> = Flatten<
 >;
 
 type EmittedThemeScalesOf<Source> = Source extends {
-  // A theme declared before the set: a tuple holding a union of names.
   readonly __emitted: [infer Names extends string];
 }
   ? Record<Names, true>
@@ -742,16 +617,8 @@ type ExtendedThemeSourceOf<Source> = Source extends {
 
 declare const THEME_STAGE_BRAND: unique symbol;
 
-/**
- * Phantom builder stage: `extend()` is callable only while `'inherit'`, and
- * every augmentation method advances to `'extend'`. `from()` is not gated.
- */
 export type ThemeBuilderStage = 'inherit' | 'extend';
 
-/**
- * Re-seeds emitted scales, contextual vars and the manifest-v2 carry from a
- * source manifest — non-enumerable, so key-copy loops never see it.
- */
 function reseedStateFromManifest(
   state: BuilderState,
   manifest: ThemeManifest | undefined,
@@ -763,8 +630,6 @@ function reseedStateFromManifest(
       state.emittedScales.add(scale);
     }
   } else if (manifest?.variableMap) {
-    // Treating a synthetic color-mode alias path as emission evidence would
-    // flip a non-emitted colors scale to emitted during a no-op extension.
     const emittedPaths =
       manifest.manifestVersion === 2 && manifest.tokenDefinitions
         ? Object.keys(manifest.variableMap).filter(
@@ -791,8 +656,6 @@ function reseedStateFromManifest(
   }
   if (manifest) {
     if (manifest.manifestVersion === 2) {
-      // Carried registrations become live state again, so an unmutated
-      // rebuild re-emits identical @property rules.
       if (manifest.registrations) {
         for (const [name, registration] of Object.entries(
           manifest.registrations
@@ -815,7 +678,6 @@ function reseedStateFromManifest(
         }
       }
     } else {
-      // v1 manifest: the authored structure is unknowable — fail closed.
       state.hasLegacyManifestSource = true;
     }
   }
@@ -826,11 +688,9 @@ export class ThemeBuilder<
   Emitted extends EmittedNames = NoEmitted,
   Stage extends ThemeBuilderStage = 'inherit',
 > {
-  // Without a member referencing Stage, 'inherit' and 'extend' builders are
-  // mutually assignable and the `this`-typed `extend()` gate never fires.
   declare readonly [THEME_STAGE_BRAND]?: Stage;
 
-  /** @internal */ _state: BuilderState;
+  _state: BuilderState;
 
   constructor(state: BuilderState) {
     this._state = state;
@@ -845,8 +705,6 @@ export class ThemeBuilder<
       }
     }
     const nextTheme = merge(deepCopyPlain(this._state.theme), { breakpoints });
-    // Omit replaces EmptyTheme's Record<string, number> with literal keys; the
-    // index signature would otherwise widen keyof breakpoints to string.
     type Merged = OrderedOmit<T, 'breakpoints'> &
       Record<'breakpoints', { [K in keyof BP]: BP[K] }>;
     type Next = { [K in keyof Merged]: Merged[K] };
@@ -855,15 +713,8 @@ export class ThemeBuilder<
     );
   }
 
-  // `Source extends object`, not `Record<string, unknown>`: interface-typed
-  // values have no index signature and must still be accepted.
-  /**
-   * Source-WINS precedence over prior builder state, callable at any stage.
-   * @deprecated Use `extend(source)` — the source seeds the base, local wins.
-   */
+  /** @deprecated Use `extend(source)` — the source seeds the base, local wins. */
   from<Source extends object>(builtTheme: Source) {
-    // The bundle guard keys on `system.toConfig` being callable, so a theme
-    // with a scale named `system` cannot match.
     const source: Record<string, unknown> = isLibraryBundle(builtTheme)
       ? (((builtTheme as { theme?: unknown }).theme ??
           (builtTheme as { tokens?: unknown }).tokens ??
@@ -905,10 +756,6 @@ export class ThemeBuilder<
     return next;
   }
 
-  /**
-   * Inherits a built theme or library bundle as the BASE; local calls after
-   * `extend()` win, and leaves that two sources define divergently throw.
-   */
   extend<Source extends object>(
     this: ThemeBuilder<T, Emitted, 'inherit'>,
     source: Source
@@ -937,14 +784,10 @@ export class ThemeBuilder<
       }
     }
 
-    // Inherit-first guarantees the current state is the fold of prior extends,
-    // so a provenance hit means another extended source owns the leaf.
     const sourceIndex = this._state.extendCount + 1;
     const provenance = new Map(this._state.extendProvenance);
     const existingLeaves = flattenLeafPathsExact(this._state.theme);
     const incomingLeaves = flattenLeafPathsExact(raw);
-    // Strict dot-prefixes of tracked leaves → that leaf's source index. Built
-    // before this source's paths are admitted, so its own leaves are exempt.
     const trackedPrefixes = new Map<string, number>();
     for (const [trackedPath, index] of provenance) {
       for (
@@ -960,8 +803,6 @@ export class ThemeBuilder<
       const priorIndex = provenance.get(path);
       if (priorIndex !== undefined) {
         const existing = existingLeaves[path];
-        // Structural, not reference, equality: arrays are leaves and state
-        // holds deep copies, so `!==` would never coalesce an array token.
         if (!plainDataEqual(existing, value)) {
           throw new Error(
             `extend: path '${path}' is defined divergently by extended theme #${priorIndex} (${JSON.stringify(existing)}) and extended theme #${sourceIndex} (${JSON.stringify(value)}). Sibling themes must agree — override intentionally with an add* call after extend().`
@@ -991,8 +832,6 @@ export class ThemeBuilder<
       provenance.set(path, sourceIndex);
     }
 
-    // Base-then-local-wins: the source is the merge target and prior builder
-    // state folds over it.
     const nextTheme = merge(
       deepCopyPlain(raw),
       deepCopyPlain(this._state.theme)
@@ -1062,8 +901,6 @@ export class ThemeBuilder<
       string,
       CSSColorValue | Record<string, CSSColorValue>
     >,
-    // The generic default resolves LiteralPaths ONCE and binds the result;
-    // downstream methods see a flat Record instead of re-deriving it.
     NextColors extends LiteralPaths<Colors, '.'> = LiteralPaths<Colors, '.'>,
   >(colors: Colors) {
     validateColors(colors as Record<string, unknown>);
@@ -1084,8 +921,6 @@ export class ThemeBuilder<
 
   addColorModes<
     Config extends Record<string, Record<string, unknown>>,
-    // One eval of the alias paths; the '_' base param collapses identity keys:
-    // { _: 'x', hover: 'y' } → 'primary' | 'primary.hover'.
     AliasKeys extends LiteralPaths<Config[keyof Config], '.', '_'> =
       LiteralPaths<Config[keyof Config], '.', '_'>,
   >(
@@ -1099,8 +934,6 @@ export class ThemeBuilder<
     >;
     const flatColors = flattenToDotPaths(nestedColors);
     const flatColorKeys = Object.keys(flatColors);
-    // MERGED mode set: modes declared by an earlier call or carried in by
-    // composition are legal targets for this call's options.
     const existingModes = isObject(this._state.theme.modes)
       ? (this._state.theme.modes as Record<string, unknown>)
       : {};
@@ -1118,8 +951,6 @@ export class ThemeBuilder<
       );
     }
 
-    // Fail-fast only: what gets STORED is the raw merged map, so a later
-    // `systemPreference` remap cannot inherit synthesized entries.
     const systemPreference = mergeOptionObject<SystemPreferenceConfig>(
       this._state.theme.systemPreference,
       options?.systemPreference
@@ -1138,7 +969,6 @@ export class ThemeBuilder<
     const nextTheme = merge(deepCopyPlain(this._state.theme), {
       modes: modeConfig,
       mode: initialMode,
-      // Only stored when supplied — an unconfigured theme gains no new keys.
       ...(systemPreference ? { systemPreference } : {}),
       ...(browserColorScheme ? { browserColorScheme } : {}),
       ...(modeBases ? { modeBases } : {}),
@@ -1155,10 +985,6 @@ export class ThemeBuilder<
 
   addScale<
     Key extends string,
-    // Keyed by its own keys rather than an index signature, so an
-    // interface, which has no implicit one, is a scale as a type alias is.
-    // A nested record keeps its index signature: optional keys stay
-    // optional, and a function, which has none, is no scale value.
     Values extends Record<
       keyof Values,
       string | number | Record<string, string | number>
@@ -1186,8 +1012,6 @@ export class ThemeBuilder<
     const prior = this._state.theme[name];
     let nextTheme: Record<string, unknown>;
     if (replace) {
-      // Wholesale replacement: the scale becomes EXACTLY these values. The
-      // default form merges by key, so implicit deletion stays impossible.
       nextTheme = deepCopyPlain(this._state.theme);
       nextTheme[name] = values;
     } else {
@@ -1222,12 +1046,6 @@ export class ThemeBuilder<
     return next;
   }
 
-  /**
-   * Registers a finite declaration scale: each key maps to a flat record of
-   * CSS declarations, and every record sets the same members. Bind it with a
-   * `{ kind: 'declarations', scale, members }` system or component prop. Keys merge by
-   * record; `replace` makes the scale exactly these keys.
-   */
   addDeclarationScale<
     Key extends string,
     Values extends Record<string | number, Record<string, string | number>>,
@@ -1281,8 +1099,6 @@ export class ThemeBuilder<
     }>,
   >(
     vars: Vars & Record<Exclude<keyof Vars, ThemeScaleKeys<T>>, never>,
-    // A SEPARATE parameter, not folded into `vars`, so the literal-key
-    // narrowing of `Vars` is identical whether or not it is passed.
     registrations?: Partial<
       Record<ContextualVarNames<Vars>, ContextualVarRegistration>
     >
@@ -1295,7 +1111,6 @@ export class ThemeBuilder<
       }
     }
 
-    // Phantom keys: present in the type, never in the runtime theme object.
     type WithPhantoms = {
       [K in keyof T]: K extends keyof Vars
         ? Vars[K] extends readonly string[]
@@ -1346,13 +1161,9 @@ export class ThemeBuilder<
   }
 
   build(): BuiltTheme<T, Emitted> {
-    // A full snapshot: the built theme must never change when the builder
-    // (or a branch of it) keeps being augmented.
     const theme = deepCopyPlain(this._state.theme) as Record<string, unknown>;
     const emittedScales = this._state.emittedScales;
 
-    // Authoritative gate: composition merges modes and options without passing
-    // through `addColorModes`. The map resolved here feeds emission.
     const systemPreference = isObject(theme.systemPreference)
       ? (theme.systemPreference as unknown as SystemPreferenceConfig)
       : undefined;
@@ -1372,8 +1183,6 @@ export class ThemeBuilder<
       : undefined;
     validateModeBases(mergedModeNames, modeBases);
 
-    // Composition and an explicit colors replacement can invalidate aliases
-    // `addColorModes` accepted; only the merged map here is final.
     if (isObject(theme.modes) && isObject(theme.colors)) {
       const nestedColors = theme.colors as Record<string, unknown>;
       const flatColorKeys = Object.keys(flattenToDotPaths(nestedColors));
@@ -1399,8 +1208,7 @@ export class ThemeBuilder<
       this._state.inheritedModeAliases
     );
     for (const fill of coverageFills) {
-      // One aggregated diagnostic per mode — never per-token spam.
-      // oxlint-disable-next-line no-console -- intentional runtime diagnostic
+      // oxlint-disable-next-line no-console
       console.info(
         `[animus] Mode '${fill.mode}': ${fill.count} alias(es) inherit from '${fill.base}'`
       );
@@ -1420,8 +1228,6 @@ export class ThemeBuilder<
       this._state.extendProvenance
     );
 
-    // Late-binding resolution over the COMPLETE maps: references inside
-    // emitted scales resolve into declarations, and both maps come back sorted.
     const contextual = contextualReferences(this._state.properties);
     const { tokenMap, variables } = resolveReferences(
       flatTokenMap,
@@ -1446,7 +1252,6 @@ export class ThemeBuilder<
       contextual
     );
 
-    // Sorted by property name so reversed declarations emit byte-identically.
     const bpVariables: Record<string, string> = {};
     if (theme.breakpoints && isObject(theme.breakpoints)) {
       const breakpointEntries = Object.entries(
@@ -1461,14 +1266,11 @@ export class ThemeBuilder<
 
     const contextualVarsSerialized = namesByScale(this._state.properties);
 
-    // `@property` rules are unlayered and ride at the head of the variables
-    // part, landing before the `@layer` declaration. No metadata ⇒ ''.
     const propertyCss = registrationCss(this._state.properties);
-    // The token map keeps the unresolved literal; only the CSS omits it.
     const { emittableVariables, emittableModeVariables, omitted } =
       omitUnresolvedDeclarations(variables, modeVariables);
     if (omitted.length > 0) {
-      // oxlint-disable-next-line no-console -- intentional runtime diagnostic
+      // oxlint-disable-next-line no-console
       console.warn(
         `[animus] Omitted ${omitted.length} CSS declaration(s) whose token references never resolved: ${omitted.join(', ')}`
       );
@@ -1495,8 +1297,6 @@ export class ThemeBuilder<
         : propertyCss
       : baseVariableCss;
 
-    // Metadata only: `cssFragments` RECORDS the strings composed above and is
-    // never the source of `variableCss`.
     let manifestV2Fields: Partial<ThemeManifest> = {};
     if (!this._state.hasLegacyManifestSource) {
       const registrations = legacyRegistrations(this._state.properties);
@@ -1526,13 +1326,10 @@ export class ThemeBuilder<
       };
     }
 
-    // `variableMapJson` and the breakpoint tail of `scalesJson` must be
-    // byte-identical under reversed declarations.
     const sortedVariableMap = sortRecordByKey(variableMap);
     const manifest: ThemeManifest = {
       tokenMap: {
         ...tokenMap,
-        // The Rust crate reads breakpoints out of tokenMap.
         ...sortRecordByKey(
           Object.fromEntries(
             Object.entries(theme.breakpoints || {}).map(([k, v]) => [
@@ -1621,11 +1418,6 @@ interface SerializedDeclarationScale {
   values: DeclarationScaleValues;
 }
 
-/**
- * The effective declaration scales in serialized order, token references
- * resolved against the final token map and the declared contextual
- * variables; `undefined` when there are none.
- */
 function resolveDeclarationScales(
   declarationScales: Record<string, DeclarationScaleValues>,
   theme: Record<string, unknown>,
@@ -1636,7 +1428,6 @@ function resolveDeclarationScales(
   if (names.length === 0) return undefined;
   const serialized: Record<string, SerializedDeclarationScale> = {};
   for (const name of names) {
-    // Composition can bring a scalar and a declaration scale to one name.
     if (name in theme) {
       throw new Error(
         `build: '${name}' is both a scalar scale and a declaration scale — a scale is either scalar or declaration-valued.`
@@ -1668,13 +1459,8 @@ function resolveDeclarationScales(
   return serialized;
 }
 
-/** Authored token reference: `{scale.key}` or `{scale.key/opacity}`. */
 const TOKEN_REF_RE = /\{([^}]+)\}/g;
 
-/**
- * The only flatten pass: nested theme → dot-path token map and variable
- * declarations. Mode value maps resolve later, after `resolveReferences`.
- */
 function flattenTheme(
   theme: Record<string, unknown>,
   emittedScales: Set<string>,
@@ -1688,8 +1474,6 @@ function flattenTheme(
   const tokenMap: Record<string, string> = {};
   const variableMap: Record<string, string> = {};
   const variables: Record<string, string> = {};
-  // The authored graph, captured BEFORE `resolveReferences` rewrites values:
-  // it cannot be inferred back from resolved CSS.
   const tokenDefinitions: Record<string, TokenDefinition> = {};
 
   for (const [scaleName, scaleValue] of Object.entries(theme)) {
@@ -1698,8 +1482,6 @@ function flattenTheme(
       scaleName === 'breakpoints' ||
       scaleName === 'mode' ||
       scaleName === 'modes' ||
-      // Emission options are structural, not token scales — flattening them
-      // would mint phantom `systemPreference.light` tokens.
       scaleName === 'systemPreference' ||
       scaleName === 'browserColorScheme' ||
       scaleName === 'modeBases'
@@ -1728,8 +1510,6 @@ function flattenTheme(
     }
   }
 
-  // The EFFECTIVE alias set (authored + base-chain fills) is used, so a
-  // partially covered initial mode still declares every alias.
   const initialMode = theme.mode as string;
   const initialAliases =
     typeof initialMode === 'string' ? effectiveModes[initialMode] : undefined;
@@ -1739,14 +1519,10 @@ function flattenTheme(
       const varName = `--color-${dashAlias}`;
       const paletteVarName = variableMap[`colors.${colorRef}`];
       if (paletteVarName) {
-        // An alias may share its palette target's path; a self-referencing
-        // declaration would replace the real one.
         if (paletteVarName !== varName) {
           variables[varName] = `var(${paletteVarName})`;
         }
       } else {
-        // Non-emitted palettes still need a concrete semantic declaration.
-        // A literal colour is declared as written.
         const literal = tokenMap[`colors.${colorRef}`];
         if (literal !== undefined) variables[varName] = literal;
         else if (isLiteralColor(colorRef)) variables[varName] = colorRef;
@@ -1759,7 +1535,6 @@ function flattenTheme(
   return { tokenMap, variableMap, variables, tokenDefinitions };
 }
 
-/** Sorted-key rebuild — the serialized wire must not expose insertion order. */
 function sortRecordByKey<Value>(
   record: Record<string, Value>
 ): Record<string, Value> {
@@ -1770,10 +1545,6 @@ function sortRecordByKey<Value>(
   return sorted;
 }
 
-/**
- * The AUTHORED alias graph: mode → alias dot-path → authored color dot-path,
- * never a resolved value.
- */
 function collectAuthoredModeAliases(
   theme: Record<string, unknown>
 ): ModeAliasDefinition {
@@ -1801,10 +1572,6 @@ interface ModeCoverageFill {
   count: number;
 }
 
-/**
- * A CONSUMER-declared mode leaving inherited aliases uncovered must name a
- * base whose chain covers them; inherited modes are exempt.
- */
 function resolveModeCoverage(
   authoredModeAliases: ModeAliasDefinition,
   modeBases: Record<string, string> | undefined,
@@ -1861,10 +1628,6 @@ function resolveModeCoverage(
   return { effectiveModes, coverageFills };
 }
 
-/**
- * Per-mode declarations carry the RESOLVED value of their target color, never
- * the raw flattened string. Modes and lines sort, hiding authoring order.
- */
 function resolveModeValueMaps(
   effectiveModes: ModeAliasDefinition,
   variableMap: Record<string, string>,
@@ -1886,9 +1649,6 @@ function resolveModeValueMaps(
     } else if (tokenMap[path] !== undefined) {
       return tokenMap[path];
     }
-    // A literal colour resolves its token references as the root declaration
-    // does. An unknown target keeps the authored string; build-time alias
-    // validation rejects it.
     if (isLiteralColor(colorRef)) {
       return resolveValueReferences(colorRef, tokenMap, contextual);
     }
@@ -1915,14 +1675,6 @@ function resolveModeValueMaps(
   return { modeVariables, modeTokens };
 }
 
-/**
- * Root declarations of the tokens whose value reads a colour a mode redefines,
- * directly or through other tokens, by the authored reference graph. A custom
- * property computes where it is declared, so a token declared only at `:root`
- * carries the root's colours into a nested mode scope; every mode scope
- * re-declares these. `resolveReferences` has already rejected any cycle in
- * the graph.
- */
 function modeDependentDeclarations(
   tokenDefinitions: Record<string, TokenDefinition>,
   effectiveModes: ModeAliasDefinition,
@@ -1957,10 +1709,6 @@ function modeDependentDeclarations(
   return sortRecordByKey(declarations);
 }
 
-/**
- * A reference to a target dropped by `addScale({ replace: true })` fails the
- * build. Targets never defined anywhere stay warn-and-literal.
- */
 function assertNoDroppedReferences(
   tokenDefinitions: Record<string, TokenDefinition>,
   flatTokenMap: Record<string, string>,
@@ -1997,7 +1745,6 @@ function assertNoDroppedReferences(
   }
 }
 
-/** A resolved value still carrying a `{…}` reference — never shippable. */
 const UNRESOLVED_REF_RE = /\{[^}]+\}/;
 
 const VAR_REF_NAME_RE = /var\(\s*(--[\w-]+)/g;
@@ -2010,10 +1757,6 @@ function varRefNames(value: string): string[] {
   return names;
 }
 
-/**
- * Withholds any declaration whose value still contains `{…}`, then — to a
- * fixpoint — any whose `var()` target was withheld everywhere it can see.
- */
 function omitUnresolvedDeclarations(
   variables: Record<string, string>,
   modeVariables: Record<string, Record<string, string>>
@@ -2061,8 +1804,6 @@ function omitUnresolvedDeclarations(
         kept[varName] = value;
       }
     }
-    // A mode declaration's var() target resolves through the same block or
-    // :root; withheld from both means dangling for this mode.
     const dangling = (name: string): boolean =>
       (droppedInMode.has(name) || droppedRoot.has(name)) &&
       !(name in kept) &&
@@ -2083,10 +1824,6 @@ function omitUnresolvedDeclarations(
   return { emittableVariables, emittableModeVariables, omitted };
 }
 
-/**
- * Classifies a RAW token value into its authored form. `matchAll` keeps the
- * shared global {@link TOKEN_REF_RE} from carrying a stale `lastIndex`.
- */
 function parseTokenDefinition(rawValue: string): TokenDefinition {
   const references: TokenReference[] = [];
   for (const match of rawValue.matchAll(TOKEN_REF_RE)) {
@@ -2102,10 +1839,6 @@ function parseTokenDefinition(rawValue: string): TokenDefinition {
   return { kind: 'reference', value: rawValue, references };
 }
 
-/**
- * Version of the CSS emitter that composed a manifest's fragments. Bump when
- * any emitted byte changes for the same authored input.
- */
 const EMITTER_VERSION = 2;
 
 interface SystemEmissionConfig {
@@ -2139,7 +1872,6 @@ function buildVariableCss(
     parts.push(`:root {\n${rootLines.join('\n')}\n}`);
   }
 
-  // A mode's declarations: its variables, then its browser colour scheme.
   const modeDeclarations = (modeName: string): [string, string][] => {
     const declarations = Object.entries(modeVariables[modeName] ?? {});
     const scheme = browserColorScheme?.[modeName];
@@ -2148,7 +1880,6 @@ function buildVariableCss(
   };
   const lines = (declarations: [string, string][], indent: string) =>
     declarations.map(([name, value]) => `${indent}${name}: ${value};`);
-  // Each system preference with something to declare, and its mode.
   const preferences = systemPreference
     ? (['light', 'dark'] as const)
         .map((scheme) => ({ scheme, mode: systemPreference[scheme] }))
@@ -2156,12 +1887,6 @@ function buildVariableCss(
     : [];
   const mediaRule = ({ scheme, mode }: (typeof preferences)[number]) =>
     `@media (prefers-color-scheme: ${scheme}) {\n  :root:not([data-color-mode]) {\n${lines(modeDeclarations(mode), '    ').join('\n')}\n  }\n}`;
-  // The initial mode's system-preference rule repeats its explicit rule, so
-  // the explicit rule takes the preference's selector too, unconditionally.
-  // Exact when the other preference's rule follows it and declares every
-  // property it does, so it overrides each one where it applies. A browser
-  // with neither preference would read the fold; every browser with
-  // `@layer`, which Animus's stylesheet needs, has them.
   const initial = preferences.find(({ mode }) => mode === initialMode);
   const other = preferences.find(({ mode }) => mode !== initialMode);
   const otherNames =
@@ -2173,8 +1898,6 @@ function buildVariableCss(
       ? initial.mode
       : undefined;
 
-  // These follow `:root` so they override the initial mode, and the
-  // `:not([data-color-mode])` guard lets an explicit attribute win in CSS.
   if (foldedMode !== undefined && other) {
     parts.push(
       `[data-color-mode="${foldedMode}"],\n:root:not([data-color-mode]) {\n${lines(modeDeclarations(foldedMode), '  ').join('\n')}\n}`,
@@ -2194,10 +1917,6 @@ function buildVariableCss(
     }
   }
 
-  // One rule for every mode scope: the values are the same in each, and only
-  // the colours they read differ. The media rules above need none, because
-  // they match `:root`, where the root declarations already read the mode's
-  // colours.
   const dependentLines: string[] = [];
   for (const [varName, value] of Object.entries(modeDependents)) {
     dependentLines.push(`  ${varName}: ${value};`);

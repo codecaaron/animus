@@ -1,13 +1,7 @@
-/**
- * What registered artifacts (keyframes, position tries, view transitions)
- * share: a name hashed from content, and a ref that stands for that name.
- */
-
 import { fallbackMembersOf } from './firstThatWorks';
 
 import type { AbstractProps } from './types/props';
 
-/** The 32-bit FNV-1a hash of `input`, in base 36. */
 export const fnv1a = (input: string): string => {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
@@ -24,12 +18,6 @@ export const fnv1a = (input: string): string => {
   return hash.toString(36);
 };
 
-/**
- * A block of styles as a stable string, by key: what an artifact's name is
- * hashed from, the same with the system loader and without. A nested block
- * prints as `key{…}`, a `firstThatWorks` value as every member in order,
- * and any other value as `String()` writes it, so a ref prints as its name.
- */
 export const serializeBlock = (block: AbstractProps): string =>
   Object.keys(block)
     .sort()
@@ -41,16 +29,10 @@ export const serializeBlock = (block: AbstractProps): string =>
       if (Object.getPrototypeOf(value) !== Object.prototype) {
         return `${key}:${String(value)}`;
       }
-      // SAFETY: a plain object in a block of styles is a nested block.
       return `${key}{${serializeBlock(value as AbstractProps)}}`;
     })
     .join(';');
 
-/**
- * A registered artifact's ref: prints as its name. A factory's ref also
- * serializes as its name, so a registered block the loader reads holds the
- * name a style references; a hand-written ref need not.
- */
 export interface NamedRef<Brand extends string, Name extends string> {
   readonly __brand: Brand;
   readonly __name: Name;
@@ -59,7 +41,6 @@ export interface NamedRef<Brand extends string, Name extends string> {
   toJSON?(): string;
 }
 
-/** A class, not a plain object, so `serializeBlock` prints it as its name. */
 class ArtifactRef<
   Brand extends string,
   Name extends string,
@@ -87,7 +68,6 @@ class ArtifactRef<
   }
 }
 
-/** Each key's entry, and a ref to the entry's name. */
 export interface NamedEntries<
   Brand extends string,
   Entry extends { readonly name: string },
@@ -96,10 +76,6 @@ export interface NamedEntries<
   refs: Record<string, NamedRef<Brand, string>>;
 }
 
-/**
- * Each key's entry, as `entryOf` names it, and a ref of brand `refBrand` to
- * that name.
- */
 export function namedEntries<
   Brand extends string,
   Value,

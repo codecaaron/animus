@@ -8,8 +8,6 @@ const TABLE = join(
   '../crates/extractor/src/property_table.json'
 );
 
-// The extractor's copy of the single-length properties, which the strict
-// types and the runtime resolver import directly.
 test('property_table.json holds the single-length properties of @animus-ui/properties', () => {
   const table = JSON.parse(readFileSync(TABLE, 'utf8'));
   expect(table.zeroLengths).toEqual([...ZERO_LENGTH_PROPERTIES].sort());

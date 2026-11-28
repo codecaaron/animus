@@ -14,10 +14,6 @@ import { createSystem, createTheme } from '@animus-ui/react';
 
 import type { ConditionsOf, SelectorsOf } from '@animus-ui/react';
 
-// A foundation at Gamut UI's scale: every stock group, five breakpoints,
-// custom props, conditions, selectors and keyframes. Its own program, since
-// whether a union overflows (TS2590) depends on what else the checker has
-// built: a declaration scale in the same program hid a 5.9 overflow.
 export const theme = createTheme()
   .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })
   .addScale({

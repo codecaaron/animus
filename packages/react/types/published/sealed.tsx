@@ -1,8 +1,3 @@
-// Contract: a sealed bundle admits exactly what the unsealed one does. The
-// kit's registries sealed behind its own mapped aliases (`SealedBundle`)
-// type every component, extension and rejection as the kit itself does;
-// the type oracle's seventeen rejections are the witness. Compiled, never
-// run.
 import { createRef } from 'react';
 import type { ComponentProps, ComponentPropsWithRef } from 'react';
 
@@ -29,13 +24,11 @@ export type KitProps = { [K in keyof Props]: Props[K] };
 export type KitGroups = { [K in keyof Groups]: Groups[K] };
 const sealedBundle: SealedBundle<typeof bundle, KitProps, KitGroups> = bundle;
 const ds = sealedBundle.registerKeyframes({ pulse }).seal();
-// Sealed after registering, the bundle keeps its vocabulary too.
 const registered = bundle.registerKeyframes({ pulse });
 const lateBundle: SealedBundle<typeof registered, KitProps, KitGroups> =
   registered;
 const late = lateBundle.seal();
 
-// A seal keeps the axes a bundle carries, a string or generic one too.
 const anyCondition: SystemBundle<{}, {}, string, never> =
   createSystem().build();
 const anySelector: SystemBundle<{}, {}, never, string> = createSystem().build();
@@ -69,8 +62,7 @@ export function forwardKeyframes<V extends string>(
   return forwarded;
 }
 
-// A seal must hold the bundle's own registries.
-// @ts-expect-error — a registry missing a prop seals nothing
+// @ts-expect-error
 const _short: SealedBundle<
   typeof bundle,
   Omit<KitProps, 'gutter'>,
@@ -144,47 +136,47 @@ export const admitted08 = app
   .styles({ _motionReduce: { gutter: 'tight' } })
   .asElement('div');
 
-// @ts-expect-error — variant
+// @ts-expect-error
 export const rejected01 = <ProbeButton size="xl" />;
-// @ts-expect-error — unknown prop
+// @ts-expect-error
 export const rejected02 = <ProbeButton nonExistent="x" />;
-// @ts-expect-error — scale
+// @ts-expect-error
 export const rejected03 = ds.styles({ p: 999 });
-// @ts-expect-error — theme token
+// @ts-expect-error
 export const rejected04 = ds.styles({ color: '{colors.missing}' });
-// @ts-expect-error — selector
+// @ts-expect-error
 export const rejected05 = ds.styles({ _hovre: { color: 'red' } });
-// @ts-expect-error — state
+// @ts-expect-error
 export const rejected06 = <ProbeButton busy="yes" />;
-// @ts-expect-error — extend argument
+// @ts-expect-error
 export const rejected07 = ProbeButton.extend({});
-// @ts-expect-error — as target
+// @ts-expect-error
 export const rejected08 = <ProbeButton as="not-a-tag" />;
-// @ts-expect-error — as native prop
+// @ts-expect-error
 export const rejected09 = <ProbeButton as="button" href="/" />;
-// @ts-expect-error — ref
+// @ts-expect-error
 export const rejected10 = <ProbeButton ref={createRef<HTMLDivElement>()} />;
-// @ts-expect-error — a wrapped component's required prop
+// @ts-expect-error
 export const rejected11 = <Wrapped />;
 export const rejected12 = (
-  // @ts-expect-error — event target
+  // @ts-expect-error
   <ProbeButton as="a" onClick={(e) => e.currentTarget.disabled} />
 );
 export const rejectedOverload = (
-  // @ts-expect-error — no element's props admit an anchor's disabled
+  // @ts-expect-error
   <ProbeButton as="a" disabled />
 );
-// @ts-expect-error — props variant
+// @ts-expect-error
 export const rejected13: ProbeProps = { size: 'xxl' };
-// @ts-expect-error — variant props
+// @ts-expect-error
 export const rejected14: Variants = { size: 'huge' };
 export const rejected15 = ds
   .styles({ display: 'flex' })
-  // @ts-expect-error — group
+  // @ts-expect-error
   .system({ unknownGroup: true });
-// @ts-expect-error — extend after registering
+// @ts-expect-error
 export const rejected16 = createSystem()
   .addProps({ aa: { property: 'display' } })
   .extend({ system: ds });
-// @ts-expect-error — terminal tag
+// @ts-expect-error
 export const rejected17 = ds.styles({ display: 'flex' }).asElement('not-a-tag');

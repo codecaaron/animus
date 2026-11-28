@@ -1,6 +1,5 @@
 import { isObject } from './utils';
 
-/** Every path through T reachable from K, joined by `D`. */
 export type FindPath<T, K extends keyof T, D extends string = '.'> = K extends
   | string
   | number
@@ -27,7 +26,6 @@ export type PathValue<
     ? T[P]
     : never;
 
-/** Only the paths whose value is a string or number, as a union. */
 export type PathToLiteral<
   T,
   K extends Path<T, D>,
@@ -42,10 +40,6 @@ export type PathToLiteral<
       : never
     : never;
 
-/**
- * Flat map of the primitive-valued paths only: `{ a: { b: 1 } }` becomes
- * `{ 'a-b': 1 }` when `D` is `-`.
- */
 export type LiteralPaths<
   T extends Record<string | number, any>,
   D extends string = '.',

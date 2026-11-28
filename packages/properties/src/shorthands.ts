@@ -1,6 +1,3 @@
-/**
- * Covers only shorthands registered in the prop system, not all CSS shorthands.
- */
 export const SHORTHAND_PROPERTIES = [
   'border',
   'borderTop',

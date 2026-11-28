@@ -22,7 +22,6 @@ import type {
   ManifestComponentDescriptor,
 } from '@animus-ui/extract/pipeline';
 
-/** Manifest JSON, as these fixtures write it. */
 type JsonValue =
   | string
   | number
@@ -70,8 +69,6 @@ function snapshot(dir: string) {
   return files;
 }
 
-/** A project with a full manifest and its built output: two groups of
- *  components repeating a base block, one wider than the other. */
 function writeProject(root: string) {
   const all = [...MEMBERS.wide, ...MEMBERS.narrow];
   const rules = [
@@ -160,8 +157,6 @@ test('the audit ranks findings by measured compressed savings and writes nothing
       MEMBERS.wide.map((name) => `src/ui.tsx::${name}`),
       MEMBERS.narrow.map((name) => `src/ui.tsx::${name}`),
     ]);
-    // Each saving is the shipped CSS recompressed with all but one member's
-    // copy of its block cut.
     const without = (gone: string[]) =>
       css.replace(
         new RegExp(
@@ -188,7 +183,6 @@ test('an input the audit cannot read fails as a usage error, never a crash', asy
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
     const { manifest, manifestPath, dist } = writeProject(root);
-    // The manifest with one site of `A` that writes `size`.
     const usingA = () => ({
       ...manifest,
       fileFacts: {
@@ -226,13 +220,11 @@ test('an input the audit cannot read fails as a usage error, never a crash', asy
           },
         },
       },
-      // Raw usage with no proven usage beside it.
       {
         ...manifest,
         fileFacts: { 'src/ui.tsx': { usage: [] } },
       },
       { ...manifest, component_fragments: { 'src/ui.tsx::A': null } },
-      // A lookup table whose file holds no record.
       { ...usingA(), tag_components: { 'src/ui.tsx': null } },
       {
         ...usingA(),
@@ -259,16 +251,11 @@ test('an input the audit cannot read fails as a usage error, never a crash', asy
   }
 });
 
-/** Contract: a manifest that does not match the dist exits 2. A rule of
- *  Animus's layers in the shipped CSS that selects a class the manifest
- *  cannot emit is another build's; a class only a sheet holds (the
- *  color-mode scope of the global sheet) is still the manifest's. */
 test('a manifest that does not match the dist exits 2', async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
     const { css, manifest, manifestPath, dist } = writeProject(root);
     const global = '@layer anm-global{.dark{--tone:1}}';
-    // A manifest of no component, one dynamic slot.
     interface SlotOnly {
       components: Record<string, never>;
       files: Record<string, never>;
@@ -304,21 +291,14 @@ test('a manifest that does not match the dist exits 2', async () => {
     };
     write(css);
     await accepts(css + global);
-    // Components that ship only a shared utility (every one unbundled but
-    // `.animus-x`), or none beside the global sheet and the app's own CSS,
-    // are still this manifest's build.
     await accepts('@layer anm-system{.animus-x{margin:var(--space)}}');
     await accepts(global);
     await accepts(`${global}.app{color:red}`);
-    // A class inside a selector function's argument is compared too, on
-    // either side: a global the build writes `:is(.theme)` ships minified.
     await refuses(`${css}@layer anm-base{:is(.animus-A-b518d794){color:red}}`);
     await refuses(`${css}@layer anm-base{:where(.foreign){color:red}}`);
     write(css, undefined, '@layer anm-global{:is(.theme){--x:1}}');
     await accepts(`${css}@layer anm-global{.theme{--x:1}}`);
     write(css);
-    // An Animus layer however its prelude is written: comments, case, or a
-    // layer nested in one.
     for (const prelude of [
       '/**/anm-base',
       ' /* c */ anm-base',
@@ -327,14 +307,10 @@ test('a manifest that does not match the dist exits 2', async () => {
     ]) {
       await refuses(`${css}@layer${prelude}{.animus-Z-1{color:red}}`);
     }
-    // A component's color-mode scope selects the shared class: the component
-    // named from another fingerprint is another build's.
     write(`${css}@layer anm-states{.dark .animus-A{color:red}}`);
     await refuses(
       `${global}@layer anm-states{.dark .animus-A-c3f8ffdb{color:blue}}`
     );
-    // So is another configuration's dynamic slot class, though no component
-    // or utility is named.
     write('@layer anm-system{.animus-dyn-p_{padding:var(--animus-dyn-p)}}', {
       components: {},
       files: {},
@@ -362,9 +338,6 @@ test('a manifest that does not match the dist exits 2', async () => {
   }
 });
 
-/** Contract: unlayered output is audited with a warning, never refused or
- *  silently trusted. Without Animus's layers a class name alone cannot tell
- *  another build's classes from the app's. */
 test('unlayered output is audited with a warning, never refused or silently trusted', async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -387,8 +360,6 @@ test('unlayered output is audited with a warning, never refused or silently trus
       `warning: ${warning('assets/index.css')}`
     );
     expect(await warned({ 'index.css': css })).toEqual([]);
-    // Layers are read from the parsed rules: one written only in a comment
-    // or a string is none, and an upper-case at-keyword is one.
     expect(
       await warned({ 'index.css': '/* @layer anm-base{} */.x{color:red}' })
     ).toEqual([warning('assets/index.css')]);
@@ -398,10 +369,6 @@ test('unlayered output is audited with a warning, never refused or silently trus
     expect(
       await warned({ 'index.css': css.replaceAll('@layer', '@LAYER') })
     ).toEqual([]);
-    // Beside layered output, a file with classes and no layers is another
-    // stylesheet the app ships, unless the manifest emits classes outside
-    // its layers (a global registered unlayered): then a layered file does
-    // not vouch for it.
     const mixed = { 'index.css': css, 'theme.css': '.new-global{--x:1}' };
     expect(await warned(mixed)).toEqual([]);
     writeFileSync(
@@ -417,12 +384,6 @@ test('unlayered output is audited with a warning, never refused or silently trus
   }
 });
 
-/** Contract: a kept option with a dynamic site is never ranked. Where a
- *  site passes a value no literal spells (a wrapper's own prop, a local, a
- *  value its component's parameters reach), the audit cannot prove which
- *  options it passes, so the finding is never ranked and no saving total
- *  counts it; where every site is literal there is no finding, since the
- *  engine prunes what none writes. */
 test('a kept option with a dynamic site is never ranked, and no saving total counts it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -445,7 +406,6 @@ test('a kept option with a dynamic site is never ranked, and no saving total cou
       values: [value],
       proven: true,
     });
-    // Written on the second line of the site's file.
     const dynamic: SizeAttr = {
       name: 'size',
       values: [],
@@ -487,16 +447,11 @@ test('a kept option with a dynamic site is never ranked, and no saving total cou
       );
     };
 
-    // One site writes `lg`, one passes a value no literal spells (a
-    // wrapper's own prop, a reassigned or destructured one, a nested
-    // component's): `sm` is listed, never ranked.
     write([[literal('lg')], [dynamic]]);
     const kept = await chipFinding();
     expect(kept?.title).toBe('Chip: 1 option unproven (size: sm)');
-    // Never ranked, nor counted below the floor, in the JSON either.
     expect(kept?.belowFloor).toBe(false);
     expect(kept?.caveats[0]).toContain('kept by 1 dynamic site;');
-    // The JSON says so too, with every site, not only its caveat's text.
     expect(kept?.unproven).toEqual({
       dynamicSites: ['src/app.tsx:2'],
       forwards: [],
@@ -516,8 +471,6 @@ test('a kept option with a dynamic site is never ranked, and no saving total cou
       blocked: false,
       savingMeans: 'removed-if-proven-unreached',
     });
-    // The text names it as kept, with its site, and no total or saving
-    // counts its bytes: only a measured finding's do.
     const { unproven: _, ...measured } = kept!;
     const text = formatCssAudit({
       ...report!,
@@ -540,16 +493,12 @@ test('a kept option with a dynamic site is never ranked, and no saving total cou
       expect.stringContaining('kept by 1 dynamic site: src/app.tsx:2'),
     ]);
     expect(named[0]).not.toMatch(/\b(br|gz|raw) \d/);
-    // A static value that is no literal (a `style` object), however it
-    // converts, is a value no literal spells.
     write([
       [literal('lg')],
       [{ ...literal(''), values: [{ toString: 0, valueOf: 0 }] }],
     ]);
     expect((await chipFinding())?.unproven).toBeDefined();
 
-    // Every site literal: the engine prunes, so there is nothing to list.
-    // The `constructor` axis, which lists no options, reads no inherited one.
     write([[literal('lg')], [literal('sm')]]);
     expect(await chipFinding()).toBeUndefined();
   } finally {
@@ -557,14 +506,6 @@ test('a kept option with a dynamic site is never ranked, and no saving total cou
   }
 });
 
-/** Contract: a forward's callers are evidence, never a verdict. The audit
- *  says which listed options the callers matched to the forwarding
- *  component through the module graph pass, and which none of them passes,
- *  with a caveat that unmatched callers or a branch before the render can
- *  differ; it never concludes that pruning would remove nothing, since a
- *  branch (`if (size !== 'sm') return null`) may keep a passed value from
- *  the render. A caller whose spread may replace the prop passes a value
- *  it cannot read; one of that name declared elsewhere is no caller. */
 test("a forward's callers are evidence, never a verdict", async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -610,8 +551,6 @@ test("a forward's callers are evidence, never a verdict", async () => {
     const callers = (...values: string[]) =>
       values.map((value) => ({ tag: 'Wrap', attrs: [size(value)] }));
 
-    // Every matched caller passes a listed option, as where Wrap returns
-    // early unless `size` is 'sm': the evidence is named, and no verdict.
     const all = await audit({ 'src/app.tsx': callers('sm', 'md', 'lg') }, wrap);
     expect(all.reachedByCallers).toEqual([
       { axis: 'size', options: ['sm', 'lg'] },
@@ -621,12 +560,10 @@ test("a forward's callers are evidence, never a verdict", async () => {
       'callers matched through imports pass size: sm, lg; matched callers already pass every listed option. A caller the audit cannot match, or a branch before this render, can differ.'
     );
     expect(all.text).not.toMatch(/nothing to narrow|would remove none/i);
-    // An option no matched caller passes is a candidate.
     const one = await audit({ 'src/app.tsx': callers('sm') }, wrap);
     expect(one.notPassedByMatchedCallers).toEqual(['size: lg']);
     expect(one.text).toContain('options no matched caller passes: size: lg');
 
-    // A spread after the attribute may replace it; one before it cannot.
     const spread = (at: number) =>
       callers('sm', 'lg').map((caller) => ({ ...caller, spread: at }));
     const replaced = await audit({ 'src/app.tsx': spread(1) }, wrap);
@@ -639,7 +576,6 @@ test("a forward's callers are evidence, never a verdict", async () => {
         .notPassedByMatchedCallers
     ).toEqual([]);
 
-    // Callers of that name the engine resolves nowhere are not counted.
     const unresolved = await audit(
       { 'src/app.tsx': callers('sm'), 'src/other.tsx': callers('lg') },
       wrap
@@ -648,7 +584,6 @@ test("a forward's callers are evidence, never a verdict", async () => {
       { axis: 'size', options: ['sm'] },
     ]);
 
-    // An alias of the import is a caller; another module's own `Wrap` is not.
     const elsewhere = await audit(
       {
         'src/app.tsx': [{ tag: 'Alias', attrs: [size('sm')] }],
@@ -665,7 +600,6 @@ test("a forward's callers are evidence, never a verdict", async () => {
   }
 });
 
-/** The manifest sections a `forwardAudit` project adds. */
 type ForwardExtra = Partial<
   Pick<
     FullProjectManifest,
@@ -678,8 +612,6 @@ type ForwardExtra = Partial<
   >
 >;
 
-/** A project whose `src/wrap.tsx` renders Chip (size sm, md, lg; default
- *  md) with `site`, and whose other files hold the given proven usage. */
 async function forwardAudit(
   root: string,
   site: JsonValue,
@@ -741,25 +673,6 @@ async function forwardAudit(
   };
 }
 
-/** Contract: a forward's callers are read through what passes their values
- *  on. A caller that passes on its own component's prop, by an attribute
- *  or a spread of its props, is read through that component's callers,
- *  named, however many times it renders the forward; a member of an object
- *  prop is read off the object a caller writes; a `prop ?? literal`
- *  forward takes the literal where a caller leaves the prop out or passes
- *  null, and a `prop ?? undefined` one passes a null on as left out, which
- *  takes the next component's default; a caller's value that may be
- *  `undefined` or `null` also passes what leaving it out does and what a
- *  null does, and is not read before a spread that may replace it; a
- *  spread of the props passes a null on, and where its callers leave the
- *  prop out, the next component's default; an `.asComponent()`
- *  component's sites are its target's callers, without what it keeps back
- *  (`forward: true` keeps nothing back), and with its forwarded default
- *  for a null as for a prop left out; a
- *  component also reached by a route the matching misses, or through an
- *  `.asComponent()` component such a route reaches, gives no options left
- *  out; and callers in the forwarding component's own module are named
- *  so. */
 test("a forward's callers are read through what passes their values on", async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -785,7 +698,6 @@ test("a forward's callers are read through what passes their values on", async (
     });
     const wrap = forward({ component: 'Wrap', prop: 'size' });
 
-    // Outer passes its own size on to Wrap, by an attribute and by a spread.
     const chained = await forwardAudit(
       root,
       wrap,
@@ -816,8 +728,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(chained.text).toContain(
       '(with the callers of Outer, Spread, which pass it on)'
     );
-    // A caller's proven value that may be `undefined` also passes what
-    // leaving the prop out does.
     const maybe = await forwardAudit(
       root,
       forward({ component: 'Wrap', prop: 'size', default: 'lg' }),
@@ -833,8 +743,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(maybe.reachedByCallers).toEqual([
       { axis: 'size', options: ['sm', 'lg'] },
     ]);
-    // `size ?? undefined` passes a `null` on as `undefined`, which takes
-    // the next component's parameter default.
     const nullToDefault = await forwardAudit(
       root,
       forward({ component: 'Inner', prop: 'size', default: 'lg' }),
@@ -858,8 +766,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(nullToDefault.reachedByCallers).toEqual([
       { axis: 'size', options: ['lg'] },
     ]);
-    // Through Outer's `size = 'md'`, a value that may be `undefined` or
-    // `null` passes 'md' left out and Wrap's `?? 'sm'` for a null.
     const absentOrNull = await forwardAudit(
       root,
       forward({ component: 'Wrap', prop: 'size', nullish: 'sm' }),
@@ -883,7 +789,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(absentOrNull.reachedByCallers).toEqual([
       { axis: 'size', options: ['sm', 'lg'] },
     ]);
-    // A spread of the props passes a `null` on to Wrap's `?? 'sm'`.
     const spreadNull = await forwardAudit(
       root,
       forward({ component: 'Wrap', prop: 'size', nullish: 'sm' }),
@@ -901,7 +806,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(spreadNull.reachedByCallers).toEqual([
       { axis: 'size', options: ['sm'] },
     ]);
-    // Where Outer's callers leave it out, Wrap's own default fills it.
     const spreadDefault = await forwardAudit(
       root,
       forward({ component: 'Wrap', prop: 'size', default: 'lg' }),
@@ -919,8 +823,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(spreadDefault.reachedByCallers).toEqual([
       { axis: 'size', options: ['lg'] },
     ]);
-    // A value that may be `undefined`, before a spread that may replace
-    // it, is not read as the one value the spread falls back to.
     const absentBeforeSpread = await forwardAudit(
       root,
       wrap,
@@ -942,7 +844,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(absentBeforeSpread.text).toContain(
       'a matched caller passes a value the audit cannot read'
     );
-    // A component that renders the forward twice is read once per render.
     const twice = await forwardAudit(
       root,
       wrap,
@@ -960,7 +861,6 @@ test("a forward's callers are read through what passes their values on", async (
     );
     expect(twice.notPassedByMatchedCallers).toEqual(['size: sm']);
 
-    // A member of an object prop, and a `?? 'sm'` forward left out or null.
     const member = await forwardAudit(
       root,
       forward({ component: 'Wrap', prop: 'buttonProps', path: ['size'] }),
@@ -987,7 +887,6 @@ test("a forward's callers are read through what passes their values on", async (
       ]);
     }
 
-    // An `.asComponent()` component's sites pass what it does not keep back.
     const asComponent = (id: string, variants: string) => ({
       ...component(id),
       terminal: 'asComponent',
@@ -1022,11 +921,9 @@ test("a forward's callers are read through what passes their values on", async (
         },
       }
     );
-    // Card passes size on; Select keeps its own size variant back.
     expect(through.reachedByCallers).toEqual([
       { axis: 'size', options: ['lg'] },
     ]);
-    // One that forwards every variant (`forward: true`) passes it on.
     const forwardAll = await forwardAudit(
       root,
       wrap,
@@ -1045,7 +942,6 @@ test("a forward's callers are read through what passes their values on", async (
     expect(forwardAll.reachedByCallers).toEqual([
       { axis: 'size', options: ['sm'] },
     ]);
-    // It fills a forwarded default for `null` as for a prop left out.
     const filled = await forwardAudit(
       root,
       wrap,
@@ -1065,7 +961,6 @@ test("a forward's callers are read through what passes their values on", async (
       { axis: 'size', options: ['sm'] },
     ]);
 
-    // A caller that passes a React state hook's state slot.
     const stateful = await forwardAudit(
       root,
       wrap,
@@ -1088,7 +983,6 @@ test("a forward's callers are read through what passes their values on", async (
       'a matched caller passes runtime state (useState at src/app.tsx:1)'
     );
 
-    // Callers in Wrap's own module, and a route the matching misses.
     const local = await forwardAudit(
       root,
       wrap,
@@ -1106,8 +1000,6 @@ test("a forward's callers are read through what passes their values on", async (
       'also reached where the audit cannot match its callers'
     );
 
-    // A route to an `.asComponent()` component reaches its target, whose
-    // callers its sites are, through a chain of them too.
     const passing = (routes: string[], targets: Record<string, string> = {}) =>
       forwardAudit(
         root,
@@ -1144,13 +1036,6 @@ test("a forward's callers are read through what passes their values on", async (
   }
 });
 
-/** Contract: a forward whose destructuring default the engine cannot read
- *  (`color = FALLBACK`, an import) is read through its callers as any
- *  forward is, and a matched caller that leaves the prop out, itself or
- *  through a forward of its own that leaves it undefined, passes a value
- *  the audit names as that unread default, never one it guesses: no
- *  options left out are listed, and the remedy is a literal default or a
- *  literal at those callers. */
 test('a forward whose default the engine cannot read names the callers that leave it out', async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -1184,7 +1069,6 @@ test('a forward whose default the engine cannot read names the callers that leav
       },
     };
 
-    // One caller passes sm, one leaves size out.
     const leftOut = await forwardAudit(
       root,
       unread,
@@ -1204,7 +1088,6 @@ test('a forward whose default the engine cannot read names the callers that leav
       "Wrap's size defaults to a value the audit cannot read (an import or an expression), and a matched caller leaves it out: a literal default, or a literal at those callers, would let the engine see which options they reach."
     );
 
-    // Callers that all pass a literal never reach the default.
     const written = await forwardAudit(
       root,
       unread,
@@ -1219,8 +1102,6 @@ test('a forward whose default the engine cannot read names the callers that leav
     expect(written.notPassedByMatchedCallers).toEqual([]);
     expect(written.matchedCallers?.unreadDefaults).toEqual([]);
 
-    // Outer passes its own size on; a caller that leaves Outer's out
-    // leaves Wrap's undefined, which takes Wrap's unread default.
     const through = await forwardAudit(
       root,
       unread,
@@ -1234,8 +1115,6 @@ test('a forward whose default the engine cannot read names the callers that leav
     );
     expect(through.matchedCallers?.unreadDefaults).toEqual(["Wrap's size"]);
 
-    // Outer's own default is unread: a caller that leaves it out passes
-    // that, whatever Wrap's default is.
     const outers = await forwardAudit(
       root,
       forward({ component: 'Wrap', prop: 'size', default: 'md' }),
@@ -1258,12 +1137,6 @@ test('a forward whose default the engine cannot read names the callers that leav
   }
 });
 
-/** Contract: a forward of a member of an object prop
- *  (`splitSize={buttonProps.size}`) reads a caller's inline object member
- *  by member where the object is no static value as a whole: a literal
- *  beside a function is read, a member written with a value the engine
- *  cannot read is not, and a key the object leaves out takes what leaving
- *  the prop out does, unless a spread or computed key may write it. */
 test("an inline object's literal members are read beside a function", async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -1319,8 +1192,6 @@ test("an inline object's literal members are read beside a function", async () =
     expect(closed.matchedCallers?.unexplained).toBe(false);
     expect(closed.reachedByCallers).toEqual([{ axis: 'size', options: [] }]);
 
-    // A proven object whose `__proto__` may supply the key reads as unread,
-    // never as leaving it out.
     const proto = await forwardAudit(
       root,
       site,
@@ -1332,8 +1203,6 @@ test("an inline object's literal members are read beside a function", async () =
               attrs: [
                 {
                   name: 'buttonProps',
-                  // An own key, as the manifest's JSON holds it (a literal
-                  // `__proto__:` here would set this object's prototype).
                   values: [JSON.parse('{"__proto__":{"size":"lg"}}')],
                   proven: true,
                 },
@@ -1350,8 +1219,6 @@ test("an inline object's literal members are read beside a function", async () =
   }
 });
 
-/** A project whose `src/wrap.tsx` renders Chip (size and tone, sm/md/lg
- *  and a/b/c, defaults md and a) with `attrs`. */
 async function axesAudit(root: string, attrs: JsonValue[]) {
   const { manifest, manifestPath, dist } = writeProject(root);
   const chip: ManifestComponentDescriptor = {
@@ -1397,15 +1264,6 @@ async function axesAudit(root: string, attrs: JsonValue[]) {
   };
 }
 
-/** Contract: a kept finding names each axis's origin at each site: a site
- *  that keeps two axes from different origins (a prop and React context)
- *  names both, a second derived origin at the site is kept, and an axis
- *  whose value has no origin says so. A value read from React context
- *  points at what provides it, never at a literal at the site, and names
- *  the default its destructuring gives it; a derived value that also reads
- *  context says the context decides it beside the callers. A finding that
- *  names a context origin states what it assumes, once in the text and as
- *  `contextAssumption` in the JSON; one that names none does not. */
 test("a kept finding names each axis's origin, React context included", async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -1416,8 +1274,6 @@ test("a kept finding names each axis's origin, React context included", async ()
       dynamicSpan: { start: 0, end: 4 },
       ...more,
     });
-    // SegmentOption's shape: size from the prop and context, treatment
-    // from context alone.
     const segment = await axesAudit(root, [
       dynamic('size', {
         derived: {
@@ -1450,8 +1306,6 @@ test("a kept finding names each axis's origin, React context included", async ()
       "This site's value is read from SegmentContext.treatment through ??: what provides SegmentContext decides it, so a change belongs where it is provided; a literal here would drop the context."
     );
     expect(segment.suggestion).not.toContain('At the site');
-    // A derived value that also reads context: the context decides it
-    // wherever the value does not take the prop, not the callers alone.
     expect(segment.suggestion).toContain(
       "what Wrap's callers pass decides it, and what provides SegmentContext decides it wherever the value does not take the prop (where a caller leaves it out, for one), so a change belongs at those callers and where SegmentContext is provided"
     );
@@ -1460,7 +1314,6 @@ test("a kept finding names each axis's origin, React context included", async ()
     expect(segment.contextAssumption).toBe(assumption);
     expect(segment.text.split(assumption)).toHaveLength(2);
 
-    // DialogContentStyle's shape: two derived axes at one site, both kept.
     const dialog = await axesAudit(root, [
       dynamic('size', {
         derived: { component: 'Wrap', props: ['size'], through: '??' },
@@ -1480,7 +1333,6 @@ test("a kept finding names each axis's origin, React context included", async ()
       "(size: derived from Wrap's size through ??; tone: derived from Wrap's corners through useLayerCorners)"
     );
 
-    // A context read its destructuring defaults names the default.
     const defaulted = await axesAudit(root, [
       dynamic('size', {
         context: {
@@ -1502,7 +1354,6 @@ test("a kept finding names each axis's origin, React context included", async ()
       '(size: read from SegmentContext.size (default "lg"); tone: a value the audit cannot trace)'
     );
 
-    // An axis with no origin beside one with an origin.
     const mixed = await axesAudit(root, [
       dynamic('size', { context: { reads: ['TabsContext.size'] } }),
       dynamic('tone', {}),
@@ -1515,17 +1366,6 @@ test("a kept finding names each axis's origin, React context included", async ()
   }
 });
 
-/** Contract: a derived or runtime-state site gets no site remedy, and the
- *  hold blocks every remedy. A value computed from its component's props
- *  names those props and points at its callers, never a literal at the
- *  site, which would drop them; a React state hook's state slot is kept as
- *  runtime state, with no remedy; a forward whose matched callers pass such
- *  a value gets no literal remedy at them; no remedy promises that options
- *  prune;
- *  and where code may patch a built-in every render reads through, the
- *  report says once that pruning is off, lists every site under the rule
- *  that makes it count, says the hold releases only when none is left, and
- *  blocks each remedy. */
 test('a derived or runtime-state site gets no site remedy, and the hold blocks every remedy', async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {
@@ -1568,8 +1408,6 @@ test('a derived or runtime-state site gets no site remedy, and the hold blocks e
     );
     expect(state.suggestion).toBe('');
 
-    // So does a forward whose matched caller passes state, or a value
-    // computed from its own component's props: no literal at the callers.
     const caller = (more: { [key: string]: JsonValue }) =>
       forwardAudit(
         root,
@@ -1646,8 +1484,6 @@ test('a derived or runtime-state site gets no site remedy, and the hold blocks e
       ],
       unseen: [],
     });
-    // Every site under the rule that makes it count, the count, and what
-    // releases the hold.
     expect(held.text).toContain(
       [
         'Variant and state pruning is off for this build: 3 sites in 2 files may patch a built-in every render reads through (patches-intrinsics), so every component keeps every option. The hold releases only when no site is left: each listed below must be resolved, and no site change below can prune an option until then. The analysis records the first such site of each kind in a file, so resolving one can uncover the next in the same file.',
@@ -1664,11 +1500,6 @@ test('a derived or runtime-state site gets no site remedy, and the hold blocks e
   }
 });
 
-/** Contract: the audit holds pruning wherever the build does. A source the
- *  analysis may not read (a computed load that may load a file it does not
- *  read, a skipped source, an import that opens one) holds every option as
- *  a patch site does: the hold names each by kind, with its site and what
- *  releases it, and blocks each remedy. */
 test('the audit holds pruning wherever the build does', async () => {
   const root = mkdtempSync(join(tmpdir(), 'animus-css-audit-'));
   try {

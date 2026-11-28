@@ -148,8 +148,6 @@ for (const fixture of WEBPACK_FIXTURES) {
         const { project, state, plugin, shimPath } = setUpProject();
         project.backdateAll();
 
-        // Webpack snapshots the freshly created epoch artifact "too new", so
-        // the first edit rebuilds every animus module; c2 absorbs that.
         const records = await runWatchSession({
           webpack,
           root: project.root,
@@ -267,15 +265,12 @@ for (const fixture of WEBPACK_FIXTURES) {
 
         const arm = { lateWrite: false };
         const lateEpochWriter = {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           apply(compiler: any) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             compiler.hooks.compilation.tap(
               'control-late',
               (compilation: any) => {
                 compilation.hooks.finishModules.tapAsync(
                   'control-late',
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   (_modules: any, callback: () => void) => {
                     if (arm.lateWrite) {
                       arm.lateWrite = false;
@@ -331,11 +326,8 @@ for (const fixture of WEBPACK_FIXTURES) {
           entrySource([PARENT_REL, CHILD_REL, NEWCOMER_REL])
         );
 
-        // Registered after the animus plugin: on the armed turn it rewrites
-        // the newcomer after analysis commits, so the loader sees new bytes.
         const arm = { midEdit: false };
         const midCompilationEditor = {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           apply(compiler: any) {
             compiler.hooks.watchRun.tapPromise('mid-edit-probe', async () => {
               if (arm.midEdit) {

@@ -22,13 +22,8 @@ import type { TypesAliasOptions } from '../src/types-packet';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TSC = join(REPO, 'node_modules/typescript/bin/tsc');
 const SYSTEM_TYPES = join(REPO, 'packages/core/dist/index.d.ts');
-// Each test runs the compiler several times (emit, then the command's own
-// checks): about 3.5 s here and over 5 s on CI runners, past vitest's 5 s
-// default. The limit only catches a hang.
 const COMPILER_TEST_TIMEOUT_MS = 60_000;
 
-// The fixture compiles against the built system declarations: verify:types
-// runs this file after its fresh-dist checks, and it fails loud without them.
 if (!existsSync(SYSTEM_TYPES)) {
   throw new Error(`ERROR: ${SYSTEM_TYPES} missing. Run: vp run build:ts`);
 }
@@ -101,7 +96,6 @@ declare global {
 }
 export declare const metadata: BoxComponent;
 `,
-  // The same record, its name spelled with an escape the text never shows.
   'src/Panel.ts': `import type { AnimusComponent } from '@animus-ui/react';
 
 declare global {
@@ -112,7 +106,6 @@ declare global {
 export declare const Panel: AnimusComponent<'div', {}, {}, {}, {}, {}, {}, {}>;
 export declare const panelMetadata: Panel\\u0043omponent;
 `,
-  // The augmentation edge tsc does not keep on its own.
   'src/index.ts': `export type {} from './ds';
 export { Box, metadata } from './Box';
 export { Button } from './Button';
@@ -154,8 +147,6 @@ interface ConsumerOptions {
   paths?: { 'alias-fixture': string[] };
 }
 
-/** The probe's diagnostic sites as a consumer sees them, with the package
- *  resolved to `entry` (or, when null, through its own exports). */
 function consumerSites(entry: string | null): string[] {
   const config = join(root, 'tsconfig.consumer.json');
   const compilerOptions: ConsumerOptions = { skipLibCheck: false };
@@ -178,18 +169,14 @@ function consumerSites(entry: string | null): string[] {
     }
   );
   rmSync(config);
-  return (
-    run.stdout
-      .split('\n')
-      .filter((line) => / error TS\d+:/.test(line))
-      // tsc prints the path relative to the temporary directory's real path.
-      .map((line) =>
-        line.replace(/^.*(probes\/)/, '$1').replace(/: error (TS\d+):.*/, ' $1')
-      )
-  );
+  return run.stdout
+    .split('\n')
+    .filter((line) => / error TS\d+:/.test(line))
+    .map((line) =>
+      line.replace(/^.*(probes\/)/, '$1').replace(/: error (TS\d+):.*/, ' $1')
+    );
 }
 
-/** Every packet file and its bytes. */
 function packetSnapshot(): string {
   const dir = join(root, 'types');
   expect(existsSync(join(dir, PACKET_MANIFEST_FILE))).toBe(true);
@@ -226,16 +213,12 @@ afterAll(() => {
 });
 
 describe('animus types alias', () => {
-  // Contract: an aliased packet type-checks exactly as the ordinary one.
   test(
     'an aliased packet type-checks exactly as the ordinary one',
     async () => {
       expect(emitDeclarations()).toBe(0);
       const report = await runTypesAlias(aliasOptions());
 
-      // Not vacuous: the packet differs from the ordinary declarations, in
-      // its registries and its component names. Box's and Panel's files
-      // mention a global record each would name, so both keep their types.
       expect(
         report.aliases.reduce((sum, alias) => sum + alias.replacements, 0)
       ).toBeGreaterThan(0);
@@ -253,7 +236,6 @@ describe('animus types alias', () => {
     COMPILER_TEST_TIMEOUT_MS
   );
 
-  // Contract: a failed producer never promotes.
   test(
     'a failed producer never promotes',
     async () => {
@@ -261,7 +243,6 @@ describe('animus types alias', () => {
       await runTypesAlias(aliasOptions());
       const promoted = packetSnapshot();
 
-      // The compiler fails: noEmitOnError leaves no output to alias.
       const button = join(root, 'src/Button.ts');
       const source = readFileSync(button, 'utf8');
       appendFileSync(button, "export const broken: number = 'x';\n");
@@ -269,7 +250,6 @@ describe('animus types alias', () => {
       await expect(runTypesAlias(aliasOptions())).rejects.toThrow();
       writeFileSync(button, source);
 
-      // The output does not check: the staged packet is discarded.
       expect(emitDeclarations()).toBe(0);
       appendFileSync(
         join(root, '.types-raw/Box.d.ts'),

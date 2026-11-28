@@ -5,14 +5,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { resolveClasses } from '../../core/src/runtime/resolveClasses';
 import { analyzeProject } from './run-pipeline';
 
-/**
- * Code outside the analysis can clone a runtime value into an element the
- * build saw written with a literal. Where the build misses that route, a
- * production build removes the prop's slot and the value silently has no
- * style there. The development runtime names it instead: development keeps
- * the slot and records the conditions production keeps, and warns when a
- * value reaches one production removes.
- */
 const theme = createTheme().addBreakpoints({ sm: 640 }).build().serialize();
 const config = createSystem()
   .addGroup('space', { p: { property: 'padding' } })
@@ -20,9 +12,6 @@ const config = createSystem()
   .seal()
   .toConfig();
 
-// The build sees `p` written only as a literal, so production removes its
-// slot. The test then hands the runtime a value directly, standing in for
-// any route by which a value reaches it that the analysis does not follow.
 const path = 'fixtures/pruned-slot.tsx';
 const source = `import { ds } from './setup';
 export const Box = ds.system({ space: true }).asElement('div');
@@ -42,7 +31,6 @@ afterEach(() => {
 });
 
 test('a runtime value reaching a slot production removes warns in development', () => {
-  // Production removes the slot: the cloned value would have no style.
   expect(analyze(false).dynamic_props).not.toHaveProperty('p');
 
   const manifest = analyze(true);
@@ -57,7 +45,6 @@ test('a runtime value reaching a slot production removes warns in development', 
     manifest.system_prop_map,
     dynamicProps
   );
-  // Development still renders the value through its slot, and says so.
   expect(resolved.dynamicStyle).toEqual({ [dynamicProps.p.varName]: '12px' });
   expect(warn).toHaveBeenCalledWith(
     expect.stringMatching(
@@ -67,8 +54,6 @@ test('a runtime value reaching a slot production removes warns in development', 
 });
 
 test('an entry a static class serves does not warn', () => {
-  // A runtime `p` keeps the base slot; a literal `!important` entry takes a
-  // static class at `sm`, as the runtime applies it in either mode.
   const hybrid = `import { ds } from './setup';
 export const Box = ds.system({ space: true }).asElement('div');
 export const App = ({ n }) => <><Box p={n + 1} /><Box p={{ sm: '8px!' }} /></>;`;

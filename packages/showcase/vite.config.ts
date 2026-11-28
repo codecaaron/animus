@@ -5,8 +5,6 @@ import { defineConfig } from 'vite';
 
 import { theme } from './src/ds';
 
-// Config-time only: nothing under src/ may import this module, or the
-// storage-access snippet ships in the app bundle.
 const appearanceBootstrap = createAppearanceBootstrap(theme);
 
 export default defineConfig({

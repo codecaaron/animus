@@ -1,12 +1,5 @@
 import { createSystem, createTheme } from '../../packages/core/src/index';
 import { resolveClasses } from '../../packages/core/src/runtime/resolveClasses';
-/**
- * Runtime CSS-wide keywords through real output: a small project analyzed by
- * the built extraction engine, resolved by the runtime resolver, and rendered
- * with the CSS the engine emits. A resolver that stopped selecting keyword
- * classes, or a rule order that let a slot outrank a keyword class at a
- * breakpoint, changes a computed colour here.
- */
 import {
   applyUnitFallback,
   buildDynamicPropConfig,
@@ -29,13 +22,6 @@ const KEYWORDS = [
   'revert-layer',
 ] as const;
 
-/**
- * Inside a parent painting red whose own transport variable holds blue, a
- * keyword class gives `color` the keyword's meaning, over the component's
- * green base. Through the inline variable the keyword acts on the variable
- * instead: `initial` leaves it invalid, so `color` inherits red, and the
- * others hand `color` the parent's blue.
- */
 const EXPECTED = {
   initial: { keywordClass: BLACK, transport: RED },
   inherit: { keywordClass: RED, transport: BLUE },
@@ -92,8 +78,6 @@ export function runtimeKeywordCases(): FixtureCase[] {
       .join('; ');
     return `<div id="${id}" class="${classes.join(' ')}" style="${style}"></div>`;
   };
-  // The slot class written by hand with the keyword in its variable: what
-  // the resolver did before it selected keyword classes.
   const transport = (id: string, keyword: string) =>
     `<div id="${id}" class="${box.class_name} ${slotClass}" style="${varName}: ${keyword}"></div>`;
   const colorProbe = (
@@ -127,8 +111,6 @@ export function runtimeKeywordCases(): FixtureCase[] {
     {
       name: 'a responsive runtime value mixing keyword classes and the inline variable',
       css,
-      // The wrapper's own breakpoint variable holds blue, so an `inherit`
-      // written into that variable instead of a keyword class reads blue.
       body: `<div style="color: ${RED}; ${varName}-sm: ${BLUE}">${render(
         'keyword-then-slot',
         {

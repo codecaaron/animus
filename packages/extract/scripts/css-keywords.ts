@@ -1,12 +1,3 @@
-/**
- * Derives the CSS keywords a strict scale prop admits beside its tokens from
- * the public type contract (`PropertyValues<{ property }, false>` over the
- * pinned csstype), and the property names it covers, writes the extractor's
- * `css_keywords.json`, and with `--check` fails when the file differs from a
- * fresh derivation.
- *
- * Usage: node packages/extract/scripts/css-keywords.ts [--write | --check]
- */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,19 +11,14 @@ export const KEYWORD_FILE = join(
 );
 
 export interface CssKeywords {
-  /** The CSS-wide keywords every property admits. */
   globals: string[];
-  /** Each property's own keywords, globals excluded; absent when it has none. */
   properties: Record<string, string[]>;
-  /** Every property the public types name. */
   propertyNames: string[];
 }
 
-/** A probe's expected error: `Symbol()` rejected at the declared name. */
 const PROBE_DIAGNOSTIC =
   /probe\.ts\((\d+),14\): error TS2322: Type 'unique symbol' is not assignable to type '(.*)'\.$/;
 
-/** The parts of a finished child process the derivation reads. */
 export interface ToolRun {
   error?: Error;
   status: number | null;
@@ -57,13 +43,8 @@ function checkExit(tool: string, run: ToolRun, expected: number): void {
   }
 }
 
-/** A key every probe object carries, so an empty union still rejects `Symbol()`. */
 const PROBE_KEY = '~probe';
 
-/**
- * The keys of the one object type in a printed probe type. A key prints as
- * its literal, so an alias the compiler chose for the union cannot hide it.
- */
 function mappedKeys(printed: string): string[] {
   const body = /\{(.*)\}/.exec(printed)?.[1] ?? '';
   return body
@@ -77,11 +58,6 @@ function mappedKeys(printed: string): string[] {
     .filter((key) => key !== PROBE_KEY);
 }
 
-/**
- * Each probe's string-literal members, from exactly one assignability error
- * at its declaration; a valid error may list none. Probes are declared from
- * `firstLine` on, so tsc must exit 1; any other output fails the derivation.
- */
 export function probeLiterals(
   run: ToolRun,
   firstLine: number,
@@ -117,16 +93,10 @@ export function probeLiterals(
   });
 }
 
-/** `--write` reports success only after the formatter has laid out the file. */
 export function checkFormatterRun(run: ToolRun): void {
   checkExit('vp fmt', run, 0);
 }
 
-/** The string-literal members of each probed type, read from the compiler's
- *  untruncated assignability errors: the type checker is the authority. Each
- *  union is probed as the keys of a mapped type, because the compiler prints
- *  a union through whatever alias it was first built with, while it prints
- *  every key of an object type as its literal. */
 function literalUnions(header: string[], declarations: string[]): string[][] {
   const dir = mkdtempSync(join(tmpdir(), 'css-keywords-'));
   try {
@@ -153,7 +123,6 @@ function literalUnions(header: string[], declarations: string[]): string[][] {
       ['-p', join(dir, 'tsconfig.json')],
       { cwd: dir, encoding: 'utf8' }
     );
-    // Diagnostic lines are one-based and follow the header.
     return probeLiterals(run, header.length + 1, declarations);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -202,13 +171,12 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   if (process.argv.includes('--check')) {
     const current: unknown = JSON.parse(readFileSync(KEYWORD_FILE, 'utf8'));
     if (JSON.stringify(current) !== JSON.stringify(derived)) {
-      // oxlint-disable-next-line no-console -- the check's failure report
+      // oxlint-disable-next-line no-console
       console.error(`css-keywords: stale ${KEYWORD_FILE}; run --write`);
       process.exit(1);
     }
   } else {
     writeFileSync(KEYWORD_FILE, `${JSON.stringify(derived, null, 2)}\n`);
-    // The committed bytes are the repository formatter's layout.
     checkFormatterRun(
       spawnSync(join(ROOT, 'node_modules/.bin/vp'), ['fmt', KEYWORD_FILE], {
         cwd: ROOT,

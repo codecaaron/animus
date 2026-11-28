@@ -1,15 +1,3 @@
-// The large-closure system fixture for verify:bench's loader row: a system
-// entry that imports a kit for its effects, whose kit reaches an icon
-// package of thousands of .mjs files in two large directories, shaped like
-// issuer's 6,303-path closure. The system value reaches none of it. Every
-// icon imports a shared helper one directory up, and the package barrel
-// imports every icon, so a loader that crawls the whole graph resolves each
-// file against a directory of thousands of entries: the shape #295's
-// per-candidate directory listing made slow.
-//
-// Generated, never committed: the bytes are a function of ICONS_PER_SET, and
-// the receipt records their digest (`fixtureDigest`).
-
 import { createHash } from 'node:crypto';
 import {
   mkdirSync,
@@ -26,15 +14,9 @@ const ICONS_PER_SET = 3125;
 export interface LargeClosure {
   root: string;
   systemPath: string;
-  /** Every generated file, relative to the root. */
   paths: string[];
 }
 
-/** Writes the fixture under `root`, replacing what is there, and links its
- *  `@animus-ui/system` to `systemPackage`: the checkout's `@animus-ui/core`.
- *  Both sides load this one fixture, and the name is the one both loaders
- *  take for Animus: a release from before the package split by the
- *  specifier, a later one by the package the link resolves to. */
 export function writeLargeClosure(
   root: string,
   systemPackage: string
@@ -49,9 +31,6 @@ export function writeLargeClosure(
     'src/system.ts',
     [
       "import { createSystem, createTheme } from '@animus-ui/system';",
-      // Imported for its effects, as an app's entry imports component
-      // families: a loader that runs the whole graph crawls every icon; one
-      // that runs what the system reaches reads none.
       "import 'bench-kit';",
       '',
       'export const theme = createTheme()',
@@ -115,7 +94,6 @@ export function writeLargeClosure(
   };
 }
 
-/** sha256 over each fixture file's path and bytes, read from disk. */
 export function fixtureDigest(fixture: LargeClosure): string {
   const hash = createHash('sha256');
   for (const path of fixture.paths) {

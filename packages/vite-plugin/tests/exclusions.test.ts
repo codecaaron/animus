@@ -34,18 +34,13 @@ afterEach(() => {
 
 interface BuildLayout {
   exclude: string[];
-  /** Vite's `build.outDir`; its default `dist` when absent. */
   outDir?: string;
-  /** More of Vite's config: environments, output options. */
   config?: InlineConfig;
   systemSource?: string;
-  /** App-relative files written before the build. */
   files?: Record<string, string>;
   verbose?: boolean;
 }
 
-/** A build of an app with a user exclude list and Vite's default `dist`
- *  output already written: the paths analyzed and the lines reported. */
 async function buildWithUserExcludes(excludeOrLayout: string[] | BuildLayout) {
   const layout: BuildLayout = Array.isArray(excludeOrLayout)
     ? { exclude: excludeOrLayout }
@@ -61,7 +56,6 @@ async function buildWithUserExcludes(excludeOrLayout: string[] | BuildLayout) {
   const systemSource = layout.systemSource ?? KIT_SYSTEM_SOURCE;
   const analyzed: string[] = [];
   const reported: string[] = [];
-  // Vite's logger carries the report; its level stays the app's.
   const customLogger = createLogger('silent');
   customLogger.error = (line) => {
     reported.push(line);
@@ -90,7 +84,6 @@ async function buildWithUserExcludes(excludeOrLayout: string[] | BuildLayout) {
       },
     }),
     analyzeProject: ({ filesJson }) => {
-      // SAFETY: the host's own JSON.stringify of its analysis entries.
       const files = JSON.parse(filesJson) as Array<{ path: string }>;
       analyzed.push(...files.map((file) => file.path));
       return JSON.stringify(makeManifest());
@@ -127,9 +120,6 @@ describe('a user exclude list never re-admits output', () => {
     expect(analyzed.filter((path) => path.startsWith('dist/'))).toEqual([]);
   });
 
-  // Contract: every place Vite writes is output, as its own
-  // getResolvedOutDirs reads it: each environment's `outDir`, and each
-  // output's `dir` (which every environment inherits).
   test("every environment's and every output's directory stays out", async () => {
     const outputs = (path: string) => /^(server-out|esm|cjs)\//.test(path);
     const environments = await buildWithUserExcludes({
@@ -187,7 +177,6 @@ describe('an unmatched user exclude is reported', () => {
   test('after the first discovery', async () => {
     const { reported } = await buildWithUserExcludes({
       exclude: ['stories', 'App'],
-      // An unmatched pattern is an info finding: verbose prints it.
       verbose: true,
     });
 

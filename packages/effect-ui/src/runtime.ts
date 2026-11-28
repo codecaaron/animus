@@ -22,7 +22,6 @@ export {
   createClassResolver,
 } from '@animus-ui/core/runtime';
 
-/** Symbol tagging `.asElement(tag)` factories with their default HTML tag for `composeKit`. */
 export const ANIMUS_DEFAULT_TAG = Symbol.for('@animus-ui/effect-ui/defaultTag');
 
 interface CollectedStylePropNames {
@@ -94,8 +93,6 @@ function mergeStyleAttr(
   if (!hasDynamic) return existingStyle;
   const serialized = serializeDynamicStyle(dynamicStyle);
   if (!existingStyle) return serialized;
-  // Animus's `--animus-*` custom properties come after user inline styles so
-  // dynamic slot bindings stay authoritative, matching the React runtime.
   return `${existingStyle};${serialized}`;
 }
 
@@ -126,12 +123,9 @@ function collectStylePropNames(
 }
 
 function readSlotBag(node: EffectUiBuilderLike, slotKey: string): StyleBag {
-  // SAFETY: `slotKey` is written by `attachAnimusBuilder` onto the builder
-  // copy as a string property (which Effect UI's `copyBuilder` preserves).
   const record = node as ForwardableBuilder;
   const bag = record[slotKey];
   if (bag && Object.prototype.toString.call(bag) === '[object Object]') {
-    // SAFETY: `slotKey` only ever stores a `StyleBag` created by this module.
     return bag as StyleBag;
   }
   return {};
@@ -205,8 +199,6 @@ function applyContractAttrs(
   for (const rule of contracts) {
     if (!rule.attrs || !contractMatches(rule, node.tag, effective)) continue;
     for (const [attrName, attrValue] of Object.entries(rule.attrs)) {
-      // Deterministic contract defaults never clobber an attribute the caller
-      // or a headless `@effect/ui-kit` part already explicitly set.
       if (next.elementAttrs[attrName] === undefined) {
         next = next.attr(attrName, attrValue);
       }
@@ -215,15 +207,6 @@ function applyContractAttrs(
   return next;
 }
 
-/**
- * Runtime factory emitted by `@animus-ui/extract` when `runtimeImport` is
- * `'@animus-ui/effect-ui/runtime'`.
- *
- * Supports:
- * - `.asElement(tag)` (`target` is a non-empty tag string)
- * - `.asPart(tags?)` (`target` is `''` or `null`, decorating any builder directly)
- * - `.asComponent(viewFn)` (`target` is an Effect UI view function)
- */
 export function createComponent(
   target: string | null | EffectUiViewFunction,
   className: string,
@@ -242,8 +225,6 @@ export function createComponent(
   ): EffectUiBuilderLike {
     const cached = protoCache.get(baseProto);
     if (cached) return cached;
-    // SAFETY: `Object.create(baseProto)` produces an object inheriting the
-    // exact `Html.Element` / `Html.VoidElement` prototype chain.
     const derived = Object.create(baseProto) as EffectUiBuilderLike;
     for (const propName of allNames) {
       const isState = stateNames.has(propName);
@@ -254,8 +235,6 @@ export function createComponent(
         ): EffectUiBuilderLike {
           const nextValue = arguments.length === 0 && isState ? true : value;
           const prev = readSlotBag(this, slotKey);
-          // SAFETY: preserves the exact prototype (`derived`) and copies every
-          // own string field of Effect UI's immutable `ElementBuilder`.
           const cloned = Object.assign(
             Object.create(Object.getPrototypeOf(this)),
             this
@@ -277,8 +256,6 @@ export function createComponent(
   }
 
   function attachAnimusBuilder(base: EffectUiBuilderLike): EffectUiBuilderLike {
-    // SAFETY: `forward`'s callback returns the styled builder (a valid
-    // `View.ElementBuilder`), matching Effect UI's `View.withForward`.
     const forwarded = base.forward(((node: EffectUiBuilderLike) => {
       if (config.uncompiled) {
         reportUncompiledRender(config.uncompiled, undefined);
@@ -308,12 +285,8 @@ export function createComponent(
       return next;
     }) as (node: EffectUiBuilderLike) => never);
 
-    // SAFETY: `forwarded` is a freshly copied `ElementBuilder` whose prototype
-    // is `Html.Element.prototype` or `Html.VoidElement.prototype`.
     const baseProto = Object.getPrototypeOf(forwarded) as EffectUiBuilderLike;
     const derivedProto = getComponentPrototype(baseProto);
-    // SAFETY: creates a builder inheriting `derivedProto` (which inherits
-    // `baseProto`) with every own field copied from `forwarded`.
     const instance = Object.assign(
       Object.create(derivedProto),
       forwarded
@@ -335,7 +308,6 @@ export function createComponent(
   }
 
   if (target === null || target === '') {
-    // SAFETY: callers invoke `.asPart(tags?)` with an Effect UI builder.
     return function animusPartDecorator(
       element: EffectUiBuilderLike
     ): EffectUiBuilderLike {
@@ -361,8 +333,6 @@ export function createComponent(
     value: tagName,
     enumerable: false,
   });
-  // SAFETY: callers invoke this through the narrower typed `EffectUiElement`
-  // overload (either `h` carrying `[tagName]` or an existing builder).
   return animusElementFactory as (...args: never[]) => EffectUiBuilderLike;
 }
 
@@ -371,13 +341,6 @@ export interface ComposedFamilyRuntimeOptions<Vars = undefined> {
   readonly vars?: Vars;
 }
 
-/**
- * Runtime factory for `compose()` families targeting Effect UI.
- *
- * Shared variants propagate through Animus's CSS descendant cascade, so the
- * family needs no React wrappers or context — each slot stays a direct Effect
- * UI element factory. When `options.vars` is provided, it is attached as `$vars`.
- */
 export function createComposedFamily<
   Slots extends Readonly<Record<string, (...args: never[]) => object>>,
   Vars = undefined,
@@ -385,14 +348,12 @@ export function createComposedFamily<
   slots: Slots,
   options?: string | ComposedFamilyRuntimeOptions<Vars>
 ): Slots & (Vars extends undefined ? {} : { readonly $vars: Vars }) {
-  // SAFETY: verified plain object options carrying optional `vars`.
   const vars =
     options !== undefined &&
     Object.prototype.toString.call(options) === '[object Object]'
       ? (options as ComposedFamilyRuntimeOptions<Vars>).vars
       : undefined;
   const family = vars !== undefined ? { ...slots, $vars: vars } : { ...slots };
-  // SAFETY: runtime attaches `$vars` whenever `options.vars` is supplied.
   return Object.freeze(family) as Slots &
     (Vars extends undefined ? {} : { readonly $vars: Vars });
 }

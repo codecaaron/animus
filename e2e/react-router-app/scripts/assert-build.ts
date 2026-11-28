@@ -14,8 +14,6 @@ import { resolve } from 'node:path';
 
 const APP_ROOT = resolve(import.meta.dirname, '..');
 const BUILD = resolve(APP_ROOT, 'build');
-// Wrangler serves build/client, so CSS must be proven there rather than
-// anywhere under build/server.
 const CLIENT_ROOT = resolve(BUILD, 'client');
 
 async function main(): Promise<void> {

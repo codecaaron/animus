@@ -3,14 +3,6 @@ import { expect, test } from 'vitest';
 import { config } from '../fixtures/setup';
 import { analyzeProject } from './run-pipeline';
 
-/**
- * A production class name comes from the system and the definition, not
- * from where the definition is installed: two copies of one definition share
- * their class, which keeps every option and runtime slot either copy's
- * usage keeps and is written once, and a changed definition gets its own. In development a
- * project's own files keep names from where they are defined, so an edit
- * keeps its class, while an installed kit's names stay semantic.
- */
 const button = (
   radius: string,
   size: string,

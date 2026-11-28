@@ -7,7 +7,6 @@ import esbuild from 'rollup-plugin-esbuild';
 
 export const lane = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Shared tail: the animus arm plugin goes FIRST (it must see raw TSX). */
 export const sharedConfig = (animusPlugin, outFile) => ({
   input: resolve(lane, 'src/entry.tsx'),
   external: ['react', 'react-dom', 'react/jsx-runtime'],

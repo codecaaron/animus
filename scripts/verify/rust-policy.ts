@@ -7,8 +7,8 @@ export const BLANKET_LINTS = new Set(['warnings', 'clippy::all']);
 
 export interface SuppressionFinding {
   file: string;
-  attribute: string; // the offending allow/expect group
-  lint: string; // which blanket lint tripped it
+  attribute: string;
+  lint: string;
 }
 
 export interface IgnoredDepFinding {
@@ -16,20 +16,16 @@ export interface IgnoredDepFinding {
   ignored: string[];
 }
 
-/** One lint whose level differs or is absent across the manifests. */
 export interface LintDivergenceFinding {
-  table: string; // e.g. 'lints.clippy'
+  table: string;
   lint: string;
-  values: Record<string, string | null>; // manifest path -> level, null = absent
+  values: Record<string, string | null>;
 }
 
-/** `{ 'lints.rust': { unused_lifetimes: 'warn' } }` for one manifest. */
 export interface LintTables {
   [table: string]: Record<string, string>;
 }
 
-// A line scanner, not a TOML parser: values are captured verbatim, so an inline
-// table still compares for parity. Multi-line values are out of scope.
 export function parseLintTables(source: string): LintTables {
   const tables: LintTables = {};
   let current: Record<string, string> | null = null;
@@ -38,7 +34,6 @@ export function parseLintTables(source: string): LintTables {
     if (line.startsWith('#') || line === '') continue;
     if (line.startsWith('[')) {
       const header = line.slice(1, line.indexOf(']')).trim();
-      // A bare `[lints]` inheritance stanza carries no per-lint entries.
       current = header.startsWith('lints.') ? (tables[header] ??= {}) : null;
       continue;
     }
@@ -87,8 +82,6 @@ export function findLintTableDivergences(
   return findings;
 }
 
-// String contents are left in place: a Rust lifetime (`&'a str`) would read as
-// an open quote. A `//` inside a string literal still hides the line's rest.
 export function stripRustComments(source: string): string {
   let out = '';
   let i = 0;
@@ -98,7 +91,7 @@ export function stripRustComments(source: string): string {
     if (two === '//') {
       const nl = source.indexOf('\n', i);
       if (nl === -1) break;
-      i = nl; // keep the newline so line boundaries survive
+      i = nl;
     } else if (two === '/*') {
       const end = source.indexOf('*/', i + 2);
       i = end === -1 ? n : end + 2;
@@ -111,15 +104,12 @@ export function stripRustComments(source: string): string {
   return out;
 }
 
-// Groups nested in `cfg_attr(<cond>, allow(...))` match directly, so no
-// cfg_attr parsing is needed. Macro-generated attributes are not scanned.
 export function findBlanketSuppressions(
   source: string,
   file: string
 ): SuppressionFinding[] {
   const stripped = stripRustComments(source);
   const findings: SuppressionFinding[] = [];
-  // `[^()]*` keeps each match to a single non-nested lint list.
   const groupRe = /\b(allow|expect)\s*\(\s*([^()]*?)\s*\)/g;
   let m: RegExpExecArray | null;
   while ((m = groupRe.exec(stripped)) !== null) {
@@ -170,10 +160,6 @@ export function scanSourcePaths(paths: string[]): SuppressionFinding[] {
   return findings;
 }
 
-/**
- * `cargo metadata` as a value domain: only `packages[]` has a schema Cargo
- * guarantees, and a package's `metadata` is arbitrary author-written TOML.
- */
 type CargoMetadataValue =
   | null
   | boolean
@@ -186,7 +172,6 @@ interface CargoMetadataTable {
   [key: string]: CargoMetadataValue;
 }
 
-// Tag-based, not `typeof`: `typeof` admits arrays and null as objects.
 function isTable(
   value: CargoMetadataValue | undefined
 ): value is CargoMetadataTable {
@@ -197,7 +182,6 @@ function isText(value: CargoMetadataValue | undefined): value is string {
   return typeof value === 'string';
 }
 
-// Absent `[package.metadata]` or an empty `ignored` array is compliant.
 export function findIgnoredDeps(
   metadata: CargoMetadataValue
 ): IgnoredDepFinding[] {
@@ -253,7 +237,7 @@ function runSource(paths: string[]): number {
 }
 
 function runMetadata(): number {
-  const raw = readFileSync(0, 'utf8'); // stdin
+  const raw = readFileSync(0, 'utf8');
   let parsed: CargoMetadataValue;
   try {
     parsed = JSON.parse(raw);
@@ -295,8 +279,6 @@ function runLints(paths: string[]): number {
     file,
     source: readFileSync(file, 'utf8'),
   }));
-  // A manifest with no `[lints.*]` tables makes the comparison vacuous:
-  // divergence detection cannot notice absence. Fail rather than pass empty.
   const tableless = manifests.filter(
     (m) => Object.keys(parseLintTables(m.source)).length === 0
   );

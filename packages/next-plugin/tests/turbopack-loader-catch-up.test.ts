@@ -269,8 +269,6 @@ describe('retried artifact reads (design D1 read half)', () => {
 
     let commitReads = 0;
     let torn = false;
-    // A Proxy over the real reader keeps every overload it declares;
-    // the apply trap only stages the tear.
     const tearingReadFileSync = new Proxy(realFs.readFileSync, {
       apply: (target, thisArg, callArgs) => {
         const bytes = target.apply(thisArg, callArgs);
@@ -483,8 +481,6 @@ describe('catch-up decision table (design D3 — verbatim)', () => {
       pending: [['src/C.tsx', contentHash(NEW_SOURCE)]],
       deadlineAt: Date.now() + CONFIGURED_DEBOUNCE_MS + STATUS_WATCHDOG_MS,
     });
-    // 2.6s lands past the default-debounce ceiling (~2.1s) and well inside
-    // the published deadline: a healthy in-flight analysis.
     setTimeout(() => {
       writeGeneration(root, {
         generation: 2,
@@ -661,7 +657,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
   const parentSource = (step: number) =>
     `const STEP = ${step};\nexport const Parent = animus.props({ w: { property: 'width', transform: (v) => v * STEP } }).asElement('div');\n`;
 
-  /** Each replayed generation is distinct, and Child extends Parent. */
   function lineageManifest(filesJson: string): string {
     return JSON.stringify(
       makeManifest({
@@ -688,7 +683,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     ];
   }
 
-  /** Generation 1 holds STEP 3 while the parent on disk already reads 4. */
   function seedEditedParent() {
     const root = makeTempRoot('animus-turbo-lineage-');
     const { sessionDir } = writeGeneration(root, {
@@ -702,7 +696,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
 
   beforeEach(async () => {
     vi.stubEnv('NODE_ENV', 'development');
-    // A worker started under it.
     await startWorker();
     mocks.analyzeProject.mockImplementation(({ filesJson }) =>
       lineageManifest(filesJson)
@@ -759,8 +752,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
   const PARENT_ON_BASE = `import { Base } from './Base';\nconst STEP = 4;\nexport const Parent = Base.extend().props({ w: { property: 'width', transform: (v) => v * STEP } }).asElement('div');\n`;
   const unrelatedSource = (n: number) => `export const u = ${n};\n`;
 
-  /** One manifest for every generation: only analyzed content can move the
-   *  extension's output. Parent extends Base once its source says so. */
   function fixedManifest(filesJson: string): string {
     const onBase = filesJson.includes('Base.extend()');
     return JSON.stringify(
@@ -794,7 +785,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     ];
   }
 
-  /** Commits `files` as `generation` with their sources on disk. */
   function commit(
     root: string,
     generation: number,
@@ -895,7 +885,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
         pending: [[PARENT, contentHash(parentSource(4))]],
       });
       vi.stubEnv('NODE_ENV', value);
-      // A worker started under it.
       await startWorker();
 
       const { code, dependencies } = await childAt(root);
@@ -907,8 +896,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     }
   );
 
-  /** An edited parent on disk under an idle status: the dev path depends on
-   *  the parent and carries lineage, the build path does neither. */
   async function editedParentAtRest(development: boolean, nodeEnv: string) {
     mocks.analyzeProject.mockImplementation(({ filesJson }) =>
       fixedManifest(filesJson)
@@ -918,7 +905,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     writeFileSync(join(root, PARENT), parentSource(4));
     writeStatus(sessionDir, { state: 'idle', pending: [] });
     vi.stubEnv('NODE_ENV', nodeEnv);
-    // A worker started under it.
     await startWorker();
     const plain = `${CHILD_SOURCE}/* via ${fixedManifest(
       buildInputs(fixedGeneration(parentSource(3), 1)).filesJson

@@ -22,9 +22,6 @@ import type { TurbopackLoaderOptions } from './turbopack-loader';
 import type { AnimusNextOptions } from './types';
 import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
-/** Everything emitted here must be JSON-serializable: Turbopack forwards
- *  loader options across process boundaries and rejects live values. */
-
 export type TurbopackMode = 'off' | 'auto' | 'on';
 
 export interface TurbopackRule {
@@ -36,10 +33,6 @@ export interface TurbopackConfigFragment {
   resolveAlias: Record<string, string>;
 }
 
-/** The one glob the loader registers under, derived from the shared engine
- *  extension set so the bundler families cannot drift. `.mjs` belongs in that
- *  set: an external package with no src/ is ingested through its dist entry
- *  and must still reach the loader, so do not trim it. */
 export const ANIMUS_TURBOPACK_RULE_GLOB = `*.{${ENGINE_TRANSFORM_EXTENSIONS.join(',')}}`;
 
 export { TURBOPACK_SYSTEM_PROPS_ID };
@@ -55,8 +48,6 @@ export function resolveTurbopackMode(
   return false;
 }
 
-/** Development under Turbopack: the dev watcher runs, and loaders may wait
- *  for and re-deliver its generations. */
 export function isTurbopackDevelopment(
   env: Record<string, string | undefined> = process.env
 ): boolean {
@@ -124,14 +115,6 @@ export function buildTurbopackConfig(args: {
   };
 }
 
-/**
- * Turbopack aliases a kit entry to its source with no per-module setting, so
- * it reads the package's `sideEffects` against the source file's own path.
- * One line for each redirect whose source that reading classifies otherwise
- * than the entry it replaces, and one for each kit whose list names shipped
- * code, which Turbopack reads against every source module the redirects
- * reach: Turbopack cannot represent the declaration.
- */
 export function turbopackSideEffectsLimits(
   rootDir: string,
   externalSourceEntries: ReadonlyMap<string, string>,

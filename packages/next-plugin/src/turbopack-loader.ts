@@ -40,17 +40,10 @@ interface AnalysisInputsArtifact extends AnalyzeProjectInputs {
   analyzedHashes?: Record<string, string>;
 }
 
-/** Turbopack runs loaders in isolated worker processes, so globalThis-keyed
- *  session state answers about another process: identity arrives through
- *  these options. The session barrel may be imported here for its pure path
- *  builders and JSON readers only, never for its singleton accessors. */
 export interface TurbopackLoaderOptions extends LoaderPolicyOptions {
   rootDir?: string;
   sessionId?: string;
   sessionDir?: string;
-  /** Decided from Next's phase when the config loads: true under `next dev`,
-   *  where a watcher publishes newer generations. Absent, `NODE_ENV`
-   *  decides. */
   development?: boolean;
 }
 
@@ -60,8 +53,6 @@ type LoaderContext = LoaderContextBase<TurbopackLoaderOptions> & {
   async?: () => LoaderCallback;
 };
 
-/** Each build's last hydration in this worker, so a worker serving two
- *  builds hydrates each once. */
 const hydrations = new Map<
   string,
   { commitKey: string; manifestJson: string; fileHashes: Map<string, string> }
@@ -72,7 +63,6 @@ type LoaderEngineApi = () => Pick<
   'analyzeProject' | 'transformFile' | 'fingerprintBytes'
 >;
 
-/** The build's engine API, from the one engine-handle store. */
 function engineApiFor(key: SessionKey): LoaderEngineApi {
   return engineHandle(key, {
     label: 'animus-next-turbopack',
@@ -82,8 +72,6 @@ function engineApiFor(key: SessionKey): LoaderEngineApi {
 
 const epochSeenPaths = new Set<string>();
 
-/** Whether the worker started under development, captured once when it
- *  starts (SA2, SA3): no later call reads `NODE_ENV`. */
 const startedInDevelopment = isTurbopackDevelopment();
 
 function readFileOrNull(path: string): string | null {
@@ -120,8 +108,6 @@ function hydrateSession(
     if (c0raw === null) return { kind: 'absent' };
     let c0: AnalysisCommit;
     try {
-      // SAFETY: animus's own wire; every field read below is re-decided
-      // against the payload bytes, and an unparseable payload is retried.
       c0 = JSON.parse(c0raw) as AnalysisCommit;
     } catch {
       continue;
@@ -163,8 +149,6 @@ function hydrateSession(
       if (envelopeSession !== undefined && envelopeSession !== sessionId) {
         return { kind: 'foreign', artifactSessionId: String(envelopeSession) };
       }
-      // SAFETY: animus's own hydration corpus, already proven to be the
-      // generation the commit names; a mismatched shape fails the catch below.
       const inputsParsed = JSON.parse(inputsRaw) as AnalysisInputsArtifact;
       inputs = inputsParsed;
       fileHashes = inputsParsed.analyzedHashes
@@ -195,8 +179,6 @@ function readStatus(sessionDir: string): AnalysisStatus | null {
   const raw = readFileOrNull(analysisStatusPath(sessionDir));
   if (raw === null) return null;
   try {
-    // SAFETY: animus's own wire, validated no further than parseability —
-    // the wait loop re-decides every field it reads against the value in hand.
     return JSON.parse(raw) as AnalysisStatus;
   } catch {
     return null;
@@ -209,17 +191,12 @@ const hasReadableDeadline = (status: AnalysisStatus): boolean =>
 const CATCHUP_POLL_INITIAL_MS = 10;
 const CATCHUP_POLL_MAX_MS = 25;
 const CATCHUP_WAIT_MARGIN_MS = 50;
-/** Bounds the one wait carrying no deadline — a status whose `deadlineAt` is
- *  not numeric. The session-published deadline bounds every other wait.
- *  Equal to the session's status watchdog by coincidence only: never unify
- *  them, and never re-derive a deadline from the watcher debounce. */
 const CATCHUP_NO_DEADLINE_CAP_MS = 2000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Whether the attempt has seen `file` at `hash` (its current content). */
 const observedPending = (
   status: AnalysisStatus,
   file: string,
@@ -260,8 +237,6 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
     (sessionId !== undefined
       ? sessionArtifactDir(rootDir, sessionId)
       : undefined);
-  // withAnimus always names the session: a loader without one is set up by
-  // hand, and serving raw would ship builder code (SA1).
   if (sessionId === undefined || sessionDir === undefined) {
     throw new AnimusConfigError(
       `[animus-extract] the Turbopack loader for ` +
@@ -284,14 +259,10 @@ async function runLoader(ctx: LoaderContext, source: string): Promise<string> {
   }
 
   const filename = relative(rootDir, ctx.resourcePath);
-  /** Makes a landing commit re-fire this module. Only paths still waiting
-   *  on an analysis register it: one that delivered never re-fires. */
   const awaitNextCommit = (): void => {
     ctx.addDependency?.(commitPath);
     ctx.addDependency?.(statusPath);
   };
-  /** Registers before throwing: the runner sends dependency IPC ahead of the
-   *  error. */
   const coverageFailure = (message: string): Error => {
     awaitNextCommit();
     return new Error(message);
@@ -407,8 +378,6 @@ async function awaitCoverage(args: {
     const status = readStatus(sessionDir);
     if (status === null) {
       if (!commitPresent) {
-        // Neither a commit nor a status: no analysis ran for this session,
-        // so the module fails rather than ship builder code (SA1).
         throw coverageFailure(
           `ANIMUS_ANALYSIS_MISSING: no analysis exists for ${filename} in ` +
             `session ${sessionId}: neither a committed analysis nor an ` +
@@ -458,13 +427,6 @@ async function awaitCoverage(args: {
   }
 }
 
-/**
- * A commit covering the extended files' current content, so an extension and
- * the parent it captures come from one generation. Waits only while an active
- * attempt has observed that content; otherwise keeps `covering` and re-fires
- * on the next commit. Never throws: an extended file's failure is reported by
- * its own module.
- */
 async function coverExtendedFiles(args: {
   covering: Hydration;
   extended: readonly string[];

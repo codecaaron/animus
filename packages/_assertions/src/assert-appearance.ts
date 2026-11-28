@@ -1,7 +1,3 @@
-/**
- * Runs over BUILT CSS: minifiers drop attribute-value quotes and Lightning CSS
- * injects `--lightningcss-*` pairs into any rule declaring `color-scheme`.
- */
 import { AssertionError, compact } from './assert-css';
 
 export type OsScheme = 'light' | 'dark';
@@ -33,10 +29,6 @@ interface Rule {
   index: number;
 }
 
-/**
- * Every style rule at any depth, with offsets into the original string.
- * At-rules are descended into rather than returned.
- */
 function styleRules(css: string, offset = 0): Rule[] {
   const rules: Rule[] = [];
   let cursor = 0;
@@ -87,8 +79,6 @@ function schemeBlocks(css: string): SchemeBlock[] {
     const close = matchBrace(css, open);
     if (close === -1) continue;
     blocks.push({
-      // SAFETY: group 1 of `openRe` is a non-optional `(light|dark)`
-      // alternation, so a match carries one of the two `OsScheme` spellings.
       scheme: match[1] as OsScheme,
       index: match.index,
       rules: styleRules(css.slice(open + 1, close), open + 1),
@@ -97,22 +87,12 @@ function schemeBlocks(css: string): SchemeBlock[] {
   return blocks;
 }
 
-/**
- * True when a comma-part of `selector` targets `:root`, the only root spelling
- * the theme emitter writes; a bare `html` rule is the application's own.
- */
 function targetsRoot(selector: string): boolean {
   return selector
     .split(',')
     .some((part) => /(^|[\s>+~]):root\b/.test(part.trim()));
 }
 
-/**
- * The initial mode's attribute rule when it also carries the guard: the theme
- * emitter folds that mode's system-preference block into it, so it is the
- * fallback for the scheme no media block covers, and must precede the media
- * block that covers the other.
- */
 function foldedFallback(
   css: string,
   guard = DEFAULT_GUARD
@@ -137,23 +117,16 @@ function foldedFallback(
   return undefined;
 }
 
-/** A scheme block's rules that carry exactly the guard. */
 function guardedRules(block: SchemeBlock, guard = DEFAULT_GUARD): Rule[] {
   return block.rules.filter((rule) => compact(rule.prelude) === compact(guard));
 }
 
-/** The custom properties a rule body declares, by name. */
 function customProperties(body: string): string[] {
   return declarationList(body)
     .filter((declaration) => declaration.startsWith('--'))
     .map((declaration) => declaration.split(':')[0].trim());
 }
 
-/** The folded fallback, when it serves `scheme`: no guarded media block
- *  covers `scheme`, and the other scheme's guarded block follows the fold and
- *  declares every custom property it does, so it overrides each one under
- *  the other preference. A component's own scheme conditions are not
- *  fallbacks. */
 function foldedFallbackFor(
   css: string,
   scheme: OsScheme,
@@ -190,10 +163,6 @@ function modeRule(css: string, mode: string): Rule | undefined {
   return styleRules(css).find((rule) => re.test(rule.prelude));
 }
 
-/**
- * Spans of the theme's unlayered `prefers-color-scheme` fallback blocks, which
- * sit beside `:root` so variable resolution stays out of the layer order.
- */
 export function systemSchemeVariableSpans(css: string): [number, number][] {
   const firstLayerBlock = css.match(/@layer\s+[\w-]+\s*\{/)?.index ?? -1;
 
@@ -212,8 +181,6 @@ export function systemSchemeVariableSpans(css: string): [number, number][] {
     const close = matchBrace(css, open);
     if (open === -1 || close === -1) continue;
 
-    // A nested at-rule forfeits the exemption: the span would otherwise grant
-    // it blanket cover from the containment gate.
     if (/@[a-zA-Z-]/.test(css.slice(open + 1, close))) continue;
 
     spans.push([block.index, close]);
@@ -222,18 +189,10 @@ export function systemSchemeVariableSpans(css: string): [number, number][] {
 }
 
 export interface SystemSchemeGuardConfig {
-  /**
-   * OS schemes that must appear as guarded root blocks assigning at least one
-   * custom property. Omitting it leaves the presence check unarmed.
-   */
   expectSchemes?: readonly OsScheme[];
   guard?: string;
 }
 
-/**
- * Every ROOT-targeting rule inside a `prefers-color-scheme` block carries the
- * guard, so the fallback never fights an explicit mode; other rules are free.
- */
 export function assertSystemSchemeGuard(
   css: string,
   config?: SystemSchemeGuardConfig
@@ -294,10 +253,6 @@ export interface ColorSchemeEmissionConfig {
   system?: Readonly<Partial<Record<OsScheme, string>>>;
 }
 
-/**
- * `color-scheme` is emitted on `:root`, on every declared mode's attribute
- * block, and inside each guarded media block, so native surfaces track it.
- */
 export function assertColorSchemeEmission(
   css: string,
   config: ColorSchemeEmissionConfig
@@ -341,7 +296,6 @@ export function assertColorSchemeEmission(
   }
 
   for (const [scheme, expected] of Object.entries(config.system ?? {})) {
-    // SAFETY: `system` is keyed by `OsScheme`; entries widen it to string.
     const folded = foldedFallbackFor(css, scheme as OsScheme);
     const guarded = [
       ...schemeBlocks(css)
@@ -367,10 +321,6 @@ export interface SystemFallbackParityConfig {
   mapping: Readonly<Partial<Record<OsScheme, string>>>;
 }
 
-/**
- * A guarded fallback block's declarations equal its mapped mode's attribute
- * block, and follow `:root` — ahead of it they lose at equal specificity.
- */
 export function assertSystemFallbackParity(
   css: string,
   config: SystemFallbackParityConfig
@@ -387,18 +337,13 @@ export function assertSystemFallbackParity(
   const blocks = schemeBlocks(css);
   for (const [scheme, mode] of Object.entries(config.mapping)) {
     if (!mode) continue;
-    // The theme's fallback block, not a component's own scheme condition.
     const block =
       blocks.find(
         (candidate) =>
           candidate.scheme === scheme && guardedRules(candidate).length > 0
       ) ?? blocks.find((candidate) => candidate.scheme === scheme);
-    // SAFETY: `mapping` is keyed by `OsScheme`; entries widen it to string.
     const folded = foldedFallbackFor(css, scheme as OsScheme);
     if (folded) {
-      // The fold is the mode's own attribute rule, so parity holds by
-      // construction; what remains is that it names this mode and follows
-      // `:root`.
       if (folded.mode !== mode || folded.rule.index < rootRule.index) {
         throw new AssertionError(
           `assertSystemFallbackParity: the folded '${scheme}' fallback names '${folded.mode}' (offset ${folded.rule.index}), expected '${mode}' after :root (offset ${rootRule.index})`,

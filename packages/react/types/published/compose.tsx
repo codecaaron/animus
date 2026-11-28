@@ -50,15 +50,15 @@ export const accepted = (
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — a member keeps its options */}
+    {/* @ts-expect-error */}
     <Family.Item size="xl" />
-    {/* @ts-expect-error — Root's own axis stays Root's */}
+    {/* @ts-expect-error */}
     <Family.Item tone="calm" />
   </>
 );
 
-// @ts-expect-error — a composed member is sealed
+// @ts-expect-error
 export const sealed = Family.Root.extend;
 
-// @ts-expect-error — shared names a Root variant axis
+// @ts-expect-error
 export const badShared = compose({ Root, Item }, { shared: { p: true } });

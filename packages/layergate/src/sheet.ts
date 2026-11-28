@@ -1,35 +1,21 @@
-/**
- * One stylesheet's structure, read from its tokens: the leading statements
- * (`@charset`, `@import`, `@namespace`, `@layer` statements), the URLs it
- * references and the effects a layer cannot hold back.
- */
 import { tokenize } from './tokenize';
 
 import type { Token } from './tokenize';
 
-/** The layer an `@import` puts its stylesheet in. */
 export type ImportLayer =
   | { kind: 'none' }
   | { kind: 'anonymous' }
-  /** `layer(name)`: the name as written. */
   | { kind: 'named'; name: string };
 
 export interface ImportStatement {
-  /** The statement's span, through its `;`. */
   start: number;
   end: number;
-  /** The decoded URL. */
   url: string;
   layer: ImportLayer;
-  /** The text inside `supports(…)`, as written, or null. */
   supports: string | null;
-  /** The media query list as written, or `''`. */
   media: string;
 }
 
-/** A URL reference: the span to replace and the decoded URL. `token`
- *  replaces a whole `url(…)` token, `string` only a string argument
- *  (`url("x")`, `image-set("x" 1x)`). */
 export interface UrlReference {
   start: number;
   end: number;
@@ -39,21 +25,13 @@ export interface UrlReference {
 
 export interface Sheet {
   imports: ImportStatement[];
-  /** Spans of the leading statements that are not the file's own content:
-   *  `@charset` and `@import`. */
   removed: Array<[number, number]>;
-  /** Offsets of the `@namespace` statements. */
   namespaces: number[];
   urls: UrlReference[];
-  /** Offsets of `!important`, `@keyframes` and `animation` declarations. */
   important: number[];
   keyframes: number[];
   animations: number[];
-  /** Offsets of `@import` rules past the leading statements, which a
-   *  browser ignores. */
   ignoredImports: number[];
-  /** The layer names each top-level `@layer` rule creates, as written, by
-   *  offset; an anonymous block names none. */
   layers: Array<{ at: number; names: string[] }>;
 }
 
@@ -63,14 +41,11 @@ const skippable = (token: Token) =>
   token.type === 'cdo' ||
   token.type === 'cdc';
 
-/** The index of the first significant token at or after `at`, before `to`. */
 function significant(tokens: Token[], at: number, to = tokens.length): number {
   while (at < to && skippable(tokens[at]!)) at += 1;
   return at;
 }
 
-/** Where a statement or block rule ends: the index past its `;` (or the
- *  end), and whether it has a block, whose end is not sought. */
 interface StatementEnd {
   end: number;
   block: boolean;
@@ -89,7 +64,6 @@ function statementEnd(tokens: Token[], index: number): StatementEnd {
   return { end: tokens.length, block: false };
 }
 
-/** The index of the token closing the function or `(` at `index`. */
 function closing(tokens: Token[], index: number): number {
   let depth = 0;
   for (let at = index; at < tokens.length; at++) {
@@ -100,8 +74,6 @@ function closing(tokens: Token[], index: number): number {
   return tokens.length - 1;
 }
 
-/** An `@import`'s URL, layer, supports and media, from the tokens after
- *  its at-keyword (`from`) through its `;` (`to`, exclusive). */
 function readImport(
   css: string,
   tokens: Token[],
@@ -176,10 +148,7 @@ export function readSheet(css: string): Sheet {
     ignoredImports: [],
     layers: [],
   };
-  // A byte-order mark is no content.
   if (css.charCodeAt(0) === 0xfeff) sheet.removed.push([0, 1]);
-  // The leading statements a stylesheet keeps at its top level; the first
-  // other rule starts the body.
   let index = significant(tokens, 0);
   let leading = 0;
   while (index < tokens.length) {
@@ -204,8 +173,6 @@ export function readSheet(css: string): Sheet {
     index = significant(tokens, end);
     leading = index;
   }
-  // URLs, effects and top-level layers, past the removed leading
-  // statements.
   let previous: Token | undefined;
   let depth = 0;
   for (let at = 0; at < tokens.length; at++) {

@@ -1,17 +1,3 @@
-/**
- * The Vite adapter. layergate owns the load of each selected stylesheet:
- * the declared sheets, which `virtual:layergate` (or a host's own
- * stylesheet, `declaredBy`) delivers as one finished stylesheet, and, opted
- * in, the `.css` a JS module imports from another package, which loads as
- * `<realpath>?layergate`. Each finished stylesheet has no local `@import`
- * left, and Vite's own CSS pipeline then processes it once: PostCSS,
- * minification, injection or extraction. A JS module's import of an owned
- * sheet reaches it through a proxy that imports the declared sheets first,
- * so they keep their order wherever the app imports an owned sheet first.
- * A stylesheet Vite loads itself that is owned, or reaches an owned file,
- * is finished in `transform`. CSS Modules and special requests (`?inline`,
- * `?url`, `?raw`) stay Vite's.
- */
 import { watch } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -56,20 +42,12 @@ import type {
 export type { LayergateOptions } from './plan';
 
 export interface LayergateViteOptions extends LayergateOptions {
-  /** The module that delivers the declared sheets; an owned stylesheet a
-   *  JS module imports loads it first. Default `virtual:layergate`. A host
-   *  that delivers them at the head of its own stylesheet
-   *  (`stylesheetHead`) names that stylesheet. */
   declaredBy?: string;
 }
 
 const OWNED = '?layergate';
 const ENTRY_ID = 'virtual:layergate';
-/** `virtual:layergate` is a stylesheet: the declared sheets, finished. */
 const RESOLVED_ENTRY = `\0${ENTRY_ID}.css`;
-/** A JS module's import of an owned sheet: the declared sheets, then it.
- *  Its id names the file encoded and ends in `.js`, so Vite never takes it
- *  for a stylesheet. */
 const PROXY = '\0layergate-proxy:';
 const proxyId = (file: string) => `${PROXY}${encodeURIComponent(file)}.js`;
 const proxiedFile = (id: string) =>
@@ -78,10 +56,6 @@ const proxiedFile = (id: string) =>
 const PLAIN_CSS = /\.css$/;
 const MODULE_CSS = /\.module\.css$/;
 
-/** The stylesheet a request id names when the request is plain stylesheet
- *  delivery: no query, or only Vite's `direct` (a stylesheet an HTML link
- *  loads in development) and its `t`/`v` cache-busting params. Special
- *  requests (`?inline`, `?url`, `?raw`) and CSS Modules are not. */
 function plainCssFile(id: string): string | null {
   const at = id.indexOf('?');
   const path = at === -1 ? id : id.slice(0, at);
@@ -92,7 +66,6 @@ function plainCssFile(id: string): string | null {
     : null;
 }
 
-/** Whether `file` lies outside the directory `root`. */
 const outside = (root: string, file: string) => {
   const path = relative(root, file);
   return path.startsWith('..') || isAbsolute(path);
@@ -104,23 +77,12 @@ export function layergate(options: LayergateViteOptions = {}) {
   let root = process.cwd();
   const owner = ownership(plan);
   const { owns, owning } = owner;
-  /** `@import` inside an owned sheet resolves as Vite resolves a CSS
-   *  import: the `style` field and condition, CSS files only. */
   let resolveCss: ReturnType<typeof createIdResolver> | undefined;
-  /** Declared sheets, in order. */
   let optedOut = new Set<string>();
-  /** Parsed files, the files each owned id's finished stylesheet read,
-   *  and reach answers. */
   const units = new Units();
-  /** Each module's finished declared head, kept until a file it read
-   *  changes. */
   const heads = new Map<string, string>();
   let server: ViteDevServer | undefined;
 
-  /** Vite's watcher ignores node_modules, so an owned file there is
-   *  watched here through its directory, which sees edits, atomic saves,
-   *  deletion and creation alike, and its change handed to Vite's HMR. One
-   *  watch serves every owned file of a directory. */
   const directories = new Map<
     string,
     { watcher: FSWatcher; files: Set<string> }
@@ -150,38 +112,23 @@ export function layergate(options: LayergateViteOptions = {}) {
           server?.watcher.emit('change', changed);
       });
       directories.set(dir, { watcher, files });
-    } catch {
-      // A directory that vanished has nothing to report.
-    }
+    } catch {}
   };
 
-  /** Records the files `id`'s finished stylesheet read, forgetting and
-   *  unwatching what it no longer reads. */
   const reconcile = (id: string, files: readonly string[]) => {
     for (const file of units.record(id, files)) unwatch(file);
     for (const file of files) watchInstalled(file);
   };
 
-  /** A root-relative URL for `target`, which Vite resolves from any
-   *  stylesheet, its own virtual ones too; one outside the root through
-   *  Vite's `/@fs/`, which the dev server serves only inside
-   *  `server.fs.allow`: the directory of an owned file outside it is
-   *  allowed, and nothing more. */
   const rootUrl = (target: string) => {
     if (!outside(real(root), target))
       return `/${normalizePath(relative(real(root), target))}`;
-    // A declared sheet's own directory is allowed at config time; an asset
-    // it references elsewhere is found only now. The dev server reads
-    // `server.fs.allow` on each request, so its directory is added here, a
-    // dependency on Vite's behaviour it does not document (pinned by the
-    // test serving a file outside the root in development).
     if (server && !isFileLoadingAllowed(server.config, normalizePath(target))) {
       server.config.server.fs.allow.push(normalizePath(dirname(target)));
     }
     return `/@fs${normalizePath(target)}`;
   };
 
-  /** The file an `@import` in `importer` reaches, as Vite resolves CSS. */
   const resolveImport = async (
     context: Rolldown.PluginContext,
     specifier: string,
@@ -197,8 +144,6 @@ export function layergate(options: LayergateViteOptions = {}) {
       : null;
   };
 
-  /** Compiles `roots` with the host's CSS resolver, the plan and the
-   *  parsed-file cache. */
   const finish = (
     context: Rolldown.PluginContext,
     roots: readonly string[],
@@ -216,8 +161,6 @@ export function layergate(options: LayergateViteOptions = {}) {
       ...extra,
     });
 
-  /** Reports `unit`'s diagnostics through `context` and records the files
-   *  module `id` now reads. */
   const publish = (
     context: Rolldown.PluginContext,
     id: string,
@@ -233,8 +176,6 @@ export function layergate(options: LayergateViteOptions = {}) {
     }
   };
 
-  /** The declared sheets as one finished stylesheet for module `id`, with
-   *  root-relative URLs; empty when nothing is declared. */
   const head = async (context: Rolldown.PluginContext, id: string) => {
     if (owner.declared.length === 0) return '';
     const kept = heads.get(id);
@@ -252,9 +193,6 @@ export function layergate(options: LayergateViteOptions = {}) {
     name: 'layergate',
     enforce: 'pre',
 
-    // The dev server serves a declared sheet outside the root through
-    // `/@fs/`: its directory is allowed here, the documented way, beside
-    // the user's own list or, without one, Vite's default workspace root.
     config(userConfig, env) {
       if (env.command !== 'serve') return;
       const base = resolve(userConfig.root ?? process.cwd());
@@ -282,8 +220,6 @@ export function layergate(options: LayergateViteOptions = {}) {
 
     configResolved(config) {
       root = config.root;
-      // By realpath, as owned files are: a root reached through a symlink
-      // (`resolve.preserveSymlinks`) is still the app.
       owner.reset(root, []);
       resolveCss = createIdResolver(config, {
         extensions: ['.css'],
@@ -332,9 +268,6 @@ export function layergate(options: LayergateViteOptions = {}) {
     async resolveId(source, importer, resolveOptions) {
       if (source === ENTRY_ID) return RESOLVED_ENTRY;
       if (source.endsWith(OWNED) || source.startsWith(PROXY)) return source;
-      // Only a plain `.css` request from a JS module, when the plan owns
-      // anything: a CSS file's own `@import` is Vite's, or inside a graph
-      // layergate already owns.
       if (!owning()) return null;
       if (!importer || importer.startsWith('\0') || isCSSRequest(importer))
         return null;
@@ -353,7 +286,6 @@ export function layergate(options: LayergateViteOptions = {}) {
       if (id === RESOLVED_ENTRY) return head(this, id);
       if (id.startsWith(PROXY)) {
         const file = proxiedFile(id);
-        // A declared sheet is in the declared stylesheet already.
         const requests = owner.declared.includes(file)
           ? [declaredBy]
           : [declaredBy, file + OWNED];
@@ -367,12 +299,6 @@ export function layergate(options: LayergateViteOptions = {}) {
       return { code: unit.css, map: unit.map };
     },
 
-    // A stylesheet Vite loads itself (an app sheet, or one an HTML link or
-    // another sheet's `@import` reaches) never passes through `load`: Vite
-    // inlines its `@import`s without asking plugins. One that is owned, or
-    // reaches an owned file, is finished here instead, before Vite's CSS
-    // pipeline: its own rules stay as they were, and what it reaches of an
-    // owned graph is layered.
     async transform(code, id) {
       if (!owning() || id.startsWith('\0')) return null;
       const requested = plainCssFile(id);
@@ -411,19 +337,12 @@ export function layergate(options: LayergateViteOptions = {}) {
   } satisfies Plugin;
 
   return Object.assign(plugin, {
-    /**
-     * The declared sheets as one finished stylesheet, for a host that
-     * delivers them at the head of its own stylesheet module `id` (and
-     * names it `declaredBy`): URLs are root-relative, and an edit to any
-     * file read updates module `id`. Empty when nothing is declared.
-     */
     stylesheetHead(this: Rolldown.PluginContext, id: string): Promise<string> {
       return head(this, id);
     },
   });
 }
 
-/** The plugin `layergate()` returns, its hooks typed as written. */
 export type LayergatePlugin = ReturnType<typeof layergate>;
 
 export default layergate;

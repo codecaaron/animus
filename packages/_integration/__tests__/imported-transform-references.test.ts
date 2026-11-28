@@ -20,9 +20,6 @@ export const ds = createSystem().build().seal();
 `
 );
 
-// `tripled`, `quintupled` and `unused` share a readable name and close over
-// `factor`, which isolated evaluation rejects; only `unused` is unreferenced,
-// and `quintupled` is reached only through a consumer's alias.
 const SCALES = file(
   'scales.ts',
   `import { createTransform } from '@animus-ui/react';
@@ -53,12 +50,10 @@ export { double as otherDouble } from './other';
 `
 );
 
-// createTransform reached through a local re-export of the system package.
 const KIT = file(
   'kit.ts',
   "export { createTransform } from '@animus-ui/react';\n"
 );
-// A system export that is not createTransform makes no transform.
 const FAKE_KIT = file(
   'fake-kit.ts',
   "export { createSystem as make } from '@animus-ui/react';\n"
@@ -78,8 +73,6 @@ const ANONYMOUS = file(
 );
 
 const STAR = file('star.ts', "export * from './scales';\n");
-// Exported declarations that are not callbacks, and a named namespace
-// re-export; this module has no unnamed `export *`.
 const DECLARATIONS = file(
   'declarations.ts',
   `const helpers = { double: (value) => value };
@@ -269,11 +262,9 @@ describe('imported transform references in .props()', () => {
       "transform reference 'opaque' is imported from 'not-analyzed-lib', which is not an analyzed source module",
       "transform reference 'missing' resolves to 'missing' in fixtures/imported/scales.ts, which is not exported by that module",
       "transform reference 'faked' resolves to 'faked' in fixtures/imported/made.ts, which is not a function",
-      // Whole reasons, delimited by the message's parentheses.
       `(transform reference 'unpacked' resolves to 'unpacked' in ${DECLARATIONS.path}, which is not a function, an alias of one or a createTransform call declared with \`const\`)`,
       `(transform reference 'Mode' resolves to 'Mode' in ${DECLARATIONS.path}, which is not a function, an alias of one or a createTransform call declared with \`const\`)`,
       `(transform reference 'nsx' resolves to 'nsx' in ${DECLARATIONS.path}, which is a namespace re-export)`,
-      // Only an unnamed `export *` adds its limitation to a missing export.
       `(transform reference 'absent' resolves to 'absent' in ${DECLARATIONS.path}, which is not exported by that module)`,
     ]) {
       expect(messages).toContain(reason);

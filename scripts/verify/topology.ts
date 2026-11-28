@@ -15,7 +15,7 @@ export type Vector =
 
 export interface Violation {
   vector: Vector;
-  file: string; // repo-relative
+  file: string;
   from: Tree;
   to: Tree;
   detail: string;
@@ -37,14 +37,11 @@ const PRUNE_DIRS = new Set([
   'target',
 ]);
 
-// Excluded by exact path or directory prefix: adversarial corpus fixtures, and
-// the extractor typings, which `napi build` generates.
 const EXCLUDE_PREFIXES = [
   'packages/_parity/corpus',
   'packages/extract/crates/extractor/index.d.ts',
 ];
 
-// `.d.ts` matches (it ends in .ts), so generated typings need a path exclusion.
 const SOURCE_EXT = /\.(?:tsx?|mts|cts|jsx?|mjs|cjs|mdx)$/;
 const TSCONFIG_NAME = /^tsconfig.*\.json$/;
 const MAX_EXTENDS_DEPTH = 32;
@@ -71,10 +68,6 @@ export function classifyTree(repoRoot: string, absPath: string): Tree {
   return 'other';
 }
 
-// Preserves string-literal contents, honouring escapes: import specifiers live
-// inside strings. Never route Rust through it and never merge it with the Rust
-// stripper in rust-policy.ts — a lifetime like `&'a str` reads as an opening
-// quote and swallows the rest of the file.
 export function stripTsComments(source: string): string {
   let out = '';
   let i = 0;
@@ -123,7 +116,6 @@ export interface Specifier {
   value: string;
 }
 
-// An unparseable file cannot be cleared: it may hide a forbidden edge.
 export class TopologyParseError extends Error {
   constructor(filename: string, detail: string) {
     super(`topology: failed to parse ${filename}: ${detail}`);
@@ -131,8 +123,6 @@ export class TopologyParseError extends Error {
   }
 }
 
-// oxc infers the dialect from the filename, so it is pinned here. The whole JS
-// family parses as `jsx`: oxc's `js` dialect rejects JSX in an authored `.js`.
 function langForParser(filename: string): 'ts' | 'tsx' | 'jsx' {
   if (filename.endsWith('.tsx')) return 'tsx';
   if (
@@ -146,14 +136,10 @@ function langForParser(filename: string): 'ts' | 'tsx' | 'jsx' {
   return 'ts';
 }
 
-// oxc tags every literal kind as `Literal`, so the string kind is not in the
-// tag; `String(value) === value` holds for a primitive string and nothing else.
 function isStringLiteral(node: Argument): node is StringLiteral {
   return node.type === 'Literal' && String(node.value) === node.value;
 }
 
-// oxc does not parse MDX, so top-level ESM lines are matched by regex. Imports
-// inside ``` or ~~~ fences are examples, not this document's dependencies.
 function extractMdxSpecifiers(source: string): Specifier[] {
   const out: Specifier[] = [];
   let inFence = false;
@@ -179,7 +165,6 @@ function extractMdxSpecifiers(source: string): Specifier[] {
   return out;
 }
 
-// `filename` selects the extraction strategy and pins the oxc dialect.
 export function extractSpecifiers(
   source: string,
   filename = 'inline.ts'
@@ -192,7 +177,6 @@ export function extractSpecifiers(
     throw new TopologyParseError(filename, errors[0].message);
   }
 
-  // These visitors are the closed list of syntax that can name a module.
   const out: Specifier[] = [];
   new Visitor({
     ImportDeclaration(node) {
@@ -230,8 +214,6 @@ export function extractSpecifiers(
   return out;
 }
 
-// Resolves a specifier to the tree it targets, or null for an external
-// dependency the rule does not track.
 export function resolveSpecifierTree(
   repoRoot: string,
   fileAbs: string,
@@ -251,8 +233,6 @@ export function resolveSpecifierTree(
   return null;
 }
 
-// legacy/* has no package.json, but the @animus-ui/* names were published and
-// still resolve on the registry, so a bare import reaches archived code.
 export function deriveArchivedNames(repoRoot: string): string[] {
   const base = join(repoRoot, 'legacy');
   if (!existsSync(base)) return [];
@@ -306,8 +286,6 @@ function topLevelDirs(repoRoot: string, tree: 'packages' | 'e2e'): string[] {
     .map((entry) => join(base, entry.name));
 }
 
-// Not the shared `@animus-ui/assertions` vocabulary: this script runs under bun
-// with no build step, so no workspace package's dist is reachable.
 type JsonValue =
   | null
   | boolean
@@ -320,7 +298,6 @@ interface JsonObject {
   [key: string]: JsonValue;
 }
 
-// Tag-based, not `typeof`: `typeof` admits arrays and null as objects.
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {
   return Object.prototype.toString.call(value) === '[object Object]';
 }
@@ -337,8 +314,6 @@ function readJson(path: string): JsonValue | undefined {
   }
 }
 
-// tsconfig is JSONC: strip comments and trailing commas. Enough to reach
-// compilerOptions.paths without a full parser.
 function readJsonc(path: string): JsonValue | undefined {
   try {
     const stripped = stripTsComments(readFileSync(path, 'utf8')).replace(
@@ -355,7 +330,6 @@ export function readE2ePackageNames(repoRoot: string): string[] {
   return [...e2eMembersByName(repoRoot).keys()].sort();
 }
 
-// The e2e fixture directory name owning an absolute path.
 export function e2eMember(
   repoRoot: string,
   absPath: string
@@ -366,7 +340,6 @@ export function e2eMember(
   return parts[0] === 'e2e' && parts.length > 1 ? parts[1] : undefined;
 }
 
-// Workspace package name -> owning e2e fixture directory.
 export function e2eMembersByName(repoRoot: string): Map<string, string> {
   const byName = new Map<string, string>();
   for (const dir of topLevelDirs(repoRoot, 'e2e')) {
@@ -381,8 +354,6 @@ export function e2eMembersByName(repoRoot: string): Map<string, string> {
   return byName;
 }
 
-// Each e2e fixture stays self-contained. Sibling and self are both e2e -> e2e,
-// so the tree rule cannot express this edge and members are compared here.
 export function scanFixtureSiblingImports(repoRoot: string): Violation[] {
   const membersByName = e2eMembersByName(repoRoot);
   const files: string[] = [];
@@ -466,8 +437,6 @@ export function scanSourceImports(repoRoot: string): Violation[] {
   return violations;
 }
 
-// Applies tsc's resolution shortcuts: an exact file, a `.json`-appended file,
-// or a directory's tsconfig.json. A missing target is skipped.
 function resolveTsconfigFile(p: string): string | undefined {
   if (existsSync(p)) {
     if (statSync(p).isFile()) return p;
@@ -480,8 +449,6 @@ function resolveTsconfigFile(p: string): string | undefined {
   return existsSync(withJson) ? withJson : undefined;
 }
 
-// Relative specifiers resolve against the extending config's directory;
-// package-style ones walk node_modules upward, bounded at repoRoot.
 function resolveExtendsSpecifier(
   spec: string,
   fromDir: string,
@@ -503,13 +470,10 @@ function resolveExtendsSpecifier(
 }
 
 interface EffectivePaths {
-  // The winning `paths` map and the directory it was declared in.
   targets?: { map: JsonObject; dir: string };
   baseUrlDir?: string;
 }
 
-// Follows tsc override semantics: `extends` applies first (arrays left to
-// right), own options win, and `paths` replaces wholesale rather than merging.
 function computeEffectivePaths(
   file: string,
   repoRoot: string,

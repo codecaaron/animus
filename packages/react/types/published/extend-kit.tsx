@@ -7,8 +7,6 @@ import { ds as kit, pulse } from './kit';
 import type { Assert, Equal } from './guards';
 import type { ConditionsOf, SelectorsOf, VocabularyOf } from '@animus-ui/react';
 
-// A sealed kit consumed through typed extend(): registries and vocabulary
-// carry over exactly.
 const app = createSystem().extend({ system: kit }).build().seal();
 
 export type _Carried = [
@@ -47,9 +45,9 @@ export const accepted = <AppBox p={{ _: 4, md: 8 }} gutter="roomy" />;
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — the inherited strict scale stays strict */}
+    {/* @ts-expect-error */}
     <AppBox gutter="huge" />
-    {/* @ts-expect-error — and its breakpoints stay the kit's */}
+    {/* @ts-expect-error */}
     <AppBox p={{ xxl: 4 }} />
   </>
 );
@@ -57,9 +55,9 @@ export const rejected = (
 const inherited = createSystem().extend(kit);
 export const twice = inherited
   .build()
-  // @ts-expect-error — the inherited vocabulary is not registered twice
+  // @ts-expect-error
   .registerKeyframes({ pulse });
 export const renamed = inherited.addSelectors({
-  // @ts-expect-error — an inherited condition name cannot become a selector
+  // @ts-expect-error
   _motionReduce: '&:hover',
 });

@@ -11,7 +11,6 @@ import {
 
 import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
-// Inline rather than under fixtures/components, which is also the parity corpus.
 const SYSTEM = {
   path: 'fixtures/policy-system.ts',
   source: `import { createSystem } from '@animus-ui/react';
@@ -156,7 +155,6 @@ const DEFAULT_LINE =
     .split('\n')
     .findIndex((line) => line.startsWith('export default ')) + 1;
 
-/** A module binding named `undefined` makes the identifier a reference. */
 const SHADOWED = {
   path: 'fixtures/policy-shadowed.tsx',
   source: `import { ds } from './policy-system';
@@ -170,8 +168,6 @@ export const ShadowedUndefined = ds
 `,
 };
 
-/** Chains the extractor never takes, each building at runtime, and one
- *  builder a chain continues, which it does take. */
 const RUNTIME_BUILDERS = {
   path: 'fixtures/policy-runtime.tsx',
   source: `import { lib } from 'other-lib';
@@ -197,16 +193,12 @@ export const Parts = { Base: ds.styles({ cursor: 'help' }).asElement('div') };
 
 const RUNTIME_BUILDER_REFERENCE = 'animus.extract.runtime-builder-reference';
 
-/** The codes of declarations whose whole component renders without its
- *  styles. */
 const COMPONENT_DROPPING = [
   RUNTIME_BUILDER_REFERENCE,
   'animus.chain.namespace-root-through-barrel',
   'animus.chain.unsupported-object-member',
 ];
 
-/** Each classified declaration: its code, and the named reason and
- *  supported alternative its message must carry. */
 const CLASSIFIED = [
   {
     component: 'WholeAxis',
@@ -313,10 +305,8 @@ function forComponent(diagnostics: ManifestDiagnostic[], component: string) {
   return diagnostics.filter((d) => d.component === component);
 }
 
-/** A located line's leading `file:line:column: ` or `file:line: `. */
 const LOCATION = String.raw`\S+:\d+(?::\d+)?: `;
 
-/** A delivered line about `component` itself, not a name containing it. */
 function namesComponent(line: string, component: string): boolean {
   const unlocated = line.replace(new RegExp(`^⚠ ${LOCATION}`), '⚠ ');
   return (
@@ -391,7 +381,6 @@ describe.each([
         []
       );
     }
-    // A module binding named `undefined` is a reference, kept as authored.
     expect(
       analysis.manifest.components[`${SHADOWED.path}::ShadowedUndefined`]
     ).toMatchObject({
@@ -448,7 +437,6 @@ describe.each([
           "chain dropped: stage 'props' evaluation failed — props config parse failed: invalid type: integer `123`, expected a string",
       },
     ]);
-    // A skip points at the value it dropped and carries it as written.
     expect(
       forComponent(analysis.diagnostics, 'LookalikeTransform')
     ).toMatchObject([
@@ -464,8 +452,6 @@ describe.each([
   });
 
   test('a system chain built in a function, in render or in a builder no chain continues warns once at its line', () => {
-    // A class resolver's `.props()` in render is the resolver's method; a
-    // parameter of the same name that shadows it is not.
     const runtime = analysis.diagnostics.filter(
       (d) => d.code === RUNTIME_BUILDER_REFERENCE
     );
@@ -546,8 +532,6 @@ describe('the shared build-strictness policy over a real analysis', () => {
       `[animus] strict: ${CLASSIFIED.length + dropped} error diagnostic(s)`
     );
     for (const expected of CLASSIFIED) {
-      // A finding line: `[animus] ✖`, its location, the record, and its own
-      // code in brackets.
       expect(message).toMatch(
         new RegExp(
           `^\\[animus\\] ✖ (?:${LOCATION})?${expected.component}(?::| not extracted:).* \\[${expected.code.replace(/\./g, '\\.')}\\]$`,

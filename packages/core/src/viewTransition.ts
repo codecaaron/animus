@@ -2,7 +2,6 @@ import { fnv1a, type NamedRef, namedEntries, serializeBlock } from './named';
 
 import type { AbstractProps } from './types/props';
 
-/** The view-transition pseudo-elements a transition styles, by slot. */
 const VIEW_TRANSITION_SLOTS = {
   group: 'view-transition-group',
   imagePair: 'view-transition-image-pair',
@@ -12,7 +11,6 @@ const VIEW_TRANSITION_SLOTS = {
 
 export type ViewTransitionSlot = keyof typeof VIEW_TRANSITION_SLOTS;
 
-/** Each slot's styles: a block of styles, as a global style block takes. */
 export type ViewTransitionSlots = {
   readonly [S in ViewTransitionSlot]?: AbstractProps;
 };
@@ -34,11 +32,6 @@ export type ViewTransitions<Map extends Record<string, ViewTransitionSlots>> = {
   readonly [K in keyof Map & string]: ViewTransitionRef<K>;
 };
 
-/**
- * Each transition, a class named `animus-vt-{hash}` from its slots, with a
- * ref that prints as that class. A slot other than `group`, `imagePair`,
- * `old` and `new` throws.
- */
 export function viewTransitions<
   Map extends Record<string, ViewTransitionSlots>,
 >(map: Map): ViewTransitions<Map> {
@@ -58,8 +51,6 @@ export function viewTransitions<
       return { name: `animus-vt-${fnv1a(serializeBlock(slots))}`, slots };
     }
   );
-  // SAFETY: `entries` and `refs` hold exactly the keys of `map`, each built
-  // from that key's slots.
   return {
     __brand: 'ViewTransitions' as const,
     __transitions: entries,

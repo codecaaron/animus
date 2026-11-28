@@ -1,5 +1,3 @@
-// `.animus/styles.css` is a virtual specifier the host resolves; the kit
-// Badge must keep rendering to hold the cross-package specifier redirect.
 import '.animus/styles.css';
 import { Badge } from '@animus-ui/test-ds';
 

@@ -1,18 +1,3 @@
-/**
- * The properties whose intended value is a length, as style keys: on a
- * strict scale, zero (`0` or `'0'`) is admitted beside the scale's keys only
- * on these, and elsewhere the scale wins. A property is listed when its
- * syntax in mdn-data is built from lengths, length-percentages, line widths
- * and percentages, with keywords and length functions: margins, paddings,
- * gaps, insets, sizes, radii, border and outline widths, positions and
- * offsets, among them SVG geometry and a stroke's width, whose numbers are
- * user units. `fontSize` is listed too, and so are the vendor-prefixed
- * spellings of listed properties. A property whose number is a multiplier or
- * a count (`lineHeight`, `borderImageWidth`, `tabSize`), a shorthand that
- * also takes colours or styles, and grid track sizing are not. The strict
- * types read this table, as does the runtime resolver; the extractor reads
- * it through `property_table.json`.
- */
 export const ZERO_LENGTH_PROPERTIES = [
   'MozBorderEndWidth',
   'MozColumnRuleWidth',
@@ -203,7 +188,6 @@ export type ZeroLengthProperty = (typeof ZERO_LENGTH_PROPERTIES)[number];
 
 const ZERO_LENGTHS: ReadonlySet<string> = new Set(ZERO_LENGTH_PROPERTIES);
 
-/** Whether a strict scale on `property` admits zero beside its keys. */
 export function isZeroLengthProperty(property: string): boolean {
   return ZERO_LENGTHS.has(property);
 }

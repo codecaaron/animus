@@ -4,9 +4,6 @@ import { SYSTEM_MODE, persistColorMode } from '@animus-ui/core/appearance';
 
 import { ds, theme } from '../../ds';
 
-// Preview hexes duplicate the ds.ts modes: bg = background._, primary =
-// primary._, text = text._. A mode edit in ds.ts must land here too.
-
 const MODES = [
   { name: 'dark', bg: '#000000', primary: '#FF2800', text: '#E8E0D0' },
   { name: 'light', bg: '#F2EBE0', primary: '#C1121F', text: '#111111' },
@@ -53,8 +50,6 @@ const OS_PREVIEW = [
 
 type PaletteOption = { kind: 'system' } | { kind: 'mode'; mode: ModePreview };
 
-/** One option is checked in every state — System when no mode attribute is
- *  present — so the roving tab stop can just follow the checked radio. */
 const OPTIONS: readonly PaletteOption[] = [
   { kind: 'system' },
   ...MODES.map((mode) => ({ kind: 'mode' as const, mode })),
@@ -83,10 +78,6 @@ const SwatchOuter = ds
   })
   .asElement('button');
 
-// The border is extracted, not inline: an inline `border` would outrank the
-// media-gated `osResolved` rule that alone lights the OS-resolved swatch.
-// `borderColor: 'primary'` is self-referential on purpose — the same media
-// query already rebound it — so a literal hex pins the ring to one mode.
 const SwatchCard = ds
   .styles({
     width: '48px',
@@ -191,8 +182,6 @@ const PaletteHeading = ds
   .asElement('div');
 
 export function ColorPalette() {
-  // `null` is not a mode: the attribute is absent and the OS drives the
-  // palette, so the System option is the checked one.
   const [currentMode, setCurrentMode] = useState<string | null>(() =>
     document.documentElement.getAttribute('data-color-mode')
   );
@@ -206,8 +195,6 @@ export function ColorPalette() {
     persistColorMode(mode);
   }, []);
 
-  // Persisting `system` alongside the attribute's REMOVAL is what makes the
-  // bootstrap restore absence on the next load.
   const selectSystem = useCallback(() => {
     setCurrentMode(null);
     document.documentElement.removeAttribute('data-color-mode');
@@ -235,8 +222,6 @@ export function ColorPalette() {
         ) ?? []
       );
 
-      // Origin is the FOCUSED swatch, not the selected one: originating from
-      // the selection while focus sits elsewhere eats the keystroke.
       const focusedIdx = buttons.findIndex(
         (button) => button === document.activeElement
       );
@@ -306,8 +291,6 @@ export function ColorPalette() {
               ) : (
                 <SwatchCard
                   osResolved={osResolvedFor(hasActiveMode, option.mode.name)}
-                  // Inline only for the explicit active border, which needs
-                  // this mode's own hex; the media-gated rule owns the rest.
                   style={
                     isChecked
                       ? { border: `2px solid ${option.mode.primary}` }

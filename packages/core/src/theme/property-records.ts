@@ -1,51 +1,31 @@
 import type { ContextualVarRegistration, ThemeManifest } from '../types/theme';
 
-/** Where a record was first declared. Kept for diagnostics; not serialized,
- *  so an unchanged extension serializes exactly like its source. */
 export type PropertySource =
   | { method: 'declareContextualVars' }
   | { method: 'extend'; call: number }
   | { method: 'from' };
 
-/** One declared custom property: the record every declaration API writes. */
 export interface PropertyRecord {
-  /** The authored name, without `--`. */
   name: string;
-  /** Normalized: the home's default applies when nothing says otherwise. */
   inherits: boolean;
   syntax?: string;
   initialValue?: string;
   home: 'theme';
   source: PropertySource;
-  /** Present on records the contextual-variable method made. */
   legacy?: {
-    /** The authored registration, projected verbatim into the manifest. */
     registration?: ContextualVarRegistration;
   };
 }
 
-/** What makes two registrations of one property the same `@property` rule. */
 export interface RegistrationSignature {
-  /** The final custom-property name. */
   name: string;
-  /** Kept as written, so alternative order is preserved. */
   syntax: string | undefined;
   inherits: boolean;
   initialValue: string | undefined;
 }
 
 export interface PropertyStore {
-  /**
-   * By authored name. A record moves to the end when it first gains a
-   * registration, so registered records keep registration order, which is
-   * the order their `@property` rules are emitted in.
-   */
   records: Map<string, PropertyRecord>;
-  /**
-   * Names declared on each scale, in declaration order with repeats: the
-   * names-by-scale input extraction already reads. Each record's scales are
-   * read from here.
-   */
   scaleNames: Map<string, string[]>;
 }
 
@@ -87,7 +67,6 @@ function isDeclared(store: PropertyStore, name: string): boolean {
   return false;
 }
 
-/** Appends `names` to `scale`, repeats included. */
 export function declareScaleNames(
   store: PropertyStore,
   scale: string,
@@ -101,8 +80,6 @@ export function declareScaleNames(
   for (const name of names) ensureRecord(store, name, source);
 }
 
-/** Replaces `scale`'s names in place, dropping records left with neither a
- *  scale nor a registration. */
 export function replaceScaleNames(
   store: PropertyStore,
   scale: string,
@@ -120,11 +97,6 @@ export function replaceScaleNames(
   }
 }
 
-/** The fields a contextual-variable registration sets, read literally: an
- *  untyped registration without a syntax keeps emitting `syntax: "undefined"`,
- *  which extraction reports as an invalid registration. The initial value is
- *  kept as written; extraction writes an all-absolute math one as its
- *  computed value, so the value parser stays out of client bundles. */
 function legacyFields(
   registration: ContextualVarRegistration
 ): Pick<PropertyRecord, 'syntax' | 'inherits' | 'initialValue'> {
@@ -142,7 +114,6 @@ export function legacyRegistration(
   return store.records.get(name)?.legacy?.registration;
 }
 
-/** Sets a contextual variable's registration; a later one replaces it. */
 export function setLegacyRegistration(
   store: PropertyStore,
   name: string,
@@ -158,7 +129,6 @@ export function setLegacyRegistration(
   });
 }
 
-/** The one place registration is decided. */
 export function isRegistered(record: PropertyRecord): boolean {
   return (
     record.syntax !== undefined ||
@@ -190,7 +160,6 @@ export function sameRegistration(
   );
 }
 
-/** The signature an incoming contextual-variable registration would have. */
 export function legacySignature(
   name: string,
   registration: ContextualVarRegistration
@@ -198,7 +167,6 @@ export function legacySignature(
   return registrationSignature({ name, ...legacyFields(registration) });
 }
 
-/** The names-by-scale input; `undefined` when nothing is declared. */
 export function namesByScale(
   store: PropertyStore
 ): Record<string, string[]> | undefined {
@@ -208,11 +176,6 @@ export function namesByScale(
   return result;
 }
 
-/**
- * Each declared contextual variable as the token path a theme value writes,
- * `{scale.name}`, and the `var()` it resolves to: `--${name}`, the property
- * the Rust resolver maps the same path to.
- */
 export function contextualReferences(store: PropertyStore) {
   const result: Record<string, string> = {};
   for (const [scale, names] of store.scaleNames) {
@@ -221,7 +184,6 @@ export function contextualReferences(store: PropertyStore) {
   return result;
 }
 
-/** The manifest's `registrations`: authored objects, in registration order. */
 export function legacyRegistrations(
   store: PropertyStore
 ): NonNullable<ThemeManifest['registrations']> {
@@ -233,11 +195,6 @@ export function legacyRegistrations(
   return result;
 }
 
-/**
- * `@property` rules for registered, declared properties, emitted as
- * `--${name}`: the name the Rust resolver maps a bare contextual variable
- * to. `''` when there are none.
- */
 export function registrationCss(store: PropertyStore): string {
   const blocks: string[] = [];
   for (const record of store.records.values()) {
@@ -255,7 +212,6 @@ export function registrationCss(store: PropertyStore): string {
   return blocks.join('\n');
 }
 
-/** The records extraction receives, sorted by name; `undefined` when none. */
 export function serializePropertyRecords(
   store: PropertyStore
 ): string | undefined {
@@ -271,7 +227,6 @@ export function serializePropertyRecords(
         .filter(([, names]) => names.includes(record.name))
         .map(([scale]) => scale),
       home: record.home,
-      // Whether its `@property` rule is emitted, which needs a declaration.
       registered: isRegistered(record) && isDeclared(store, record.name),
       legacy: record.legacy !== undefined,
     }));

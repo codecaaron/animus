@@ -37,14 +37,6 @@ import type {
 } from '@animus-ui/core/binding';
 import type { ClassResolverConfig } from '@animus-ui/core/runtime';
 
-/**
- * Structural contract matching Effect UI's `View.ElementBuilder`,
- * `Html.VoidElement`, and `Html.Element` without importing `@effect/ui`.
- *
- * Uses Effect UI's own `ReturnType<B['attr']>` and `"~Tag"` conventions so
- * callable root builders (`View.Shorthand<Html.Element<...>>`) unwrap to the
- * exact nominal chain class without losing `Msg`, `R`, `Events`, `Node`, or `Tag`.
- */
 export interface EffectUiBuilderLike {
   readonly tag: string;
   readonly elementAttrs: Readonly<Record<string, string>>;
@@ -53,26 +45,14 @@ export interface EffectUiBuilderLike {
   forward(place: (node: EffectUiBuilderLike) => never): EffectUiBuilderLike;
 }
 
-/**
- * Structural constraint for `.asPart(tags?)`: accepts any builder when
- * `AllowedTag` is `string`, or only builders whose `"~Tag"` matches
- * `AllowedTag` (e.g. `'button' | 'a'` or `'h1' | 'h2' | 'h3'`).
- */
 export type EffectUiPartTarget<AllowedTag extends string = string> =
   string extends AllowedTag
     ? EffectUiBuilderLike
     : EffectUiBuilderLike & { readonly '~Tag'?: AllowedTag | undefined };
 
-/**
- * Unwraps Effect UI's `View.Shorthand<B>` (callable root tag on `h`, e.g.
- * `h.h2`) back to the underlying `Html.Element` / `Html.VoidElement` builder
- * using Effect UI's own `ReturnType<B['attr']>` pattern without importing
- * `@effect/ui`.
- */
 export type UnwrapEffectUiBuilder<B extends EffectUiBuilderLike> =
   ReturnType<B['attr']> extends EffectUiBuilderLike ? ReturnType<B['attr']> : B;
 
-/** Extracts the literal HTML tag from an Effect UI builder's `"~Tag"` brand. */
 export type TagOfBuilder<B extends EffectUiBuilderLike> = B extends {
   readonly '~Tag'?: infer Tag;
 }
@@ -81,10 +61,6 @@ export type TagOfBuilder<B extends EffectUiBuilderLike> = B extends {
     : Extract<Tag, string>
   : string;
 
-/**
- * An Effect UI view helper supplying a tag builder (such as `h` in
- * `Html.component`'s `view: (h, model) => ...`).
- */
 export type EffectUiTagHost<
   Tag extends string,
   El extends EffectUiBuilderLike,
@@ -92,11 +68,6 @@ export type EffectUiTagHost<
   readonly [K in Tag]: El;
 };
 
-/**
- * Valid runtime value for a single Animus styling prop passed through the
- * fluent cascade builder (variant option, state boolean, scalar/token value,
- * or responsive object).
- */
 export type EffectUiStyleValue =
   | string
   | number
@@ -124,7 +95,6 @@ type DefaultVariantValue<Entry> = Entry extends {
   ? Exclude<Default, undefined>
   : never;
 
-/** Variant axes declared without a `defaultVariant`: required before rendering. */
 export type RequiredVariantKeys<V> = Extract<
   {
     [K in keyof StripIndex<V>]: HasDefaultVariant<StripIndex<V>[K]> extends true
@@ -172,24 +142,11 @@ type CustomValueMap<CP extends Record<string, SystemProp>> = {
   >;
 };
 
-// ── Variant-, intent-, and tag-bound contract rules ──────────────────
-
 export interface ContractRequirement {
-  /** Every listed attribute must be set via `.attr(name, value)` before unlocking `El`. */
   readonly attrs?: readonly string[];
-  /** At least one of the listed attributes must be set (e.g. `['aria-label', 'aria-labelledby']`). */
   readonly anyAttr?: readonly string[];
 }
 
-/**
- * Runtime + compile-time semantic contract attached via `.contract(...)`.
- *
- * - `when` / `whenTag` scope the rule to specific variant values or bound HTML tags.
- * - `attrs` are deterministic default attributes applied automatically in `.forward(...)`
- *   (caller `.attr(...)` overrides them).
- * - `require` gates the builder typestate until the caller discharges each required
- *   attribute via `.attr(name, value)` or a state listed in `dischargedByState`.
- */
 export interface ContractRule<
   VMap = Readonly<Record<string, string>>,
   StateKeys extends string = string,
@@ -323,8 +280,6 @@ type MissingAttrNames<Obligations> = Obligations extends ObligationUnit
 type UpdateVariantState<CurrentV, K extends string, Val> = Omit<CurrentV, K> &
   Record<K, Val>;
 
-// ── Cascade-ordered call-site stages ─────────────────────────────────
-
 type OmitUsed<El extends EffectUiBuilderLike, Used extends string> = [
   Extract<keyof El, Used>,
 ] extends [never]
@@ -379,10 +334,6 @@ type ContractAttrUnlockCustom<
   >;
 };
 
-/**
- * Stage 4 (`@layer anm-custom`): custom props plus the underlying Effect UI
- * element builder (unlocked once all contract obligations are discharged).
- */
 export type CascadeCustomStage<
   El extends EffectUiBuilderLike,
   CustMap,
@@ -475,10 +426,6 @@ type ContractAttrUnlockSystem<
   >;
 };
 
-/**
- * Stage 3 (`@layer anm-system`): system props, plus transition into custom
- * props or the underlying Effect UI element builder.
- */
 export type CascadeSystemStage<
   El extends EffectUiBuilderLike,
   SysMap,
@@ -612,10 +559,6 @@ type ContractAttrUnlockStates<
   >;
 };
 
-/**
- * Stage 2 (`@layer anm-states`): boolean states, plus transition into system
- * props, custom props, or the underlying Effect UI element builder.
- */
 export type CascadeStatesStage<
   El extends EffectUiBuilderLike,
   StateKeys extends string,
@@ -765,15 +708,6 @@ type ContractAttrUnlockVariants<
   >;
 };
 
-/**
- * Stage 1 (`@layer anm-variants` / `anm-compounds`): variant methods.
- *
- * - While `Missing` (unset required variants) is non-empty, ONLY variant
- *   methods are exposed.
- * - Once `Missing` is `never`, if contract obligations remain unmet, styling
- *   stages plus discharging `.attr(...)` are exposed, while `El` itself stays
- *   locked until every obligation is discharged.
- */
 export type CascadeVariantsStage<
   El extends EffectUiBuilderLike,
   VMap,
@@ -906,7 +840,6 @@ export type CascadeVariantsStage<
       DischargedS
     >;
 
-/** Full cascade-ordered entry point for an Effect UI builder `El`. */
 export type EffectUiCascadeStart<
   El extends EffectUiBuilderLike,
   PR extends Record<string, SystemProp>,
@@ -965,12 +898,6 @@ export interface EffectUiSlotMeta<
   readonly target: Target;
 }
 
-/**
- * A styled Effect UI element factory returned by `.asElement(tag)`.
- *
- * Call with the view helper `h` (`Heading(h).size('lg').mb('md').children('Hi')`)
- * OR with an existing builder/part (`ActionBtn(disclosure.trigger(h.button)).tone('ghost')`).
- */
 export interface EffectUiElement<
   Tag extends string,
   PR extends Record<string, SystemProp>,
@@ -1030,14 +957,6 @@ export interface EffectUiElement<
   >;
 }
 
-/**
- * A polymorphic / tag-union Effect UI style decorator returned by `.asPart(tags?)`.
- *
- * Replaces React's `as` and `asChild` with Effect UI's native `View.Part<Tag>`
- * composition: takes a builder (`h.a`, `h.button`, `dialog.title(h.h2)`) whose
- * tag matches `AllowedTag` and returns that exact builder type with Animus's
- * cascade-ordered styling methods attached.
- */
 export interface EffectUiPart<
   AllowedTag extends string,
   PR extends Record<string, SystemProp>,
@@ -1082,14 +1001,8 @@ export interface EffectUiPart<
   >;
 }
 
-/** Structural signature of an Effect UI view function (e.g. `@effect/ui-kit`'s `Button`). */
 export type EffectUiViewFunction = (...args: never[]) => EffectUiBuilderLike;
 
-/**
- * Wraps an Effect UI view function (such as `@effect/ui-kit`'s `Button`) while
- * preserving its call parameters and attaching Animus's cascade-ordered builder
- * onto its returned element builder.
- */
 export interface EffectUiWrappedComponent<
   Target extends EffectUiViewFunction,
   PR extends Record<string, SystemProp>,
@@ -1135,13 +1048,11 @@ export interface EffectUiWrappedComponent<
   >;
 }
 
-/** Any Animus Effect UI styled slot primitive (element, part, or wrapped view function). */
 export type AnyEffectUiSlot = {
   (...args: never[]): object;
   readonly [EffectUiSlotMetaBrand]?: EffectUiSlotMeta<
     'element' | 'part' | 'component',
     string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- covariant brand metadata
     any,
     any,
     any,
@@ -1176,11 +1087,6 @@ export type SlotKindOf<Slot> = Slot extends {
   ? Kind
   : 'part';
 
-/**
- * Produces a variant of `Slot` with `DischargedVariants` removed from its
- * required variants and `DischargedAttrs` removed from its required contract
- * attributes (used by `compose()` and `composeKit()`).
- */
 export type WithDischargedSlot<
   Slot,
   DischargedVariants extends string,
@@ -1247,10 +1153,6 @@ export type WithDischargedSlot<
           >
     : Slot;
 
-/**
- * Applies a slot's cascade-ordered styling methods onto an arbitrary Effect UI
- * builder `El` (used by `composeKit()` when wrapping headless kit parts).
- */
 export type ApplySlotToBuilder<
   Slot,
   El extends EffectUiBuilderLike,
@@ -1306,7 +1208,6 @@ export type EffectUiClassProps<
   [K in keyof CustomValueMap<CP>]?: CustomValueMap<CP>[K] | undefined;
 };
 
-/** The terminals of an Effect UI definition: `.asElement`, `.asPart`, `.asComponent`, `.asClass`. */
 export interface EffectUiTerminalMethods<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -1330,7 +1231,6 @@ export interface EffectUiTerminalMethods<
   asClass(): ClassResolver<EffectUiClassProps<PR, GR, V, S, AG, CP>>;
 }
 
-/** Last stage of the Effect UI definition chain: `.contract(...)`, then a terminal. */
 export interface EffectUiTerminals<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -1368,7 +1268,6 @@ declare module '@animus-ui/core' {
   }
 }
 
-/** Entry point for defining Effect UI styled primitives (`ds.styles(...)`, etc.). */
 export interface EffectUiSystemInstance<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -1386,7 +1285,6 @@ export interface EffectUiSystemInstance<
   };
 }
 
-/** Extension builder returned by `Component.extend()`. */
 export interface EffectUiExtendedBuilder<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -1473,7 +1371,6 @@ export interface EffectUiExtendedBuilder<
   ): EffectUiExtendedBuilder<PR, GR, BS, V, S, AG, CP, readonly [...C, Rule]>;
 }
 
-/** Built Effect UI bundle returned by `createSystem()...build()`. */
 export interface EffectUiSystemBundle<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -1500,7 +1397,6 @@ export interface EffectUiSystemBundle<
   seal(): EffectUiSystemInstance<PR, GR, Conds, Sels>;
 }
 
-/** Fluent system builder returned by `createSystem()` from `@animus-ui/effect-ui`. */
 export interface EffectUiSystemBuilder<
   PR extends Record<string, SystemProp> = {},
   GR extends Record<string, (keyof PR)[]> = {},
@@ -1535,7 +1431,6 @@ export interface EffectUiSystemBuilder<
   build(): EffectUiSystemBundle<PR, GR, Conds, Sels>;
 }
 
-/** Re-export helper types for responsive styling prop values. */
 export type {
   ClassResolverConfig,
   CompoundEntry,

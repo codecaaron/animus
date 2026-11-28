@@ -1,28 +1,14 @@
-/**
- * The two questions the runtime asks of a dynamic value, answered as the
- * properties tokenizer answers them but without it: the runtime entry must
- * not carry a full CSS tokenizer for checks most values skip. Values are
- * read as CSS tokenization reads them: comments are trivia; strings,
- * `<!--` and unquoted `url()` bodies are opaque; escapes decode; and a name
- * right after a number, `#` or `@` is a unit, hash or at-keyword, never a
- * function. A shared case table pins both answers to the tokenizer's.
- */
 export interface TrailingPriority {
   spelling: 'shorthand' | 'important';
-  /** Where the value before the priority ends. */
   end: number;
 }
 
 const ESCAPE = String.raw`\\(?:[\da-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|[^\n\r\f\da-fA-F])`;
 const NAME_CHAR = String.raw`(?:[\w\u0080-￿-]|${ESCAPE})`;
-/** One unit per match: a comment (1), whitespace (2), an opaque string or
- *  `<!--` (3), a name (4), a `!` (5), or any other character. In a string, a
- *  backslash escapes a CRLF as one newline. */
 const UNIT = new RegExp(
   String.raw`(\/\*[\s\S]*?(?:\*\/|$))|([ \t\n\r\f]+)|("(?:\\(?:\r\n|[\s\S])|[^"\\\n\r\f])*"?|'(?:\\(?:\r\n|[\s\S])|[^'\\\n\r\f])*'?|<!--)|((?:-?(?:[a-zA-Z_\u0080-￿]|${ESCAPE})|--)${NAME_CHAR}*)|(!)|[\s\S]`,
   'gy'
 );
-/** An unquoted `url(` body, through its `)`. */
 const URL_BODY = /(?:\\[\s\S]|[^)\\])*\)?/y;
 
 const decode = (name: string) =>
@@ -37,8 +23,6 @@ const decode = (name: string) =>
     }
   );
 
-/** Kind (0 space, 1 bang, 2 name, 3 other, 4 function), start, end, and a
- *  name's or function's decoded name. */
 type Unit = [kind: number, start: number, end: number, name?: string];
 
 function units(css: string): Unit[] {
@@ -55,7 +39,6 @@ function units(css: string): Unit[] {
     } else if (match[4] !== undefined) {
       const name = decode(match[4]);
       const previous = out.at(-1);
-      // After a number, `#` or `@`, a name is a unit, hash or at-keyword.
       const bound =
         previous !== undefined &&
         previous[0] === 3 &&
@@ -87,9 +70,6 @@ function units(css: string): Unit[] {
   return out;
 }
 
-/** A value's trailing priority, as the tokenizer's `importantPriority` reads
- *  it: exactly one `!`; `value!` with nothing between is the shorthand, and
- *  `value !important`, the keyword in any case or escaped, the full form. */
 export function trailingPriority(css: string): TrailingPriority | undefined {
   const trimmed = css.trimEnd();
   const endsImportant =
@@ -119,9 +99,6 @@ export function trailingPriority(css: string): TrailingPriority | undefined {
   return value && { spelling: 'important', end: value[2] };
 }
 
-/** Whether `css` reads `variable` through a `var()` at any depth, its
- *  fallbacks included: a `var` function, in any case or escaped, whose first
- *  argument is the variable's decoded name. */
 export function readsVariable(css: string, variable: string): boolean {
   if (!css.includes('(')) return false;
   const target = decode(variable);

@@ -14,14 +14,12 @@ const FIXTURE = readFileSync(
   'utf-8'
 );
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makeApi(): any {
   let engine: ExtractorEngine | null = null;
   let sentSources: Map<string, string> | null = null;
   let driftWarned = false;
   return createEngineApi({
     label: 'static-css-test',
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     loadNativeEngine: () => require(NATIVE),
     store: {
       getEngine: () => engine,
@@ -78,13 +76,10 @@ function analyze(staticCssJson: string | null) {
     conditionAliasesJson: null,
     externalDirsJson: null,
     transformSourcesJson: null,
-    // The fixture imports the test system, as a host declares it.
     analysisContextJson: JSON.stringify({
       systemModules: ['tests/test-system.ts'],
     }),
   });
-  // SAFETY: `manifestJson` is this call's own `analyzeProject` return, serde
-  // output from the Rust `AnalyzeResult` that `manifest-schema.ts` mirrors.
   const manifest = JSON.parse(manifestJson) as ProjectManifest;
   return { manifestJson, manifest };
 }

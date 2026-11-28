@@ -24,11 +24,6 @@ afterEach(() => {
   }
 });
 
-/**
- * Gamut's probe shape: the Vite root is `probe/`, a subdirectory of the app,
- * and the system file is the app's `src/ds.ts`, outside that root. `ds`
- * is the system file's source.
- */
 function probeApp(ds: string) {
   const app = realpathSync(mkdtempSync(join(tmpdir(), 'animus-probe-root-')));
   roots.push(app);
@@ -78,15 +73,12 @@ interface BuildOutput {
   output: Array<{ fileName: string; source?: string | Uint8Array }>;
 }
 
-/** The stylesheet the build emits, and every warning it logs. */
 async function buildProbe(
   ds: string
 ): Promise<{ css: string; warnings: string }> {
   const { app, probe } = probeApp(ds);
   const warnings: string[] = [];
   const record = (message: string) => warnings.push(message);
-  // SAFETY: vite-plus runs Vite's build and consumes the same plugin hooks;
-  // only the nominal declarations differ, and tsc overflows on them.
   const runBuild = build as (
     config: ProbeBuild
   ) => Promise<BuildOutput | BuildOutput[]>;
@@ -116,9 +108,6 @@ async function buildProbe(
   return { css, warnings: warnings.join('\n') };
 }
 
-// Contract: a system file outside the Vite root is one of the system's own
-// modules, analysed as the root's are. Importing it opens nothing, so the
-// app's static stage inputs stay static; a write it makes is seen.
 test('a system file outside the root opens nothing, and its writes are seen', async () => {
   const plain = await buildProbe(SYSTEM);
   expect(plain.css).toContain('padding:4px');

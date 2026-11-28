@@ -39,9 +39,6 @@ export function walkDotPath(
   return current;
 }
 
-/**
- * A `_` key is an identity marker: it takes the parent path with no suffix.
- */
 export function flattenToDotPaths(
   object: Record<string | number, unknown>,
   path?: string

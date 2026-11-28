@@ -17,8 +17,6 @@ function timed(fn) {
 }
 
 function rollupBuild(config) {
-  // spawnSync so the T2 shim's stderr hydration report is captured rather
-  // than discarded.
   const res = spawnSync(rollupBin, ['-c', join(lane, 'prototype', config)], {
     cwd: lane,
     encoding: 'utf-8',

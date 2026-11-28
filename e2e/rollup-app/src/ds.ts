@@ -33,8 +33,6 @@ export const theme = createTheme()
     },
     {
       systemPreference: { light: 'light', dark: 'dark' },
-      // Empty on purpose: both modes are mapping-named, so classifications
-      // default to light/dark and emission matches spelling them out.
       browserColorScheme: {},
     }
   )
@@ -60,8 +58,6 @@ export const theme = createTheme()
       24: '1.5rem',
     },
   })
-  // asset() inside a scale value resolves like the @font-face asset below;
-  // `Textured` inlines it into component CSS.
   .addScale({
     name: 'images',
     values: {
@@ -78,8 +74,6 @@ declare module '@animus-ui/react' {
 
 const bundle = createSystem()
   .extend(testDs)
-  // The kit already carries `_motionReduce`; re-asserting it with an
-  // identical value keeps a local witness (post-extend calls override).
   .addConditions({
     _motionReduce: '@media (prefers-reduced-motion: reduce)',
   })

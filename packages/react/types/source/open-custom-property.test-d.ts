@@ -2,16 +2,8 @@ import { ds } from './test-system';
 
 import type { PropertyTypes } from '@animus-ui/core';
 
-/**
- * Style objects accept any string or number for every `--` key today:
- * a declared contextual variable such as `--current-bg` and an undeclared
- * name go through the same open index signature. Typed writes to declared
- * properties start from this signature; changing it fails here on purpose.
- * `scripts/type-budget/measure.ts` also measures this file.
- */
 type Assert<T extends true> = T;
 
-/** Type identity, not mutual assignability, so `any` never matches. */
 type Exact<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true

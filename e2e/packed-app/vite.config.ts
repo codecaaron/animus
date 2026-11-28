@@ -9,7 +9,6 @@ export default defineConfig({
       system: './src/ds.ts',
       verify: true,
       strict: true,
-      // No `engine` key: the packed consumer exercises the shipped default.
     }),
   ],
 });

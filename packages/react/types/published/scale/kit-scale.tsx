@@ -11,10 +11,6 @@ import { ds } from './kit';
 
 import type { ResponsiveProp, ThemedScale } from '@animus-ui/react';
 
-// Shapes that have overflowed (TS2590) in real kits: a component annotated
-// with a prop contract read off the registry (Gamut UI's Column and Form), an
-// element whose child is another component (Geist ui-kit's button), and a
-// many-group component's props. Each must keep checking on both compilers.
 type Builder = ReturnType<typeof ds.styles>;
 type Registry = Builder['propRegistry'];
 type Groups = Builder['groupRegistry'];

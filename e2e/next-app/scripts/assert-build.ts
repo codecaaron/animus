@@ -51,8 +51,6 @@ async function main(): Promise<void> {
   }
   const css = await readAllConcat(cssFiles);
 
-  // Lightning CSS emits `:root` after the layer blocks, so the stricter
-  // :root-first order is not asserted here.
   assertLayerOrder(css, {
     layers: [layerBlock('anm-base'), layerBlock('anm-variants')],
   });
@@ -65,8 +63,6 @@ async function main(): Promise<void> {
 
   assertNoPlaceholders(css);
 
-  // The theme's system-fallback blocks stay unlayered beside `:root` so an
-  // explicit mode can override the OS fallback at the same cascade level.
   assertConditionsInsideLayers(css, {
     exemptSpans: systemSchemeVariableSpans(css),
   });
@@ -89,7 +85,6 @@ async function main(): Promise<void> {
     mapping: { light: 'light', dark: 'dark' },
   });
 
-  // Next can emit class names into JS as well as CSS, so both are scanned.
   const jsFiles = await findJsFiles(STATIC_JS);
   const jsContent = await readAllConcat(jsFiles);
   assertClassNameFormat(`${css}\n${jsContent}`, { prefix: 'animus-' });
@@ -131,8 +126,6 @@ async function main(): Promise<void> {
     );
   }
 
-  // The plugin injects nothing: `_document.tsx` places the artifact, and the
-  // App Router places none, so its documents must stay marker-free.
   const legacyHtml = await readFile(resolve(pagesDir, 'legacy.html'), 'utf8');
   assertHeadInjectionContract(legacyHtml, {
     code: appearanceBootstrap.code,
@@ -153,9 +146,6 @@ async function main(): Promise<void> {
     assertNoBootstrapScript(await readFile(htmlFile, 'utf8'));
   }
 
-  // `preload: true` on the face: each router's documents preload the URL
-  // the @font-face loads, through `AnimusFontPreloads` (App Router) and
-  // `AnimusFontPreloadLinks` (`_document`).
   const fontUrl = fontFaceUrl(css, 'AnimusTestFont');
   if (!fontUrl) {
     throw new AssertionError(

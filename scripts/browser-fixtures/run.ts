@@ -1,14 +1,3 @@
-/**
- * Runs the custom-property fixtures in headless Chromium and compares computed
- * values with their expectations. It writes the browser it ran on, and every
- * observed value, to `.receipts/browser-fixtures.json`.
- *
- * The showcase cases read the built showcase stylesheet, so they need
- * `packages/showcase/dist` (or `ANIMUS_SHOWCASE_DIST`). The runtime keyword and `@scope`
- * cases analyze a fixture through the native engine (`vp run
- * build:extractor`), and the runner imports the built `@animus-ui/assertions`
- * package (`vp run build:ts`).
- */
 import { findCssFiles, readAllConcat } from '@animus-ui/assertions';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

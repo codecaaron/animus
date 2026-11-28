@@ -23,8 +23,6 @@ const Base = ds
   .states({ busy: { opacity: 0.5 } })
   .asElement('button');
 
-// `size` and `tone` are inherited as declared; `corner` and `weight` are
-// redeclared; `density` and `emphasis` are new on the extension.
 const Extended = Base.extend()
   .variant({ prop: 'corner', variants: { pill: {} } })
   .variant({ prop: 'weight', defaultVariant: 'heavy', variants: { bold: {} } })
@@ -64,7 +62,6 @@ export type _ExtendedAxes = [
   Assert<Equal<ExtendedProps['pressed'], boolean | undefined>>,
 ];
 
-// An extension's props are its base's plus the ones the extension declares.
 const Restyled = Base.extend().styles({ gap: 4 }).asElement('button');
 type AddedKeys<Ext, Of> = Exclude<keyof Ext, keyof Of>;
 
@@ -101,47 +98,47 @@ export const accepted = (
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — a base axis without a default */}
+    {/* @ts-expect-error */}
     <Base size="xl" />
-    {/* @ts-expect-error — a base axis with a default */}
+    {/* @ts-expect-error */}
     <Base tone="quiet" />
-    {/* @ts-expect-error — an inherited axis without a default */}
+    {/* @ts-expect-error */}
     <Extended size="xl" />
-    {/* @ts-expect-error — an inherited axis with a default */}
+    {/* @ts-expect-error */}
     <Extended tone="quiet" />
-    {/* @ts-expect-error — a redeclared axis without a default */}
+    {/* @ts-expect-error */}
     <Extended corner="star" />
-    {/* @ts-expect-error — a redeclared axis with a default */}
+    {/* @ts-expect-error */}
     <Extended weight="thin" />
-    {/* @ts-expect-error — an axis the extension adds, without a default */}
+    {/* @ts-expect-error */}
     <Extended density="loose" />
-    {/* @ts-expect-error — an axis the extension adds, with a default */}
+    {/* @ts-expect-error */}
     <Extended emphasis="loud" />
-    {/* @ts-expect-error — a state is boolean */}
+    {/* @ts-expect-error */}
     <Extended pressed="yes" />
   </>
 );
 
 ds.styles({})
   .variant({ prop: 'size', variants: { sm: {}, lg: {} } })
-  // @ts-expect-error — a compound names declared options only
+  // @ts-expect-error
   .compound({ size: 'xl' }, { p: 0 });
 
 Base.extend()
   .variant({ prop: 'density', variants: { tight: {} } })
-  // @ts-expect-error — the same holds for an axis an extension adds
+  // @ts-expect-error
   .compound({ density: 'loose' }, { p: 0 });
 
 ds.styles({}).variant({
   prop: 'size',
-  // @ts-expect-error — a default names one of the axis's options
+  // @ts-expect-error
   defaultVariant: 'xl',
   variants: { sm: {}, lg: {} },
 });
 
 Base.extend().variant({
   prop: 'density',
-  // @ts-expect-error — so does an extension's, for an axis it adds
+  // @ts-expect-error
   defaultVariant: 'loose',
   variants: { tight: {} },
 });

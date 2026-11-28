@@ -1,15 +1,3 @@
-/**
- * Writes the extractor's `node_builtins.json` from Node 24's
- * `module.builtinModules`: the specifiers that name a module built into
- * Node, which imports nothing the analysis holds.
- *
- * Usage: node packages/extract/scripts/node-builtins.ts --write
- *        node packages/extract/scripts/node-builtins.ts --check
- *
- * Both run under Node 24 only, the pinned list's version. `--check` writes
- * nothing: it exits non-zero, naming each difference, when
- * `node_builtins.json` holds another list.
- */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
@@ -38,7 +26,6 @@ const expected = [...builtinModules].sort();
 
 if (process.argv.includes('--write')) {
   writeFileSync(BUILTINS_FILE, `${JSON.stringify(expected, null, 2)}\n`);
-  // The committed bytes are the repository formatter's layout.
   checkFormatterRun(
     spawnSync(join(ROOT, 'node_modules/.bin/vp'), ['fmt', BUILTINS_FILE], {
       cwd: ROOT,

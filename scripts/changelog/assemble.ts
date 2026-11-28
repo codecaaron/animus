@@ -1,8 +1,5 @@
 #!/usr/bin/env bun
 
-// Moves changes/unreleased/*.md into CHANGELOG.md, or validates them under
-// --check. Format and workflow: AGENTS.md § Changelog Entries.
-
 import {
   existsSync,
   readFileSync,
@@ -20,7 +17,6 @@ interface Fragment {
 }
 
 const FRAGMENT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
-// A bold lead may wrap across lines, as the changelog's own leads do.
 const BOLD_LEAD = /^\*\*[^*\s][\s\S]*?\*\*/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
@@ -28,7 +24,6 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const UNRELEASED_HEADING = /^## Unreleased[ \t]*$/m;
 const SECTION_HEADING = /^## /m;
 
-// Hidden files are editor and OS litter (.DS_Store), never entries.
 function readFragments(directory: string): Fragment[] {
   if (!existsSync(directory)) return [];
   return readdirSync(directory)
@@ -39,8 +34,6 @@ function readFragments(directory: string): Fragment[] {
     }));
 }
 
-// ATX headings (`### Details`), and setext headings: a text line underlined
-// by `===` or `---`. After a blank line, `---` is a thematic break instead.
 function headingLines(text: string): number[] {
   const lines: number[] = [];
   let fence: string | undefined;
@@ -90,8 +83,6 @@ function checkFragments(fragments: readonly Fragment[]): string[] {
   );
 }
 
-// Blank-line-separated Markdown blocks. Only the newlines between blocks
-// change, so text already in the changelog keeps its bytes.
 function joinBlocks(blocks: readonly string[]): string {
   return `${blocks
     .map((block) => block.replace(/^\n+|\n+$/g, ''))
@@ -99,10 +90,6 @@ function joinBlocks(blocks: readonly string[]): string {
     .join('\n\n')}\n`;
 }
 
-// Entries go above the paragraphs already under `## Unreleased` in file-name
-// order, so the output depends only on the fragments, never on the order a
-// directory listing returns them in. Without that section, a new one opens
-// above the newest release.
 function assembleChangelog(
   changelog: string,
   fragments: readonly Fragment[]

@@ -6,9 +6,6 @@ import {
 
 export type FactFile = ExtractFactsResult['files'][string];
 
-/** A system module's `import x from` and `import { a as b } from` bindings,
- *  as the native parser reports them: discovery trusts a parsed system
- *  file's imports, an empty list included. */
 export function systemImportFacts(source: string): FactFile['imports'] {
   const imports: FactFile['imports'] = [];
   for (const [, named, local, specifier] of source.matchAll(
@@ -38,7 +35,6 @@ export function emptyFacts(path: string): FactFile {
   };
 }
 
-/** Facts for a file the parser stopped in before its end. */
 export function abortedFacts(path: string): FactFile {
   return {
     ...emptyFacts(path),
@@ -47,7 +43,6 @@ export function abortedFacts(path: string): FactFile {
   };
 }
 
-/** A native parser that stops wherever `marker` appears in a source. */
 export function parserStoppingAt(
   marker: string
 ): (filesJson: string) => string {

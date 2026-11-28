@@ -11,8 +11,6 @@ export interface StructuralCheckInput {
   layers?: string[];
   assembledCss?: string;
   externalOutcomes?: readonly ExternalPackageOutcome[];
-  /** The loaded theme's token → variable map. A theme that declares no
-   *  variables emits no `:root` block; without the map, one is required. */
   variableMapJson?: string | null;
 }
 
@@ -24,8 +22,6 @@ export function runStructuralSelfCheck(input: StructuralCheckInput): string[] {
       'No component CSS produced — check the system file and its includes list'
     );
   } else {
-    // In assembled mode the witness is the `anm-base` block, not the `@layer`
-    // declaration line, which is present even when nothing was emitted.
     const componentCssEmpty =
       input.assembledCss !== undefined
         ? !/@layer\s+anm-base\s*\{/.test(input.assembledCss)
@@ -37,8 +33,6 @@ export function runStructuralSelfCheck(input: StructuralCheckInput): string[] {
     }
   }
 
-  // An empty kit is discovery's warning, which the diagnostics option can
-  // raise; it never fails this check.
   for (const { specifier, outcome } of input.externalOutcomes ?? []) {
     if (outcome === 'unresolvable') {
       failures.push(`include '${specifier}' could not be resolved`);
@@ -76,7 +70,6 @@ export function runStructuralSelfCheck(input: StructuralCheckInput): string[] {
         globalCss: input.globalCss,
         componentCss: input.componentCss,
       });
-    // Each layer's block follows the blocks of the layers before it.
     const blocks = ANIMUS_LAYERS.map((layer) => ({
       layer,
       offset: assembled.search(new RegExp(`@layer\\s+${layer}\\s*\\{`)),

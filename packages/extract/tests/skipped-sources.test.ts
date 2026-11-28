@@ -23,22 +23,17 @@ const NATIVE = join(__dirname, '../extractor.js');
 const theme = createTheme().build();
 const ds = createSystem().addGroup('space', space).build().seal();
 
-/** A system prop whose configured transform fails for every value. */
 const FAILING = {
   propConfig: { w: { property: 'width', transform: 'boom' } },
   transformSources: { boom: '(v) => ({ bad: v })' },
 };
 
-/** The native engine, with the system served in-process: a temp project
- *  cannot resolve `@animus-ui/react` for the engine's own system loader.
- *  `failing` adds the `w` prop, whose transform fails. */
 function nativeApiServing(failing = false): () => EngineApi {
   let engine: ExtractorEngine | null = null;
   let sentSources: Map<string, string> | null = null;
   let driftWarned = false;
   const native = createEngineApi({
     label: 'skipped-sources-test',
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     loadNativeEngine: () => require(NATIVE),
     store: {
       getEngine: () => engine,
@@ -90,7 +85,6 @@ export const App = () => <R size="sm" />;
 `,
 };
 
-/** Renders `lg`, but does not compile: the `<R>` is never closed. */
 const BROKEN_MDX = `import { R } from './R';\n\n<R size="lg">\n`;
 
 let root: string | null = null;
@@ -150,7 +144,6 @@ describe('a source ingestion skips', () => {
     expect(css).toContain('padding:9px');
   });
 
-  // Only `loud` uses the failing transform, and nothing renders it.
   const LOUD = {
     'src/Tone.tsx': `import { ds } from './ds';
 export const Tone = ds
@@ -175,10 +168,6 @@ export const App = () => <><R size="sm" /><Tone tone="quiet" /></>;
   });
 });
 
-// Contract: the host's expansion of a computed load the engine lists
-// reaches the engine through the session's evidence (spec §6.3). Without
-// it the load may load any module, which may rebind the family object, so
-// its member tag is unproven; with it the tag is proven.
 describe('a host expansion of a computed load', () => {
   const FAMILY = {
     'src/Fam.ts': `import { R } from './R';\nexport const Fam = { R };\n`,

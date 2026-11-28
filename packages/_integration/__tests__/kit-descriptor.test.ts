@@ -18,13 +18,6 @@ import type {
   ProjectManifest,
 } from '@animus-ui/extract/pipeline';
 
-/**
- * A kit build describes the kit: format 1, its system's fingerprint, and per
- * component its definition fingerprint and the props that accept runtime
- * values. An application reading a kit rejects a format it cannot read, and
- * warns when the shipped source no longer declares a described definition,
- * judging each described component by its own analysed file.
- */
 const button = (
   radius: string
 ) => `import { ds } from '../../../fixtures/setup';

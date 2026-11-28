@@ -50,8 +50,6 @@ export interface BuildResult {
   fileCount: number;
 }
 
-/** Existence checks run before the engine loads, so a misconfigured
- *  project exits 2 rather than 3. */
 export async function runPreflight(config: ResolvedCliConfig): Promise<void> {
   const { root, options } = config;
 
@@ -91,8 +89,6 @@ export function createCliSession(config: ResolvedCliConfig): ExtractionSession {
         `--root at the source tree.`
     );
   }
-  // Installed whatever the user's list says: no user pattern stands in for
-  // the output boundary.
   const outputDir = outputExclusion(root, outDir);
   if (outputDir !== null) {
     session.structuralExclude = [outputDir];
@@ -104,14 +100,8 @@ export function createCliSession(config: ResolvedCliConfig): ExtractionSession {
   session.driverLabel = 'animus';
   session.rootDir = root;
   session.conditions = config.conditions;
-  // The system-load cache stays at its default, the nearest node_modules's
-  // cache: never the artifact directory, which may be served (its records
-  // name the machine's paths), nor the root, which --out-dir moves out of.
 
-  // Every cycle republishes the whole assets set, so a superseded copy
-  // would ship in a tree a fresh build of the same source never produces.
   session.staleAssetPruning = 'every-cycle';
-  // Each full pass re-reads the tsconfig aliases.
   session.aliasesFromTsconfig = true;
   return session;
 }
@@ -136,19 +126,13 @@ export function publishSharedPayloads(
     );
   }
 
-  // Raw shared state, never the enveloped session artifacts: published
-  // bytes carry no per-invocation identity.
   const manifestJson = getManifestJson(session.key) ?? '';
   const stylesCss = getSharedCss(session.key);
   const systemPropsJs = getSharedSystemProps(session.key);
   const fontPreloads = getSharedFontPreloads(session.key);
-  // Re-parsing the MB-scale manifest every cycle only to count keys is the
-  // costly path; the parse survives as the fallback readability check.
   let componentCount = session.lastComponentCount ?? -1;
   if (componentCount < 0) {
     try {
-      // SAFETY: these bytes are the session's own `analyze()` output, whose
-      // wire type the producing package declares; a non-manifest is caught.
       const manifest = JSON.parse(manifestJson) as PublishedManifest;
       componentCount = Object.keys(manifest.components).length;
     } catch {
@@ -196,8 +180,6 @@ export function publishSharedPayloads(
   return { componentCount, fileCount };
 }
 
-/** Synchronous: the signal paths call `process.exit` next, which runs no
- *  pending microtask. The tree goes first, with the lock still held. */
 function releaseRunClaims(
   session: ExtractionSession | null,
   releaseLock: () => void
@@ -205,11 +187,7 @@ function releaseRunClaims(
   if (session) {
     try {
       rmSync(session.sessionDir, { recursive: true, force: true });
-    } catch {
-      // Best-effort: a missing tree is already gone.
-    }
-    // Released with the tree it protected: a later in-process run must
-    // find the publication claim free.
+    } catch {}
     session.close();
   }
   releaseLock();
@@ -243,19 +221,11 @@ export function reportDiscoveryOutcomes(
 }
 
 export interface BuildFlags {
-  /** Also write the kit descriptor at the root. */
   kit?: boolean;
-  /** Write only the prop-order file the `animus/prop-order` lint rule
-   *  reads: no artifact directory is claimed or published, so a running
-   *  build's output stays as it is. */
   propOrderOnly?: boolean;
 }
 
-/** Writes the analysed kit's descriptor at the root, from the manifest the
- *  build published. */
 function writeKitDescriptor(root: string, key: SessionKey): string {
-  // SAFETY: the session's own published manifest, which `PublishedManifest`
-  // mirrors; anything that is not JSON throws here.
   const manifest = JSON.parse(getManifestJson(key) ?? '') as PublishedManifest;
   const path = join(root, KIT_DESCRIPTOR_FILE);
   writeFileSync(
@@ -273,20 +243,15 @@ export async function runBuild(
 
   await runPreflight(config);
 
-  // The sessions' tree under the root, which a build leaves empty: one this
-  // run creates goes with it.
   const tree = join(config.root, ANIMUS_ARTIFACT_DIR);
   const created = [tree, sessionsRootDir(config.root)].filter(
     (dir) => !existsSync(dir)
   );
 
   const release = flags.propOrderOnly ? () => {} : acquireLock(outDir);
-  // The command writes the file whatever the configuration says.
   const run: ResolvedCliConfig = flags.propOrderOnly
     ? { ...config, options: { ...config.options, propOrderFile: true } }
     : config;
-  // Hoisted so the ending reads this session's own tree: the shared
-  // singleton slot can name another session's in a multi-session process.
   let session: ExtractionSession | null = null;
   const releaseClaims = createRunClaimRelease(() => session, release);
   const removeShutdownSignals = installShutdownSignals({
@@ -307,7 +272,6 @@ export async function runBuild(
 
     if (flags.propOrderOnly) {
       const path = propOrderPath(config.root);
-      // This run's write, never a file an earlier run left.
       if (session.propOrderWrittenTo !== path) {
         throw new ExtractionFailure(
           `Analysis wrote no prop-order file at ${path}`
@@ -327,8 +291,6 @@ export async function runBuild(
       session
     );
     if (flags.kit) {
-      // A local build reads the workspace; an installed consumer reads only
-      // the published files and declared dependencies.
       const failures = kitPublicationFailures(
         config.root,
         engineApi(session.key),
@@ -354,9 +316,7 @@ export async function runBuild(
     for (const dir of created.reverse()) {
       try {
         rmdirSync(dir);
-      } catch {
-        // Not empty: it holds this run's output or a file another run wrote.
-      }
+      } catch {}
     }
   }
 }

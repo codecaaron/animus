@@ -3,8 +3,6 @@ import type {
   ProjectManifest,
 } from '@animus-ui/extract/pipeline';
 
-/** A complete `ProjectManifest` at its empty values. The engine serializes
- *  every field even for an empty project, so absence means "not a manifest". */
 export function makeManifest(
   overrides: Partial<ProjectManifest> = {}
 ): ProjectManifest {

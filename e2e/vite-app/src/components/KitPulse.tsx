@@ -2,8 +2,6 @@ import { kitMotion } from '@animus-ui/test-ds';
 
 import { ds } from '../ds';
 
-// `kitMotion` is registered inside test-ds and reaches this app through
-// `.extend()`; ds.ts deliberately does not re-export it.
 export const KitPulse = ds
   .styles({
     bg: 'secondary',

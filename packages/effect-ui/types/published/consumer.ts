@@ -103,7 +103,6 @@ const Card = compose(
 );
 
 export function verifyPublishedContract<Msg, R>(h: MockTags<Msg, R>) {
-  // Cascade order: required variant -> state -> system -> custom -> Effect UI builder.
   const valid = Alert(h)
     .intent('danger')
     .dismissible()
@@ -112,21 +111,20 @@ export function verifyPublishedContract<Msg, R>(h: MockTags<Msg, R>) {
     .class('extra')
     .children('Failure');
 
-  // @ts-expect-error required variant must be set before reaching Effect UI methods
+  // @ts-expect-error
   Alert(h).children('Unset required variant');
 
-  // @ts-expect-error cannot call state after system prop
+  // @ts-expect-error
   Alert(h).intent('info').p('sm').dismissible();
 
   const composedRoot = Card.Root(h).intent('info').children('Inside card');
-  // Shared required variant `intent` discharged on Card.Title
   const composedTitle = Card.Title(h).children('Heading');
 
   const btnPart = Interactive(h.button).children('Act');
   const linkPart = Interactive(h.a).attr('href', '/home').children('Home');
-  // @ts-expect-error <a> requires href
+  // @ts-expect-error
   Interactive(h.a).children('No href');
-  // @ts-expect-error <div> is not in ['button', 'a']
+  // @ts-expect-error
   Interactive(h.div);
 
   return {

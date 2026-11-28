@@ -8,8 +8,6 @@ import { canonicalPrettyJson } from './content-hash';
 
 import type { JsonObject, JsonValue } from '@animus-ui/assertions';
 
-/** One recorded seam case, stored under a case id in `seam-baseline.json`.
- *  `diagnostics` stays uninterpreted: recorded and compared, never read. */
 export type SeamCaseResult = {
   css: string;
   diagnostics: JsonValue;
@@ -41,8 +39,6 @@ export function compareSeamResults(
     } else if (!Object.hasOwn(candidate, id)) {
       failures.push(`${id}: missing from candidate`);
     } else if (
-      // Recorded baselines are key-sorted and fresh engine output is not, so
-      // a raw `JSON.stringify` compare would flag key order alone.
       canonicalPrettyJson(baseline[id]) !== canonicalPrettyJson(candidate[id])
     ) {
       failures.push(`${id}: output differs`);
@@ -63,9 +59,7 @@ export function writeJsonFileAtomic(
   } catch (error) {
     try {
       fileOps.rmSync(next, { force: true });
-    } catch {
-      // Preserve the original write/publish failure.
-    }
+    } catch {}
     throw error;
   }
 }

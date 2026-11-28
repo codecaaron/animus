@@ -51,8 +51,6 @@ function passOptions(ctx: PluginContext) {
 }
 
 describe("Animus's Lightning CSS pass follows Vite's CSS settings", () => {
-  // Contract: with no targets and no browserslist, Animus targets Vite's
-  // cssTarget; a browserslist config, then the targets option, come first.
   it('targets the targets option, then a browserslist config, then build.cssTarget', async () => {
     const build = { cssTarget: ['chrome100', 'safari15.4'] };
     const fromVite = await resolvedContext({ build });
@@ -77,8 +75,6 @@ describe("Animus's Lightning CSS pass follows Vite's CSS settings", () => {
     });
     expect(fromOption.lightning?.targets).toEqual({ edge: version(120) });
     expect(lowersNothing.lightning?.targets).toEqual({});
-    // Vite's Lightning CSS transformer compiles CSS for its own targets,
-    // served or built; the dev component sheet never passes through it.
     for (const command of ['serve', 'build'] as const) {
       const fromTransformer = await resolvedContext(
         {
@@ -95,12 +91,9 @@ describe("Animus's Lightning CSS pass follows Vite's CSS settings", () => {
         safari: version(15),
       });
     }
-    // The Session's own pass, and its lowered :dir() report, follow the same.
     expect(fromVite.session?.hostLightning).toBe(fromVite.lightning);
   });
 
-  // Contract: Animus's pass includes and excludes what Vite's own Lightning
-  // CSS pass does (css.lightningcss).
   it("excludes what Vite's css.lightningcss excludes", async () => {
     const css = '.a { outline-color: color(display-p3 0 1 0); }';
     const lowering = await resolvedContext({});

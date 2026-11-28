@@ -10,9 +10,6 @@ export class AssertionError extends Error {
   }
 }
 
-/**
- * Collapse all whitespace so minified and pretty-printed forms compare equal.
- */
 export function compact(value: string): string {
   return value.replace(/\s+/g, '');
 }
@@ -77,8 +74,6 @@ export function assertLayerOrder(css: string, config?: LayerOrderConfig): void {
   }
 }
 
-// `__TRANSFORM__` is an unresolved transform slot, `animus-asset:` an asset
-// reference the host plugin failed to substitute. Neither may reach delivery.
 const PLACEHOLDER_MARKERS = ['__TRANSFORM__', 'animus-asset:'] as const;
 
 export function assertNoPlaceholders(css: string): void {
@@ -163,17 +158,9 @@ function allLayerBlockSpans(css: string): [number, number][] {
 
 export interface ConditionsInsideLayersConfig {
   atRules?: readonly string[];
-  /**
-   * `[start, end]` spans exempt from the layer requirement; a span suppresses
-   * the check over its whole character range. See `systemSchemeVariableSpans`.
-   */
   exemptSpans?: readonly (readonly [number, number])[];
 }
 
-/**
- * Every condition at-rule occurrence must fall inside a `@layer <name>` span.
- * Vacuously green on a sheet with no condition at-rules.
- */
 export function assertConditionsInsideLayers(
   css: string,
   config?: ConditionsInsideLayersConfig
@@ -223,10 +210,6 @@ export function assertNoEmotionImports(jsContent: string): void {
   }
 }
 
-/**
- * A production bundle carries no dev-only diagnostic string: the
- * `__ANIMUS_DEV__` define folds false so the minifier drops the gated code.
- */
 export function assertNoDevDiagnostics(
   jsContent: string,
   marker = 'animus:drop'
@@ -279,10 +262,6 @@ function layerSpans(css: string, name: string): [number, number][] {
   return spans;
 }
 
-/**
- * Body of the FIRST `@layer <name>` block, brace-matched, or `undefined` when
- * the sheet declares no such block.
- */
 export function layerBlockBody(css: string, name: string): string | undefined {
   const [span] = layerSpans(css, name);
   return span ? css.slice(span[0], span[1]) : undefined;
@@ -373,10 +352,6 @@ export interface KeyframesUniqueBodiesConfig {
   namePrefix?: string;
 }
 
-/**
- * One `@keyframes` block per unique frame body: the name derives from the body,
- * so two names for one body means the emission path ran twice.
- */
 export function assertKeyframesUniqueBodies(
   css: string,
   config?: KeyframesUniqueBodiesConfig
@@ -426,10 +401,6 @@ export interface SelectorEmissionConfig {
   minMatches?: number;
 }
 
-/**
- * At least `minMatches` innermost rule preludes match `pattern`, pinning the
- * class to a selector position. Patterns must tolerate minified preludes.
- */
 export function assertSelectorEmitted(
   css: string,
   config: SelectorEmissionConfig
@@ -448,10 +419,6 @@ export function assertSelectorEmitted(
   }
 }
 
-/**
- * No literal `&` survives into an emitted sheet: every authored ampersand must
- * have been substituted with the composed class.
- */
 export function assertNoLiteralAmpersand(css: string): void {
   const idx = css.indexOf('&');
   if (idx !== -1) {
@@ -492,8 +459,6 @@ function componentClassBase(
 }
 
 function tokenDeclarations(css: string, token: string): string[] {
-  // The lookahead keeps a base token from matching its own variant tokens
-  // (`token--size-sm`), and a suffix from matching a longer suffix it prefixes.
   const tokenRe = new RegExp(`${escapeForRegExp(token)}(?![\\w-])`);
   const declarations: string[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
@@ -503,15 +468,9 @@ function tokenDeclarations(css: string, token: string): string[] {
       if (trimmed) declarations.push(trimmed);
     }
   }
-  // Declaration order is part of the comparison: it changes CSS semantics for
-  // duplicate and shorthand/longhand pairs, so sorting would hide divergence.
   return declarations;
 }
 
-/**
- * Declaration equality between a binding-backed component and its
- * inline-authored sibling, paired by variant-option suffix; hashes differ.
- */
 export function assertVariantDeclarationParity(
   css: string,
   config: VariantDeclarationParityConfig
@@ -549,7 +508,6 @@ export function assertVariantDeclarationParity(
   }
 }
 
-/** The URL a `@font-face` for `family` loads, its first `url()`. */
 export function fontFaceUrl(css: string, family: string): string | undefined {
   const face = [...css.matchAll(/@font-face\s*\{[^}]*\}/g)].find(([block]) =>
     block.includes(family)

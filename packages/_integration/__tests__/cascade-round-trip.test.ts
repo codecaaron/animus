@@ -65,7 +65,6 @@ function parseSides(css: string, prop: CssProperty): SideValues {
   );
   let declaration: RegExpExecArray | null;
   while ((declaration = declarationRe.exec(css)) !== null) {
-    // `SIDES.find` narrows the capture to a known side without an assertion.
     const side = SIDES.find((candidate) => candidate === declaration?.[1]);
     const value = declaration[2].trim();
     if (side) {

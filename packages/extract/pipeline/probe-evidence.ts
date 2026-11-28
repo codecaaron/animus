@@ -9,49 +9,22 @@ import type { HostLoadExpander, ListedLoad } from './host-expansions';
 import type { ExtensionOrder } from './native-resolution';
 import type { PreparedPackage } from './registry-packages';
 
-/** What the host's filesystem opens for one probe base (spec §2.2 A2, A8),
- *  as the engine's `HostCandidate` reads it. */
 export interface HostCandidate {
-  /** The first candidate, in the host's order, the host opens as a file,
-   *  spelled as the probe spells it. */
   candidate: string;
-  /** The spelling the filesystem lists, where it differs: a case- or
-   *  normalization-insensitive host opens the candidate as this file. */
   actual: string | null;
-  /** The analysed module the candidate is, where the analysis holds one. */
   analysedAs: string | null;
-  /** How the analysis reads a candidate it holds no module for, or one a
-   *  query loads as an opaque value (spec §2.2 A8); absent where it reads
-   *  the module, or the spelling differs. */
   reading?: 'asset' | 'adapted' | 'unanalysed';
 }
 
-/** What a session knows beside the analysed paths. */
 export interface HostReadings {
-  /** The host's asset and stylesheet classification. */
   isAsset?(file: string, query: string): boolean;
-  /** Each adapted original (`.mdx`, `.svelte`) and its analysis children. */
   adapted?: ReadonlyMap<string, readonly string[]>;
-  /** How the host's bundler expands computed loads (spec §6.3). */
   expander?: HostLoadExpander;
-  /** The engine's reading of what each file of an unread local package
-   *  loads (`packageLoads`). Without it, a local package may reach any
-   *  module. */
   packageLoads?: (filesJson: string) => string;
-  /** Whether git keeps a root-relative file out of the analysis. An import
-   *  or load the host opens as one is analysed after all: the gatherer
-   *  throws `SkippedSourcesWanted` naming each, before any evidence. */
   skipped?(relativePath: string): boolean;
-  /** Called with each probe base no file opens: a file created later at one
-   *  of its candidates is one an analysed file imports. */
   missing?(base: string): void;
 }
 
-/** Files git kept out of the analysis that an analysed file imports or
- *  loads: the analysis is run again with them, or, where a computed load the
- *  host cannot list exactly may load any (`unlisted`, each such load), with
- *  everything git keeps out. `hostLists` is whether the host lists any load
- *  at all. */
 export class SkippedSourcesWanted extends Error {
   constructor(
     readonly paths: readonly string[],
@@ -66,9 +39,6 @@ export class SkippedSourcesWanted extends Error {
   }
 }
 
-/** The session's evidence for the probe bases, computed loads and unread
- *  packages the engine's `prepare` names, carrying its input identity, as
- *  JSON. */
 export type ProbeEvidenceGatherer = (
   bases: readonly string[],
   identity: string,
@@ -78,29 +48,14 @@ export type ProbeEvidenceGatherer = (
 
 let generations = 0;
 
-/** `rootDir` at its real path, where the filesystem reports spellings. */
 function realRoot(rootDir: string): string {
   try {
     return realpathSync.native(rootDir);
   } catch {
-    // An unreadable root opens nothing below it.
     return rootDir;
   }
 }
 
-/**
- * What the host's filesystem opens for `base` (spec §2.2 A2, A8): the first
- * of its candidates, in the host's order, that the host opens. The
- * filesystem decides what opens, and each name below the session root is
- * checked against its own directory's listing (`seeFile`); nothing is
- * folded. Null where no candidate opens.
- *
- * A candidate the analysis holds answers before the filesystem is asked: an
- * adapted original's analysis child need not exist on disk. A file the host
- * opens that the analysis holds no module for is read as an adapted
- * original (analysed as its first later child), an asset, or a file
- * analysis never reads.
- */
 export function hostCandidate(
   rootDir: string,
   base: string,
@@ -109,8 +64,6 @@ export function hostCandidate(
   readings: HostReadings = {},
   root: string = realRoot(rootDir)
 ): HostCandidate | null {
-  // A query (`./x.js?raw`) selects how the host loads the file, not which
-  // file: the file is probed without it, and the host reads it with it.
   const at = base.indexOf('?');
   const query = at === -1 ? '' : base.slice(at);
   const candidates = specifierCandidates(at === -1 ? base : base.slice(0, at), {
@@ -120,7 +73,6 @@ export function hostCandidate(
     const candidate = `${file}${query}`;
     const opaque = () => readings.isAsset?.(join(rootDir, file), query);
     if (analysed.has(file)) {
-      // `?raw` or `?url` loads an analysed module as a string.
       return query !== '' && opaque()
         ? { candidate, actual: null, analysedAs: null, reading: 'asset' }
         : { candidate, actual: null, analysedAs: file };
@@ -156,14 +108,6 @@ export function hostCandidate(
   return null;
 }
 
-/**
- * The session's host-candidate evidence for one analysis (spec §2.3): each
- * probe base the engine's `prepare` names, as `hostCandidate` reads it, the
- * host's expansion of each computed load it lists, and the analysed
- * modules each unread package it lists can reach (spec §6.3). The
- * evidence carries the input identity `prepare` reported, and each call is a
- * new ingest generation, so no evidence is read for other files.
- */
 export function gatherProbeEvidence(
   rootDir: string,
   analysed: ReadonlySet<string>,
@@ -197,7 +141,6 @@ export function gatherProbeEvidence(
             readings.adapted
           );
     if (readings.skipped !== undefined) {
-      // A load the host lists no exact expansion of may load any file.
       const listed = new Set(
         expansions.map(
           (expansion) => `${expansion.importer}:${expansion.start}`
@@ -247,8 +190,6 @@ export function gatherProbeEvidence(
   };
 }
 
-/** Each adapted original and its analysis children, from ingestion's
- *  ownership: an original whose children are other paths than its own. */
 export function adaptedOriginals(
   ownership: Readonly<
     Record<string, { readonly analysisPaths: readonly string[] }>

@@ -1,11 +1,5 @@
 import type { SystemProp } from '../types/config';
 
-/**
- * The props a component's runtime filter keeps off the element, as the
- * extractor lists them: the props of each group it admitted, each prop it
- * admitted by name, and its custom props. A prop of a group it never admitted,
- * such as `size` on an input without the layout group, reaches the element.
- */
 export function admittedPropNames(
   propRegistry: Record<string, SystemProp>,
   groupRegistry: Record<string, readonly PropertyKey[]>,

@@ -1,7 +1,3 @@
-/**
- * Structural assertions over emitted HTML: the no-flash promise is an ORDER
- * promise, so everything here compares character offsets, not mere presence.
- */
 import { createHash } from 'node:crypto';
 
 import { AssertionError } from './assert-css';
@@ -10,10 +6,6 @@ import type { JsonObject } from './json';
 
 const DEFAULT_MARKER = 'data-animus-bootstrap';
 
-/**
- * Anything that makes the browser apply CSS. The preload counts: Next emits
- * `as="style"` ahead of the link it warms.
- */
 const FETCHED_STYLESHEET_REFERENCES: readonly RegExp[] = [
   /<link\b[^>]*\brel\s*=\s*["']?stylesheet\b/i,
   /<link\b[^>]*\bas\s*=\s*["']?style\b/i,
@@ -44,8 +36,6 @@ type StylesheetReference = {
   index: number;
 };
 
-/** The first stylesheet reference in a `<head>`, or why the ordering
- *  contract cannot be witnessed: a head with none is an empty set. */
 function firstStylesheetReference(
   head: HeadSlice,
   assertion: string,
@@ -79,17 +69,9 @@ function scriptRe(marker: string): RegExp {
 export interface BootstrapScriptConfig {
   marker?: string;
   code?: string;
-  /**
-   * Artifact `cspHash`, recomputed from the EMITTED text a browser hashes: a
-   * re-encoding delivery path fails here instead of as a blocked script.
-   */
   cspHash?: string;
 }
 
-/**
- * The bootstrap script is in `<head>` and precedes every stylesheet reference.
- * A document with no stylesheet reference throws instead of passing vacuously.
- */
 export function assertBootstrapScriptFirst(
   html: string,
   config?: BootstrapScriptConfig
@@ -137,16 +119,8 @@ export function assertBootstrapScriptFirst(
   }
 }
 
-/**
- * HTML's hard limit: an encoding declaration must be serialized completely
- * within the first 1024 bytes or browsers ignore it and sniff.
- */
 const CHARSET_BYTE_BUDGET = 1024;
 
-/**
- * The encoding declaration lives in `<head>` and ends within the byte budget.
- * Head-prepend injection pushes it toward that cliff, and overflow is silent.
- */
 export function assertCharsetWithinByteBudget(html: string): void {
   const head = headOf(html);
   const match = head.html.match(
@@ -158,8 +132,6 @@ export function assertCharsetWithinByteBudget(html: string): void {
       { budget: CHARSET_BYTE_BUDGET }
     );
   }
-  // Measured from the DOCUMENT start, what the browser counts, even though the
-  // search is scoped to `<head>`, the only place a declaration is honored.
   const end = head.offset + match.index + match[0].length;
   const endByte = new TextEncoder().encode(html.slice(0, end)).length;
   if (endByte > CHARSET_BYTE_BUDGET) {
@@ -175,10 +147,6 @@ export function assertCharsetWithinByteBudget(html: string): void {
   }
 }
 
-/**
- * Ordering and charset budget armed together: a lane that injects into
- * `<head>` and asserts ordering alone ships the overflow silently.
- */
 export function assertHeadInjectionContract(
   html: string,
   config?: BootstrapScriptConfig
@@ -187,10 +155,6 @@ export function assertHeadInjectionContract(
   assertCharsetWithinByteBudget(html);
 }
 
-/**
- * The negative witness: a route the application never touched carries no
- * bootstrap script, even in a build where another route places one.
- */
 export function assertNoBootstrapScript(
   html: string,
   config?: { marker?: string }
@@ -205,21 +169,11 @@ export function assertNoBootstrapScript(
   }
 }
 
-/** The metas a font preload follows. */
 const FONT_PRELOAD_PRECEDING_METAS: readonly RegExp[] = [
   /<meta\b[^>]*\bcharset\s*=/i,
   /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i,
 ];
 
-/**
- * The font preload contract: `<head>` holds exactly one font preload, with
- * `crossorigin`, whose href is `href` — the URL the stylesheet's `url()`
- * loads, so the browser fetches the file once — and it precedes every
- * stylesheet the document fetches. Its type, when it has one, is a font MIME type: a
- * browser ignores a preload whose type it does not support. It follows the
- * charset and viewport metas, and the charset ends within the 1024 bytes a
- * browser sniffs for it.
- */
 export function assertFontPreload(html: string, href: string): void {
   const head = headOf(html);
   const preloads = [...head.html.matchAll(/<link\b[^>]*>/gi)].filter(
@@ -258,7 +212,6 @@ export function assertFontPreload(html: string, href: string): void {
       );
     }
   }
-  // An inline `<style>` fetches nothing for the preload to get ahead of.
   assertCharsetWithinByteBudget(html);
   const first = firstStylesheetReference(
     head,

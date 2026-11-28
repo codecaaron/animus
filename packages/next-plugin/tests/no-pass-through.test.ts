@@ -1,7 +1,3 @@
-/**
- * SA1: a transform failure never serves builder source. Each host family
- * surfaces it as the host's own error, in development and in a build.
- */
 import { servedFiles } from '@animus-ui/extract/pipeline';
 import { join } from 'path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -82,7 +78,6 @@ describe('a transform failure never serves builder source', () => {
       });
 
     expect(() => transform('src/Button.tsx')).toThrow(/src\/Button\.tsx/);
-    // A usage-only file and one outside the analysis stay valid.
     expect(transform('src/use.tsx')).toBe(BUILDER_SOURCE);
     expect(transform('src/other.tsx')).toBe(BUILDER_SOURCE);
   });
@@ -138,8 +133,6 @@ describe('a transform failure never serves builder source', () => {
   });
 });
 
-/** An extension the analysis dropped over a parent it could not resolve,
- *  as the manifest records it (spec §12.2 row 11). */
 const DROP = {
   file: 'src/Fancy.tsx',
   component: 'Fancy',
@@ -152,10 +145,6 @@ const DROPPED_MESSAGE =
   "cannot serve src/Fancy.tsx: 'Fancy' extends 'Parent' from './Parent'";
 
 describe('a dropped extension is never served raw', () => {
-  // Contract (SA1, spec §12.2 row 11): every host fails the transform of a
-  // file whose extension the analysis dropped over its parent, naming the
-  // component, parent and specifier, in development and in a build.
-  // Mixed: another component of the same file extracted.
   for (const mixed of [false, true]) {
     const label = mixed ? ', beside an extracted component' : '';
     test(`unplugin${label}`, () => {
@@ -200,10 +189,6 @@ describe('a dropped extension is never served raw', () => {
 });
 
 describe('an extension refused with its parent is delivered', () => {
-  // Contract (SA1 by cause, PF1): a parent that resolves but is
-  // unextractable is a refusal the analysis completed, so its extension is
-  // delivered with the chain in place and its finding reported, never
-  // failed, in every host.
   const REFUSED = { ...DROP, outcome: 'failed-parent' } as const;
 
   test('unplugin', () => {

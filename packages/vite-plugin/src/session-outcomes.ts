@@ -4,10 +4,8 @@ import type { ObservedOutcome, PluginContext } from './context';
 import type { WatchChanges } from '@animus-ui/extract/session';
 import type { HotUpdateOptions } from 'vite';
 
-/** The publications of one or more Session attempts, merged. */
 export interface MergedPublications {
   published: boolean;
-  /** A full pass (a system reload) published. */
   full: boolean;
   endedHold: boolean;
   systemPropsChanged: boolean;
@@ -15,7 +13,6 @@ export interface MergedPublications {
   redeliver: Set<string>;
 }
 
-/** The file event as a Session change set. */
 export function changesOf(
   type: HotUpdateOptions['type'],
   absFile: string
@@ -24,7 +21,6 @@ export function changesOf(
   return type === 'delete' ? { removedFiles: files } : { modifiedFiles: files };
 }
 
-/** What the published outcomes of one submission change, merged. */
 export function mergePublished(
   outcomes: readonly ObservedOutcome[]
 ): MergedPublications {
@@ -48,10 +44,6 @@ export function mergePublished(
   return merged;
 }
 
-/** Acts on what every submission's publications owe the module graph: a
- *  publication that ends a hold re-delivers the originals whose bytes
- *  changed meanwhile, and a full pass (a system reload) reloads the
- *  client. */
 export function applyPublished(
   ctx: PluginContext,
   merged: MergedPublications
@@ -60,8 +52,6 @@ export function applyPublished(
     invalidateFileModules(ctx, [...merged.redeliver]);
   }
   if (merged.full) {
-    // A type-only definition module has no import edge, so importer
-    // propagation cannot deliver its new bytes — evict changed plans.
     invalidateFileModules(ctx, [...merged.planChanged]);
     ctx.invalidateSystemReloadModules(true);
   }

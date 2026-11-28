@@ -91,8 +91,6 @@ const Nav = compose(
 );
 
 function SidebarLink({ entry, end }: { entry: NavEntry; end?: boolean }) {
-  // asChild keeps a single <a>; NavLink appends its default `active` class
-  // to the merged className, driving `&.active`.
   return (
     <Nav.Item asChild>
       <NavLink to={entry.path} end={end}>

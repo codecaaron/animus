@@ -1,6 +1,4 @@
-/**
- * @vitest-environment node
- */
+/** @vitest-environment node */
 import { mkdirSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -21,8 +19,6 @@ import type { DevServerAdapter } from './scenario';
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const prerequisites = probeEnginePrerequisites();
-/** Where bun installs a package, linked from `node_modules/acme-kit`: the
- *  watcher reports this path, and its `@` and `+` are glob syntax. */
 const KIT = 'node_modules/.bun/acme-kit@1.0.0+ab12/node_modules/acme-kit';
 
 let fixture: DevFixture;
@@ -69,7 +65,6 @@ beforeAll(async () => {
     join(fixture.root, 'node_modules/acme-kit'),
     'dir'
   );
-  // The application's system includes the kit's, so its components extract.
   fixture.write(
     'src/ds.ts',
     `import { createSystem } from '@animus-ui/react';\nimport { ds as kit } from 'acme-kit/definition';\n\nexport { tokens } from './theme';\n\nexport const ds = createSystem().extend(kit).build().seal();\n`
@@ -92,9 +87,6 @@ afterAll(async () => {
   fixture?.dispose();
 });
 
-/** Contract: Vite ignores every `node_modules` path, so an installed source
- *  kit is watched as ingestion reads it. An edit to its source reaches the
- *  served CSS; its own `node_modules` and `dist` are never watched. */
 it('an installed source kit is watched, its own dependencies and dist are not', async (context) => {
   if (!prerequisites.ok) context.skip(prerequisites.reason);
   expect((await adapter.read()).componentCss, renderTrace(adapter)).toContain(

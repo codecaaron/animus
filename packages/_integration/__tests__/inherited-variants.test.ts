@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { assertNoUnresolvedTokens } from './assert-no-unresolved-tokens';
 import { clearAnalysisCache, runPipeline } from './run-pipeline';
 
-// Inline rather than under fixtures/components, which is also the parity corpus.
 const PARENT = {
   path: 'fixtures/tone-parent.tsx',
   source: `import { ds } from './setup';
@@ -72,17 +71,12 @@ function component(manifest: Manifest, id: string) {
   return descriptor;
 }
 
-/** The variant config the replacement hands the runtime. */
 function replacementVariants(manifest: Manifest, id: string): VariantConfig {
   const { replacement } = component(manifest, id);
   const config = replacement.slice(replacement.indexOf('{'), -1);
   return JSON.parse(config).variants ?? {};
 }
 
-/**
- * One component's own variant rules, keyed by the full prelude path
- * (`@media … .class`), each with its declarations sorted.
- */
 function variantRules(manifest: Manifest, id: string) {
   const css: string = manifest.component_fragments[id]?.variants ?? '';
   const rules: Record<string, string[]> = {};

@@ -85,17 +85,13 @@ describe('compose()', () => {
   });
 
   it('throws without a Root slot', () => {
-    expect(() =>
-      // SAFETY: crosses the `Slots extends { Root }` constraint on purpose —
-      // the runtime guard behind it is what this test proves still fires.
-      compose({ Control } as never, { shared: {} })
-    ).toThrow(/No "Root" slot found/);
+    expect(() => compose({ Control } as never, { shared: {} })).toThrow(
+      /No "Root" slot found/
+    );
   });
 
   it('throws when Root is inherited rather than an own enumerable slot', () => {
     expect(() =>
-      // SAFETY: crosses the `Slots extends { Root }` constraint on purpose — a
-      // prototype Root satisfies neither it nor the own-enumerable rule.
       compose(Object.create({ Root }) as never, { shared: {} })
     ).toThrow(/No "Root" slot found/);
   });
@@ -408,8 +404,6 @@ describe('composeWithContext()', () => {
 
   it('throws without a Root slot (source form)', () => {
     expect(() =>
-      // SAFETY: crosses the `Slots extends { Root }` constraint on purpose —
-      // the runtime guard behind it is what this test proves.
       composeWithContext({ Control } as never, { shared: {} })
     ).toThrow(/No "Root" slot found/);
   });

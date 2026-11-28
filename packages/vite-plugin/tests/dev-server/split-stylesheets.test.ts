@@ -11,9 +11,6 @@ interface BuildOutput {
   output: Array<{ fileName: string; source?: unknown; code?: string }>;
 }
 
-/** The fixture app with its own CSS imported before and after the
- *  components, so Vite bundles it into the stylesheet's chunk on both
- *  sides of Animus's sheet. */
 function appWithOwnCss() {
   const app = createDevFixture();
   app.write('src/before.css', ':root{--color-brand-500:blue}\n');
@@ -30,7 +27,6 @@ async function buildApp(
   stylesheets: StylesheetDelivery,
   config: InlineConfig = {}
 ): Promise<{ html: string; linked: string[]; output: BuildOutput['output'] }> {
-  // SAFETY: a build with no watcher and one environment returns one output.
   const { output } = (await build({
     root,
     configFile: false,
@@ -49,16 +45,9 @@ async function buildApp(
 }
 
 describe("stylesheets: 'split'", () => {
-  // Contract: a split build's page links the stylesheet's slices exactly
-  // where the single build's page has Animus's sheet, among the app's own
-  // CSS, so the stylesheets the page links, in order, are the single
-  // build's byte for byte, line breaks aside. The cascade is the single
-  // sheet's.
   it('links the slices where the single sheet sat among the app CSS', async () => {
     const app = appWithOwnCss();
     try {
-      // Line breaks aside: Vite ends each file it writes with one, and a
-      // CSS string holds none.
       const sheets = (built: Awaited<ReturnType<typeof buildApp>>) =>
         built.linked
           .map((href) =>
@@ -77,7 +66,6 @@ describe("stylesheets: 'split'", () => {
         split.html.indexOf('rel="stylesheet"')
       );
       expect(sheets(split)).toBe(sheets(single));
-      // No script for a slice.
       expect(split.output.map((file) => file.fileName)).not.toContainEqual(
         expect.stringMatching(/animus-[a-z]+-.*\.js$/)
       );
@@ -86,15 +74,9 @@ describe("stylesheets: 'split'", () => {
     }
   });
 
-  // Contract: where no app CSS shares the stylesheet's chunk and no script
-  // can preload that chunk's CSS, the build emits no empty file in its
-  // place, and Vite's manifests stay valid JSON whose every CSS file the
-  // build emits, the slices listed where the empty file was.
   it('emits no empty file where the stylesheet has its chunk alone', async () => {
     const app = createDevFixture();
     try {
-      // Two pages share the stylesheet's chunk, which the manifest records
-      // with its own CSS file.
       app.write(
         'other.html',
         '<!doctype html><html><body><script type="module" src="/src/other.ts"></script></body></html>\n'
@@ -119,8 +101,6 @@ describe("stylesheets: 'split'", () => {
       expect(slices).toHaveLength(3);
       for (const name of ['.vite/manifest.json', '.vite/ssr-manifest.json']) {
         const source = output.find((file) => file.fileName === name)?.source;
-        // SAFETY: Vite writes the build manifest as records, each with its
-        // file and CSS list, and the SSR manifest as URLs by module.
         const manifest = JSON.parse(String(source)) as Record<
           string,
           string[] | { file: string; css?: string[] }
@@ -139,8 +119,6 @@ describe("stylesheets: 'split'", () => {
     }
   });
 
-  // Contract: no lazy chunk's preload list names a stylesheet the build
-  // does not emit, under any file name or URL the host gives it.
   it("keeps every file a lazy chunk's preload list names", async () => {
     const app = createDevFixture();
     try {
@@ -148,8 +126,6 @@ describe("stylesheets: 'split'", () => {
         'src/main.ts',
         "import { Button } from './Button';\n\nexport const roots = [Button];\ndocument.addEventListener('click', () => import('./Route').then((route) => route.open()));\n"
       );
-      // A preload of a lazy chunk it loads lists the entry's CSS, which
-      // that chunk imports.
       app.write(
         'src/Route.ts',
         "export const open = () => import('./Page');\n"
@@ -170,7 +146,6 @@ describe("stylesheets: 'split'", () => {
       const emitted = new Set(output.map((file) => file.fileName));
       const preloaded = output.flatMap((file) => {
         const list = /m\.f=(\[[^\]]*\])/.exec(file.code ?? '')?.[1];
-        // SAFETY: Vite writes the preload list as an array of URL strings.
         return list ? (JSON.parse(list) as string[]) : [];
       });
       expect(preloaded.filter((url) => url.endsWith('.css'))).not.toEqual([]);
@@ -182,8 +157,6 @@ describe("stylesheets: 'split'", () => {
     }
   });
 
-  // Contract: a slice's link names its URL as Vite names its own, through
-  // the host's `renderBuiltUrl`.
   it('links the slices at the URLs renderBuiltUrl gives', async () => {
     const app = appWithOwnCss();
     try {

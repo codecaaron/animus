@@ -27,9 +27,6 @@ interface KitManifest {
   dependencies: Record<string, string>;
 }
 
-/** A source kit whose `animus` target imports a palette, by `palette`, and
- *  a type from an undeclared package, which type stripping erases. `files`
- *  null publishes by `.npmignore`; `edit` changes the manifest or a file. */
 function kit(
   files: string[] | null,
   palette: string,
@@ -38,7 +35,6 @@ function kit(
     write: (path: string, contents: string) => void
   ) => void
 ): string {
-  // One level down, so a file outside the package stays in the scratch dir.
   const scratch = mkdtempSync(join(tmpdir(), 'animus-kit-publication-'));
   roots.push(scratch);
   const root = join(scratch, 'kit');
@@ -76,19 +72,13 @@ function kit(
 }
 
 suite('kit publication', () => {
-  // SAFETY: the host's native binary exists (the probe above), so this is the
-  // engine the CLI's build reads.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const engine = require('../extractor.js');
 
-  // Each case runs `npm pack --dry-run` (about a second each on a dev
-  // machine, more under a parallel verify), so the default 5 s is too short.
   const NPM_PACK_BUDGET_MS = 60_000;
 
   it(
     'passes a complete package and names the file, import and cause of each gap',
     () => {
-      // Every target, relative import and package is published or declared.
       expect(
         kitPublicationFailures(
           kit(['src', 'helpers', 'dist'], '../helpers/palette'),
@@ -101,7 +91,6 @@ suite('kit publication', () => {
       ).toEqual([
         'package.json: the "animus" target of exports["."], src/index.ts, is not in the published files',
       ]);
-      // `export *` and a literal `import()` are followed like imports.
       expect(
         kitPublicationFailures(
           kit(['src/index.ts', 'helpers', 'dist'], '../helpers/palette'),
@@ -135,7 +124,6 @@ suite('kit publication', () => {
         "src/index.ts: import '@acme/workspace-theme' names the package @acme/workspace-theme, which package.json does not declare in dependencies, peerDependencies or optionalDependencies",
       ]);
 
-      // npm's own rules decide what publishes: `.npmignore`, and brace globs.
       expect(
         kitPublicationFailures(
           kit(null, '../helpers/palette', (_, write) =>
@@ -152,7 +140,6 @@ suite('kit publication', () => {
           engine
         )
       ).toEqual([]);
-      // A relative import must stay in the package.
       expect(
         kitPublicationFailures(
           kit(null, '../../outside', (_, write) =>
@@ -163,7 +150,6 @@ suite('kit publication', () => {
       ).toEqual([
         "src/index.ts: import '../../outside' resolves to ../outside.ts, outside the package",
       ]);
-      // A build's artifacts inside the package ship unless npm leaves them out.
       const artifacts = (files: string[] | null) => {
         const root = kit(files, '../helpers/palette', (_, write) =>
           write('.animus/styles.css', '')
@@ -174,7 +160,6 @@ suite('kit publication', () => {
         '.animus/: npm pack would publish this build-artifact directory (1 files) — add ".animus/" to .npmignore or .gitignore, or list the published files in package.json "files"',
       ]);
       expect(artifacts(['src', 'helpers', 'dist'])).toEqual([]);
-      // A template `import()` with no expressions names its module.
       expect(
         kitPublicationFailures(
           kit(['src', 'dist'], '../helpers/palette', (_, write) =>
@@ -189,7 +174,6 @@ suite('kit publication', () => {
         "src/index.ts: import '../helpers/palette' resolves to helpers/palette.ts, which is not in the published files",
         "src/parts.ts: import '../helpers/lazy' resolves to no file in the package",
       ]);
-      // A nested or pattern `animus` target is checked as an exact one is.
       expect(
         kitPublicationFailures(
           kit(['src', 'helpers', 'dist'], '../helpers/palette', (manifest) => {
@@ -205,7 +189,6 @@ suite('kit publication', () => {
         'package.json: the "animus" target of exports["./extra"], ./src/missing.ts, does not exist in the package',
         'package.json: the "animus" target of exports["./parts/*"], ./src/parts/*.ts, matches no file in the package',
       ]);
-      // Node puts one subpath into every `*`, so `a-b` is no target of `*-*`.
       expect(
         kitPublicationFailures(
           kit(

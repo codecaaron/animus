@@ -25,8 +25,6 @@ const mdxRelPath = relative(FIXTURES_ROOT, join(FIXTURE_DIR, 'usage.mdx'));
 
 describe('MDX-only-rendered component extraction', () => {
   test('[Regression guard — MDX-only rendering extracts in prod mode]', async () => {
-    // The `.tsx` suffix below is load-bearing: source type comes from the
-    // path extension, and a bare `.mdx` path is never scanned.
     const result = mdxUsageSource(mdxSource, mdxRelPath);
     expect(result.kind).toBe('ok');
     const mdxEntry = {
@@ -44,11 +42,6 @@ describe('MDX-only-rendered component extraction', () => {
     expect(manifest.report.components_eliminated).toBeGreaterThanOrEqual(1);
   });
 
-  // Contract: a component an MDX document declares itself keeps its
-  // identity uncertain even where it is spelled as the adapter's wrapper
-  // would be, so a component it may hold keeps its CSS: the adapter names
-  // its wrappers by names the document never spells, and only those are
-  // quiet.
   test("a document's own component spelled as a wrapper stays uncertain", () => {
     const definitions = {
       path: 'components/mdx-rendering/collision.tsx',

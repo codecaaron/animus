@@ -8,16 +8,11 @@ import { dirname, isAbsolute, join, relative, resolve } from 'path';
 import type { PluginContext } from './context';
 import type { Rolldown } from 'vite';
 
-/** The packages whose builders the record reports: the system and theme
- *  builders live in core, and React's system builder in its binding. */
 const BUILDER_PACKAGES: ReadonlySet<string> = new Set([
   '@animus-ui/core',
   '@animus-ui/react',
 ]);
 
-/** Exports a module of the system package renders only where it keeps the
- *  system builder, or the theme builder: its dist entry, or the source
- *  modules that implement them. */
 const SYSTEM_EXPORTS: ReadonlySet<string> = new Set([
   'createSystem',
   'createCoreSystem',
@@ -29,7 +24,6 @@ const THEME_EXPORTS: ReadonlySet<string> = new Set([
   'ThemeBuilder',
 ]);
 
-/** What the chain reads of a module: Rollup and Rolldown's module info. */
 interface ModuleLinks {
   readonly isEntry: boolean;
   readonly importers: readonly string[];
@@ -37,19 +31,6 @@ interface ModuleLinks {
   readonly importedIds: readonly string[];
 }
 
-/**
- * Reports, at info, each chunk of a production client build that renders
- * the system builder from any installed copy of `@animus-ui/core` or
- * `@animus-ui/react`, dist
- * or source, with the import chain that keeps it. A build drops the builder
- * where no runtime code reads a module that builds the system, so this is
- * the one place that loss shows: the CSS is the same.
- *
- * Nothing runs where the record would not print: off, or info without
- * verbose. It resolves nothing, so it adds no import the build's own graph
- * lacks. A failure to read the bundle's modules skips the record and leaves
- * the build as it was; an escalated record still fails it.
- */
 export function reportShippedBuilder(
   ctx: PluginContext,
   bundle: Rolldown.OutputBundle,
@@ -65,7 +46,6 @@ export function reportShippedBuilder(
   try {
     const owners = new PackageOwners();
     const ownedBySystem = (id: string) => owners.systemInstanceOf(id) !== null;
-    // Every module some chunk renders code for.
     const renderedModules = new Set(
       Object.values(bundle).flatMap((file) =>
         file.type === 'chunk'
@@ -75,12 +55,9 @@ export function reportShippedBuilder(
           : []
       )
     );
-    // The project's modules that import each builder from the system
-    // package, read once where some chunk ships one.
     let holders: BuilderHolders | undefined;
     diagnostics = Object.values(bundle).flatMap((file) => {
       if (file.type !== 'chunk') return [];
-      // Per builder, the system package's modules this chunk renders it in.
       const rendering: BuilderModules = {
         system: [],
         theme: [],
@@ -97,14 +74,8 @@ export function reportShippedBuilder(
         return [];
       }
       holders ??= builderHolders(ctx, moduleInfo);
-      // A chain ends at a module holding the builder; where none is known
-      // (a compiled kit), at the system package's module that renders it.
       const chainTo = (kind: 'system' | 'theme') => {
         if (rendering[kind].length === 0) return undefined;
-        // A holder explains this chunk's builder only where the bundle
-        // renders it and its runtime imports reach the very package
-        // instance rendering the builder here: a type-only import is
-        // erased, and another installed copy is another instance.
         const instances = new Set(
           rendering[kind].map((id) => owners.systemInstanceOf(id))
         );
@@ -135,13 +106,9 @@ export function reportShippedBuilder(
   ctx.surfaceDiagnostics(diagnostics);
 }
 
-/** The name of the package each module id lies in (its nearest
- *  `package.json`), read once per directory. */
 class PackageOwners {
   private readonly byDir = new Map<string, OwningPackage | null>();
 
-  /** The directory of the system package instance `id` lies in; `null`
-   *  outside one. Two installed copies are two instances. */
   systemInstanceOf(id: string): string | null {
     const owning = this.packageOf(id);
     return owning?.name != null && BUILDER_PACKAGES.has(owning.name)
@@ -150,7 +117,6 @@ class PackageOwners {
   }
 
   private packageOf(id: string): OwningPackage | null {
-    // A virtual or query-suffixed id names no file.
     if (!isAbsolute(id) || id.includes('?')) return null;
     return this.inDir(dirname(id));
   }
@@ -160,8 +126,6 @@ class PackageOwners {
     if (known !== undefined) return known;
     let owning: OwningPackage | null;
     try {
-      // SAFETY: npm requires a manifest's `name` to be a string; one that is
-      // not compares unequal to the system package's, as an absent one does.
       const manifest = JSON.parse(
         readFileSync(join(dir, 'package.json'), 'utf8')
       ) as { name?: string };
@@ -175,25 +139,16 @@ class PackageOwners {
   }
 }
 
-/** The package a module lies in: its nearest `package.json`. */
 interface OwningPackage {
   readonly name: string | null;
   readonly dir: string;
 }
 
-/** Per builder, module ids. */
 interface BuilderModules {
   system: string[];
   theme: string[];
 }
 
-/** The project's modules, by id, that import each builder from the system
- *  package by name (`createSystem`, `createTheme`) and are in the build's
- *  module graph: from the facts the Session already parsed, through its
- *  cache. Candidates only: a chunk admits one where the bundle renders it
- *  and its runtime imports reach the instance rendering the builder there.
- *  A namespace member or a re-exported factory is not followed; its chain
- *  ends at the package module. */
 interface BuilderHolders {
   readonly system: readonly string[];
   readonly theme: readonly string[];
@@ -223,20 +178,13 @@ function builderHolders(
   return { system: inGraph(system), theme: inGraph(theme) };
 }
 
-/** An import chain from an entry down to one of `targets`, that target
- *  included, through the fewest modules no chunk renders: a module the
- *  bundle tree-shook explains nothing, but one that only re-exports renders
- *  nothing and may still be the way in, so it is crossed where no rendered
- *  path exists. Empty where no entry reaches a target. */
 function importChain(
   targets: readonly string[],
   moduleInfo: (id: string) => ModuleLinks | null,
   rendered: ReadonlySet<string>
 ): string[] {
-  // A 0-1 search: each module no chunk renders costs one.
   const weight = (id: string) => (rendered.has(id) ? 0 : 1);
   const cost = new Map<string, number>();
-  // Each module reached, and the module it imports on the way to a target.
   const toward = new Map<string, string>();
   const queue: string[] = [];
   for (const target of targets) {

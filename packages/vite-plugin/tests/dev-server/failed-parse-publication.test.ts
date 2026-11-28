@@ -1,11 +1,4 @@
-/**
- * @vitest-environment node
- *
- * While a component edit the parser cannot finish persists, the last
- * successful generation stays served and every later edit is held; the
- * repair publishes them together without a restart — identically in every
- * strictness mode. A recovered parse diagnostic stays a warning.
- */
+/** @vitest-environment node */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { probeEnginePrerequisites } from '../../../extract/tests/engine-prerequisites';
@@ -26,7 +19,6 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const NOT_PUBLISHED = 'analysis not published';
 
-/** The parser stops at `ds(` and yields no facts for the module. */
 function brokenCardSource(padding: string): string {
   return componentSource('Card', 'section', padding).replace(
     'export const Card = ds',
@@ -34,7 +26,6 @@ function brokenCardSource(padding: string): string {
   );
 }
 
-/** A top-level `return` is a diagnostic the parser recovers from. */
 function recoveredSource(): string {
   return `${componentSource('Recovered', 'nav', '13px')}return 1;\n`;
 }
@@ -53,7 +44,6 @@ async function describeCss(adapter: DevServerAdapter): Promise<string> {
   return `component CSS:\n${(await adapter.read()).componentCss}${renderTrace(adapter)}`;
 }
 
-/** Writes a valid Card and resolves with the component CSS that publishes it. */
 function repairCard(
   fixture: DevFixture,
   adapter: DevServerAdapter,
@@ -126,8 +116,6 @@ suite.each(STRICTNESS)(
         describe: () => describeCss(adapter),
       });
       expect(failure).toContain('src/Card.ts (Unexpected token)');
-      // Vite reports the syntax error itself; a plugin error payload would
-      // leave the client reloading into the broken module on its next update.
       expect(
         adapter.hotErrors!().filter((message) =>
           message.includes(NOT_PUBLISHED)
@@ -135,12 +123,8 @@ suite.each(STRICTNESS)(
       ).toEqual([]);
       expect((await adapter.read()).componentCss).toEqual(admittedCss);
 
-      // The broken bytes reach Vite's own parser instead of being served as
-      // the previous module.
       await expect(adapter.requestSource('src/Card.ts')).rejects.toThrow();
 
-      // A valid edit elsewhere is analyzed with the broken Card, rejected
-      // with it, and held: nothing it changes is published.
       fixture.writeSentinel('77px');
       await until(() => rejections().length > 1 || false, {
         what: 'the held sentinel edit is rejected',
@@ -148,7 +132,6 @@ suite.each(STRICTNESS)(
         describe: () => describeCss(adapter),
       });
       expect((await adapter.read()).componentCss).toEqual(admittedCss);
-      // Served meanwhile, the held module keeps the previous generation.
       await adapter.requestSource('src/Sentinel.ts');
       expect(adapter.isModuleWarm!('src/Sentinel.ts')).toBe(true);
     });
@@ -161,8 +144,6 @@ suite.each(STRICTNESS)(
       );
       expect(repaired).not.toContain('12px');
       expect(repaired).toContain('77px');
-      // The repair re-delivers the held module instead of keeping its
-      // previous-generation transform.
       expect(adapter.isModuleWarm!('src/Sentinel.ts')).toBe(false);
       expect(repaired).toContain('13px');
       expect(await adapter.requestSource('src/Card.ts')).toContain('Card');
@@ -206,7 +187,6 @@ suite.each(STRICTNESS)(
 
 const HELD_BRAND_HEX = '#00ff00';
 
-/** Writes, then waits until the Card rejection is reported once more. */
 async function rejectedAgain(
   adapter: DevServerAdapter,
   what: string,
@@ -221,7 +201,6 @@ async function rejectedAgain(
   });
 }
 
-/** Breaks Card, then holds a sentinel edit, a theme variable and a group. */
 async function holdSystemEdit(
   fixture: DevFixture,
   adapter: DevServerAdapter
@@ -275,7 +254,6 @@ suite('a system edit while a component parse is held', () => {
     expect(recovered.staticCss).not.toContain(INITIAL_BRAND_HEX);
     expect(recovered.systemProps).toContain('flexDirection');
 
-    // A later ordinary edit keeps the published system.
     await repairCard(fixture, adapter, 'a later Card edit publishes', '18px');
     const later = await adapter.read();
     expect(later.staticCss).toContain(HELD_BRAND_HEX);

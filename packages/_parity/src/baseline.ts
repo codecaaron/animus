@@ -42,8 +42,6 @@ export const SURFACE_SCHEMA_SHA256 = sha256(
 
 export type BaselineMode = 'production' | 'development';
 
-/** The committed baseline document, written as `baselines/extractor/<mode>.json`.
- *  A `type`, not an `interface`, so it stays assignable to the JSON domain. */
 export type BaselineEnvelope = {
   version: typeof BASELINE_VERSION;
   engine: 'extractor';
@@ -61,8 +59,6 @@ export interface BaselineRefreshChecks {
   families: string[];
 }
 
-/** Both modes, always both present: a refresh publishes production and
- *  development together or not at all, never a half-filled map. */
 export interface BaselineModePair<Value> {
   production: Value;
   development: Value;
@@ -98,8 +94,6 @@ export function createBaselineEnvelope(
   };
 }
 
-/** Takes the decoded document, not a `BaselineEnvelope`: typing the parameter
- *  as the envelope would assume the very fact this decides. */
 export function validateBaselineEnvelope(
   document: JsonObject,
   expected: { mode: BaselineMode; corpusSha256: string }
@@ -124,8 +118,6 @@ export function validateBaselineEnvelope(
   if (corpusDigest !== expected.corpusSha256) {
     errors.push('baseline corpus digest differs');
   }
-  // `RegExp.test` coerces, so a digest recorded as `["<64 hex>"]` would
-  // stringify into a pass; the string check is what rejects it.
   if (!isJsonString(corpusDigest) || !sha.test(corpusDigest)) {
     errors.push('baseline corpus digest must be SHA-256');
   }
@@ -223,8 +215,6 @@ export function refreshFamilyErrors(
   return familyViolations(families, matchRegister(divergences, register));
 }
 
-/** A registered transition may be mode-specific, so family verdicts read the
- *  union of both modes rather than requiring drift in each. */
 export function refreshPairFamilyErrors(
   families: FamilyDecl[],
   divergences: BaselineModePair<Divergence[]>,

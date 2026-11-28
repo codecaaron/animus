@@ -14,8 +14,6 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The manifest is copied into the isolated staging install, so no workspace
-// dependency is declared here; `@animus-ui/assertions` resolves by hoisting.
 const STAGING = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -44,8 +42,6 @@ async function assertViteOutput(): Promise<void> {
   }
   const css = await readAllConcat(cssFiles);
 
-  // Lightning CSS emits `:root` after the layer blocks, so the stricter
-  // :root-first order is not asserted here.
   assertLayerOrder(css, {
     layers: [
       layerBlock('anm-base'),

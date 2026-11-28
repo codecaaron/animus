@@ -47,7 +47,6 @@ describe('consumer className and style callbacks on a component target', () => {
   it('reach the target, run with its state and merge as plain values do', () => {
     type State = { open: boolean };
     type Style = CSSProperties & { [name: `--${string}`]: string };
-    // Calls both callbacks with its own state, as Base UI's components do.
     function CallbackTarget(props: {
       className: (state: State) => string;
       style: (state: State) => Style;
@@ -84,7 +83,6 @@ describe('consumer className and style callbacks on a component target', () => {
       dynamicPropConfig
     );
 
-    // The caller's style sets the slot's own variable: Animus's value wins.
     const html =
       '<div class="animus-Chip animus-dyn-max-w is-open" style="opacity:1;--max-w:120px"></div>';
     expect(

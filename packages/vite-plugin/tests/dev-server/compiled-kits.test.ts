@@ -44,11 +44,6 @@ afterEach(() => {
   }
 });
 
-/**
- * An application whose system extends the installed compiled kit `kit`,
- * whose own system extends the installed compiled kit `nested`; neither
- * declares the source condition. `src/render.js` renders nested's Card.
- */
 function nestedKitApp(): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'animus-kits-')));
   roots.push(root);
@@ -135,13 +130,8 @@ export const html = renderToString(React.createElement(App));`
 
 const RENDERED_CARD = /^<div class="animus-Card-\w+">hello/;
 
-// Contract: a discovered kit is never served past the transform — not by
-// the dependency optimizer, and not by SSR externalizing it — including a
-// kit only another kit's system extends.
 test('dev SSR serves a kit another kit extends through the transform, though the config asks to prebundle it', async () => {
   const root = nestedKitApp();
-  // SAFETY: vite-plus runs Vite's server and consumes the same plugin hooks;
-  // only the nominal declarations differ, and tsc overflows on them.
   const startDevServer = createServer as StartDevServer;
   const server = await startDevServer({
     root,
@@ -184,8 +174,6 @@ export const Card = ds.styles({ padding: 16 }).asElement('div');`
 import { Card } from 'kit';
 export const App = () => React.createElement(Card, null, 'hello');`
   );
-  // SAFETY: vite-plus runs Vite's server and consumes the same plugin hooks;
-  // only the nominal declarations differ, and tsc overflows on them.
   const startDevServer = createServer as StartDevServer;
   const server = await startDevServer({
     root,
@@ -206,8 +194,6 @@ export const App = () => React.createElement(Card, null, 'hello');`
 
 test('an SSR build renders a compiled kit through the transform', async () => {
   const root = nestedKitApp();
-  // SAFETY: vite-plus runs Vite's build and consumes the same plugin hooks;
-  // only the nominal declarations differ, and tsc overflows on them.
   const runSsrBuild = build as RunSsrBuild;
   await runSsrBuild({
     root,
@@ -216,7 +202,6 @@ test('an SSR build renders a compiled kit through the transform', async () => {
     plugins: [animusExtract({ system: './src/ds.js' })],
     build: { ssr: 'src/render.js', outDir: join(root, 'out') },
   });
-  // Node runs the output as an SSR server would, its externals included.
   const html = execFileSync(
     process.execPath,
     [

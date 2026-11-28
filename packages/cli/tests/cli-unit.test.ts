@@ -115,8 +115,6 @@ describe('artifact writer', () => {
     expect(verifyCommitRecord(outDir).length).toBeGreaterThan(0);
   });
 
-  // Contract: font-preloads.json is published only while a face preloads,
-  // so a stale one never names assets the set no longer holds.
   test('a font-preloads payload is recorded, and pruned once it drops out', () => {
     const outDir = join(makeRoot(), '.animus');
     publishArtifacts(outDir, {
@@ -135,7 +133,6 @@ describe('artifact writer', () => {
     const root = makeRoot();
     const sessionDir = join(root, 'session');
     mkdirSync(join(sessionDir, 'assets'), { recursive: true });
-    // Not valid UTF-8: the verify read must survive binary assets unmangled.
     const fontBytes = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0xff, 0xfe]);
     writeFileSync(join(sessionDir, 'assets', 'font.abc123.woff2'), fontBytes);
     const outDir = join(root, '.animus');
@@ -318,8 +315,6 @@ describe('lock liveness', () => {
   });
 });
 
-/** Read the captured lines before the finally block: `mockRestore` also
- *  clears the recorded calls. */
 async function withCapturedStderr(
   fn: () => void | Promise<void>
 ): Promise<string[]> {
@@ -367,7 +362,6 @@ describe('interrupted-writer debris', () => {
     let heldSigint = -1;
     let heldSigterm = -1;
     const config = await projectConfig(makeRoot());
-    // Session construction reads it; preflight does not.
     Object.defineProperty(config.options, 'staticCss', {
       enumerable: true,
       get(): undefined {
@@ -552,8 +546,6 @@ describe('shutdown signals', () => {
   test('a signal arriving during the drain abandons it, releases, and exits', async () => {
     const seen: Released[] = [];
     const exits: Array<number | string | null | undefined> = [];
-    // SAFETY: `process.exit` is declared to return `never`; this stub
-    // records the code and returns so the assertions below can read it.
     const exit = vi.spyOn(process, 'exit').mockImplementation(((
       code?: number
     ) => {

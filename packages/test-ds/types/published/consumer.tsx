@@ -5,9 +5,6 @@ import { Alert, Badge, Button, ContainerCard } from '@animus-ui/test-ds';
 import type { Assert, Equal } from '../../../react/types/published/guards';
 import type { referenceTokens } from '@animus-ui/test-ds';
 
-// A kit's own declaration build prints its variant configs as
-// `prop?: X | undefined`; a consumer with exactOptionalPropertyTypes still
-// reads each axis's exact options.
 type ReferenceTheme = typeof referenceTokens;
 
 declare module '@animus-ui/react' {
@@ -34,7 +31,6 @@ export type _Axes = [
   Assert<Equal<CardMediaProps['size'], 'md' | 'lg' | undefined>>,
 ];
 
-// An extension the consumer writes on a kit component.
 const LoudButton = Button.extend()
   .variant({ prop: 'tone', variants: { loud: {}, quiet: {} } })
   .asElement('button');
@@ -67,11 +63,11 @@ export const accepted = (
 
 export const rejected = (
   <>
-    {/* @ts-expect-error — the kit's axis keeps its options */}
+    {/* @ts-expect-error */}
     <Alert variant="ghost" />
-    {/* @ts-expect-error — so does a compose member's */}
+    {/* @ts-expect-error */}
     <ContainerCard.Media size="xl" />
-    {/* @ts-expect-error — and the consumer's own extension axis */}
+    {/* @ts-expect-error */}
     <LoudButton tone="medium" />
   </>
 );

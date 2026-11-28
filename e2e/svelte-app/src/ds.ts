@@ -7,6 +7,4 @@ export const theme = /* @__PURE__ */ (() =>
     })
     .build())();
 
-// Sealed system (vocabulary-registration): a vocabulary-free system seals
-// too — `.seal()` is the loader's contract for every consumer.
 export const ds = /* @__PURE__ */ (() => createSystem().build().seal())();

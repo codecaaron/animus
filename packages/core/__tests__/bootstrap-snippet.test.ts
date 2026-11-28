@@ -312,8 +312,6 @@ describe('createAppearanceBootstrap — generation guards', () => {
 });
 
 describe('createAppearanceBootstrap — hostile mode names', () => {
-  // Built from code points so this source file stays pure ASCII — an invisible
-  // separator pasted into a test is exactly the bug being guarded against.
   const LINE_SEPARATOR = String.fromCharCode(0x2028);
   const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
 
@@ -345,9 +343,6 @@ describe('createAppearanceBootstrap — hostile mode names', () => {
     const harness = createHarness(() => null);
 
     expect(() => {
-      // SAFETY: `new Function` binds parameters in the listed order, matching
-      // ShadowedSnippetEntry; `code` is a generated self-contained IIFE.
-      // oxlint-disable-next-line no-new-func
       const run = new Function(
         'document',
         'localStorage',

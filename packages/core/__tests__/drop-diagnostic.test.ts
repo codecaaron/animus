@@ -136,10 +136,6 @@ describe('invalid transform result gate', () => {
     p: dynamicPropFixture(overrides),
   });
 
-  /**
-   * Installs a contract-violating transform result without claiming it
-   * satisfies the static string-or-number return contract.
-   */
   const withRuntimeTransformResult = (
     result: RejectedTransformFixtureResult,
     overrides: Partial<DynamicPropFixture> = {}
@@ -435,7 +431,6 @@ describe('runtime transform exception boundary', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const dc = dyn({
       transform: (v) => {
-        // oxlint-disable-next-line no-throw-literal -- a non-Error throw keeps its reason
         throw `no ${v}`;
       },
     });

@@ -30,10 +30,6 @@ import type {
   SessionState,
 } from '../../session/singleton';
 
-/** The engine-free tests' stand-in for the native `resolveSpecifier`: a
- *  package as Node's `require.resolve` finds it, else a declared workspace's
- *  `main`, `module` or `index.ts`. These tests exercise the session, not
- *  package resolution, which the native resolver owns. */
 export const requireResolveSpecifier: NonNullable<
   EngineApi['resolveSpecifier']
 > = (specifier, fromDir, _conditions, workspaces) => {
@@ -59,11 +55,7 @@ export const requireResolveSpecifier: NonNullable<
   }
 };
 
-/** The key of the build a participant joined most recently: a harness that
- *  drives one host build reads that build's state through it. */
 export function latestSessionKey(): SessionKey {
-  // SAFETY: singleton.ts is the only writer of this symbol, and it stores
-  // exactly this shape, entries in join order.
   const holder = globalThis as typeof globalThis & {
     [SESSION_REGISTRY_KEY]?: { sessions: Map<string, { key: SessionKey }> };
   };
@@ -74,13 +66,6 @@ export function latestSessionKey(): SessionKey {
   return latest.key;
 }
 
-/**
- * Clears the session registry, every build's state, for one test, and
- * restores it through its saved property descriptor. The engine-API test
- * seam lives outside the registry and survives.
- */
-/** Merges `fields` into the build's committed publication, as a session's
- *  commit would write it; the rest keep their empty values. */
 export function publishRecord(
   state: SessionState,
   fields: Partial<RegistryPublication>
@@ -114,14 +99,11 @@ export function resetAnimusGlobals(): () => void {
   };
 }
 
-/** The engine-handle store's size: the handles hosts still hold. */
 export function engineHandleCount(): number {
   const registry: unknown = Object.getOwnPropertyDescriptor(
     globalThis,
     SESSION_REGISTRY_KEY
   )?.value;
-  // SAFETY: the session registry's own global slot, whose `engines` map is
-  // the engine-handle store.
   return (
     (registry as { engines?: ReadonlyMap<string, () => EngineApi> })?.engines
       ?.size ?? 0
@@ -139,14 +121,9 @@ export const SYSTEM_CONFIG = {
 
 export const BUTTON_SOURCE =
   "export const Button = animus.styles({ margin: 8 }).asElement('button');\n";
-/** Style-value-only edit — replacement plans unchanged. */
 export const BUTTON_STYLE_EDIT =
   "export const Button = animus.styles({ margin: 16 }).asElement('button');\n";
 
-/**
- * A complete `ProjectManifest` at empty-universe values: the engine
- * serializes every field, so a missing field means "not a manifest".
- */
 export function makeManifest(
   overrides: Partial<ProjectManifest> = {}
 ): ProjectManifest {
@@ -246,13 +223,6 @@ export function disposeTempRoots(): void {
 
 const REPO_ROOT = resolve(__dirname, '../../../..');
 
-/**
- * An app whose system includes `kit/definition`, with `kit` installed and a
- * copy, `alt-kit`, whose definition's `brand` is `#ff6347` (the installed
- * one's is `#111111`): a host alias of `kit` to `alt-kit` is visible in the
- * extracted CSS (C8). `esm` writes `"type": "module"` packages with a `.js`
- * runtime entry, as Vite's ESM resolution reads them; otherwise `.mjs`.
- */
 export function createAliasedKitApp(
   prefix: string,
   options: { esm?: boolean } = {}
@@ -312,15 +282,11 @@ export function createProject(prefix: string): string {
   return root;
 }
 
-/** App system module importing a sibling kit: the import is what admits the
- *  kit as an external root. */
 export const KIT_SYSTEM_SOURCE = `import { createSystem } from '@animus-ui/react';
 import kit from '../../kits/ui/src/index.ts';
 export const system = createSystem({}).extend(kit);
 `;
 
-/** `kitOld` is unreachable from the app's system module, so it is never
- *  admitted as an external root. */
 interface KitWorkspace {
   parent: string;
   app: string;
@@ -328,10 +294,6 @@ interface KitWorkspace {
   kitOld: string;
 }
 
-/**
- * Realpath'd because macOS resolves `/var` through a symlink and the session
- * compares resolved roots.
- */
 export function createKitWorkspace(
   systemSource: string = KIT_SYSTEM_SOURCE
 ): KitWorkspace {
@@ -374,8 +336,6 @@ interface AnalyzeProjectRecorder {
   };
 }
 
-/** Throws when no call was recorded: an empty answer would compare equal to
- *  a corpus that analyzed nothing. */
 function lastAnalyzedFiles(
   analyzeProject: AnalyzeProjectRecorder
 ): AnalysisSourceEntry[] {
@@ -387,12 +347,9 @@ function lastAnalyzedFiles(
   if (!Array.isArray(corpus)) {
     throw new Error('analyzeProject was called with a non-array corpus');
   }
-  // SAFETY: the recorder captured the session's own serialized corpus, whose
-  // element type the session declares (`AnalysisSourceEntry`).
   return corpus as AnalysisSourceEntry[];
 }
 
-/** rootDir-relative paths of the file set the last analysis received. */
 export function lastAnalyzedPaths(
   analyzeProject: AnalyzeProjectRecorder
 ): string[] {

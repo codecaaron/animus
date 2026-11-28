@@ -7,8 +7,6 @@ import type { PluginContext } from './context';
 import type { HtmlTagDescriptor, Rolldown } from 'vite';
 
 const LINK_TAG_RE = /<link\b[^>]*>/gi;
-/** Marks the preloads Animus writes, so another preload of the same file
- *  can be told from Animus's own. */
 const ANIMUS_PRELOAD_MARKER = 'data-animus-preload';
 const MARKER_RE = /\sdata-animus-preload(?=[\s=/>])/i;
 const REL_RE = /\srel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
@@ -19,7 +17,6 @@ function attribute(tag: string, re: RegExp): string | undefined {
   return match ? (match[1] ?? match[2] ?? match[3]) : undefined;
 }
 
-/** Each `<link rel="preload">` in `html`, with its href. */
 function* preloadLinks(html: string): Generator<[tag: string, href: string]> {
   for (const [tag] of html.matchAll(LINK_TAG_RE)) {
     const rel = attribute(tag, REL_RE)?.toLowerCase().split(/\s+/) ?? [];
@@ -37,7 +34,6 @@ const NAMED_ENTITIES = new Map([
   ['apos', "'"],
 ]);
 
-/** An attribute value as the browser reads it: character references decoded. */
 function attributeText(value: string): string {
   return value.replace(ENTITY_RE, (_, hex, decimal, named) =>
     named === undefined
@@ -46,13 +42,6 @@ function attributeText(value: string): string {
   );
 }
 
-/**
- * The hrefs a finished document preloads both through Animus's tag and
- * through another, which the page wrote or a hook running after Animus's
- * added: the browser may then fetch the file twice. Each href is compared
- * as the browser resolves it against `pageUrl`, the URL the page is served
- * at, and reported as Animus wrote it.
- */
 export function duplicatedFontPreloads(
   html: string,
   pageUrl: string
@@ -73,19 +62,13 @@ export function duplicatedFontPreloads(
   return [...ours].filter(([url]) => others.has(url)).map(([, href]) => href);
 }
 
-/** The hrefs the document already preloads. */
 function preloadedHrefs(html: string): Set<string> {
   return new Set([...preloadLinks(html)].map(([, href]) => href));
 }
 
-/** The head elements Animus's tags go after (the charset and viewport
- *  metas), the stylesheets they go before, and what holds neither. */
 const HEAD_SCAN_RE =
   /<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<\/head\s*>|<style\b|<(?:meta|link)\b[^>]*>/gi;
 
-/** Where Animus's head tags go: after the head's charset and viewport
- *  metas, so they cannot push the charset past the 1024 bytes a browser
- *  sniffs for it, and before its first stylesheet; -1 without a `<head>`. */
 function headTagOffset(html: string): number {
   const open = /<head\b[^>]*>/i.exec(html);
   if (open === null) return -1;
@@ -110,7 +93,6 @@ function headTagOffset(html: string): number {
   return offset;
 }
 
-/** As `escape-html` escapes, which Vite applies to attribute values. */
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -120,8 +102,6 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** A tag as Vite serializes it, `children` as written, except that an
- *  undefined attribute is left out rather than written "undefined". */
 function serializeTag({
   tag,
   attrs = {},
@@ -141,12 +121,6 @@ function serializeTag({
   return `<${tag}${serialized}>${body}</${tag}>`;
 }
 
-/**
- * The hook's result: the tags written after the charset and viewport metas,
- * each on its own line indented as the element it follows, so the charset
- * stays in the first 1024 bytes however long the tags are; as `head-prepend`
- * tags for a document without a `<head>`.
- */
 export function injectHeadTags(
   html: string,
   tags: HtmlTagDescriptor[]
@@ -162,8 +136,6 @@ export function injectHeadTags(
   return html.slice(0, offset) + inserted + html.slice(offset);
 }
 
-/** The preloads for the faces that ask for one, each marked as Animus's;
- *  one the document already preloads is left out. */
 function fontPreloadTags(
   ctx: PluginContext,
   html: string
@@ -177,8 +149,6 @@ function fontPreloadTags(
       href,
       as: 'font',
     };
-    // An undefined attribute serializes as "undefined", a type that tells
-    // the browser to refuse the preload.
     if (type !== undefined) attrs.type = type;
     if (fetchpriority !== undefined) attrs.fetchpriority = fetchpriority;
     attrs.crossorigin = true;
@@ -187,11 +157,6 @@ function fontPreloadTags(
   });
 }
 
-/**
- * Animus's head tags in document order: the bootstrap script, so it runs
- * before first paint and ahead of every stylesheet, the layer declaration,
- * the font preloads, then the development bridge.
- */
 export function buildIndexHtmlTags(
   ctx: PluginContext,
   html = ''
@@ -219,8 +184,6 @@ export function buildIndexHtmlTags(
 
   tags.push(...fontPreloadTags(ctx, html));
 
-  // Dev only, never gated on a publication: index.html can be served before
-  // the first analysis, and a document missing the tag stays unstyled.
   if (!ctx.isProd) {
     tags.push({
       tag: 'script',
@@ -236,11 +199,6 @@ export function buildIndexHtmlTags(
   return tags;
 }
 
-/**
- * A built file's URL in a page, as Vite writes its own links: the host's
- * `renderBuiltUrl` first, then relative to the page under a relative base,
- * else under the base.
- */
 function builtUrl(ctx: PluginContext, page: string, fileName: string): string {
   let relative = ctx.base === '' || ctx.base === './';
   const rendered = ctx.renderBuiltUrl?.(fileName, {
@@ -265,15 +223,12 @@ function builtUrl(ctx: PluginContext, page: string, fileName: string): string {
   return `${decodeURI(ctx.base).replace(/\/$/, '')}/${fileName}`;
 }
 
-/** `tag`, a stylesheet link, linking `href` instead, with `attributes`. */
 function linkingInstead(tag: string, href: string, attributes = ''): string {
   return tag
     .replace(HREF_RE, ` href="${escapeHtml(href)}"`)
     .replace(/\s*\/?>$/, `${attributes}>`);
 }
 
-/** The slice `file` holds, by its id, or a path to it from the root, as
- *  Vite versions spell it. */
 export function sliceIdOf(
   file: Rolldown.OutputAsset | Rolldown.OutputChunk,
   sliceIds: readonly string[]
@@ -284,10 +239,6 @@ export function sliceIdOf(
   );
 }
 
-/**
- * Replaces each of a chunk's CSS files with `replacement`'s, in place: a
- * later file's rules win over an earlier one's.
- */
 export function replaceInOrder(
   imported: Set<string>,
   replacement: (css: string) => readonly string[]
@@ -297,24 +248,12 @@ export function replaceInOrder(
   for (const css of sequence) imported.add(css);
 }
 
-/**
- * Puts a split build's slices where the single stylesheet would have been.
- * The stylesheet module held only a marker rule, so it kept its place in
- * Vite's CSS: the file holding the marker is cut there, and each page's
- * link to it becomes the file's CSS before the marker, the slices in
- * order, then its CSS after the marker, in a file of its own when CSS
- * precedes the marker too. A carrier left empty goes where no script can
- * preload it (`dropEmptyCarrier`). The build fails when no page links
- * the carrier: its stylesheet loads with a lazy chunk, or no page is built.
- */
 export function placeStylesheetSlices(
   ctx: PluginContext,
   bundle: Rolldown.OutputBundle,
   sliceIds: readonly string[],
-  /** Vite's manifests, which may list the carrier among a chunk's CSS. */
   manifests: ReadonlySet<string>,
   emitAsset: (name: string, source: string) => string,
-  /** The file emitted in a slice's place, or `null` to ship Vite's own. */
   replace?: (file: Rolldown.OutputAsset) => string | null
 ): void {
   const fileOf = new Map<string, string>();
@@ -348,7 +287,6 @@ export function placeStylesheetSlices(
     }
     return fileName;
   });
-  // Nothing the browser loads imports the stylesheet, as in one sheet.
   if (carriers.length === 0) {
     for (const fileName of slices) delete bundle[fileName];
     return;
@@ -370,7 +308,6 @@ export function placeStylesheetSlices(
     precedes && follows
       ? emitAsset(carrier.names[0] ?? 'index.css', after)
       : null;
-  // `null` stands for the carrier, which keeps the page's own link to it.
   const sequence: Array<string | null> = [
     ...(precedes ? [null] : []),
     ...slices,
@@ -412,14 +349,6 @@ export function placeStylesheetSlices(
   }
 }
 
-/**
- * Removes `carrier`, which the marker alone filled, from `bundle`, unless a
- * script may preload it or another output names it, such as a preload link
- * a page holds: then it stays, empty, so a request for it finds it. Chunk
- * metadata and manifests' CSS lists name the slices in its place, and a
- * manifest's record of the carrier itself goes. A manifest that names it
- * anywhere else keeps it too.
- */
 function dropEmptyCarrier(
   bundle: Rolldown.OutputBundle,
   carrier: string,
@@ -454,13 +383,6 @@ function dropEmptyCarrier(
   delete bundle[carrier];
 }
 
-/**
- * Whether a script may name a CSS file of `owners`. Vite names a chunk's
- * CSS in a script only in the preload list of a dynamic import, as a
- * dependency of its target or a chunk the target imports, through static
- * imports, short of the importing chunk itself. A name the bundle does not
- * hold may be such a chunk.
- */
 function mayPreload(
   bundle: Rolldown.OutputBundle,
   owners: ReadonlyMap<string, unknown>
@@ -480,10 +402,6 @@ function mayPreload(
   return false;
 }
 
-/**
- * Whether an output that is no script and no manifest names `carrier`, as
- * written or URL-encoded, or holds text the scan cannot read.
- */
 function namedOutside(
   bundle: Rolldown.OutputBundle,
   carrier: string,
@@ -504,16 +422,8 @@ function namedOutside(
   );
 }
 
-/** A manifest Vite writes: the build manifest's records, each with its
- *  file and CSS list, or the SSR manifest's URLs by module. */
 type ViteManifest = Record<string, string[] | { file: string; css?: string[] }>;
 
-/**
- * `source`, a Vite manifest, with each CSS list entry naming `carrier`, as
- * its file name or a URL ending in it, listing the slices in its place the
- * same way, and without the carrier's own record, as Vite writes it; `null`
- * where something else still names the carrier.
- */
 function relinkManifest(
   source: string,
   carrier: string,
@@ -532,7 +442,6 @@ function relinkManifest(
     if (Array.isArray(entry)) {
       manifest[key] = relinkList(entry);
     } else if (entry.file === carrier) {
-      // The slices have records of their own.
       delete manifest[key];
     } else if (entry.css) {
       entry.css = relinkList(entry.css);

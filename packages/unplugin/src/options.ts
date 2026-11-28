@@ -1,6 +1,3 @@
-/** rollup and esbuild expose no root authority a plugin could derive, so
- *  `root` is the explicit option, defaulting to the working directory. */
-
 import {
   AnimusConfigError,
   assertKnownOptionKeys,
@@ -14,12 +11,6 @@ import type {
 } from '@animus-ui/extract/pipeline';
 
 export interface AnimusUnpluginOptions extends AnimusCoreOptions {
-  /**
-   * esbuild only: set this where you call `context().watch()` or `serve()`.
-   * Every turn, the first included, then reports an error-level diagnostic
-   * and publishes. Without it, esbuild is a one-shot build, which an
-   * error-level diagnostic fails. Other hosts detect a watch themselves.
-   */
   watch?: boolean;
 }
 
@@ -44,7 +35,6 @@ function hasRequiredSystem(
 export interface ResolvedHostOptions {
   root: string;
   options: AnimusCoreOptions;
-  /** The esbuild adapter's `watch` option. */
   watch: boolean;
 }
 

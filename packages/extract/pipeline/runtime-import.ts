@@ -1,22 +1,13 @@
-/**
- * The runtime module extracted terminals import their factories from.
- */
-
 import type { ProjectManifest } from './manifest-schema';
 
-/** The runtime every adapter emits by default (spine row 1). */
 export const DEFAULT_RUNTIME_IMPORT = '@animus-ui/react/runtime';
 
-/** The entries that supply every terminal: an override naming another must
- *  extract only `.asClass()` terminals. */
 const FULL_RUNTIME_IMPORTS: ReadonlySet<string> = new Set([
   DEFAULT_RUNTIME_IMPORT,
   '@animus-ui/react',
   '@animus-ui/effect-ui/runtime',
 ]);
 
-/** Throws when `runtimeImport` names a module that cannot supply a
- *  terminal the manifest extracted. */
 export function assertRuntimeImportSuppliesTerminals(
   runtimeImport: string | undefined,
   manifest: ProjectManifest

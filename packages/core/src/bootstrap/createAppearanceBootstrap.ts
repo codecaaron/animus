@@ -18,13 +18,6 @@ export interface AppearanceBootstrapTheme {
 
 export interface AppearanceBootstrapOptions {
   storageKey?: string;
-  /**
-   * Keys your application owns that hold a bare mode name from before the
-   * appearance record. Before paint, each is migrated as
-   * `migrateLegacyModeKey` migrates it, in order, so the first declared mode
-   * becomes the record when none exists. An undeclared value is removed,
-   * never applied. The shared `color-mode` key stays read-only.
-   */
   legacyKeys?: readonly string[];
 }
 
@@ -33,12 +26,6 @@ export interface AppearanceBootstrapArtifact {
   cspHash: string;
 }
 
-/**
- * Renders a JS string literal safe inside an inline `<script>`: `<` cannot open
- * a closing tag, and U+2028/U+2029 survive nesting in string contexts. The loop
- * compares code points rather than matching literal separators, so no invisible
- * character has to appear in this source — keep it that way.
- */
 function inlineLiteral(value: string): string {
   let out = '';
   for (const char of JSON.stringify(value)) {
@@ -109,15 +96,10 @@ export function createAppearanceBootstrap(
   const allowlist = `[${modeNames.map(inlineLiteral).join(',')}]`;
   const record = inlineLiteral(storageKey);
 
-  // `migrateLegacyModeKey` once per key, in order. A record that parses to
-  // an object exists, so the key is only removed; otherwise a declared mode
-  // becomes the record `persistColorMode` writes. Removing an absent key, or
-  // a key whose value was undeclared, leaves the same storage behind.
   const migration =
     legacyKeys.length === 0
       ? ''
       : `var k=[${legacyKeys.map(inlineLiteral).join(',')}];` +
-        // No raw `<`, as in the rest of the script.
         'for(var i=0;k.length>i;i++){try{' +
         `var g=localStorage,w=g.getItem(${record}),a=1;` +
         'if(w){try{var q=JSON.parse(w);' +

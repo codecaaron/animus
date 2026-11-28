@@ -18,8 +18,6 @@ import type {
 } from '@animus-ui/extract/session';
 import type { DevEnvironment } from 'vite';
 
-/** What the probe's Session holds: its sources by root-relative path, and
- *  the published corpus's analysis entries and ownership. */
 export interface ProbeSession {
   heldSources: Map<string, { hash: string; source: string }>;
   corpus: {
@@ -30,19 +28,13 @@ export interface ProbeSession {
   };
 }
 
-/** The Session's answer to one submission. */
 export type ProbeResponder = (
   changes: WatchChanges
 ) => ObservedOutcome[] | Promise<ObservedOutcome[]>;
 
-/** `vi.mock` is a no-op in this runner, so a hook runs against a plain object
- *  carrying the state it touches, extended through `extras`. The Session is
- *  scripted: `submitChanges` records each change set and returns what
- *  `respond` answers, by default an unchanged republication. */
 export interface ContextProbe {
   ctx: PluginContext;
   session: ProbeSession;
-  /** Every change set submitted to the Session, in order. */
   submissions: WatchChanges[];
   extractedInvalidations: number;
   infoLines: string[];
@@ -51,7 +43,6 @@ export interface ContextProbe {
   respond(responder: ProbeResponder): void;
 }
 
-/** A Session publication carrying `fields`, every other one empty. */
 export function publicationWith(
   fields: Partial<SessionPublication> = {}
 ): SessionPublication {
@@ -86,8 +77,6 @@ export function publicationWith(
   };
 }
 
-/** Serves `fields` merged into what the context serves now, as adopting a
- *  publication does. */
 export function serve(
   ctx: PluginContext,
   fields: Partial<SessionPublication>
@@ -95,8 +84,6 @@ export function serve(
   ctx.served = { ...publicationWith(), ...ctx.served, ...fields };
 }
 
-/** A published outcome: `manifest` becomes the served manifest, as the
- *  context's adoption does. */
 export function published(
   probe: ContextProbe,
   options: {
@@ -112,7 +99,6 @@ export function published(
   return {
     outcome: {
       kind: 'published',
-      // SAFETY: the Vite half reads no field of the publication itself.
       publication: {} as Extract<
         ObservedOutcome['outcome'],
         { kind: 'published' }
@@ -126,7 +112,6 @@ export function published(
   };
 }
 
-/** A held outcome over the given aborted originals (path → hash). */
 export function held(
   abortedOriginals: Record<string, string>
 ): ObservedOutcome {
@@ -175,8 +160,6 @@ export function makeEnvGraph(opts: {
   };
   return {
     invalidated,
-    // SAFETY: The probe models every moduleGraph method its Vite consumers
-    // call, and each node carries the id, url, and file fields they read back.
     moduleGraph: moduleGraph as DevEnvironment['moduleGraph'],
   };
 }
@@ -191,8 +174,6 @@ export function makeContextProbe<Overrides extends ContextProbeOverrides>(
     heldSources: new Map(),
     corpus: { published: { analysisEntries: new Map(), ownership: {} } },
   };
-  // The served publication's views are getters: extras naming one seed the
-  // publication the probe serves instead.
   const {
     storedManifest,
     storedManifestJson,
@@ -216,9 +197,6 @@ export function makeContextProbe<Overrides extends ContextProbeOverrides>(
     fields.externalSourceSideEffects = new Map(externalSourceSideEffects);
   }
   const served = publicationWith(fields);
-  // A context instance whose own fields shadow every member the Vite hooks
-  // read, the Session reduced to the sources and corpus they consult;
-  // owner-typed extras are spread last for each exact hook consumer.
   const ctx: PluginContext = Object.assign(
     Object.create(PluginContext.prototype),
     {

@@ -1,7 +1,3 @@
-/**
- * Runs inside QuickJS: ES built-ins only, no Node or WHATWG APIs.
- */
-
 const TOKEN_REF_RE = /\{([^}]+)\}/g;
 
 interface ParsedReference {
@@ -14,7 +10,6 @@ const UNVISITED = 0;
 const RESOLVING = 1;
 const RESOLVED = 2;
 
-/** `matchAll`, not `exec`: a shared global regex would carry `lastIndex`. */
 function parseReferences(value: string): ParsedReference[] {
   const references: ParsedReference[] = [];
   for (const match of value.matchAll(TOKEN_REF_RE)) {
@@ -33,7 +28,6 @@ function parseReferences(value: string): ParsedReference[] {
   return references;
 }
 
-/** An opacity modifier: a percentage from 0 to 100, decimals allowed. */
 const OPACITY_RE = /^\d+(?:\.\d+)?$/;
 
 function applyOpacity(base: string, opacity: string | undefined): string {
@@ -42,8 +36,6 @@ function applyOpacity(base: string, opacity: string | undefined): string {
     OPACITY_RE.test(opacity) && Number(opacity) <= 100
       ? Number(opacity)
       : Number.parseInt(opacity, 10);
-  // Empty or non-numeric modifiers ('{path/}', '{path/abc}') degrade to the
-  // unmodified base — never a NaN% color-mix.
   if (Number.isNaN(alpha)) return base;
   if (alpha === 0) return 'transparent';
   if (alpha !== 100) {
@@ -52,12 +44,6 @@ function applyOpacity(base: string, opacity: string | undefined): string {
   return base;
 }
 
-/**
- * Substitutes `{path}` references in one value from a resolved token map,
- * whose emitted paths already read `var(--…)`, or else a declared contextual
- * variable. An unknown path warns and keeps its literal, as a token's own
- * reference does.
- */
 export function resolveValueReferences(
   value: string,
   tokenMap: Record<string, string>,
@@ -68,7 +54,7 @@ export function resolveValueReferences(
     const [reference] = parseReferences(match);
     const target = tokenMap[reference.path] ?? contextual[reference.path];
     if (target === undefined) {
-      // oxlint-disable-next-line no-console -- intentional runtime diagnostic
+      // oxlint-disable-next-line no-console
       console.warn(
         `[animus] Token ref {${reference.text}} — path '${reference.path}' not found in token map`
       );
@@ -79,31 +65,16 @@ export function resolveValueReferences(
 }
 
 export interface ResolvedReferences {
-  /**
-   * Emitted paths keep their `var()` indirection, every other path its
-   * resolved literal; keys are in sorted path order for stable output.
-   */
   tokenMap: Record<string, string>;
-  /**
-   * Declaration values for the emitted paths, in sorted token-path order —
-   * the CSS emitter writes in iteration order, so builds are byte-identical.
-   */
   variables: Record<string, string>;
 }
 
-/**
- * A path that names no token but a declared contextual variable resolves to
- * that variable. Any other unresolvable reference warns and keeps its
- * literal: a kit theme may reference tokens its consumer supplies later.
- */
 export function resolveReferences(
   tokenMap: Record<string, string>,
   variableMap: Record<string, string>,
   variables: Record<string, string>,
   contextual: Record<string, string>
 ): ResolvedReferences {
-  // The sorted path list drives traversal and output assembly, so neither
-  // resolution nor key order can observe declaration order.
   const paths = Object.keys(tokenMap).sort();
   const known = new Set(paths);
 
@@ -136,7 +107,7 @@ export function resolveReferences(
         return applyOpacity(variable, reference.opacity);
       if (!warnedMissing.has(reference.path)) {
         warnedMissing.add(reference.path);
-        // oxlint-disable-next-line no-console -- intentional runtime diagnostic
+        // oxlint-disable-next-line no-console
         console.warn(
           `[animus] Token ref {${reference.text}} — path '${reference.path}' not found in token map`
         );
@@ -148,9 +119,7 @@ export function resolveReferences(
     const base =
       targetVar !== undefined && !targetValue.includes('{')
         ? `var(${targetVar})`
-        : // Unresolvedness propagates through emitted targets: a declaration
-          // must never survive pointing at a variable that was never written.
-          targetValue;
+        : targetValue;
     return applyOpacity(base, reference.opacity);
   };
 
@@ -171,8 +140,6 @@ export function resolveReferences(
     trail.push(path);
     const references = referencesByPath.get(path);
     if (references) {
-      // Emitted targets are traversed too: their literal goes unused, but
-      // they must join cycle detection so emission flags cannot hide a cycle.
       for (const reference of references) {
         if (known.has(reference.path)) resolvePath(reference.path);
       }

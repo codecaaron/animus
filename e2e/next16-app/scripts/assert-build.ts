@@ -38,8 +38,6 @@ async function main(): Promise<void> {
   }
   const css = await readAllConcat(cssFiles);
 
-  // Lightning CSS emits `:root` after the layer blocks, so the stricter
-  // :root-first order is not asserted here.
   assertLayerOrder(css, {
     layers: [layerBlock('anm-base'), layerBlock('anm-variants')],
   });
@@ -58,7 +56,6 @@ async function main(): Promise<void> {
     minReferences: 2,
   });
 
-  // Next can emit class names into JS as well as CSS, so both are scanned.
   const jsFiles = await findJsFiles(STATIC_JS);
   const jsContent = await readAllConcat(jsFiles);
   assertClassNameFormat(`${css}\n${jsContent}`, { prefix: 'animus-' });
@@ -68,7 +65,6 @@ async function main(): Promise<void> {
     assertNoEmotionImports(js);
   }
 
-  // App Router only: this lane's fixture ships no Pages Router.
   await assertDir(resolve(NEXT_DIR, 'server', 'app'), 'App Router output');
 
   console.log(

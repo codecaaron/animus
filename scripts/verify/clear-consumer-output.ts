@@ -2,10 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-// The build output cleared before a consumer build, and nothing else: other
-// ignored state, such as .svelte-kit, .react-router, .wrangler or out, stays.
-// Ignored output survives `git clean -fd`, and a build over a stale copy can
-// fail, or pass, on state the current source no longer produces.
 const BUILD_OUTPUT_NAMES = [
   '.animus',
   '.next',
@@ -36,10 +32,6 @@ function gitListFiles(
   return result.stdout.split('\0').filter(Boolean);
 }
 
-/**
- * Removes the build output directly under `buildRoot`, and returns what it
- * removed. Throws, removing nothing, unless git ignores every file in it.
- */
 function clearStaleBuildOutput(buildRoot: string): string[] {
   if (!statSync(buildRoot, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(
@@ -47,11 +39,8 @@ function clearStaleBuildOutput(buildRoot: string): string[] {
     );
   }
 
-  // Exact names from the directory itself: a case-insensitive lookup of
-  // `build` would also find a tracked `Build/`.
   const entries = new Set(readdirSync(buildRoot));
   const stale = BUILD_OUTPUT_NAMES.filter((name) => entries.has(name));
-  // An empty pathspec would list every file in the repository.
   if (stale.length === 0) return [];
 
   const tracked = gitListFiles(buildRoot, ['--cached'], stale);
@@ -91,8 +80,6 @@ function main(args: readonly string[]): number {
     }
     return 0;
   } catch (error) {
-    // SAFETY: every throw reachable here is an Error — the explicit throws
-    // above plus `node:fs` failures.
     console.error(`ERROR: ${(error as Error).message}`);
     return 1;
   }

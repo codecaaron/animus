@@ -16,8 +16,6 @@ export function stableStringify<Value>(value: Value): string {
   return JSON.stringify(value);
 }
 
-/** Decided by an intrinsic only functions accept, so a spoofed
- *  `Symbol.toStringTag` cannot pass a plain object off as a function. */
 function isCallable<Value>(value: Value): boolean {
   return typeof value === 'function';
 }

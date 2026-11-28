@@ -1,12 +1,3 @@
-/**
- * Compiles one owned stylesheet graph into one finished stylesheet: every
- * local `@import` inlined at its position, under its media, supports and
- * layer conditions, and each file's own text placed inside the quarantine
- * layer, or outside it for a file opted out. Each file is decided on its
- * own, before assembly, so a parent's decision never reaches a child's
- * text. File text is kept as written; only relative URLs are rewritten, to
- * resolve from the finished stylesheet's location.
- */
 import MagicString, { Bundle } from 'magic-string';
 import { createHash } from 'node:crypto';
 import { dirname, join, relative, sep } from 'node:path';
@@ -26,67 +17,37 @@ export interface LayergateDiagnostic {
   column?: number;
 }
 
-/** A file's text and structure, which a host may keep between compiles
- *  until the file changes. */
 export interface ParsedSheet {
   text: string;
   sheet: Sheet;
 }
 
 export interface CompileOptions {
-  /** The quarantine layer each owned file's own text goes into. */
   layer: string;
-  /** The full layer order the finished stylesheet declares first. */
   order: readonly string[];
-  /** The host's CSS resolver: the absolute file `specifier` reaches from
-   *  `importer`, or null. */
   resolve(
     specifier: string,
     importer: string
   ): Promise<string | null> | string | null;
   read(file: string): Promise<string> | string;
-  /** Whether `file`, inside an owned graph, has its own text in the
-   *  quarantine layer; false for a file opted out, which still loads,
-   *  outside it. Default: every owned file is. */
   quarantined?(file: string): boolean;
-  /** Whether `file` starts an owned graph; every file it reaches is owned
-   *  too. A file outside every owned graph keeps its own text unlayered.
-   *  Default: every file is owned. */
   owns?(file: string): boolean;
-  /** The file the finished stylesheet is delivered as. Default: the
-   *  first root. */
   delivery?: string;
-  /** The URL text that reaches the absolute file `target` from the finished
-   *  stylesheet. Default: relative to the delivery's directory, and a file
-   *  in that directory keeps its URLs as written. */
   url?(target: string): string;
-  /** The directory generated names are relative to, so they are the same
-   *  on every machine: the project root. Default: the first root's. */
   base?: string;
-  /** What happens to a remote `@import`: `hoist` (default) keeps it
-   *  remote, hoisted ahead of every rule in its layer; `refuse` reports an
-   *  error instead wherever it would need `layer()` or `supports()`, for a
-   *  host whose CSS pipeline cannot carry them (Next's webpack css-loader),
-   *  and hoists only a plain or media-only one. */
   remote?: 'hoist' | 'refuse';
-  /** Whether to compose a source map. Default true. */
   map?: boolean;
-  /** Parsed files by path, read and filled by the compile. */
   cache?: Map<string, ParsedSheet>;
 }
 
 export interface CompiledUnit {
   css: string;
-  /** Null when `map` is false. */
   map: ReturnType<Bundle['generateMap']> | null;
-  /** Every file read, the roots first. */
   files: string[];
-  /** Whether any file's own text went into the quarantine layer. */
   layered: boolean;
   diagnostics: LayergateDiagnostic[];
 }
 
-/** A condition an import puts its stylesheet under. */
 interface Frame {
   kind: 'media' | 'supports' | 'layer';
   text: string;
@@ -99,25 +60,20 @@ const open = (frame: Frame) =>
       ? `@supports (${frame.text}) {\n`
       : `@layer ${frame.text} {\n`;
 
-/** A URL the finished stylesheet leaves to the browser. */
 const isRemote = (url: string) => /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url);
 
-/** A URL that resolves the same from any stylesheet location. */
 const isLocationFree = (url: string) =>
   url === '' || /^(?:[a-z][a-z0-9+.-]*:|\/|#|%23)/i.test(url);
 
 const quoted = (url: string) =>
   `"${url.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\a ')}"`;
 
-/** `@import "x"` names a stylesheet relative to its own; a bare name that
- *  is no relative file is the package a bundler resolves. */
 function candidates(url: string): string[] {
   if (url.startsWith('~')) return [url.slice(1)];
   if (url.startsWith('.') || url.startsWith('/')) return [url];
   return [`./${url}`, url];
 }
 
-/** Line and column (1-based) of each offset in `text`. */
 function locator(text: string) {
   const starts = [0];
   for (let at = 0; at < text.length; at++)
@@ -134,14 +90,11 @@ function locator(text: string) {
   };
 }
 
-/** A URL's path and its `?query#fragment`. */
 function splitSuffix(url: string): [string, string] {
   const at = url.search(/[?#]/);
   return at === -1 ? [url, ''] : [url.slice(0, at), url.slice(at)];
 }
 
-/** The frames an import adds, media, then supports, then layer; an
- *  anonymous layer as `anonymous`. */
 function importFrames(
   statement: ImportStatement,
   anonymous: () => string
@@ -157,9 +110,6 @@ function importFrames(
   return frames;
 }
 
-/** A remote `@import` hoisted to the top of the finished stylesheet: its
- *  layer is every layer on its way, its supports every supports, and its
- *  media the innermost media. */
 function remoteImport(url: string, frames: Frame[]): string {
   const of = (kind: Frame['kind']) =>
     frames.filter((frame) => frame.kind === kind).map((frame) => frame.text);
@@ -175,33 +125,26 @@ function remoteImport(url: string, frames: Frame[]): string {
   ].join('');
 }
 
-/** Media conditions on the way to an import, as one: joined when each is a
- *  bare condition (`(min-width: 1px)`), otherwise the innermost. */
 function combinedMedia(media: string[]): string {
   return media.every((text) => text.startsWith('(') && !text.includes(','))
     ? media.join(' and ')
     : media.at(-1)!;
 }
 
-/** The layer names `frames` nest, outermost first. */
 function layerPath(frames: Frame[]): string[] {
   return frames
     .filter((frame) => frame.kind === 'layer')
     .flatMap((frame) => frame.text.split('.'));
 }
 
-/** Compiles `roots`, in order, into one finished stylesheet. */
 export async function compileUnit(
   roots: readonly string[],
   options: CompileOptions
 ): Promise<CompiledUnit> {
   const deliveryDir = dirname(options.delivery ?? roots[0]!);
-  /** The URL text reaching `target`; by default relative to the
-   *  delivery's directory, so a file there keeps its URLs as written. */
   const url =
     options.url ??
     ((target: string) => relative(deliveryDir, target).split(sep).join('/'));
-  /** Files whose own text went into the layer, and owned files opted out. */
   const layered = new Set<string>();
   const optedOut = new Set<string>();
   const bundle = new Bundle({ separator: '' });
@@ -215,7 +158,6 @@ export async function compileUnit(
     | null
   >();
   const remote: string[] = [];
-  /** Every layer path, in the order the original cascade first creates it. */
   const created = new Set<string>();
   const create = (path: string[]) => {
     for (let depth = 1; depth <= path.length; depth++) {
@@ -240,15 +182,9 @@ export async function compileUnit(
     });
   };
 
-  /** A stable private name for the anonymous layer an import occurrence
-   *  creates: from the unit and the chain of imports that reaches it from
-   *  the root, so each occurrence, of the same file too, gets its own, and
-   *  the same on every machine. */
   const anonymousName = (occurrence: string) => () =>
     `layergate-anonymous-${createHash('sha256').update(occurrence).digest('hex').slice(0, 10)}`;
 
-  /** What a file holds that the layer cannot hold back, or that layergate
-   *  cannot place, reported once per file. */
   const reportEffects = (file: string, sheet: Sheet) => {
     const effect = (offsets: number[], code: string, what: string) => {
       if (offsets.length === 0) return;
@@ -266,9 +202,6 @@ export async function compileUnit(
     effect(sheet.animations, 'layergate.animation', 'animation declaration(s)');
   };
 
-  /** What layergate leaves as written or cannot place, reported once per
-   *  file; `placed` says the file's text sits inside a block, where
-   *  `@namespace` cannot. */
   const reportFile = (file: string, sheet: Sheet, placed: boolean) => {
     for (const at of sheet.ignoredImports) {
       report(
@@ -301,8 +234,6 @@ export async function compileUnit(
         options.cache?.set(file, parsed);
       }
       const source = new MagicString(parsed.text);
-      // With the default URLs, a file beside the finished stylesheet keeps
-      // every URL as written.
       const kept = !options.url && dirname(file) === deliveryDir;
       for (const reference of kept ? [] : parsed.sheet.urls) {
         if (isLocationFree(reference.url) || isRemote(reference.url)) continue;
@@ -331,11 +262,8 @@ export async function compileUnit(
     return entry;
   };
 
-  /** The file's text from `from` to `to` inside `frames`, unless it holds
-   *  only whitespace. */
   const emit = (file: string, frames: Frame[], from: number, to: number) => {
     const entry = loaded.get(file)!;
-    // Its own text: what the removed leading statements leave.
     let content = false;
     let at = from;
     for (const [start, end] of entry.sheet.removed) {
@@ -352,10 +280,6 @@ export async function compileUnit(
     });
   };
 
-  /** Emits `file` as one occurrence: `frames` are the conditions its import
-   *  chain puts it under, `stack` the files on that chain, `occurrence` the
-   *  chain's import indexes. A file imported twice is emitted at each
-   *  import, as a browser applies it at each. */
   const visit = async (
     file: string,
     frames: Frame[],
@@ -385,8 +309,6 @@ export async function compileUnit(
       }
     };
     create(ownPath);
-    // The file's own text and its imports' stylesheets in source order: a
-    // layer statement between two imports creates its layer between them.
     let cursor = 0;
     for (const [index, statement] of entry.sheet.imports.entries()) {
       createLayers(cursor, statement.start);
@@ -472,8 +394,6 @@ export async function compileUnit(
   bundle.prepend(
     [
       `@layer ${options.order.join(', ')};\n`,
-      // Hoisted imports create their layers first; the original order is
-      // declared ahead of them.
       ...(remote.length > 0 ? [`@layer ${[...created].join(', ')};\n`] : []),
       ...remote.map((line) => `${line}\n`),
     ].join('')

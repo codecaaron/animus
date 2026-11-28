@@ -1,11 +1,3 @@
-/**
- * Reads a custom-property registration's initial value as CSS component
- * values: what it substitutes, which units make it depend on context, and
- * what an all-absolute math function computes to. Tokens come from the shared
- * CSS reader, so comments are trivia, quoted strings and `url()` stay text,
- * and escaped names are decoded.
- */
-
 import { componentValues, isSpace, someValue, tokenize } from './css-tokens.js';
 
 import type { ComponentValue } from './css-tokens.js';
@@ -17,8 +9,6 @@ const asciiLower = (text: string) =>
 
 const parse = (text: string) => componentValues(tokenize(text));
 
-/** A function's ASCII-lowercase name, `''` for a parenthesized block, and
- *  `undefined` for anything else. */
 function functionName(value: ComponentValue | undefined): string | undefined {
   if (value?.kind !== 'block') return undefined;
   if (value.open.type === 'function') return asciiLower(value.open.value);
@@ -27,8 +17,6 @@ function functionName(value: ComponentValue | undefined): string | undefined {
 
 const SUBSTITUTIONS = new Set(['var', 'env', 'attr']);
 
-/** Whether `value` substitutes another value (`var()`, `env()`, `attr()`),
- *  which no registration's initial value may. */
 export function substitutesValue(value: string): boolean {
   return someValue(parse(value), (component) =>
     SUBSTITUTIONS.has(functionName(component) ?? '')
@@ -56,8 +44,6 @@ const CONTEXT_UNITS = new Set([
   'cqmax',
 ]);
 
-/** Whether `value` uses a font- or container-relative unit, inside math
- *  functions too, which makes a typed initial value depend on context. */
 export function dependsOnContext(value: string): boolean {
   return someValue(
     parse(value),
@@ -68,13 +54,11 @@ export function dependsOnContext(value: string): boolean {
   );
 }
 
-/** What an all-absolute math expression computes to. */
 interface Computed {
   type: 'number' | 'length' | 'angle' | 'time' | 'resolution';
   value: number;
 }
 
-/** Absolute units, by the canonical unit each converts to. */
 const ABSOLUTE_UNITS = new Map<string, [Computed['type'], number]>([
   ['px', ['length', 1]],
   ['cm', ['length', 96 / 2.54]],
@@ -105,14 +89,12 @@ const CANONICAL_UNITS = {
 
 const MATH_FUNCTIONS = new Set(['calc', 'min', 'max', 'clamp']);
 
-/** A math expression that breaks CSS calculation syntax, and why. */
 interface Invalid {
   invalid: string;
 }
 
 type Evaluated = Computed | Invalid | undefined;
 
-/** A calculation's tree: `+ - * /` over component values. */
 type Calculation =
   | { op: string; left: Calculation; right: Calculation }
   | { value: ComponentValue };
@@ -124,11 +106,6 @@ const operatorOf = (value: ComponentValue | undefined) =>
     ? value.token.value
     : undefined;
 
-/**
- * A math function's argument read as CSS calculation syntax, or what is out
- * of place: `+` and `-` need whitespace on both sides, every operator needs a
- * value on each side, and two values need an operator between them.
- */
 function readCalculation(values: ComponentValue[]): Calculation | Invalid {
   let start = 0;
   let end = values.length;
@@ -187,8 +164,6 @@ function readCalculation(values: ComponentValue[]): Calculation | Invalid {
   return sum;
 }
 
-/** Both sides evaluated, so a broken expression on either side is reported
- *  even where the other cannot be evaluated. */
 function combine(op: string, left: Evaluated, right: Evaluated): Evaluated {
   if (left !== undefined && 'invalid' in left) return left;
   if (right !== undefined && 'invalid' in right) return right;
@@ -215,7 +190,6 @@ function combine(op: string, left: Evaluated, right: Evaluated): Evaluated {
     : undefined;
 }
 
-/** The calculation constants, by their ASCII-lowercase name. */
 const CONSTANTS = new Map([
   ['e', Math.E],
   ['pi', Math.PI],
@@ -243,8 +217,6 @@ function evaluate(node: Calculation): Evaluated {
     : { type: 'number', value: constant };
 }
 
-/** `calc()`, `min()`, `max()` and `clamp()` over numbers and absolute
- *  dimensions, nested ones and parenthesized blocks included. */
 function mathFunction(value: Block): Evaluated {
   const name = functionName(value);
   if (name === undefined || (name !== '' && !MATH_FUNCTIONS.has(name))) {
@@ -282,7 +254,6 @@ function mathFunction(value: Block): Evaluated {
   return { type, value: Math.max(low, Math.min(middle, high)) };
 }
 
-/** The data type each folded value is written as, by syntax type. */
 const ACCEPTING_SYNTAX_TYPES = new Map<string, Computed['type']>([
   ['number', 'number'],
   ['integer', 'number'],
@@ -293,29 +264,12 @@ const ACCEPTING_SYNTAX_TYPES = new Map<string, Computed['type']>([
   ['resolution', 'resolution'],
 ]);
 
-/** What a math initial value folds to. */
 export type FoldedInitialValue =
-  /** The computed value the syntax accepts, as CSS text such as `1`, `16px`
-   *  or `90deg`. */
   | { kind: 'folded'; text: string }
-  /** A computed value no syntax alternative accepts. */
   | { kind: 'rejected'; text: string; type: Computed['type'] }
-  /** Math that breaks CSS calculation syntax, which browsers ignore. */
   | { kind: 'invalid'; reason: string }
-  /** An infinite or NaN result: browsers clamp it, and it has no plain
-   *  value to write. */
   | { kind: 'not-finite' };
 
-/**
- * The computed value of an initial value that is one math function (`calc()`,
- * `min()`, `max()`, `clamp()`) over numbers and absolute units, such as
- * `calc(1px / 1px)` → `1`. The browser computes the same value, and CSS
- * tooling that cannot parse the function in that position reads the result.
- * The syntax's alternatives are tried in their declared order, and an
- * `<integer>` one rounds a number result to the nearest integer, halves
- * toward positive infinity, as CSS does. `undefined` for anything else, and
- * for the universal syntax, whose initial value is kept as written.
- */
 export function foldInitialValue(
   syntax: string,
   initialValue: string
@@ -341,7 +295,6 @@ export function foldInitialValue(
     }
     return {
       kind: 'folded',
-      // Digits only: an integer written with an exponent reads as a number.
       text:
         type === 'integer'
           ? BigInt(Math.round(computed.value)).toString()

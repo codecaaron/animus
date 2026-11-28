@@ -19,9 +19,6 @@ import type { ManifestDiagnostic } from './manifest-diagnostics';
 import type { ExtensionOrder } from './native-resolution';
 import type { HostReadings } from './probe-evidence';
 
-/** A file's identity on disk: its real path, which follows links and
- *  takes the case the filesystem lists; the path itself where it is not
- *  there. */
 export function physical(file: string): string {
   try {
     return realpathSync.native(file);
@@ -30,10 +27,6 @@ export function physical(file: string): string {
   }
 }
 
-/** What a host's module id names: a file on disk, its query dropped and a
- *  dev server's `/@fs/` prefix removed; a virtual id as written; or no
- *  file, where the id names a path nothing is at (an alias applied to a
- *  missing module). */
 function hostTarget(id: string): { file: string } | { virtual: string } | null {
   const path = id.split('?')[0]!;
   const file = path.startsWith('/@fs/') ? path.slice('/@fs'.length) : path;
@@ -41,48 +34,28 @@ function hostTarget(id: string): { file: string } | { virtual: string } | null {
   return existsSync(file) ? { file } : null;
 }
 
-/** One file's comparison: its import findings, and the requests the host's
- *  resolver could not answer. */
 interface FileAgreement {
   hash: string;
   findings: ManifestDiagnostic[];
   unavailable: number;
 }
 
-/** What a session's comparisons keep between analyses (spec §2.2 A7):
- *  each file's result by its content hash, while the aliases and the file
- *  set are the same. A new alias set, or a file added or removed, compares
- *  every file again. */
 export class AliasAgreementCache {
   scope = '';
   byFile = new Map<string, FileAgreement>();
 }
 
-/** What one comparison found: the mismatches, and how many requests the
- *  host's resolver could not answer, which are never agreement. */
 export interface AliasAgreement {
   findings: ManifestDiagnostic[];
   unavailable: number;
 }
 
-/**
- * What one analysis read of the discovered packages (spec §2.2 A4), shared
- * by every participant of its build: the per-importer scan and a host's
- * bundling-time answers check against the same record.
- */
 export interface PackageReadRecord {
   rootDir: string;
-  /** Package name → the real root of the instance read. */
   roots: Readonly<Record<string, string>>;
-  /** Requests a source redirect pins to the instance read. */
   redirected: ReadonlySet<string>;
-  /** Whether the analysis holds the file at a real path. */
   holds(file: string): boolean;
-  /** Whether the file at a real path declares builder chains, which
-   *  served unread would render with empty classes. */
   rendersBuilder(file: string): boolean;
-  /** Findings already reported against this record, by importer and
-   *  request, so the scan and a host's answers report each once. */
   readonly reported: Set<string>;
 }
 
@@ -90,7 +63,6 @@ export function packageReadRecord(input: {
   rootDir: string;
   roots: Readonly<Record<string, string>>;
   redirected: ReadonlySet<string>;
-  /** rootDir-relative paths the analysis holds. */
   analysed: readonly string[];
   rendersBuilder: (file: string) => boolean;
 }): PackageReadRecord {
@@ -118,22 +90,8 @@ export function packageReadRecord(input: {
   };
 }
 
-/**
- * An import of a discovered package that the host resolves, from its
- * importer, to `resolved` (spec §2.2 A4). None where the analysis holds
- * that file, or the request is not a discovered package's. Otherwise the
- * importer would render a file extraction never read:
- * - another instance's: unextracted builder code
- *   (`animus.discovery.unread-package-instance`), or, where a source
- *   redirect serves the instance read in its place, that instance
- *   (`animus.discovery.replaced-package-instance`);
- * - a file of the instance read that the analysis does not hold, and no
- *   redirect covers, which declares builder chains (a compiled subpath):
- *   `animus.discovery.unread-package-instance`.
- */
 export function packageInstanceFinding(
   record: PackageReadRecord,
-  /** rootDir-relative. */
   importer: string,
   specifier: string,
   resolved: string
@@ -144,8 +102,6 @@ export function packageInstanceFinding(
   if (readRoot === undefined) return null;
   const file = physical(resolved);
   if (record.holds(file)) return null;
-  // The instance as discovery names it: a nested manifest, or a dependency
-  // cache's, is the instance read, whose unanalysed file is still reported.
   const instance = physical(packageInstanceOf(file, readRoot, record.rootDir));
   const redirected = record.redirected.has(specifier);
   const shown = (path: string): string =>
@@ -177,23 +133,6 @@ export function packageInstanceFinding(
       );
 }
 
-/**
- * Where the analysis and the host disagree on a path alias (spec §2.2 A7,
- * report only: resolution never changes). Each analysed import whose
- * specifier, as the parser decodes it, an alias the analysis reads names
- * (tsconfig paths, or the host's own aliases) is resolved as the analysis
- * resolves it (the alias's expansion through the host's extension order)
- * and by the host's own resolver. A different physical file, or a file
- * only one of them finds, is `animus.discovery.alias-mismatch`. A request
- * the host's resolver fails on is unavailable for that request alone.
- *
- * Each import of a discovered package is resolved by the host from its
- * importer too (spec §2.2 A4): an answer in another instance than the one
- * read, in a file the analysis does not hold, is
- * `animus.discovery.unread-package-instance` (the importer would render
- * unextracted builder code), or `animus.discovery.replaced-package-instance`
- * where a source redirect serves the instance read in its place.
- */
 export async function compareAliases(input: {
   rootDir: string;
   fileEntries: ReadonlyArray<{ path: string; source: string; hash: string }>;
@@ -228,8 +167,6 @@ export async function compareAliases(input: {
   const changed = input.fileEntries.filter(
     (entry) => cache.byFile.get(entry.path)?.hash !== entry.hash
   );
-  // The engine's own parse and alias expansion: each file's specifiers,
-  // and the path analysis probes for each one a path alias names.
   const {
     files,
     bases,
@@ -248,8 +185,6 @@ export async function compareAliases(input: {
           )
         );
   const analysed = new Set(input.fileEntries.map((entry) => entry.path));
-  // A package specifier resolves by its importer's directory: one host
-  // request per directory and specifier.
   const packageAnswers = new Map<string, Promise<string | null>>();
   const comparePackage = async (
     record: PackageReadRecord,

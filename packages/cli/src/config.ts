@@ -29,11 +29,7 @@ export const CONFIG_FILENAMES = [
 ] as const;
 
 export interface CliNamespaceOptions {
-  /** Artifact output directory, relative to the root. @default '.animus' */
   outDir?: string;
-  /** The export conditions the app's bundler resolves packages with, in
-   *  its order (Vite's `resolve.conditions`), so the build reads the files
-   *  the bundler does. @default [] */
   conditions?: string[];
 }
 
@@ -54,14 +50,11 @@ export type CliRootSource = 'flag' | 'config-file' | 'config-dir' | 'cwd';
 
 export interface ResolvedCliConfig {
   driver: 'cli';
-  /** Absolute root every relative input resolves against. */
   root: string;
   rootSource: CliRootSource;
   configFile: string | null;
   options: AnimusCoreOptions;
-  /** Absolute artifact output directory. */
   outDir: string;
-  /** See `CliNamespaceOptions.conditions`. */
   conditions: readonly string[];
   excludePatterns: readonly string[];
   mode: AnimusMode;
@@ -196,7 +189,6 @@ function configStaticCss(value: ConfigValue): StaticCssConfig | undefined {
   );
 }
 
-/** The shared validator has already rejected a non-level value. */
 function configDiagnostics(value: ConfigValue): DiagnosticLevels | undefined {
   if (!isConfigRecord(value)) return undefined;
   return Object.fromEntries(
@@ -208,8 +200,6 @@ function configDiagnostics(value: ConfigValue): DiagnosticLevels | undefined {
 }
 
 function parseLoadedCliConfig(raw: ConfigRecord): LoadedCliConfig {
-  // Runs before the projection, so the shared validator's key and
-  // primitive error precedence is what the user sees.
   assertKnownOptionKeys(raw);
   const cliValue = raw.cli;
   const cli = isConfigRecord(cliValue) ? cliValue : {};
@@ -250,7 +240,6 @@ function parseLoadedCliConfig(raw: ConfigRecord): LoadedCliConfig {
       keepDirSelector: isConfigBoolean(raw.keepDirSelector)
         ? raw.keepDirSelector
         : undefined,
-      // assertKnownOptionKeys checked its shape above.
       shortClassNames:
         isConfigRecord(raw.shortClassNames) &&
         isConfigString(raw.shortClassNames.prefix)
@@ -271,7 +260,6 @@ function parseLoadedCliConfig(raw: ConfigRecord): LoadedCliConfig {
       closedDynamicImports: Array.isArray(raw.closedDynamicImports)
         ? raw.closedDynamicImports
         : undefined,
-      // The engine validates each entry and reports a malformed one.
       fontPreloads: Array.isArray(raw.fontPreloads)
         ? raw.fontPreloads
         : undefined,
@@ -329,8 +317,6 @@ async function loadConfigFile(path: string): Promise<ConfigRecord> {
   }
 }
 
-/** Where a project is: its config file, the root every relative input
- *  resolves against, and its artifact directory. */
 export interface ProjectLocation {
   configFile: string | null;
   loaded: LoadedCliConfig;
@@ -340,10 +326,6 @@ export interface ProjectLocation {
   outDirExplicit: boolean;
 }
 
-/** Finds the config file (`--config`, else the first of
- *  `CONFIG_FILENAMES` in the root or cwd), the root (`--root`, the file's
- *  `root`, its directory, or the cwd) and the artifact directory (`--out-dir`,
- *  `cli.outDir`, or `.animus` in the root). */
 export async function locateProject(
   flags: Pick<CliFlags, 'root' | 'config' | 'outDir'>,
   cwd: string
@@ -442,8 +424,6 @@ export async function resolveCliConfig(
     );
   }
 
-  // `exclude: []` states "exclude nothing" and only the config file can
-  // express it; decaying it to undefined restores the replaceable defaults.
   const fileExclude = raw.exclude;
   const flagExclude = flags.exclude;
   const excludeIsExplicit =
@@ -461,15 +441,10 @@ export async function resolveCliConfig(
       `Invalid --mode "${flags.mode}" — expected "development" or "production".`
     );
   }
-  const resolvedMode = resolveMode(
-    flags.mode ?? raw.mode,
-    // Production by default; the CLI never sniffs NODE_ENV.
-    () => 'production'
-  );
+  const resolvedMode = resolveMode(flags.mode ?? raw.mode, () => 'production');
   provenance['mode'] = resolvedMode.provenance;
 
   provenance['outDir'] = outDirExplicit ? 'explicit' : 'driver-default';
-  // Read as Vite reads them: its `development|production` entry is the mode.
   const conditions = viteConditions(
     flags.conditions !== undefined && flags.conditions.length > 0
       ? flags.conditions
@@ -519,8 +494,6 @@ export async function resolveCliConfig(
   };
 }
 
-/** Announced only for the root authority the invocation does not state:
- *  `--root` and a config-file `root` are the user's own words. */
 export function inferredRootNotice(
   config: ResolvedCliConfig,
   cwd: string

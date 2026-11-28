@@ -8,21 +8,14 @@ import type {
   StaticValue,
 } from './host-expansions';
 
-/** One glob segment: literal text, a `*` within it, or `**` across
- *  directories. As rolldown's `fast-glob` matches them, a wildcard matches a
- *  dot-led name too; the walk leaves those out instead (`expandGlobs`). */
 type Segment = { kind: 'globstar' } | { kind: 'match'; test: RegExp };
 
-/** A glob Vite expands, resolved against the directory it starts in. */
 interface ResolvedGlob {
   negated: boolean;
   base: string;
   segments: Segment[];
 }
 
-/** The glob syntax read here: literal characters, `*` and a whole-segment
- *  `**`, and a `{a,b}` group of literal alternatives. Anything else (`?`,
- *  classes, extglobs, nested groups) is not reproduced. */
 const UNREAD_SYNTAX = /[?[\]()!+@\\]/;
 
 function segmentOf(text: string): Segment | undefined {
@@ -45,12 +38,6 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
 
-/**
- * A pattern as Vite resolves it (`toAbsoluteGlob`): relative to the
- * importer's directory, or with `/` to the Vite root, where it is known. A
- * pattern in another form (an alias, a bare name, `**` from the root) or
- * with syntax not read here is undefined.
- */
 function resolveGlob(
   pattern: string,
   importerDir: string,
@@ -67,11 +54,9 @@ function resolveGlob(
   const parts = body.split('/').filter((part) => part !== '' && part !== '.');
   let base = start;
   let index = 0;
-  // Every segment is read, the fixed directories included.
   if (parts.some((part) => part !== '..' && UNREAD_SYNTAX.test(part))) {
     return undefined;
   }
-  // The fixed directories before the first glob segment.
   while (index < parts.length - 1 && !/[*{}]/.test(parts[index]!)) {
     base = parts[index] === '..' ? dirname(base) : resolve(base, parts[index]!);
     index += 1;
@@ -86,7 +71,6 @@ function resolveGlob(
   return { negated, base, segments };
 }
 
-/** Whether `names`, a path below a glob's base, matches its segments. */
 function matches(
   segments: readonly Segment[],
   names: readonly string[]
@@ -103,10 +87,6 @@ function matches(
   return segment.test.test(name) && matches(rest, more);
 }
 
-/** Every file below `dir`, by its path through the walk, following
- *  symbolic links as Vite does, each directory once by its real path, and
- *  no name `pruned` holds. A read the
- *  walk cannot finish throws: the expansion would not be every file. */
 function walk(
   dir: string,
   pruned: (name: string) => boolean,
@@ -126,7 +106,6 @@ function walk(
   return files;
 }
 
-/** The deepest directory every one of `dirs` is in. */
 function commonDirectory(dirs: readonly string[]): string {
   const [first, ...rest] = dirs.map((dir) => dir.split(sep));
   let length = first!.length;
@@ -143,13 +122,6 @@ function commonDirectory(dirs: readonly string[]): string {
   return first!.slice(0, length).join(sep) || sep;
 }
 
-/** The files a set of Vite globs selects, as rolldown's import-glob plugin
- *  walks them: from the deepest directory every affirmed glob's base is
- *  in, leaving out every dot-led and `node_modules` name below it unless
- *  `exhaustive`; in any affirmed glob and no negated one; the importer
- *  itself never. Each is named by its path through the walk. Undefined
- *  where that directory is the filesystem root, which Vite walks from its
- *  own root instead. */
 function expandGlobs(
   globs: readonly ResolvedGlob[],
   importer: string,
@@ -174,12 +146,8 @@ function expandGlobs(
   );
 }
 
-/** The query a glob's `query` option imports each file with, as rolldown
- *  writes it: a string, with the `?` it adds; an object of string, boolean
- *  and null values as `?key=value&…`. Undefined for any other value. */
 function globQuery(query: StaticValue | undefined): string | undefined {
   if (query === undefined) return '';
-  // A string is the one value its own text spells.
   if (String(query) === query) {
     return query.startsWith('?') ? query : `?${query}`;
   }
@@ -197,19 +165,12 @@ function globQuery(query: StaticValue | undefined): string | undefined {
   return pairs.length === 0 ? '' : `?${pairs.join('&')}`;
 }
 
-/** The boolean an option is written as; absent, `false`. */
 const GLOB_FLAGS = new Map<StaticValue | undefined, boolean>([
   [undefined, false],
   [true, true],
   [false, false],
 ]);
 
-/** A glob's options as Vite reads them (`parseGlobOptions`): the query each
- *  file is imported with and whether the glob is exhaustive. `eager` and
- *  `import` choose how, not which files. Undefined for an option set not
- *  reproduced here: a query of another form, `base`, `caseSensitive`, the
- *  deprecated `as`, which a Vite 8 build does not apply as a query, or any
- *  other key. */
 function globOptions(
   options: { [key: string]: StaticValue } | null
 ): { query: string; exhaustive: boolean } | undefined {
@@ -225,13 +186,6 @@ function globOptions(
   return { query, exhaustive };
 }
 
-/**
- * The glob a variable `import()` of a template literal becomes under
- * Vite's dynamic-import-vars (`dynamicImportToGlob`): each substitution one
- * `*` within a segment. It must start `./` or `../` and name a file
- * extension in its last static text; Vite leaves any other one, and a
- * concatenation, a runtime import, which it does not expand.
- */
 function importVarsGlob(quasis: readonly string[]): string | undefined {
   if (quasis.length < 2) return undefined;
   const head = quasis[0]!;
@@ -243,10 +197,6 @@ function importVarsGlob(quasis: readonly string[]): string | undefined {
   return quasis.join('*');
 }
 
-/** The query a file is imported with: with
- *  `experimental.importGlobRestoreExtension`, any but exactly `?raw` gains
- *  `&lang.` and the specifier's extension as Rust's `Path::extension` reads
- *  it, empty where it has none (rolldown 1.2.14's glob plugin). */
 function importQuery(specifier: string, query: string, restore: boolean) {
   if (!restore || query === '' || query === '?raw') return query;
   const name = specifier.slice(specifier.lastIndexOf('/') + 1);
@@ -254,14 +204,10 @@ function importQuery(specifier: string, query: string, restore: boolean) {
   return `${query}&lang.${dot > 0 ? name.slice(dot + 1) : ''}`;
 }
 
-/** A Vite alias as its resolved configuration holds it. */
 interface ViteAlias {
   find: string | RegExp;
 }
 
-/** Whether one of `aliases` rewrites a specifier, as Vite's alias plugin
- *  matches one: a string by equality or as a directory prefix, a RegExp by
- *  its test (a `g` or `y` flag keeps no state there). */
 function aliasMatcher(
   aliases: readonly ViteAlias[]
 ): (specifier: string) => boolean {
@@ -278,22 +224,6 @@ function aliasMatcher(
     );
 }
 
-/**
- * How a bundled Vite environment (Vite 8, rolldown's native glob and
- * dynamic-import-vars plugins) expands computed loads (spec §6.3):
- * `import.meta.glob` and a variable `import()`. `viteRoot` is undefined
- * where the root is not known, which leaves a glob from it unexpanded.
- * `importVars` is false where the project's `build.dynamicImportVarsOptions`
- * differ from Vite's default, which transforms every importer outside
- * `node_modules`. `preserveSymlinks` is the resolver's own: a linked file
- * is then loaded by its link path, and resolves its imports beside the
- * link. Vite aliases no pattern, but imports each file it expands to by
- * its path from the importer (`./a.js`, `../b.js`) and the load's query
- * through `aliases`: a load one of whose files an alias rewrites lists no
- * expansion. `restoreQueryExtension` is the configuration's
- * `experimental.importGlobRestoreExtension`. Anything this does not
- * reproduce exactly lists none.
- */
 export function viteLoadExpander(
   viteRoot: string | undefined,
   importVars: boolean,
@@ -308,8 +238,6 @@ export function viteLoadExpander(
       rootDir: string,
       realpaths = new Map<string, string>()
     ): ExpandedPath[] | undefined {
-      // A path that cannot be followed throws, as `realpathSync` does, and
-      // is asked again.
       const real = (path: string): string => {
         let found = realpaths.get(path);
         if (found === undefined) {
@@ -351,9 +279,6 @@ export function viteLoadExpander(
         globs.push(glob);
       }
       if (!globs.some((glob) => !glob.negated)) return undefined;
-      // Vite imports each file by its path from the importer, `./` added
-      // unless it leaves the directory (a dot-led name such as `.foo.js`
-      // gets one), with its query, through the aliases.
       const specifierOf = (path: string) => {
         const specifier = relative(importerDir, path)
           .split(sep)
@@ -368,12 +293,7 @@ export function viteLoadExpander(
       try {
         const walked = expandGlobs(globs, importer, exhaustive);
         if (walked === undefined || walked.some(aliased)) return undefined;
-        // A walked path runs through the root as the importer is named.
         const base = preserveSymlinks ? rootDir : real(rootDir);
-        // Each by the real path the resolver loads it by, or with
-        // `preserveSymlinks` by its path through the walk, links kept, as
-        // Vite then loads it, with the query its walked path is imported
-        // with.
         for (const path of walked) {
           const file = preserveSymlinks ? path : real(path);
           const expanded = {
@@ -383,7 +303,6 @@ export function viteLoadExpander(
           listed.set(`${expanded.path}${expanded.query}`, expanded);
         }
       } catch {
-        // An unreadable directory, or a link that cannot be followed.
         return undefined;
       }
       return [...listed.keys()].sort().map((id) => listed.get(id)!);
@@ -391,7 +310,6 @@ export function viteLoadExpander(
   };
 }
 
-/** One resolved Vite environment, as the expander reads it. */
 interface ViteEnvironmentReading {
   isBundled?: boolean;
   resolve?: { preserveSymlinks?: boolean };
@@ -400,8 +318,6 @@ interface ViteEnvironmentReading {
   };
 }
 
-/** Whether `build.dynamicImportVarsOptions` are Vite's default, which
- *  transforms every importer outside `node_modules`. */
 function defaultImportVars(
   options: { include?: unknown; exclude?: unknown } | undefined
 ): boolean {
@@ -416,15 +332,6 @@ function defaultImportVars(
   );
 }
 
-/**
- * The expander for a resolved Vite configuration, reading its aliases and
- * whether globs restore query extensions, both shared by every environment:
- * only where every environment is bundled (Vite 8, rolldown's native
- * plugins; an earlier Vite marks none) and resolves links alike
- * (`resolve.preserveSymlinks`).
- * A variable `import()` is expanded only where every environment keeps
- * Vite's default dynamic-import-vars options.
- */
 export function viteHostExpander(config: {
   root: string;
   resolve?: { alias?: readonly ViteAlias[]; preserveSymlinks?: boolean };

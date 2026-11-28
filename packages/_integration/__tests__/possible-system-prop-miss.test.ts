@@ -12,8 +12,6 @@ export const Text = ds.styles({ display: 'block' }).system({ color: true }).asEl
 `,
 };
 
-/** A tag imported from a package the analysis does not read, named like the
- *  Animus component, beside a proven render of that component. */
 const APP = {
   path: 'possible-miss/app.tsx',
   source: `import { Text as AnimusText } from './animus';
@@ -24,9 +22,6 @@ export const Valid = () => <Text color="primary">x</Text>;
 `,
 };
 
-/** An analysed module's export that forwards to the Animus component under
- *  its name, and a render of it: the module the import reads stands behind
- *  the render. */
 const WRAPPER = {
   path: 'possible-miss/wrapper.tsx',
   source: `import { Text as AnimusText } from './animus';
@@ -41,7 +36,6 @@ export const Wrapped = () => <Text color="nope" />;
 `,
 };
 
-/** A file that hands the foreign tag a component in a spread. */
 const SPREAD = {
   path: 'possible-miss/spread.tsx',
   source: `import { Text as AnimusText } from './animus';
@@ -51,7 +45,6 @@ export const Spread = () => <Text {...handoff} color="nope" />;
 `,
 };
 
-/** A file that hands the same tag an Animus component through `asChild`. */
 const HANDED = {
   path: 'possible-miss/handed.tsx',
   source: `import { Text as AnimusText } from './animus';
@@ -68,14 +61,6 @@ function misses(manifest: { diagnostics?: ManifestDiagnostic[] }) {
     .map((d) => [d.code, d.severity, d.file, d.line, d.column]);
 }
 
-// Contract: a strict-scale miss at a render that reaches an Animus component
-// by proof, or through a module the analysis reads, is an error, and one at a
-// render matched to it by name alone is an
-// `animus.usage.possible-system-prop-miss` warning; a tag of a package the
-// host finds has no dependency path to Animus (`foreignPackages`) matches no
-// Animus component by name, unless the file may hand it a component (`as`, an
-// open spread); a prop it passes through `asChild` to an Animus child is a
-// possible miss there.
 describe('strict misses by the certainty of their render', () => {
   let named: ReturnType<typeof runPipeline>;
   let foreign: ReturnType<typeof runPipeline>;
@@ -110,7 +95,6 @@ describe('strict misses by the certainty of their render', () => {
       ['animus.usage.possible-system-prop-miss', 'warn', SPREAD.path, 4, 48],
       ['animus.props.strict-token-miss', 'error', WRAPPED.path, 2, 36],
     ]);
-    // The valid value at the foreign tag gets no utility class either.
     expect(
       Object.keys(foreign.manifest.system_prop_map.color ?? {})
     ).not.toContain('primary');
