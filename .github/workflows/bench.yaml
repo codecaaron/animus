@@ -53,20 +53,22 @@ jobs:
             echo "::notice::$model is not $CPU; nothing measured on this runner"
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.cpu.outputs.match == 'true'
         with:
           fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         if: steps.cpu.outputs.match == 'true'
+        with:
+          toolchain: stable
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.cpu.outputs.match == 'true'
         with:
           node-version-file: .tool-versions
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: steps.cpu.outputs.match == 'true'
         with:
           bun-version-file: .tool-versions
@@ -97,7 +99,7 @@ jobs:
             if [ ! -f scripts/bench/run.ts ]; then
               git checkout "$GITHUB_SHA" -- scripts/bench scripts/consumers/measure.ts
             fi
-            bun install
+            bun install --frozen-lockfile
             (
               crate=packages/extract/crates/extractor
               [ -f "$crate/Cargo.toml" ] || crate=packages/extract/crates/extract-v2
@@ -123,7 +125,7 @@ jobs:
 
       - name: Upload receipts
         if: always() && steps.cpu.outputs.match == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: receipts-bench-refs-${{ matrix.attempt }}
           path: ${{ runner.temp }}/receipts/
