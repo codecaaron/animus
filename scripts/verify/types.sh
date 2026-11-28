@@ -113,8 +113,4 @@ for i in "${!pids[@]}"; do
     status=1
   fi
 done
-if ! bunx vp test run packages/cli/published; then
-  echo "ERROR: the types alias packet contracts fail (packages/cli/published)" >&2
-  status=1
-fi
 exit "$status"

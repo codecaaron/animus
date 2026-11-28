@@ -18,17 +18,11 @@ import {
 import { formatCssAudit, runCssAudit } from './css-audit';
 import { runMcpServer } from './mcp';
 import { checkTokens, exportTokens } from './tokens';
-import {
-  formatTypesAliasReport,
-  PromotionIncompleteError,
-  runTypesAlias,
-} from './types-packet';
 import { runWatch } from './watch';
 import { MANIFEST_FILE } from './writer';
 
 import type { CheckInput } from './agent-project';
 import type { CliFlags } from './config';
-import type { TypesAliasReport } from './types-packet';
 import type { SessionLogger } from '@animus-ui/extract/session';
 
 export { renderFontPreloads } from '@animus-ui/extract/pipeline';
@@ -81,10 +75,6 @@ Usage:
                               ranked by measured Brotli savings; reads a
                               full manifest and the built output, writes
                               nothing
-  animus types alias <declDir> --out <dir> --probes <dir> [opts]
-                              Turn compiler declaration output into a
-                              validated packet with shared registry aliases,
-                              promoted to --out only when every check passes
   animus describe [opts]      Print the design system as one JSON document
                               (the AnimusDescription type): tokens with
                               values and CSS variables, declaration scales,
@@ -138,19 +128,9 @@ Options:
                       writes, or one a host captured (default:
                       manifest.json in --out-dir)
   --dist <path>       css audit: the built output (default: <root>/dist)
-  --json              css audit, types alias: print the report as one JSON
-                      document on stdout instead of text on stderr
-  --out <dir>         types alias: the packet directory (required); replaced
-                      only when it is a packet this command wrote.
-                      tokens export: the file to write instead of stdout
-  --project <path>    types alias: the producer tsconfig the checks inherit
-                      options from (default: tsconfig.json)
-  --probes <dir>      types alias: consumer probe files (required), checked
-                      against the ordinary declarations and the packet
-  --anchor <m>#<x>    types alias: a system declaration outside the packet,
-                      as module specifier and export (repeatable)
-  --tsc <path>        types alias: the tsc entry (default: the project's
-                      typescript)
+  --json              css audit: print the report as one JSON document on
+                      stdout instead of text on stderr
+  --out <path>        tokens export: the file to write instead of stdout
   --stdin-filepath <path>
                       check: also read a source from stdin and check it as
                       this file, which need not exist
@@ -213,31 +193,10 @@ const CLI_OPTIONS = {
   dist: { type: 'string' },
   json: { type: 'boolean' },
   out: { type: 'string' },
-  project: { type: 'string' },
-  probes: { type: 'string' },
-  anchor: { type: 'string', multiple: true },
-  tsc: { type: 'string' },
   'stdin-filepath': { type: 'string' },
   help: { type: 'boolean' },
   version: { type: 'boolean' },
 } as const;
-
-function commandOf(argv: readonly string[]): string | undefined {
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === '--') return argv[index + 1];
-    if (arg.startsWith('--')) {
-      const name = arg.slice(2);
-      const takesValue = Object.entries(CLI_OPTIONS).some(
-        ([option, config]) => option === name && config.type === 'string'
-      );
-      if (takesValue) index += 1;
-      continue;
-    }
-    if (!arg.startsWith('-')) return arg;
-  }
-  return undefined;
-}
 
 export async function main(
   argv: string[] = process.argv.slice(2),
@@ -251,19 +210,13 @@ export async function main(
       options: CLI_OPTIONS,
     });
   } catch (error) {
-    const reason = String(readThrownMessage(error));
-    reportUsageError(reason);
-    if (commandOf(argv) === 'types' && argv.includes('--json')) {
-      printTypesAliasOutcome(EXIT_USAGE, [reason]);
-    }
+    reportUsageError(String(readThrownMessage(error)));
     return;
   }
 
   const { values, positionals } = parsed;
-  const typesJson = positionals[0] === 'types' && values.json === true;
   if (values.version) {
-    if (typesJson) printTypesAliasInfo('version', version ?? 'unknown');
-    else console.log(version ?? 'unknown');
+    console.log(version ?? 'unknown');
     process.exitCode = EXIT_OK;
     return;
   }
@@ -271,7 +224,6 @@ export async function main(
     console.error(USAGE);
     process.exitCode =
       positionals.length === 0 && !values.help ? EXIT_USAGE : EXIT_OK;
-    if (typesJson) printTypesAliasInfo('help');
     return;
   }
 
@@ -280,19 +232,13 @@ export async function main(
   const ownFlags = subcommand?.flags ?? BUILD_FLAGS;
   const foreign = Object.keys(values).filter((flag) => !ownFlags.has(flag));
   if (foreign.length > 0) {
-    const reason = `--${foreign[0]} is not an option of '${subcommand?.label ?? command}'`;
-    reportUsageError(reason);
-    if (command === 'types' && values.json) {
-      printTypesAliasOutcome(EXIT_USAGE, [reason]);
-    }
+    reportUsageError(
+      `--${foreign[0]} is not an option of '${subcommand?.label ?? command}'`
+    );
     return;
   }
   if (command === 'css') {
     await runCssAuditCommand(positionals.slice(1), values);
-    return;
-  }
-  if (command === 'types') {
-    await runTypesAliasCommand(positionals.slice(1), values);
     return;
   }
   if (command === 'tokens') {
@@ -373,14 +319,6 @@ const CSS_AUDIT_FLAGS = new Set([
   'dist',
   'json',
 ]);
-const TYPES_ALIAS_FLAGS = new Set([
-  'out',
-  'project',
-  'probes',
-  'anchor',
-  'tsc',
-  'json',
-]);
 const BUILD_FLAGS = new Set([
   'system',
   'root',
@@ -410,7 +348,6 @@ const AGENT_FLAGS = new Set([
 ]);
 const SUBCOMMANDS = new Map([
   ['css', { label: 'css audit', flags: CSS_AUDIT_FLAGS }],
-  ['types', { label: 'types alias', flags: TYPES_ALIAS_FLAGS }],
   ['describe', { label: 'describe', flags: AGENT_FLAGS }],
   [
     'check',
@@ -590,107 +527,5 @@ async function runCssAuditCommand(
   } catch (error) {
     console.error(`[animus] ${String(readThrownMessage(error) ?? error)}`);
     process.exitCode = exitCodeFor(error);
-  }
-}
-
-function typesAliasOutcome(exitCode: number): string {
-  switch (exitCode) {
-    case EXIT_OK:
-      return 'promoted';
-    case EXIT_USAGE:
-      return 'refused';
-    case EXIT_ENVIRONMENT:
-      return 'no-typescript';
-    default:
-      return 'failed';
-  }
-}
-
-function printTypesAliasOutcome(
-  exitCode: number,
-  reasons: string[],
-  report?: TypesAliasReport
-): void {
-  const outcome = typesAliasOutcome(exitCode);
-  console.log(
-    JSON.stringify({ outcome, exitCode, reasons, ...report }, null, 2)
-  );
-}
-
-interface TypesAliasInfo {
-  outcome: 'help' | 'version';
-  exitCode: number;
-  reasons: string[];
-  version?: string;
-}
-
-function printTypesAliasInfo(
-  outcome: TypesAliasInfo['outcome'],
-  version?: string
-): void {
-  const document: TypesAliasInfo = { outcome, exitCode: EXIT_OK, reasons: [] };
-  if (version !== undefined) document.version = version;
-  console.log(JSON.stringify(document, null, 2));
-}
-
-async function runTypesAliasCommand(
-  subcommand: string[],
-  values: {
-    out?: string;
-    project?: string;
-    probes?: string;
-    anchor?: string[];
-    tsc?: string;
-    json?: boolean;
-  }
-): Promise<void> {
-  const exit = (
-    exitCode: number,
-    reasons: string[],
-    report?: TypesAliasReport
-  ): void => {
-    process.exitCode = exitCode;
-    if (values.json) printTypesAliasOutcome(exitCode, reasons, report);
-  };
-  const refuse = (reason: string): void => {
-    reportUsageError(reason);
-    exit(EXIT_USAGE, [reason]);
-  };
-  if (subcommand[0] !== 'alias' || subcommand.length !== 2) {
-    refuse(
-      subcommand[0] === 'alias'
-        ? "'types alias' takes one declaration directory"
-        : "'types' needs a subcommand: alias <declDir>"
-    );
-    return;
-  }
-  if (values.out === undefined || values.probes === undefined) {
-    refuse("'types alias' needs --out <dir> and --probes <dir>");
-    return;
-  }
-  const cwd = process.cwd();
-  const outDir = resolve(cwd, values.out);
-  try {
-    const report = await runTypesAlias({
-      declDir: resolve(cwd, subcommand[1]),
-      outDir,
-      project: resolve(cwd, values.project ?? 'tsconfig.json'),
-      probesDir: resolve(cwd, values.probes),
-      anchors: values.anchor ?? [],
-      tsc: values.tsc === undefined ? undefined : resolve(cwd, values.tsc),
-    });
-    if (!values.json) {
-      process.stderr.write(formatTypesAliasReport(report, outDir));
-    }
-    exit(EXIT_OK, [], report);
-  } catch (error) {
-    const message = String(readThrownMessage(error) ?? error);
-    console.error(`[animus] ${message}`);
-    const reasons = message.split('\n');
-    if (!(error instanceof PromotionIncompleteError)) {
-      console.error(`[animus] ${outDir} was not changed.`);
-      reasons.push(`${outDir} was not changed.`);
-    }
-    exit(exitCodeFor(error), reasons);
   }
 }
