@@ -194,3 +194,75 @@ export const modeAccepted = colored
     { sepia: { fg: 'bone' } },
     { basedOn: { sepia: 'midnight' } }
   );
+
+const inheriting = createTheme().extend(built);
+export const inheritedInitial = inheriting.addColorModes('midnight', {
+  paper: { line: 'ink' },
+  midnight: { line: 'bone' },
+});
+export const inheritedUnknownInitial = inheriting.addColorModes(
+  // @ts-expect-error
+  'papr',
+  { paper: { line: 'ink' } }
+);
+export const inheritedAliasTarget = inheriting.addColorModes('paper', {
+  // @ts-expect-error
+  paper: { line: 'fg' },
+  midnight: { line: 'ink' },
+});
+export const inheritedUncovered = inheriting.addColorModes('paper', {
+  // @ts-expect-error
+  sepia: { line: 'ink' },
+});
+export const inheritedCovered = inheriting.addColorModes('paper', {
+  sepia: { fg: 'ink', surface: { _: 'bone', raised: 'ink' } },
+});
+export const inheritedBasedOn = inheriting.addColorModes(
+  'paper',
+  { sepia: { line: 'ink' } },
+  { basedOn: { sepia: 'midnight' } }
+);
+export const fromUnknownInitial = createTheme()
+  .from(built)
+  // @ts-expect-error
+  .addColorModes('papr', { paper: { line: 'ink' } });
+
+const uneven = createTheme()
+  .addColors({ ink: '#101014', bone: '#f5f2ea' })
+  .addColorModes('light', {
+    light: { bg: 'bone', fg: 'ink', surface: { _: 'bone', raised: 'ink' } },
+    dark: { bg: 'ink', surface: 'ink' },
+  })
+  .build();
+export type _UnevenAliases = Assert<
+  Equal<
+    keyof typeof uneven.colors,
+    'ink' | 'bone' | 'bg' | 'fg' | 'surface' | 'surface.raised'
+  >
+>;
+export const unevenUncovered = createTheme()
+  .extend(uneven)
+  .addColorModes('light', {
+    // @ts-expect-error
+    hc: { bg: 'ink', surface: 'ink' },
+  });
+export const unevenNestedUncovered = createTheme()
+  .extend(uneven)
+  .addColorModes('light', {
+    // @ts-expect-error
+    hc: { bg: 'ink', fg: 'bone', surface: 'ink' },
+  });
+export const unevenCovered = createTheme()
+  .extend(uneven)
+  .addColorModes('light', {
+    hc: { bg: 'ink', fg: 'bone', surface: { _: 'ink', raised: 'bone' } },
+  });
+
+declare const untypedSource: any;
+export const untypedInherited = createTheme()
+  .extend(untypedSource)
+  .addColorModes('dark', { hc: { bg: '#000' } }, { basedOn: { hc: 'dark' } });
+declare const olderSource: Omit<typeof uneven, '__colorModes'>;
+export const olderInherited = createTheme()
+  .extend(olderSource)
+  .addColorModes('dark', { hc: { bg: '#000' } }, { basedOn: { hc: 'dark' } });

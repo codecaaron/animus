@@ -89,3 +89,13 @@ export const nestedNonColor = createTheme().addColors({
   // @ts-expect-error
   nested: { deep: { invalid: 123 } },
 });
+
+export const onlySchemes = colored.addColorModes('paper', modes, {
+  systemPreference: { light: 'paper', dark: 'midnight' },
+  browserColorScheme: { paper: 'only light', midnight: 'only dark' },
+});
+
+export const unknownScheme = colored.addColorModes('paper', modes, {
+  // @ts-expect-error
+  browserColorScheme: { paper: 'only normal' },
+});

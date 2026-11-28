@@ -109,7 +109,7 @@ export type _Inferred = [
       | 'ink'
       | 'brand.600'
       | 'brand.100'
-      | 'accent._'
+      | 'accent'
       | 'accent.soft'
       | 'fg'
       | 'surface'

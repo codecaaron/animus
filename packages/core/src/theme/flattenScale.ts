@@ -12,25 +12,35 @@ export type FindPath<T, K extends keyof T, D extends string = '.'> = K extends
 
 export type Path<T, D extends string = '.'> = FindPath<T, keyof T, D> | keyof T;
 
+type PathKey<T, K extends string> = K extends keyof T
+  ? K
+  : K extends `${infer N extends number}`
+    ? Extract<N, keyof T>
+    : never;
+
+type PathValueOf<T, P, D extends string> = P extends keyof T
+  ? T[P]
+  : P extends string
+    ? [PathKey<T, P>] extends [never]
+      ? P extends `${infer K}${D}${infer Rest}`
+        ? [PathKey<T, K>] extends [never]
+          ? never
+          : PathValueOf<T[PathKey<T, K>], Rest, D>
+        : never
+      : T[PathKey<T, P>]
+    : never;
+
 export type PathValue<
   T,
   P extends Path<T, D>,
   D extends string = '.',
-> = P extends `${infer K}${D}${infer Rest}`
-  ? K extends keyof T
-    ? Rest extends Path<T[K], D>
-      ? PathValue<T[K], Rest, D>
-      : never
-    : never
-  : P extends keyof T
-    ? T[P]
-    : never;
+> = PathValueOf<T, P, D>;
 
 export type PathToLiteral<
   T,
   K extends Path<T, D>,
   D extends string = '.',
-  Base extends string = '',
+  Base extends string = '_',
 > =
   PathValue<T, K, D> extends string | number
     ? K extends string | number
@@ -43,13 +53,9 @@ export type PathToLiteral<
 export type LiteralPaths<
   T extends Record<string | number, any>,
   D extends string = '.',
-  Base extends string = '',
+  Base extends string = '_',
 > = {
-  [K in Path<T, D> as PathToLiteral<T, K, D, Base>]: PathValue<
-    T,
-    PathToLiteral<T, K, D>,
-    D
-  >;
+  [K in Path<T, D> as PathToLiteral<T, K, D, Base>]: PathValue<T, K, D>;
 };
 
 export function flattenScale<

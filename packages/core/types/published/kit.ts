@@ -6,7 +6,7 @@ import type { ConditionsOf, SelectorsOf } from '@animus-ui/core';
 export const theme = createTheme()
   .addBreakpoints({ sm: 768, lg: 1200 })
   .addScale({ name: 'space', values: { 0: '0', 4: '0.25rem', 8: '0.5rem' } })
-  .addColors({ ink: '#111', paper: '#fff' })
+  .addColors({ ink: '#111', paper: '#fff', brand: { _: '#00f', 500: '#00a' } })
   .build();
 
 export const bundle = createSystem()
