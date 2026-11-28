@@ -1,22 +1,27 @@
 import {
   analysedOutputs,
   builtInAssetClassification,
+  chainSourceMap,
   DiagnosticFailure,
   droppedExtensionMessage,
+  editCode,
   ENGINE_TRANSFORM_EXTENSIONS,
   esbuildAssetClassification,
   esbuildExtensionPolicy,
   esbuildOutputTargets,
+  extensionIdFilter,
   hostFinding,
   isEngineTransformExtension,
   isPathWithinRoot,
   keepsKitSourceEffects,
+  literalPattern,
   mergeOutputTargets,
   noOutputTargets,
   outputExclusions,
   rollupExtensionPolicy,
   rollupOutputTargets,
   servedFiles,
+  sourceIdFilter,
   STYLESHEET_SLICES,
   STYLESHEET_UNWRITTEN,
   resolveVerbosity,
@@ -60,17 +65,20 @@ import { resolveHostMode, resolveHostOptions } from './options';
 import type { AnimusUnpluginOptions } from './options';
 import type {
   AnimusMode,
+  CodeEdit,
   DiagnosticPolicy,
   FontPreload,
   HostAssetClassification,
   HostExtensionPolicy,
   HostLoadExpander,
   ManifestDiagnostic,
+  MappedCode,
   WebpackRuleEntry,
   HostResolve,
   OutputTargets,
   PublishedManifest,
   ServedFiles,
+  SourceMap,
   TransformFileResult,
 } from '@animus-ui/extract/pipeline';
 import type {
@@ -122,8 +130,13 @@ function pruneSlices(outDir: string | null, kept: readonly string[]): void {
   }
 }
 
-const TRANSFORM_INCLUDE_RE = new RegExp(
-  `\\.(?:${[...ENGINE_TRANSFORM_EXTENSIONS, 'cjs'].join('|')})$`
+const TRANSFORM_FILTER = extensionIdFilter([
+  ...ENGINE_TRANSFORM_EXTENSIONS,
+  'cjs',
+]);
+
+const RESOLVE_FILTER = new RegExp(
+  `^(?:[^/\\x00]|.*/${literalPattern(ANIMUS_CSS_MODULE_ID)}$)`
 );
 
 const DEV_DEFINE_RE = /\b__ANIMUS_DEV__\b(?!\s*=[^=])/g;
@@ -143,7 +156,8 @@ export interface HostState {
     | ((
         source: string,
         path: string,
-        manifestJson: string
+        manifestJson: string,
+        sourceMapSource?: string
       ) => TransformFileResult)
     | null;
   sessionDir: string | null;
@@ -218,9 +232,14 @@ function resolveAnimusId(id: string): string | null {
   return null;
 }
 
-function substituteDevDefine(code: string, isDev: boolean): string | null {
-  if (!code.includes('__ANIMUS_DEV__')) return null;
-  return code.replace(DEV_DEFINE_RE, isDev ? 'true' : 'false');
+function devDefineEdits(code: string, isDev: boolean): CodeEdit[] {
+  if (!code.includes('__ANIMUS_DEV__')) return [];
+  const value = isDev ? 'true' : 'false';
+  return [...code.matchAll(DEV_DEFINE_RE)].map((match): CodeEdit => [
+    match.index,
+    match.index + match[0].length,
+    value,
+  ]);
 }
 
 export function transformWithEngine(
@@ -232,16 +251,25 @@ export function transformWithEngine(
     transformFile: (
       source: string,
       path: string,
-      manifestJson: string
+      manifestJson: string,
+      sourceMapSource?: string
     ) => TransformFileResult;
     served?: ServedFiles;
+    sourceMapSource?: string;
   }
-): string | null {
+): MappedCode | null {
   const filename = relative(ctx.rootDir, resolve(id)).split('\\').join('/');
   const drop = ctx.served?.dropped.get(filename);
   if (drop !== undefined) throw new Error(droppedExtensionMessage(drop));
-  const result = ctx.transformFile(code, filename, ctx.manifestJson);
-  if (result.hasComponents || result.annotated) return result.code;
+  const result = ctx.transformFile(
+    code,
+    filename,
+    ctx.manifestJson,
+    ctx.sourceMapSource
+  );
+  if (result.hasComponents || result.annotated) {
+    return { code: result.code, map: result.map ?? null };
+  }
   if (ctx.served?.listed.has(filename)) {
     throw new Error(
       `[animus] the analysis extracted components from ${filename}, but its ` +
@@ -271,6 +299,38 @@ function isEsbuildExternal(
       specifier.endsWith(suffix)
     );
   });
+}
+
+interface TransformMapRequest {
+  wanted: boolean;
+  input?: SourceMap | string | null;
+}
+
+function transformMapRequest(
+  context: UnpluginBuildContext,
+  framework: string,
+  viteSourceMap: boolean
+): TransformMapRequest {
+  if (framework === 'vite') return { wanted: viteSourceMap };
+  if (framework === 'rollup' || framework === 'rolldown') {
+    return { wanted: true };
+  }
+  const native = context.getNativeBuildContext?.();
+  if (native?.framework === 'esbuild') {
+    return { wanted: Boolean(native.build.initialOptions.sourcemap) };
+  }
+  if (native?.framework === 'webpack' || native?.framework === 'rspack') {
+    const input = native.inputSourceMap as
+      | SourceMap
+      | string
+      | null
+      | undefined;
+    return {
+      wanted: Boolean(native.loaderContext?.sourceMap) && input != null,
+      input,
+    };
+  }
+  return { wanted: false };
 }
 
 function moduleFilePath(id: string): string {
@@ -544,6 +604,13 @@ export const unpluginFactory: UnpluginFactory<
     meta.framework === 'rollup' ||
     meta.framework === 'rolldown' ||
     meta.framework === 'vite';
+
+  let viteSourceMap = false;
+  const loadFilter = [
+    new RegExp(`^${literalPattern(STYLES_VIRTUAL_ID)}$`),
+    new RegExp(`^${literalPattern(PROPS_VIRTUAL_ID)}$`),
+    sourceIdFilter(options.extensions),
+  ];
 
   const needsInlineDefine =
     meta.framework !== 'esbuild' &&
@@ -836,57 +903,60 @@ export const unpluginFactory: UnpluginFactory<
       }
     },
 
-    async resolveId(id, importer) {
-      const virtual = resolveAnimusId(id);
-      if (virtual !== null) return virtual;
-      if (id.startsWith('.') && importer !== undefined && rollupLike) {
-        await joinPipeline();
-      }
-      if (
-        id.startsWith('.') &&
-        importer !== undefined &&
-        rollupLike &&
-        state.externalPackageDirs.some((dir) =>
-          isPathWithinRoot(dir, moduleFilePath(importer))
-        )
-      ) {
-        if (!canResolve(this)) return null;
-        const resolved = await this.resolve(id, importer, { skipSelf: true });
+    resolveId: {
+      filter: { id: RESOLVE_FILTER },
+      async handler(id, importer) {
+        const virtual = resolveAnimusId(id);
+        if (virtual !== null) return virtual;
+        if (id.startsWith('.') && importer !== undefined && rollupLike) {
+          await joinPipeline();
+        }
         if (
-          resolved === null ||
-          resolved.external ||
-          !keepsKitSourceEffects(
-            moduleFilePath(resolved.id),
-            state.externalPackageDirs
+          id.startsWith('.') &&
+          importer !== undefined &&
+          rollupLike &&
+          state.externalPackageDirs.some((dir) =>
+            isPathWithinRoot(dir, moduleFilePath(importer))
           )
+        ) {
+          if (!canResolve(this)) return null;
+          const resolved = await this.resolve(id, importer, { skipSelf: true });
+          if (
+            resolved === null ||
+            resolved.external ||
+            !keepsKitSourceEffects(
+              moduleFilePath(resolved.id),
+              state.externalPackageDirs
+            )
+          ) {
+            return null;
+          }
+          const kept: ExternalIdResult & { moduleSideEffects: boolean } = {
+            id: resolved.id,
+            moduleSideEffects: true,
+          };
+          return kept;
+        }
+        if (
+          id.startsWith('.') ||
+          id.startsWith('/') ||
+          id.startsWith('\0') ||
+          id.startsWith('animus:')
         ) {
           return null;
         }
-        const kept: ExternalIdResult & { moduleSideEffects: boolean } = {
-          id: resolved.id,
-          moduleSideEffects: true,
+        if (meta.framework === 'esbuild') return null;
+        await joinPipeline();
+        const target = state.kitRedirects.get(id);
+        if (target === undefined) return null;
+        const moduleSideEffects = state.kitSideEffects.get(id);
+        if (moduleSideEffects === undefined) return target;
+        const redirect: ExternalIdResult & { moduleSideEffects: boolean } = {
+          id: target,
+          moduleSideEffects,
         };
-        return kept;
-      }
-      if (
-        id.startsWith('.') ||
-        id.startsWith('/') ||
-        id.startsWith('\0') ||
-        id.startsWith('animus:')
-      ) {
-        return null;
-      }
-      if (meta.framework === 'esbuild') return null;
-      await joinPipeline();
-      const target = state.kitRedirects.get(id);
-      if (target === undefined) return null;
-      const moduleSideEffects = state.kitSideEffects.get(id);
-      if (moduleSideEffects === undefined) return target;
-      const redirect: ExternalIdResult & { moduleSideEffects: boolean } = {
-        id: target,
-        moduleSideEffects,
-      };
-      return redirect;
+        return redirect;
+      },
     },
 
     loadInclude(id) {
@@ -897,20 +967,23 @@ export const unpluginFactory: UnpluginFactory<
       );
     },
 
-    async load(id) {
-      if (id === STYLES_VIRTUAL_ID) {
-        await joinPipeline();
-        return { code: 'export {};\n', map: null };
-      }
-      if (id === PROPS_VIRTUAL_ID) {
-        await joinPipeline();
-        return { code: state.systemPropsJs, map: null };
-      }
-      const filePath = moduleFilePath(id);
-      if (state.redirectTargets.has(filePath)) {
-        return { code: readFileSync(filePath, 'utf-8'), map: null };
-      }
-      return null;
+    load: {
+      filter: { id: loadFilter },
+      async handler(id) {
+        if (id === STYLES_VIRTUAL_ID) {
+          await joinPipeline();
+          return { code: 'export {};\n', map: null };
+        }
+        if (id === PROPS_VIRTUAL_ID) {
+          await joinPipeline();
+          return { code: state.systemPropsJs, map: null };
+        }
+        const filePath = moduleFilePath(id);
+        if (state.redirectTargets.has(filePath)) {
+          return { code: readFileSync(filePath, 'utf-8'), map: null };
+        }
+        return null;
+      },
     },
 
     transformInclude(id) {
@@ -918,35 +991,48 @@ export const unpluginFactory: UnpluginFactory<
       return (
         !id.startsWith('\0') &&
         !id.startsWith('animus:') &&
-        TRANSFORM_INCLUDE_RE.test(filePath) &&
+        TRANSFORM_FILTER.test(id) &&
         shouldClaimTransform(filePath, state)
       );
     },
 
-    async transform(code, id) {
-      await joinPipeline();
-      const filePath = moduleFilePath(id);
-      let output = code;
-      const key = state.key;
-      if (key !== null && isEngineTransformExtension(filePath)) {
-        const transformFile =
-          state.transformFile ?? engineApi(key).transformFile;
-        const transformed = transformWithEngine(output, filePath, {
-          rootDir: root,
-          manifestJson: getManifestJson(key) ?? '',
-          transformFile,
-          served: state.served,
-        });
-        if (transformed !== null) output = transformed;
-      }
-      if (needsInlineDefine) {
-        const substituted = substituteDevDefine(
-          output,
-          state.mode === 'development'
+    transform: {
+      filter: { id: TRANSFORM_FILTER },
+      async handler(code, id) {
+        await joinPipeline();
+        const filePath = moduleFilePath(id);
+        const request = transformMapRequest(
+          this,
+          meta.framework,
+          viteSourceMap
         );
-        if (substituted !== null) output = substituted;
-      }
-      return output === code ? null : { code: output, map: null };
+        let output: MappedCode = { code, map: null };
+        const key = state.key;
+        if (key !== null && isEngineTransformExtension(filePath)) {
+          const transformFile =
+            state.transformFile ?? engineApi(key).transformFile;
+          const transformed = transformWithEngine(code, filePath, {
+            rootDir: root,
+            manifestJson: getManifestJson(key) ?? '',
+            transformFile,
+            served: state.served,
+            sourceMapSource: request.wanted ? filePath : undefined,
+          });
+          if (transformed !== null) output = transformed;
+        }
+        if (needsInlineDefine) {
+          output = editCode(
+            output.code,
+            devDefineEdits(output.code, state.mode === 'development'),
+            output.map
+          );
+        }
+        if (output.code === code) return null;
+        return {
+          code: output.code,
+          map: output.map && chainSourceMap(output.map, request.input),
+        };
+      },
     },
 
     buildEnd() {
@@ -966,6 +1052,7 @@ export const unpluginFactory: UnpluginFactory<
         command: string;
         build: Parameters<typeof viteOutputTargets>[0]['build'] & {
           watch?: unknown;
+          sourcemap?: unknown;
         };
         resolve: {
           extensions: string[];
@@ -982,6 +1069,8 @@ export const unpluginFactory: UnpluginFactory<
         const serving =
           config.command === 'serve' || Boolean(config.build.watch);
         watching = () => serving;
+        viteSourceMap =
+          config.command === 'serve' || Boolean(config.build.sourcemap);
       },
       writeBundle(outputOptions: { dir?: string; file?: string }) {
         pruneSlices(outputDirOf(outputOptions), publishedSlices);

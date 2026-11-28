@@ -122,8 +122,12 @@ export function analyzeProjectFull(
   return engineApi().fullManifestJson?.() ?? hostManifestJson;
 }
 
-export function transformFile(path: string, source: string) {
-  return engineApi().transformFile(source, path, '');
+export function transformFile(
+  path: string,
+  source: string,
+  sourceMapSource?: string
+) {
+  return engineApi().transformFile(source, path, '', sourceMapSource);
 }
 
 export function inlineTables(manifest: ProjectManifest, code: string): string {

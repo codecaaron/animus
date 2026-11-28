@@ -1,6 +1,7 @@
 import {
   contentHash,
   droppedExtensionMessage,
+  editCode,
   isEngineTransformExtension,
   isPathWithinRoot,
 } from '@animus-ui/extract/pipeline';
@@ -12,12 +13,15 @@ import { manifestServedFiles, reconcileSourceCorpus } from './rediscovery';
 import { applyPublished, changesOf, mergePublished } from './session-outcomes';
 
 import type { ObservedOutcome, PluginContext } from './context';
+import type { CodeEdit, MappedCode } from '@animus-ui/extract/pipeline';
+
+function devBridgeImport(code: string): CodeEdit {
+  const prologue = /^(?:(['"])use [a-z -]+\1;?\r?\n)*/.exec(code)?.[0] ?? '';
+  return [prologue.length, prologue.length, `import '${VIRTUAL_BRIDGE_ID}';\n`];
+}
 
 export function applyDevBridgeImport(code: string): string {
-  const prologue = /^(?:(['"])use [a-z -]+\1;?\r?\n)*/.exec(code)?.[0] ?? '';
-  return (
-    prologue + `import '${VIRTUAL_BRIDGE_ID}';\n` + code.slice(prologue.length)
-  );
+  return editCode(code, [devBridgeImport(code)], null).code;
 }
 
 export function extendingFiles(
@@ -44,8 +48,9 @@ export function extendingFiles(
 export async function transformSource(
   ctx: PluginContext,
   code: string,
-  requestId: string
-): Promise<{ code: string; map: null } | null> {
+  requestId: string,
+  sourceMap = false
+): Promise<MappedCode | null> {
   if (requestId.startsWith('\0') || requestId.startsWith(VIRTUAL_PREFIX)) {
     return null;
   }
@@ -134,10 +139,16 @@ export async function transformSource(
 
   try {
     const { transformFile } = ctx.engineApi();
-    const result = transformFile(code, relativePath, ctx.storedManifestJson);
+    const result = transformFile(
+      code,
+      relativePath,
+      ctx.storedManifestJson,
+      sourceMap ? id : undefined
+    );
+    const map = result.map ?? null;
 
     if (!listed) {
-      return result.annotated ? { code: result.code, map: null } : null;
+      return result.annotated ? { code: result.code, map } : null;
     }
     if (!result.hasComponents) {
       throw new Error(
@@ -151,13 +162,10 @@ export async function transformSource(
       ctx.trace(`transform ${relativePath}: ${compCount} components`);
     }
 
-    let outputCode = result.code;
-    if (!ctx.isProd) {
-      outputCode = applyDevBridgeImport(result.code);
-      ctx.recordTransformOutput(relativePath, outputCode);
-    }
-
-    return { code: outputCode, map: null };
+    if (ctx.isProd) return { code: result.code, map };
+    const bridged = editCode(result.code, [devBridgeImport(result.code)], map);
+    ctx.recordTransformOutput(relativePath, bridged.code);
+    return bridged;
   } catch (e) {
     throw new Error(`[animus-extract] Failed to transform ${id}: ${e}`, {
       cause: e,

@@ -78,8 +78,8 @@ describe('a transform failure never serves builder source', () => {
       });
 
     expect(() => transform('src/Button.tsx')).toThrow(/src\/Button\.tsx/);
-    expect(transform('src/use.tsx')).toBe(BUILDER_SOURCE);
-    expect(transform('src/other.tsx')).toBe(BUILDER_SOURCE);
+    expect(transform('src/use.tsx').code).toBe(BUILDER_SOURCE);
+    expect(transform('src/other.tsx').code).toBe(BUILDER_SOURCE);
   });
 
   test('webpack loader: a loader with no build config is refused', () => {
@@ -219,7 +219,7 @@ describe('an extension refused with its parent is delivered', () => {
             }),
           }),
           opts: { development },
-        })
+        }).code
       ).toContain('Button');
     });
   }

@@ -1,19 +1,12 @@
 use crate::facts::DirectivePrologueFact;
 
-pub fn strip_consumed_imports(
-    source: &str,
-    consumed_sources: &[&str],
-    extracted_bindings: &[&str],
-) -> String {
-    strip_consumed_imports_with_removals(source, consumed_sources, extracted_bindings).0
-}
+pub type TextEdit = (usize, usize, String);
 
-pub fn strip_consumed_imports_with_removals(
+pub fn consumed_import_edits(
     source: &str,
     consumed_sources: &[&str],
     extracted_bindings: &[&str],
-) -> (String, Vec<(usize, usize)>) {
-    let mut result = String::with_capacity(source.len());
+) -> (Vec<TextEdit>, Vec<(usize, usize)>) {
     let mut removals = Vec::new();
     let mut line_start = 0usize;
 
@@ -25,34 +18,34 @@ pub fn strip_consumed_imports_with_removals(
             line_end
         };
         let trimmed = line.trim();
-        let mut remove = false;
 
         if trimmed.starts_with("import") && trimmed.contains('{') && trimmed.contains("from") {
             if let Some((bindings, source_str)) = parse_named_import(trimmed) {
-                if consumed_sources.contains(&source_str.as_str()) {
-                    let all_extracted =
-                        bindings.iter().all(|b| extracted_bindings.contains(&b.as_str()));
-                    if all_extracted {
-                        remove = true;
-                    }
+                if consumed_sources.contains(&source_str.as_str())
+                    && bindings.iter().all(|b| extracted_bindings.contains(&b.as_str()))
+                {
+                    removals.push((line_start, next_line_start));
                 }
             }
-        }
-
-        if remove {
-            removals.push((line_start, next_line_start));
-        } else {
-            result.push_str(line);
-            result.push('\n');
         }
         line_start = next_line_start;
     }
 
-    if !source.ends_with('\n') && result.ends_with('\n') {
-        result.pop();
+    let mut edits: Vec<TextEdit> =
+        removals.iter().map(|&(start, end)| (start, end, String::new())).collect();
+    if source.ends_with('\n') {
+        edits.push((source.len(), source.len(), "\n".to_string()));
+    } else if removals.last().is_some_and(|&(_, end)| end == source.len()) {
+        let mut first = edits.len() - 1;
+        while first > 0 && edits[first - 1].1 == edits[first].0 {
+            first -= 1;
+        }
+        if edits[first].0 > 0 {
+            edits[first].0 -= 1;
+        }
     }
 
-    (result, removals)
+    (edits, removals)
 }
 
 fn leading_line_terminator_len(source: &str) -> usize {
@@ -67,29 +60,29 @@ fn leading_line_terminator_len(source: &str) -> usize {
     }
 }
 
-pub fn directive_prefix_and_body(
-    result: String,
+pub fn directive_and_imports_edit(
+    code: &str,
+    import_lines: &str,
     needs_use_client: bool,
     prologue: Option<&DirectivePrologueFact>,
-) -> (String, String) {
+) -> TextEdit {
     match prologue {
         Some(prologue) => {
             let end = prologue.end as usize;
             let mut rest_start = end;
-            rest_start += leading_line_terminator_len(&result[rest_start..]);
-            if result[rest_start..].starts_with('\n') {
+            rest_start += leading_line_terminator_len(&code[rest_start..]);
+            if code[rest_start..].starts_with('\n') {
                 rest_start += 1;
             }
-            let mut prefix = result[..end].to_string();
-            prefix.push('\n');
+            let mut text = String::from("\n");
             if needs_use_client && !prologue.has_use_client {
-                prefix.push_str("'use client';\n");
+                text.push_str("'use client';\n");
             }
-            let rest = result[rest_start..].to_string();
-            (prefix, rest)
+            text.push_str(import_lines);
+            (end, rest_start, text)
         }
-        None if needs_use_client => ("'use client';\n".to_string(), result),
-        None => (String::new(), result),
+        None if needs_use_client => (0, 0, format!("'use client';\n{import_lines}")),
+        None => (0, 0, import_lines.to_string()),
     }
 }
 
@@ -115,64 +108,4 @@ fn parse_named_import(line: &str) -> Option<(Vec<String>, String)> {
     }
     let end = spec[1..].find(quote)? + 1;
     Some((bindings, spec[1..end].to_string()))
-}
-
-pub fn consumed_import_removals(
-    source: &str,
-    consumed_sources: &[&str],
-    extracted_bindings: &[&str],
-) -> Vec<(u32, u32)> {
-    let mut out = Vec::new();
-    let mut offset = 0usize;
-    for line in source.split('\n') {
-        let line_len = line.len();
-        let trimmed = line.trim();
-        if trimmed.starts_with("import") && trimmed.contains('{') && trimmed.contains("from") {
-            if let Some((bindings, src)) = parse_named_import(trimmed) {
-                if consumed_sources.contains(&src.as_str())
-                    && bindings
-                        .iter()
-                        .all(|b| extracted_bindings.contains(&b.as_str()))
-                {
-                    let end = if offset + line_len < source.len() {
-                        offset + line_len + 1
-                    } else {
-                        offset + line_len
-                    };
-                    out.push((offset as u32, end as u32));
-                }
-            }
-        }
-        offset += line_len + 1;
-    }
-    out
-}
-
-pub fn directive_and_imports(
-    source: &str,
-    import_lines: &str,
-    needs_use_client: bool,
-    prologue: Option<&DirectivePrologueFact>,
-) -> (String, Vec<(u32, u32)>) {
-    match prologue {
-        Some(prologue) => {
-            let end = prologue.end as usize;
-            let mut consumed_end = end;
-            consumed_end += leading_line_terminator_len(&source[consumed_end..]);
-            if source[consumed_end..].starts_with('\n') {
-                consumed_end += 1;
-            }
-            let mut prefix = source[..end].to_string();
-            prefix.push('\n');
-            if needs_use_client && !prologue.has_use_client {
-                prefix.push_str("'use client';\n");
-            }
-            (
-                format!("{prefix}{import_lines}"),
-                vec![(0, consumed_end as u32)],
-            )
-        }
-        None if needs_use_client => (format!("'use client';\n{import_lines}"), Vec::new()),
-        None => (import_lines.to_string(), Vec::new()),
-    }
 }

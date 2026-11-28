@@ -1508,7 +1508,7 @@ impl ExtractEngine {
     }
 
     #[napi]
-    pub fn transform_file(&mut self, path: String) -> napi::Result<String> {
+    pub fn transform_file(&mut self, path: String, source_map_source: Option<String>) -> napi::Result<String> {
         let (Some(source), Some(file_facts)) = (self.sources.get(&path), self.facts.get(&path))
         else {
             return Err(napi::Error::from_reason(format!(
@@ -1537,16 +1537,27 @@ impl ExtractEngine {
             })
             .unwrap_or_default();
 
+        let with_map = |emission: &emit::Emission<'_>, result: serde_json::Value| -> napi::Result<String> {
+            let mut out = result.to_string();
+            if let Some(name) = source_map_source.as_deref() {
+                let map = emission.source_map(name).map_err(napi::Error::from_reason)?;
+                out.pop();
+                out.push_str(",\"map\":");
+                out.push_str(&map);
+                out.push('}');
+            }
+            Ok(out)
+        };
         let no_components = || -> napi::Result<String> {
             if file_facts.pure_builder_edits.is_empty() {
                 return Ok(serde_json::json!({ "code": source, "hasComponents": false }).to_string());
             }
-            let annotated = emit::apply_plan(
-                source,
-                &emit::EmissionPlan { replacements: file_facts.pure_builder_edits.clone(), ..Default::default() },
+            let annotated = emit::Emission::new(source, file_facts.pure_builder_edits.clone())
+                .map_err(napi::Error::from_reason)?;
+            with_map(
+                &annotated,
+                serde_json::json!({ "code": annotated.render(), "hasComponents": false, "annotated": true }),
             )
-            .map_err(napi::Error::from_reason)?;
-            Ok(serde_json::json!({ "code": annotated.code, "hasComponents": false, "annotated": true }).to_string())
         };
         if file_payloads.is_empty() {
             return no_components();
@@ -1727,36 +1738,28 @@ impl ExtractEngine {
         let needs_use_client =
             has_compose_context_replacements || file_facts.compose.iter().any(|f| f.context);
 
-        let body = emit::apply_plan(
-            source,
-            &emit::EmissionPlan {
-                replacements,
-                prepend: String::new(),
-                removals: Vec::new(),
-            },
-        )
-        .map_err(napi::Error::from_reason)?;
-
-        let mut code = body.code;
+        let mut emission = emit::Emission::new(source, replacements).map_err(napi::Error::from_reason)?;
+        let mut code = emission.render();
         let mut directive_prologue = file_facts.directive_prologue.clone();
         if !consumed.is_empty() && !extracted.is_empty() {
-            let (stripped, removals) =
-                assemble::strip_consumed_imports_with_removals(&code, &consumed, &extracted);
+            let (edits, removals) = assemble::consumed_import_edits(&code, &consumed, &extracted);
             if let Some(prologue) = directive_prologue.as_mut() {
                 if !prologue.remap_after_strip(code.len(), &removals) {
                     directive_prologue = None;
                 }
             }
-            code = stripped;
+            emission.splice(edits);
+            code = emission.render();
         }
-        let (directive_prefix, rest) = assemble::directive_prefix_and_body(
-            code,
+        let edit = assemble::directive_and_imports_edit(
+            &code,
+            &import_lines,
             needs_use_client,
             directive_prologue.as_ref(),
         );
-        let code = format!("{directive_prefix}{import_lines}{rest}");
+        emission.splice(vec![edit]);
 
-        Ok(serde_json::json!({ "code": code, "hasComponents": true }).to_string())
+        with_map(&emission, serde_json::json!({ "code": emission.render(), "hasComponents": true }))
     }
 }
 
@@ -1841,7 +1844,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let result = engine.transform_file("directive.tsx".to_string()).unwrap();
+        let result = engine.transform_file("directive.tsx".to_string(), None).unwrap();
         serde_json::from_str(&result).unwrap()
     }
 
@@ -1892,7 +1895,7 @@ mod tests {
                 let class = component["class_name"].as_str().unwrap();
                 let file = component["file"].as_str().unwrap();
                 let result: serde_json::Value =
-                    serde_json::from_str(&engine.transform_file(file.to_string()).unwrap()).unwrap();
+                    serde_json::from_str(&engine.transform_file(file.to_string(), None).unwrap()).unwrap();
                 let code = result["code"].as_str().unwrap();
                 assert!(
                     code.contains(&format!("'{class}'")) || code.contains(&format!("\"{class}\"")),
@@ -2624,7 +2627,7 @@ mod tests {
     #[test]
     fn transform_before_analyze_names_the_contract() {
         let mut engine = ExtractEngine::new(None).unwrap();
-        let err = engine.transform_file("a.tsx".to_string()).unwrap_err();
+        let err = engine.transform_file("a.tsx".to_string(), None).unwrap_err();
         assert!(err.reason.contains("analyze the project first"));
     }
 
@@ -2820,10 +2823,10 @@ mod tests {
         let mut b = ExtractEngine::new(None).unwrap();
         a.analyze(r#"[{"path":"a.tsx","source":"export const A = ds.styles({ p: 1 }).asElement('div');\nexport const UseA = () => <A/>;"}]"#.to_string(), None).unwrap();
         b.analyze(r#"[{"path":"b.tsx","source":"export const B = ds.styles({ p: 2 }).asElement('span');"}]"#.to_string(), None).unwrap();
-        let ta = a.transform_file("a.tsx".to_string()).unwrap();
+        let ta = a.transform_file("a.tsx".to_string(), None).unwrap();
         assert!(ta.contains("createComponent('div'"));
-        assert!(b.transform_file("a.tsx".to_string()).is_err());
-        let tb = b.transform_file("b.tsx".to_string()).unwrap();
+        assert!(b.transform_file("a.tsx".to_string(), None).is_err());
+        let tb = b.transform_file("b.tsx".to_string(), None).unwrap();
         assert!(tb.contains("createComponent('span'"));
         assert_eq!(a.parse_count, 1);
         assert_eq!(b.parse_count, 1);
@@ -2839,7 +2842,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let out = engine.transform_file("fam.tsx".to_string()).unwrap();
+        let out = engine.transform_file("fam.tsx".to_string(), None).unwrap();
         assert!(out.contains("createComposedFamily({ Root: Root }"), "{out}");
         assert!(out.contains(r#"name: \"Card\""#), "{out}");
         assert!(!out.contains("@animus-ui/react/compose'"), "{out}");
@@ -3060,7 +3063,7 @@ mod tests {
             );
             engine.analyze(serde_json::json!([{ "path": "directive.tsx", "source": source }]).to_string(), None).unwrap();
             let result: serde_json::Value =
-                serde_json::from_str(&engine.transform_file("directive.tsx".to_string()).unwrap()).unwrap();
+                serde_json::from_str(&engine.transform_file("directive.tsx".to_string(), None).unwrap()).unwrap();
             result["code"].as_str().unwrap().to_string()
         };
         let plain = sized("");
@@ -3208,7 +3211,7 @@ export const App = () => <Box tone="red" />;
                 None,
             )
             .unwrap();
-        let out = engine.transform_file("child.tsx".to_string()).unwrap();
+        let out = engine.transform_file("child.tsx".to_string(), None).unwrap();
         assert!(out.contains(r#"\"variants\":{\"size\""#), "{out}");
         assert!(out.contains(r#"\"states\":[\"loading\"]"#), "{out}");
     }
@@ -3705,7 +3708,7 @@ export const App = () => <Box tone="red" />;
                 .collect()
         };
         for (path, source) in files {
-            let transformed: serde_json::Value = serde_json::from_str(&engine.transform_file(path.clone()).unwrap()).unwrap();
+            let transformed: serde_json::Value = serde_json::from_str(&engine.transform_file(path.clone(), None).unwrap()).unwrap();
             let kept = specifiers(transformed["code"].as_str().unwrap_or(source));
             let removed = specifiers(source).into_iter().filter(|specifier| !kept.contains(specifier));
             out.removed_imports.extend(removed.map(|specifier| (path.clone(), specifier)));
@@ -3920,7 +3923,7 @@ export const App = () => <Box tone="red" />;
             let manifest: serde_json::Value =
                 serde_json::from_str(&engine.analyze(files.to_string(), None).unwrap()).unwrap();
             let transformed: serde_json::Value =
-                serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
+                serde_json::from_str(&engine.transform_file("a.tsx".to_string(), None).unwrap()).unwrap();
             (
                 transformed["code"].as_str().unwrap().to_string(),
                 manifest["components"]["a.tsx::C"]["replacement"].as_str().unwrap().to_string(),
@@ -3956,7 +3959,7 @@ export const App = () => <Box tone="red" />;
             let manifest: serde_json::Value =
                 serde_json::from_str(&engine.analyze(files.to_string(), None).unwrap()).unwrap();
             let transformed: serde_json::Value =
-                serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
+                serde_json::from_str(&engine.transform_file("a.tsx".to_string(), None).unwrap()).unwrap();
             (
                 transformed["code"].as_str().unwrap().to_string(),
                 manifest["components"]["a.tsx::dormant"]["replacement"].as_str().unwrap().to_string(),
@@ -4202,7 +4205,7 @@ export const App = () => <Box tone="red" />;
                 .unwrap()
                 .iter()
                 .any(|d| d["component"] == "C" && d["code"] == "animus.chain.unextractable");
-            let code = engine.transform_file("reader.tsx".to_string()).unwrap();
+            let code = engine.transform_file("reader.tsx".to_string(), None).unwrap();
             if manifest["css"].as_str().unwrap().contains("padding: 4") || !refused || code.contains("createComponent") {
                 stale.push(row);
             }
@@ -4921,7 +4924,7 @@ export const App = () => <Box tone="red" />;
                 None,
             )
             .unwrap();
-        let out = engine.transform_file("a.tsx".to_string()).unwrap();
+        let out = engine.transform_file("a.tsx".to_string(), None).unwrap();
         assert!(out.contains("createComponent('div'"), "{out}");
         assert!(out.contains("日本語ラベル"), "{out}");
         assert!(out.contains("🔥頑張って"), "{out}");
@@ -4957,7 +4960,7 @@ export const App = () => <Box tone="red" />;
                 .analyze(serde_json::json!([{ "path": "a.tsx", "source": source }]).to_string(), None)
                 .unwrap();
             let out: serde_json::Value =
-                serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
+                serde_json::from_str(&engine.transform_file("a.tsx".to_string(), None).unwrap()).unwrap();
             let code = out["code"].as_str().unwrap();
             assert!(code.contains("createComponent('div'"), "{case}: {code}");
             assert_eq!(code.contains(import), kept, "{case}: {code}");
@@ -4984,7 +4987,7 @@ export const App = () => <Box tone="red" />;
             )
             .unwrap();
         let out: serde_json::Value =
-            serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
+            serde_json::from_str(&engine.transform_file("a.tsx".to_string(), None).unwrap()).unwrap();
         let code = out["code"].as_str().unwrap();
         assert_eq!(code.matches("import \"./cb\";").count(), 1, "{code}");
         assert!(code.contains("import './poly';\nimport { shift } from './cb';import \"./cb\";\n"), "{code}");
@@ -5029,7 +5032,7 @@ export const App = () => <Box tone="red" />;
         assert!(manifest["components"].get("a.tsx::FromShared").is_none(), "{css}");
 
         let code: serde_json::Value =
-            serde_json::from_str(&engine.transform_file("a.tsx".to_string()).unwrap()).unwrap();
+            serde_json::from_str(&engine.transform_file("a.tsx".to_string(), None).unwrap()).unwrap();
         let code = code["code"].as_str().unwrap();
         assert!(!code.contains("const base") && !code.contains("const ext"), "{code}");
         assert!(!code.contains(".extend("), "{code}");
@@ -5291,7 +5294,7 @@ export const App = () => <Box tone="red" />;
                 order.iter().map(|&i| serde_json::json!({ "path": files[i].0, "source": files[i].1 })).collect();
             let analysis = engine.analyze(serde_json::Value::from(entries).to_string(), None).unwrap();
             let transforms: Vec<String> =
-                files.iter().map(|(path, _)| engine.transform_file(path.to_string()).unwrap()).collect();
+                files.iter().map(|(path, _)| engine.transform_file(path.to_string(), None).unwrap()).collect();
             (analysis, transforms)
         };
         let given = run([0, 1, 2, 3, 4]);
@@ -5310,7 +5313,7 @@ export const App = () => <Box tone="red" />;
             .iter()
             .map(|(path, _)| {
                 let result: serde_json::Value =
-                    serde_json::from_str(&engine.transform_file(path.to_string()).unwrap()).unwrap();
+                    serde_json::from_str(&engine.transform_file(path.to_string(), None).unwrap()).unwrap();
                 (path.to_string(), result["code"].as_str().unwrap().to_string())
             })
             .collect();

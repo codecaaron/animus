@@ -5,11 +5,13 @@ import {
   hostFinding,
   keepsKitSourceEffectsWithin,
   keptDirFeatures,
+  literalPattern,
   loweredDirDiagnostic,
   resolveMode,
   sourceKitDependencies,
   splitStylesheet,
   systemKitDependencies,
+  sourceIdFilter,
 } from '@animus-ui/extract/pipeline';
 import { engineFactory } from '@animus-ui/extract/session';
 import { resolve } from 'path';
@@ -23,6 +25,7 @@ import {
   RESOLVED_CSS_ID,
   RESOLVED_SLICE_IDS,
   sliceStylesheetId,
+  VIRTUAL_PREFIX,
 } from './constants';
 import { PluginContext } from './context';
 import { cancelSystemReload, handleHotUpdate } from './hmr';
@@ -128,6 +131,28 @@ type AnimusExtractOptionRecord = {
   [Key in keyof AnimusExtractOptions]: AnimusExtractOptions[Key];
 };
 
+const VENDOR_CSS = /\.css(?:$|\?)/;
+
+function hookFilters(extensions: Iterable<string>) {
+  return {
+    resolveId: { id: [/^[^/]/] },
+    load: { id: [new RegExp(`^${literalPattern(`\0${VIRTUAL_PREFIX}`)}`)] },
+    transform: {
+      id: {
+        include: [sourceIdFilter(extensions)],
+        exclude: [new RegExp(`^${literalPattern(VIRTUAL_PREFIX)}`)],
+      },
+    },
+  };
+}
+
+function wantsSourceMap(
+  ctx: PluginContext,
+  context: { environment?: Environment }
+): boolean {
+  return !ctx.isProd || Boolean(context.environment?.config.build.sourcemap);
+}
+
 function isClient(context: { environment?: Environment }): boolean {
   return (context.environment?.config.consumer ?? 'client') === 'client';
 }
@@ -186,6 +211,8 @@ export function animusExtract(options: AnimusExtractOptions): Plugin {
       : sheet;
   }
 
+  const filters = hookFilters(ctx.extensionsSet);
+
   let otherEnvironments: string[] = [];
   let manifests = new Set<string>();
 
@@ -197,9 +224,13 @@ export function animusExtract(options: AnimusExtractOptions): Plugin {
     enforce: 'pre',
 
     async config(userConfig, env) {
-      const vendorConfig = await (
-        await vendor?.plugin()
-      )?.config.call(this, userConfig, env);
+      const layergate = await vendor?.plugin();
+      if (layergate) {
+        filters.resolveId.id.push(...layergate.resolveId.filter.id);
+        filters.load.id.push(...layergate.load.filter.id);
+        filters.transform.id.include.push(VENDOR_CSS);
+      }
+      const vendorConfig = await layergate?.config.call(this, userConfig, env);
       const withVendor = (own: UserConfig) =>
         vendorConfig ? mergeConfig(own, vendorConfig) : own;
       const { mode } = resolveMode(options.mode, () =>
@@ -294,46 +325,58 @@ export function animusExtract(options: AnimusExtractOptions): Plugin {
       }
     },
 
-    async resolveId(id, importer, resolveOptions) {
-      const owned = await (
-        await vendor?.plugin()
-      )?.resolveId.call(this, id, importer, resolveOptions);
-      if (owned) return owned;
-      const virtual = resolveVirtualId(ctx, id);
-      if (virtual !== null || !id.startsWith('.') || importer === undefined) {
-        return virtual;
-      }
-      const importerPath = importer.split('?')[0];
-      if (!ctx.inKitSource(importerPath)) return null;
-      const resolved = await this.resolve(id, importer, { skipSelf: true });
-      if (
-        resolved === null ||
-        resolved.external ||
-        !keepsKitSourceEffectsWithin(resolved.id.split('?')[0], ctx.inKitSource)
-      ) {
-        return null;
-      }
-      return { ...resolved, moduleSideEffects: true };
+    resolveId: {
+      filter: filters.resolveId,
+      async handler(id, importer, resolveOptions) {
+        const owned = await (
+          await vendor?.plugin()
+        )?.resolveId.handler.call(this, id, importer, resolveOptions);
+        if (owned) return owned;
+        const virtual = resolveVirtualId(ctx, id);
+        if (virtual !== null || !id.startsWith('.') || importer === undefined) {
+          return virtual;
+        }
+        const importerPath = importer.split('?')[0];
+        if (!ctx.inKitSource(importerPath)) return null;
+        const resolved = await this.resolve(id, importer, { skipSelf: true });
+        if (
+          resolved === null ||
+          resolved.external ||
+          !keepsKitSourceEffectsWithin(
+            resolved.id.split('?')[0],
+            ctx.inKitSource
+          )
+        ) {
+          return null;
+        }
+        return { ...resolved, moduleSideEffects: true };
+      },
     },
 
-    async load(id) {
-      const layergate = await vendor?.plugin();
-      const loaded = await layergate?.load.call(this, id);
-      if (loaded) return loaded;
-      const slice = RESOLVED_SLICE_IDS.get(id);
-      if (slice !== undefined) return slices.get(slice) ?? '';
-      const own = loadVirtualModule(ctx, id, this.environment?.name);
-      if (id === RESOLVED_CSS_ID && own !== null && !ctx.splitsStylesheet) {
-        return withVendorHead(this, own);
-      }
-      return own;
+    load: {
+      filter: filters.load,
+      async handler(id) {
+        const layergate = await vendor?.plugin();
+        const loaded = await layergate?.load.handler.call(this, id);
+        if (loaded) return loaded;
+        const slice = RESOLVED_SLICE_IDS.get(id);
+        if (slice !== undefined) return slices.get(slice) ?? '';
+        const own = loadVirtualModule(ctx, id, this.environment?.name);
+        if (id === RESOLVED_CSS_ID && own !== null && !ctx.splitsStylesheet) {
+          return withVendorHead(this, own);
+        }
+        return own;
+      },
     },
 
-    async transform(code, id) {
-      if (vendor && /\.css(?:$|\?)/.test(id)) {
-        return (await vendor.plugin()).transform.call(this, code, id);
-      }
-      return transformSource(ctx, code, id);
+    transform: {
+      filter: filters.transform,
+      async handler(code, id) {
+        if (vendor && VENDOR_CSS.test(id)) {
+          return (await vendor.plugin()).transform.handler.call(this, code, id);
+        }
+        return transformSource(ctx, code, id, wantsSourceMap(ctx, this));
+      },
     },
 
     generateBundle: {

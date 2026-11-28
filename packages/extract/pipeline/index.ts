@@ -23,6 +23,13 @@ export type {
   ExtractorEngine,
 } from './engine-adapter';
 export { createEngineApi } from './engine-adapter';
+export type { CodeEdit, MappedCode, SourceMap } from './source-maps';
+export { chainSourceMap, editCode } from './source-maps';
+export {
+  extensionIdFilter,
+  literalPattern,
+  sourceIdFilter,
+} from './hook-filters';
 export type { AssetCopy } from './asset-copies';
 export { pruneStaleAssets, writeAssetCopy } from './asset-copies';
 export { contentHash } from './content-hash';

@@ -17,10 +17,7 @@ use config::build_config;
 pub use config::{prop_name_list_export, PropNameLists};
 pub(crate) use config::{prop_name_list, superseded_props, system_superseded_props};
 
-pub use source_edit::{
-    consumed_import_removals, directive_and_imports, directive_prefix_and_body,
-    strip_consumed_imports, strip_consumed_imports_with_removals,
-};
+pub use source_edit::{consumed_import_edits, directive_and_imports_edit};
 
 #[derive(Debug)]
 pub enum AssembleError {
