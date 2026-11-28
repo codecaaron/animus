@@ -14,5 +14,6 @@ export default createConfigWithDeclarations({
     './src/class-resolver.ts',
     './src/runtime-entry.ts',
     './src/binding.ts',
+    './src/dtcg/index.ts',
   ],
 });

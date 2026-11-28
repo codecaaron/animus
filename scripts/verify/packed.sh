@@ -247,6 +247,7 @@ for (const entry of [
   '@animus-ui/core/appearance/controller',
   '@animus-ui/core/appearance/svelte',
   '@animus-ui/core/bootstrap',
+  '@animus-ui/core/dtcg',
 ]) {
   await import(entry);
 }
