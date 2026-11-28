@@ -73,7 +73,7 @@ export function PageNav() {
   if (idx === -1) return null;
 
   const prev = idx > 0 ? ALL_PAGES[idx - 1] : null;
-  const next = idx < ALL_PAGES.length - 1 ? ALL_PAGES[idx + 1] : null;
+  const next = idx < ALL_PAGES.length - 1 ? ALL_PAGES.at(idx + 1) : null;
 
   if (!prev && !next) return null;
 

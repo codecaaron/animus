@@ -83,6 +83,7 @@ import {
   readTsconfigAliasPairs,
   projectExternalFileOwners,
   resolveAssetFile,
+  lightningTargetsFor,
   resolveLightningTargets,
   resolveMode,
   resolveVerbosity,
@@ -114,6 +115,7 @@ import {
   pruneStaleAssets,
   surfaceManifestDiagnostics,
   systemLoadReads,
+  withoutLoweredFeatures,
 } from '../pipeline/index';
 import { parseInternalWire } from '../pipeline/internal-wire';
 import {
@@ -570,7 +572,15 @@ export class ExtractionSession {
       ]),
       devMode: options.devMode ?? inputs.devMode,
     });
-    return JSON.parse(api.fullManifestJson!()) as FullProjectManifest;
+    const manifest = JSON.parse(api.fullManifestJson!()) as FullProjectManifest;
+    const targetSupport = this.targetSupport();
+    if (targetSupport && manifest.diagnostics) {
+      manifest.diagnostics = withoutLoweredFeatures(
+        manifest.diagnostics,
+        targetSupport
+      );
+    }
+    return manifest;
   }
   private stagedPublication: Omit<
     SessionPublication,
@@ -681,6 +691,21 @@ export class ExtractionSession {
   private debouncePending = new Map<string, string>();
   private sessionStartHygieneDone = false;
   private lightning: HostLightning | null = null;
+  private checkedTargets: HostLightning | null | undefined;
+
+  private targetSupport(): HostLightning | undefined {
+    if (this.checkedTargets === undefined) {
+      const { targets, source } = lightningTargetsFor(
+        this.options.targets,
+        this.rootDir!
+      );
+      this.checkedTargets =
+        source === 'browserslist defaults'
+          ? null
+          : { targets, features: this.hostLightning?.features ?? {} };
+    }
+    return this.checkedTargets ?? undefined;
+  }
 
   constructor(
     options: SessionOptions,
@@ -2660,6 +2685,7 @@ export class ExtractionSession {
           this.publishDiagnostics(fileEntries, diagnostics),
       }),
       kitDescriptors: this.kitDescriptors,
+      targetSupport: this.targetSupport(),
       ...(devMode && { unitFallback: this.unitFallback }),
     });
     this.lastAnalysisInputs = result.inputs;

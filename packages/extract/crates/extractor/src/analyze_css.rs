@@ -179,6 +179,13 @@ pub struct AnalysisContext {
     pub font_preloads: Option<Vec<Value>>,
     pub prop_order: bool,
     pub exclude: Option<Vec<String>>,
+    pub unsupported_features: BTreeMap<String, UnsupportedFeature>,
+}
+
+#[derive(Debug, Default, Clone, serde::Deserialize)]
+pub struct UnsupportedFeature {
+    pub feature: String,
+    pub targets: Vec<String>,
 }
 
 pub(crate) fn is_system_module(path: &str, inputs: &CssInputs) -> bool {
@@ -487,6 +494,10 @@ pub struct CssDiagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emitted: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
     #[serde(skip)]
     pub(crate) offset: Option<u32>,
@@ -624,6 +635,7 @@ const MISSING_MODULE_REACH: &str = "animus.load.missing-module-reach";
 const WIDE_MODULE_LOAD_LIMIT: usize = 20;
 const IDENTITY_UNCERTAIN: &str = "animus.usage.identity-uncertain";
 const IDENTITY_UNCERTAIN_TAG: &str = "animus.usage.identity-uncertain-tag";
+const PRUNING_OFF: &str = "animus.usage.pruning-off";
 const CLASS_NAME_WHITESPACE: &str = "animus.chain.class-name-whitespace";
 const STYLING_NAME_COLLISION: &str = "animus.chain.styling-name-collision";
 const UNEXTRACTABLE_CHAIN: &str = "animus.chain.unextractable";
@@ -643,6 +655,7 @@ pub(crate) const STATIC_CSS_UNKNOWN_NAME: &str = "animus.static-css.unknown-name
 pub(crate) const STATIC_CSS_INVALID_SHAPE: &str = "animus.static-css.invalid-shape";
 
 const INVALID_OPACITY_MODIFIER: &str = "animus.style.invalid-opacity-modifier";
+const UNSUPPORTED_FEATURE: &str = "animus.style.unsupported-feature";
 
 pub(crate) const DIAGNOSTIC_CODES: &[(&str, &str)] = &[
     (crate::eval::SELECTOR_UNSUPPORTED_SUBJECT, "error"),
@@ -680,6 +693,7 @@ pub(crate) const DIAGNOSTIC_CODES: &[(&str, &str)] = &[
     (MISSING_MODULE_REACH, "warn"),
     (IDENTITY_UNCERTAIN, "warn"),
     (IDENTITY_UNCERTAIN_TAG, "info"),
+    (PRUNING_OFF, "warn"),
     (UNEXTRACTABLE_CHAIN, "warn"),
     (SKIPPED_VALUE, "warn"),
     (FIRST_THAT_WORKS_UNEXTRACTED, "warn"),
@@ -709,6 +723,7 @@ pub(crate) const DIAGNOSTIC_CODES: &[(&str, &str)] = &[
     (crate::theme::FONT_PRELOAD_INVALID, "error"),
     (CLASS_NAME_WHITESPACE, "warn"),
     (INVALID_OPACITY_MODIFIER, "warn"),
+    (UNSUPPORTED_FEATURE, "error"),
     (UNSUPPORTED_OBJECT_MEMBER, "error"),
     (NAMESPACE_ROOT_THROUGH_BARREL, "error"),
     (RUNTIME_BUILDER_REFERENCE, "error"),
@@ -750,6 +765,8 @@ pub(crate) fn diagnostic(
         dropped: None,
         property: None,
         value: None,
+        feature: None,
+        emitted: None,
         reason: None,
         offset: None,
         site: None,
@@ -3480,6 +3497,170 @@ fn warn_invalid_opacity_modifiers(
     }
 }
 
+fn value_functions(value: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut start: Option<usize> = None;
+    for (at, c) in value.char_indices() {
+        if let Some(open) = quote {
+            if c == open {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => {
+                quote = Some(c);
+                start = None;
+            }
+            '(' => {
+                if let Some(from) = start.take() {
+                    names.push(value[from..at].to_ascii_lowercase());
+                }
+            }
+            c if c.is_ascii_alphanumeric() || c == '-' || c == '_' => {
+                if start.is_none() && !c.is_ascii_digit() {
+                    start = Some(at);
+                }
+            }
+            _ => start = None,
+        }
+    }
+    names
+}
+
+fn at_rule_of(condition: &crate::theme::Condition) -> Option<(&'static str, &str)> {
+    use crate::theme::Condition;
+    match condition {
+        Condition::Breakpoint(_) | Condition::Supports(_) => None,
+        Condition::Media(prelude) => Some(("media", prelude)),
+        Condition::Container(prelude) => Some(("container", prelude)),
+        Condition::Scope(prelude) => Some(("scope", prelude)),
+        Condition::StartingStyle(prelude) => Some(("starting-style", prelude)),
+    }
+}
+
+fn authored_key(property: &str) -> String {
+    let mut key = String::with_capacity(property.len());
+    let mut upper = false;
+    for c in property.chars() {
+        if c == '-' && !key.is_empty() {
+            upper = true;
+        } else if upper {
+            key.push(c.to_ascii_uppercase());
+            upper = false;
+        } else {
+            key.push(c);
+        }
+    }
+    key
+}
+
+type Origin = Option<(String, Option<String>)>;
+
+struct FeatureScan<'a> {
+    features: &'a BTreeMap<String, UnsupportedFeature>,
+    file: &'a str,
+    component: &'a str,
+    seen: FxHashSet<(String, String)>,
+    found: Vec<CssDiagnostic>,
+}
+
+impl FeatureScan<'_> {
+    fn finding(&mut self, key: String, emitted: String, named: impl FnOnce() -> String) -> Option<CssDiagnostic> {
+        let feature = self.features.get(&key)?;
+        if !self.seen.insert((key.clone(), emitted.clone())) {
+            return None;
+        }
+        let message = format!(
+            "{} ({}) is not supported by {} among this build's targets, and Lightning CSS does not lower it for \
+             them — guard it with @supports, or raise the targets",
+            named(),
+            feature.feature,
+            feature.targets.join(", ")
+        );
+        let mut record = diagnostic(self.file, self.component, "warn", message, Some(UNSUPPORTED_FEATURE));
+        record.feature = Some(key);
+        record.emitted = Some(emitted);
+        Some(record)
+    }
+
+    fn declarations(&mut self, declarations: &[CssDeclaration], origin: &Origin) {
+        for declaration in declarations {
+            let property = declaration.property.as_str();
+            if property.starts_with("--") {
+                continue;
+            }
+            let emitted = format!("{property}:{}", declaration.value);
+            let seek = |written: Written| Seek { key: Some(authored_key(property)), written, breakpoint: None, origin: origin.clone() };
+            if let Some(record) = self.finding(format!("property:{property}"), emitted.clone(), || format!("'{property}'")) {
+                self.found.push(
+                    record.concerning(property).written(&declaration.value).because("unsupported-property").seeking(seek(Written::Any)),
+                );
+            }
+            for function in value_functions(&declaration.value) {
+                let named = || format!("{function}() in '{property}'");
+                if let Some(record) = self.finding(format!("function:{function}"), emitted.clone(), named) {
+                    self.found.push(
+                        record
+                            .concerning(property)
+                            .written(&declaration.value)
+                            .because("unsupported-function")
+                            .seeking(seek(Written::Contains(format!("{function}(")))),
+                    );
+                }
+            }
+        }
+    }
+
+    fn styles(&mut self, styles: &ResolvedStyles, origin: &Origin) {
+        self.declarations(&styles.declarations, origin);
+        for (_, declarations, _) in &styles.pseudo_selectors {
+            self.declarations(declarations, origin);
+        }
+        for group in &styles.conditioned {
+            if group.conditions.iter().any(|condition| matches!(condition, crate::theme::Condition::Supports(_))) {
+                continue;
+            }
+            for (name, prelude) in group.conditions.iter().filter_map(at_rule_of) {
+                if let Some(record) = self.finding(format!("at-rule:{name}"), prelude.to_string(), || format!("@{name}")) {
+                    self.found.push(record.written(prelude).because("unsupported-at-rule").seeking(Seek {
+                        key: Some(prelude.to_string()),
+                        written: Written::Any,
+                        breakpoint: None,
+                        origin: origin.clone(),
+                    }));
+                }
+            }
+            self.declarations(&group.declarations, origin);
+        }
+    }
+}
+
+fn unsupported_feature_diagnostics(
+    css: &ComponentCss,
+    features: &BTreeMap<String, UnsupportedFeature>,
+    file: &str,
+    component: &str,
+) -> Vec<CssDiagnostic> {
+    let mut scan = FeatureScan { features, file, component, seen: FxHashSet::default(), found: Vec::new() };
+    if let Some(base) = css.base.as_ref() {
+        scan.styles(base, &None);
+    }
+    for variant in &css.variants {
+        for (option, styles) in &variant.options {
+            scan.styles(styles, &Some((variant.prop.clone(), Some(option.clone()))));
+        }
+    }
+    for styles in &css.compounds {
+        scan.styles(styles, &None);
+    }
+    for (_, styles) in &css.states {
+        scan.styles(styles, &None);
+    }
+    scan.found
+}
+
 fn shed_unresolved_aliases(
     css: &mut ComponentCss,
     scale_check: &ScaleCheck<'_>,
@@ -5415,6 +5596,45 @@ fn identity_uncertainty_diagnostics(
     );
     std::iter::once(summary)
         .chain(records.into_iter().map(|(.., record)| record))
+        .collect()
+}
+
+fn pruning_off_diagnostics(gaps: &[SlotOpening], options: usize, states: usize) -> Vec<CssDiagnostic> {
+    gaps.iter()
+        .map(|gap| {
+            let rule = gap.detail.as_deref().unwrap_or(gap.rule);
+            let (what, remedy) = match rule {
+                "prototype-use" => (
+                    "a computed member read whose key analysis cannot bound lets its value go, and the key could be '__proto__' or 'constructor'",
+                    "read it with a numeric key (an index, or arithmetic such as i + 1), a string literal, or a method such as .at() or Map.get()",
+                ),
+                "prototype-let-go" => ("a built-in prototype is let go", "keep built-in prototypes out of values other code can reach"),
+                "string-code" => ("code built from a string may run (eval, Function or a constructor called by name)", "remove the dynamic code"),
+                "writer-let-go" => ("a reflection writer such as Object.assign or Reflect.set is let go", "call it where it is read"),
+                "prop-key-store" => (
+                    "a store writes a key that names an Animus prop or option into an object analysis cannot follow",
+                    "write that key into an object literal analysis can see",
+                ),
+                _ => ("the file may patch a built-in prototype", "remove the construct the location names"),
+            };
+            let file = gap.file.as_deref().unwrap_or("usage");
+            let record = diagnostic(
+                file,
+                "pruning",
+                "warn",
+                format!(
+                    "off for this build: {what} ({rule}), so analysis cannot prove that no prop is inherited from a \
+                     patched prototype, and every variant option and state ships ({}, {}) — {remedy}",
+                    count_of(options, "variant option"),
+                    count_of(states, "state"),
+                ),
+                Some(PRUNING_OFF),
+            );
+            match gap.at {
+                Some(at) => record.at(at),
+                None => record,
+            }
+        })
         .collect()
 }
 
@@ -8467,6 +8687,14 @@ fn run_with_system_floor(
                     external: is_external_file(file_path, &inputs.external_dirs),
                 };
                 let binding = &chain.descriptor.binding;
+                if !inputs.analysis_context.unsupported_features.is_empty() {
+                    diagnostics.extend(unsupported_feature_diagnostics(
+                        own_css.as_ref().unwrap_or(&component_css),
+                        &inputs.analysis_context.unsupported_features,
+                        file_path,
+                        binding,
+                    ));
+                }
                 let mut merged_in = Vec::new();
                 let sink = if own_css.is_some() { &mut merged_in } else { &mut diagnostics };
                 shed_unresolved_aliases(&mut component_css, &scale_check, file_path, binding, sink);
@@ -9699,6 +9927,11 @@ fn run_with_system_floor(
         Some(SlotOpening { at: Some(*at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail("prop-key-store") })
     }));
     let props_patched = !patch_gaps.is_empty();
+    if props_patched && !inputs.dev_mode {
+        let options = evaluated.values().map(|(css, ..)| css.variants.iter().map(|variant| variant.options.len()).sum::<usize>()).sum();
+        let states = evaluated.values().map(|(css, ..)| css.states.len()).sum();
+        diagnostics.extend(pruning_off_diagnostics(&patch_gaps, options, states));
+    }
     let opened_ids: Vec<&String> = if props_patched { evaluated.keys().collect() } else { escaped_ids.iter().collect() };
     let mut opened_usage = UsageScanResult::default();
     for component_id in opened_ids {

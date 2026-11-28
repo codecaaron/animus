@@ -104,7 +104,7 @@ export function checkFormatterRun(run: ToolRun): void {
   checkExit('vp fmt', run, 0);
 }
 
-function formatted(file: string, text: string): string {
+export function formatted(file: string, text: string): string {
   const run = spawnSync(
     join(ROOT, 'node_modules/.bin/vp'),
     ['fmt', `--stdin-filepath=${relative(ROOT, file)}`],

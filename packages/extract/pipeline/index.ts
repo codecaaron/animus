@@ -223,6 +223,8 @@ export {
   postProcessCss,
   resolveLightningTargets,
 } from './post-process-css';
+export { unsupportedFeatures, withoutLoweredFeatures } from './target-support';
+export type { UnsupportedFeature } from './target-support';
 export type {
   AnalysisOptions,
   EmitterConfig,

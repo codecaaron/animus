@@ -12,6 +12,11 @@ import {
   type ProbeEvidenceGatherer,
 } from './probe-evidence';
 import { checkCustomProperties } from './property-diagnostics';
+import {
+  unsupportedFeatures,
+  withoutLoweredFeatures,
+  type UnsupportedFeature,
+} from './target-support';
 import { applyUnitFallback } from './unit-fallback';
 
 import type { FontPreloadEntry } from './core-options';
@@ -25,6 +30,7 @@ import type {
 } from './manifest-diagnostics';
 import type { ProjectManifest } from './manifest-schema';
 import type { ExtensionOrder } from './native-resolution';
+import type { HostLightning } from './post-process-css';
 import type { IngestionOpening } from './source-ingestion';
 import type { SystemConfig } from './system-config';
 
@@ -70,6 +76,7 @@ export interface AnalysisOptions {
   extraDiagnostics?: import('./manifest-diagnostics').ManifestDiagnostic[];
   unitFallback?: (css: string) => string;
   kitDescriptors?: readonly KitDescriptorRecord[];
+  targetSupport?: HostLightning;
 }
 
 type AnalysisContextWire = {
@@ -95,6 +102,7 @@ export interface AnalysisContext {
   fontPreloads?: FontPreloadEntry[];
   propOrder?: boolean;
   exclude?: readonly string[];
+  unsupportedFeatures?: Record<string, UnsupportedFeature>;
 }
 
 type EmitterConfigWire = {
@@ -159,9 +167,24 @@ export function buildAnalysisInputs(
   if (opts.system.viewTransitionsJson) {
     inputs.viewTransitionsJson = opts.system.viewTransitionsJson;
   }
-  const context = analysisContextJson(opts.analysisContext);
+  const context = analysisContextJson(
+    opts.targetSupport
+      ? {
+          ...opts.analysisContext,
+          unsupportedFeatures: wireFeatures(
+            unsupportedFeatures(opts.targetSupport.targets)
+          ),
+        }
+      : opts.analysisContext
+  );
   if (context !== undefined) inputs.analysisContextJson = context;
   return inputs;
+}
+
+function wireFeatures(
+  features: Map<string, UnsupportedFeature>
+): AnalysisContext['unsupportedFeatures'] {
+  return features.size > 0 ? Object.fromEntries(features) : undefined;
 }
 
 export function analysisContextJson(
@@ -179,7 +202,8 @@ export function analysisContextJson(
       context?.closedDynamicImports?.length ||
       context?.foreignPackages?.length ||
       context?.fontPreloads ||
-      context?.propOrder
+      context?.propOrder ||
+      context?.unsupportedFeatures
     )
   ) {
     return undefined;
@@ -203,6 +227,7 @@ export function analysisContextJson(
     fontPreloads: context.fontPreloads,
     propOrder: context.propOrder === true ? true : undefined,
     exclude: context.exclude,
+    unsupportedFeatures: context.unsupportedFeatures,
   } satisfies AnalysisContextWire;
   return JSON.stringify(wire);
 }
@@ -297,6 +322,25 @@ export function runProjectAnalysis(
 
   t = performance.now();
   const manifest = JSON.parse(manifestJson) as ProjectManifest;
+  let publishedJson = manifestJson;
+  let fullJson = fullManifestJson;
+  if (opts.targetSupport && manifest.diagnostics) {
+    const kept = withoutLoweredFeatures(
+      manifest.diagnostics,
+      opts.targetSupport
+    );
+    if (kept.length !== manifest.diagnostics.length) {
+      manifest.diagnostics = kept;
+      publishedJson = JSON.stringify(manifest);
+      fullJson =
+        fullManifestJson &&
+        (() => {
+          const full = JSON.parse(fullManifestJson()) as ProjectManifest;
+          full.diagnostics = kept;
+          return JSON.stringify(full);
+        });
+    }
+  }
   const systemErrors = systemLoadDiagnostics(opts.system).filter(
     (diagnostic) => diagnostic.kind === 'error'
   );
@@ -338,8 +382,8 @@ export function runProjectAnalysis(
 
   return {
     manifest,
-    manifestJson,
-    fullManifestJson: fullManifestJson ?? (() => manifestJson),
+    manifestJson: publishedJson,
+    fullManifestJson: fullJson ?? (() => publishedJson),
     globalCss: manifest.sheets.global,
     componentCss,
     inputs,
