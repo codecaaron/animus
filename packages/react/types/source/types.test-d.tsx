@@ -44,7 +44,7 @@ ds.styles({ inlineSize: 50 });
 ds.styles({ cornerShape: 'squircle' });
 ds.styles({ visibility: 'hidden!', boxSizing: 'border-box !important' });
 
-ds.styles({ position: firstThatWorks('sticky', '-webkit-sticky', 'fixed') });
+ds.styles({ position: firstThatWorks('sticky', 'relative', 'fixed') });
 ds.styles({ position: { _: 'static', sm: firstThatWorks('sticky', 'fixed') } });
 // @ts-expect-error
 ds.styles({ position: firstThatWorks('sticky', 'stickyy') });

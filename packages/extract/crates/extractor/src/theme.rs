@@ -1848,6 +1848,8 @@ struct CssKeywords {
     properties: FxHashMap<String, Vec<String>>,
     #[serde(rename = "propertyNames")]
     property_names: FxHashSet<String>,
+    #[serde(rename = "sizeProperties")]
+    size_properties: FxHashSet<String>,
 }
 
 fn css_keyword_table() -> &'static CssKeywords {
@@ -1893,10 +1895,7 @@ fn is_css_number(text: &str) -> bool {
 }
 
 fn is_size_property(property: &str) -> bool {
-    matches!(property, "left" | "right" | "top" | "bottom" | "inset" | "width" | "height")
-        || ["Width", "Height", "-width", "-height"]
-            .iter()
-            .any(|suffix| property.ends_with(suffix))
+    css_keyword_table().size_properties.contains(property)
 }
 
 fn lookup_scale_value(value: &Value, config: &PropConfig, theme: &FlatTheme) -> Option<Value> {

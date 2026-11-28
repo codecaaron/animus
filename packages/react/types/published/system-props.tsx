@@ -50,7 +50,17 @@ export type _StrictMapScale = Assert<
   Equal<
     Props['gutter'],
     | PropValue<
-        'tight' | 'roomy' | 'normal' | '0' | 0 | CssWide | ContainerUnit
+        | 'tight'
+        | 'roomy'
+        | 'normal'
+        | 'hairline'
+        | 'medium'
+        | 'thick'
+        | 'thin'
+        | '0'
+        | 0
+        | CssWide
+        | ContainerUnit
       >
     | undefined
   >

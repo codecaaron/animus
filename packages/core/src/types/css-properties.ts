@@ -7,10 +7,91 @@ export type Globals =
   | 'revert-layer'
   | 'unset';
 
+export type SizeProperty =
+  | 'MozBorderEndWidth'
+  | 'WebkitLogicalHeight'
+  | 'WebkitLogicalWidth'
+  | 'WebkitMaxInlineSize'
+  | 'blockSize'
+  | 'borderBlockEndWidth'
+  | 'borderBlockStartWidth'
+  | 'borderBlockWidth'
+  | 'borderBottomWidth'
+  | 'borderInlineEndWidth'
+  | 'borderInlineStartWidth'
+  | 'borderInlineWidth'
+  | 'borderLeftWidth'
+  | 'borderRightWidth'
+  | 'borderTopWidth'
+  | 'borderWidth'
+  | 'bottom'
+  | 'height'
+  | 'inlineSize'
+  | 'inset'
+  | 'insetBlock'
+  | 'insetBlockEnd'
+  | 'insetBlockStart'
+  | 'insetBottom'
+  | 'insetInline'
+  | 'insetInlineEnd'
+  | 'insetInlineStart'
+  | 'insetLeft'
+  | 'insetRight'
+  | 'insetTop'
+  | 'left'
+  | 'maxBlockSize'
+  | 'maxHeight'
+  | 'maxInlineSize'
+  | 'maxSize'
+  | 'maxWidth'
+  | 'minBlockSize'
+  | 'minHeight'
+  | 'minInlineSize'
+  | 'minSize'
+  | 'minWidth'
+  | 'offsetBlock'
+  | 'offsetBlockEnd'
+  | 'offsetBlockStart'
+  | 'offsetInline'
+  | 'offsetInlineEnd'
+  | 'offsetInlineStart'
+  | 'right'
+  | 'size'
+  | 'top'
+  | 'width';
+
 export interface CssProperties<
   Overrides = (string & {}) | 0,
   Variable = never,
 > {
+  KhtmlBoxAlign?: Globals | (string & {}) | undefined;
+  KhtmlBoxDirection?: Globals | (string & {}) | undefined;
+  KhtmlBoxFlex?: Globals | (string & {}) | undefined;
+  KhtmlBoxFlexGroup?: Globals | (string & {}) | undefined;
+  KhtmlBoxLines?: Globals | (string & {}) | undefined;
+  KhtmlBoxOrdinalGroup?: Globals | (string & {}) | undefined;
+  KhtmlBoxOrient?: Globals | (string & {}) | undefined;
+  KhtmlBoxPack?: Globals | (string & {}) | undefined;
+  KhtmlLineBreak?:
+    | Globals
+    | 'anywhere'
+    | 'auto'
+    | 'loose'
+    | 'normal'
+    | 'strict'
+    | Variable
+    | undefined;
+  KhtmlOpacity?: Globals | (number & {}) | (string & {}) | undefined;
+  KhtmlUserModify?: Globals | (string & {}) | undefined;
+  KhtmlUserSelect?:
+    | Globals
+    | 'all'
+    | 'auto'
+    | 'contain'
+    | 'none'
+    | 'text'
+    | Variable
+    | undefined;
   MozAnimation?:
     | Globals
     | 'alternate'
@@ -79,23 +160,151 @@ export interface CssProperties<
     | undefined;
   MozAppearance?:
     | Globals
-    | 'auto'
-    | 'base-select'
+    | '-moz-mac-unified-toolbar'
+    | '-moz-win-borderless-glass'
+    | '-moz-win-browsertabbar-toolbox'
+    | '-moz-win-communications-toolbox'
+    | '-moz-win-communicationstext'
+    | '-moz-win-exclude-glass'
+    | '-moz-win-glass'
+    | '-moz-win-media-toolbox'
+    | '-moz-win-mediatext'
+    | '-moz-window-button-box'
+    | '-moz-window-button-box-maximized'
+    | '-moz-window-button-close'
+    | '-moz-window-button-maximize'
+    | '-moz-window-button-minimize'
+    | '-moz-window-button-restore'
+    | '-moz-window-frame-bottom'
+    | '-moz-window-frame-left'
+    | '-moz-window-frame-right'
+    | '-moz-window-titlebar'
+    | '-moz-window-titlebar-maximized'
     | 'button'
+    | 'button-arrow-down'
+    | 'button-arrow-next'
+    | 'button-arrow-previous'
+    | 'button-arrow-up'
+    | 'button-bevel'
+    | 'button-focus'
+    | 'caret'
     | 'checkbox'
+    | 'checkbox-container'
+    | 'checkbox-label'
+    | 'checkmenuitem'
+    | 'dualbutton'
+    | 'groupbox'
     | 'listbox'
+    | 'listitem'
+    | 'menuarrow'
+    | 'menubar'
+    | 'menucheckbox'
+    | 'menuimage'
+    | 'menuitem'
+    | 'menuitemtext'
     | 'menulist'
     | 'menulist-button'
-    | 'meter'
+    | 'menulist-text'
+    | 'menulist-textfield'
+    | 'menupopup'
+    | 'menuradio'
+    | 'menuseparator'
+    | 'meterbar'
+    | 'meterchunk'
     | 'none'
-    | 'progress-bar'
+    | 'progressbar'
+    | 'progressbar-vertical'
+    | 'progresschunk'
+    | 'progresschunk-vertical'
     | 'radio'
+    | 'radio-container'
+    | 'radio-label'
+    | 'radiomenuitem'
+    | 'range'
+    | 'range-thumb'
+    | 'resizer'
+    | 'resizerpanel'
+    | 'scale-horizontal'
+    | 'scale-vertical'
+    | 'scalethumb-horizontal'
+    | 'scalethumb-vertical'
+    | 'scalethumbend'
+    | 'scalethumbstart'
+    | 'scalethumbtick'
+    | 'scrollbarbutton-down'
+    | 'scrollbarbutton-left'
+    | 'scrollbarbutton-right'
+    | 'scrollbarbutton-up'
+    | 'scrollbarthumb-horizontal'
+    | 'scrollbarthumb-vertical'
+    | 'scrollbartrack-horizontal'
+    | 'scrollbartrack-vertical'
     | 'searchfield'
-    | 'textarea'
+    | 'separator'
+    | 'sheet'
+    | 'spinner'
+    | 'spinner-downbutton'
+    | 'spinner-textfield'
+    | 'spinner-upbutton'
+    | 'splitter'
+    | 'statusbar'
+    | 'statusbarpanel'
+    | 'tab'
+    | 'tab-scroll-arrow-back'
+    | 'tab-scroll-arrow-forward'
+    | 'tabpanel'
+    | 'tabpanels'
     | 'textfield'
+    | 'textfield-multiline'
+    | 'toolbar'
+    | 'toolbarbutton'
+    | 'toolbarbutton-dropdown'
+    | 'toolbargripper'
+    | 'toolbox'
+    | 'tooltip'
+    | 'treeheader'
+    | 'treeheadercell'
+    | 'treeheadersortarrow'
+    | 'treeitem'
+    | 'treeline'
+    | 'treetwisty'
+    | 'treetwistyopen'
+    | 'treeview'
     | Variable
     | undefined;
   MozBackfaceVisibility?: Globals | 'hidden' | 'visible' | Variable | undefined;
+  MozBackgroundClip?:
+    | Globals
+    | 'border-area'
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | 'text'
+    | (string & {})
+    | undefined;
+  MozBackgroundOrigin?:
+    | Globals
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  MozBackgroundSize?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | (string & {})
+    | undefined;
+  MozBinding?: Globals | 'none' | (string & {}) | undefined;
+  MozBorderBottomColors?:
+    | Globals
+    | 'currentColor'
+    | 'none'
+    | 'transparent'
+    | (string & {})
+    | undefined;
   MozBorderEndColor?:
     | Globals
     | 'currentColor'
@@ -119,6 +328,7 @@ export interface CssProperties<
   MozBorderEndWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -126,13 +336,31 @@ export interface CssProperties<
     | undefined;
   MozBorderImage?:
     | Globals
-    | 'fill'
     | 'none'
     | 'repeat'
     | 'round'
     | 'space'
     | 'stretch'
     | (number & {})
+    | (string & {})
+    | undefined;
+  MozBorderLeftColors?:
+    | Globals
+    | 'currentColor'
+    | 'none'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  MozBorderRadius?: Globals | Overrides | (string & {}) | undefined;
+  MozBorderRadiusBottomleft?: Globals | Overrides | (string & {}) | undefined;
+  MozBorderRadiusBottomright?: Globals | Overrides | (string & {}) | undefined;
+  MozBorderRadiusTopleft?: Globals | Overrides | (string & {}) | undefined;
+  MozBorderRadiusTopright?: Globals | Overrides | (string & {}) | undefined;
+  MozBorderRightColors?:
+    | Globals
+    | 'currentColor'
+    | 'none'
+    | 'transparent'
     | (string & {})
     | undefined;
   MozBorderStartColor?:
@@ -155,35 +383,29 @@ export interface CssProperties<
     | 'solid'
     | Variable
     | undefined;
-  MozBoxAlign?:
+  MozBorderTopColors?:
     | Globals
-    | 'baseline'
-    | 'center'
-    | 'end'
-    | 'start'
-    | 'stretch'
-    | Variable
+    | 'currentColor'
+    | 'none'
+    | 'transparent'
+    | (string & {})
     | undefined;
-  MozBoxDirection?: Globals | 'normal' | 'reverse' | Variable | undefined;
-  MozBoxFlex?: Globals | (number & {}) | (string & {}) | undefined;
-  MozBoxOrdinalGroup?: Globals | (number & {}) | (string & {}) | undefined;
-  MozBoxOrient?:
-    | Globals
-    | 'block-axis'
-    | 'horizontal'
-    | 'inline-axis'
-    | 'vertical'
-    | Variable
-    | undefined;
-  MozBoxPack?:
-    | Globals
-    | 'center'
-    | 'end'
-    | 'justify'
-    | 'start'
-    | Variable
-    | undefined;
+  MozBoxAlign?: Globals | (string & {}) | undefined;
+  MozBoxDirection?: Globals | (string & {}) | undefined;
+  MozBoxFlex?: Globals | (string & {}) | undefined;
+  MozBoxOrdinalGroup?: Globals | (string & {}) | undefined;
+  MozBoxOrient?: Globals | (string & {}) | undefined;
+  MozBoxPack?: Globals | (string & {}) | undefined;
+  MozBoxShadow?: Globals | 'none' | (string & {}) | undefined;
   MozBoxSizing?: Globals | 'border-box' | 'content-box' | Variable | undefined;
+  MozColumnCount?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
+  MozColumnFill?:
+    | Globals
+    | 'auto'
+    | 'balance'
+    | 'balance-all'
+    | Variable
+    | undefined;
   MozColumnRule?:
     | Globals
     | Overrides
@@ -291,6 +513,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -417,17 +640,42 @@ export interface CssProperties<
   MozColumnRuleWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
     | (string & {})
     | undefined;
-  MozColumnWidth?: Globals | Overrides | 'auto' | Variable | undefined;
+  MozColumnWidth?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | Variable
+    | undefined;
   MozColumns?:
     | Globals
     | Overrides
     | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
     | (number & {})
+    | (string & {})
+    | undefined;
+  MozContextProperties?:
+    | Globals
+    | 'fill'
+    | 'fill-opacity'
+    | 'none'
+    | 'stroke'
+    | 'stroke-opacity'
     | (string & {})
     | undefined;
   MozFloatEdge?:
@@ -444,6 +692,7 @@ export interface CssProperties<
   MozHyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
   MozMarginEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   MozMarginStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  MozOpacity?: Globals | (number & {}) | (string & {}) | undefined;
   MozOrient?:
     | Globals
     | 'block'
@@ -452,15 +701,265 @@ export interface CssProperties<
     | 'vertical'
     | Variable
     | undefined;
-  MozOsxFontSmoothing?: Globals | 'auto' | 'grayscale' | Variable | undefined;
+  MozOsxFontSmoothing?: Globals | (string & {}) | undefined;
+  MozOutline?:
+    | Globals
+    | Overrides
+    | 'AccentColor'
+    | 'AccentColorText'
+    | 'ActiveBorder'
+    | 'ActiveCaption'
+    | 'ActiveText'
+    | 'AppWorkspace'
+    | 'Background'
+    | 'ButtonBorder'
+    | 'ButtonFace'
+    | 'ButtonHighlight'
+    | 'ButtonShadow'
+    | 'ButtonText'
+    | 'Canvas'
+    | 'CanvasText'
+    | 'CaptionText'
+    | 'Field'
+    | 'FieldText'
+    | 'GrayText'
+    | 'Highlight'
+    | 'HighlightText'
+    | 'InactiveBorder'
+    | 'InactiveCaption'
+    | 'InactiveCaptionText'
+    | 'InfoBackground'
+    | 'InfoText'
+    | 'LinkText'
+    | 'Mark'
+    | 'MarkText'
+    | 'Menu'
+    | 'MenuText'
+    | 'Scrollbar'
+    | 'SelectedItem'
+    | 'SelectedItemText'
+    | 'ThreeDDarkShadow'
+    | 'ThreeDFace'
+    | 'ThreeDHighlight'
+    | 'ThreeDLightShadow'
+    | 'ThreeDShadow'
+    | 'VisitedText'
+    | 'Window'
+    | 'WindowFrame'
+    | 'WindowText'
+    | 'aliceblue'
+    | 'antiquewhite'
+    | 'aqua'
+    | 'aquamarine'
+    | 'auto'
+    | 'azure'
+    | 'beige'
+    | 'bisque'
+    | 'black'
+    | 'blanchedalmond'
+    | 'blue'
+    | 'blueviolet'
+    | 'brown'
+    | 'burlywood'
+    | 'cadetblue'
+    | 'chartreuse'
+    | 'chocolate'
+    | 'coral'
+    | 'cornflowerblue'
+    | 'cornsilk'
+    | 'crimson'
+    | 'currentColor'
+    | 'cyan'
+    | 'darkblue'
+    | 'darkcyan'
+    | 'darkgoldenrod'
+    | 'darkgray'
+    | 'darkgreen'
+    | 'darkgrey'
+    | 'darkkhaki'
+    | 'darkmagenta'
+    | 'darkolivegreen'
+    | 'darkorange'
+    | 'darkorchid'
+    | 'darkred'
+    | 'darksalmon'
+    | 'darkseagreen'
+    | 'darkslateblue'
+    | 'darkslategray'
+    | 'darkslategrey'
+    | 'darkturquoise'
+    | 'darkviolet'
+    | 'dashed'
+    | 'deeppink'
+    | 'deepskyblue'
+    | 'dimgray'
+    | 'dimgrey'
+    | 'dodgerblue'
+    | 'dotted'
+    | 'double'
+    | 'firebrick'
+    | 'floralwhite'
+    | 'forestgreen'
+    | 'fuchsia'
+    | 'gainsboro'
+    | 'ghostwhite'
+    | 'gold'
+    | 'goldenrod'
+    | 'gray'
+    | 'green'
+    | 'greenyellow'
+    | 'grey'
+    | 'groove'
+    | 'hairline'
+    | 'honeydew'
+    | 'hotpink'
+    | 'indianred'
+    | 'indigo'
+    | 'inset'
+    | 'ivory'
+    | 'khaki'
+    | 'lavender'
+    | 'lavenderblush'
+    | 'lawngreen'
+    | 'lemonchiffon'
+    | 'lightblue'
+    | 'lightcoral'
+    | 'lightcyan'
+    | 'lightgoldenrodyellow'
+    | 'lightgray'
+    | 'lightgreen'
+    | 'lightgrey'
+    | 'lightpink'
+    | 'lightsalmon'
+    | 'lightseagreen'
+    | 'lightskyblue'
+    | 'lightslategray'
+    | 'lightslategrey'
+    | 'lightsteelblue'
+    | 'lightyellow'
+    | 'lime'
+    | 'limegreen'
+    | 'linen'
+    | 'magenta'
+    | 'maroon'
+    | 'medium'
+    | 'mediumaquamarine'
+    | 'mediumblue'
+    | 'mediumorchid'
+    | 'mediumpurple'
+    | 'mediumseagreen'
+    | 'mediumslateblue'
+    | 'mediumspringgreen'
+    | 'mediumturquoise'
+    | 'mediumvioletred'
+    | 'midnightblue'
+    | 'mintcream'
+    | 'mistyrose'
+    | 'moccasin'
+    | 'navajowhite'
+    | 'navy'
+    | 'none'
+    | 'oldlace'
+    | 'olive'
+    | 'olivedrab'
+    | 'orange'
+    | 'orangered'
+    | 'orchid'
+    | 'outset'
+    | 'palegoldenrod'
+    | 'palegreen'
+    | 'paleturquoise'
+    | 'palevioletred'
+    | 'papayawhip'
+    | 'peachpuff'
+    | 'peru'
+    | 'pink'
+    | 'plum'
+    | 'powderblue'
+    | 'purple'
+    | 'rebeccapurple'
+    | 'red'
+    | 'ridge'
+    | 'rosybrown'
+    | 'royalblue'
+    | 'saddlebrown'
+    | 'salmon'
+    | 'sandybrown'
+    | 'seagreen'
+    | 'seashell'
+    | 'sienna'
+    | 'silver'
+    | 'skyblue'
+    | 'slateblue'
+    | 'slategray'
+    | 'slategrey'
+    | 'snow'
+    | 'solid'
+    | 'springgreen'
+    | 'steelblue'
+    | 'tan'
+    | 'teal'
+    | 'thick'
+    | 'thin'
+    | 'thistle'
+    | 'tomato'
+    | 'transparent'
+    | 'turquoise'
+    | 'violet'
+    | 'wheat'
+    | 'white'
+    | 'whitesmoke'
+    | 'yellow'
+    | 'yellowgreen'
+    | (string & {})
+    | undefined;
+  MozOutlineColor?:
+    | Globals
+    | 'auto'
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  MozOutlineRadius?: Globals | Overrides | (string & {}) | undefined;
+  MozOutlineRadiusBottomleft?: Globals | Overrides | (string & {}) | undefined;
+  MozOutlineRadiusBottomright?: Globals | Overrides | (string & {}) | undefined;
+  MozOutlineRadiusTopleft?: Globals | Overrides | (string & {}) | undefined;
+  MozOutlineRadiusTopright?: Globals | Overrides | (string & {}) | undefined;
+  MozOutlineStyle?:
+    | Globals
+    | 'auto'
+    | 'dashed'
+    | 'dotted'
+    | 'double'
+    | 'groove'
+    | 'inset'
+    | 'none'
+    | 'outset'
+    | 'ridge'
+    | 'solid'
+    | Variable
+    | undefined;
+  MozOutlineWidth?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'thick'
+    | 'thin'
+    | Variable
+    | undefined;
   MozPaddingEnd?: Globals | Overrides | (string & {}) | undefined;
   MozPaddingStart?: Globals | Overrides | (string & {}) | undefined;
   MozPerspective?: Globals | Overrides | 'none' | Variable | undefined;
   MozPerspectiveOrigin?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -470,12 +969,46 @@ export interface CssProperties<
     | 'y-start'
     | (string & {})
     | undefined;
-  MozTabSize?:
+  MozStackSizing?: Globals | 'ignore' | 'stretch-to-fit' | Variable | undefined;
+  MozTabSize?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
+  MozTextAlignLast?:
     | Globals
-    | Overrides
-    | 'length'
-    | (number & {})
+    | 'auto'
+    | 'center'
+    | 'end'
+    | 'justify'
+    | 'left'
+    | 'match-parent'
+    | 'right'
+    | 'start'
+    | Variable
+    | undefined;
+  MozTextBlink?: Globals | 'blink' | 'none' | Variable | undefined;
+  MozTextDecorationColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
     | (string & {})
+    | undefined;
+  MozTextDecorationLine?:
+    | Globals
+    | 'blink'
+    | 'grammar-error'
+    | 'line-through'
+    | 'none'
+    | 'overline'
+    | 'spelling-error'
+    | 'underline'
+    | (string & {})
+    | undefined;
+  MozTextDecorationStyle?:
+    | Globals
+    | 'dashed'
+    | 'dotted'
+    | 'double'
+    | 'solid'
+    | 'wavy'
+    | Variable
     | undefined;
   MozTextSizeAdjust?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   MozTransform?: Globals | 'none' | (string & {}) | undefined;
@@ -505,13 +1038,224 @@ export interface CssProperties<
     | 'step-start'
     | (string & {})
     | undefined;
+  MozTransitionDelay?: Globals | (string & {}) | undefined;
+  MozTransitionDuration?: Globals | (string & {}) | undefined;
+  MozTransitionProperty?: Globals | 'all' | 'none' | (string & {}) | undefined;
+  MozTransitionTimingFunction?:
+    | Globals
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'linear'
+    | 'step-end'
+    | 'step-start'
+    | (string & {})
+    | undefined;
+  MozUserFocus?:
+    | Globals
+    | 'ignore'
+    | 'none'
+    | 'normal'
+    | 'select-after'
+    | 'select-all'
+    | 'select-before'
+    | 'select-menu'
+    | 'select-same'
+    | Variable
+    | undefined;
+  MozUserInput?:
+    | Globals
+    | 'auto'
+    | 'disabled'
+    | 'enabled'
+    | 'none'
+    | Variable
+    | undefined;
+  MozUserModify?:
+    | Globals
+    | 'read-only'
+    | 'read-write'
+    | 'write-only'
+    | Variable
+    | undefined;
   MozUserSelect?:
     | Globals
     | 'all'
     | 'auto'
+    | 'contain'
     | 'none'
     | 'text'
     | Variable
+    | undefined;
+  MozWindowDragging?: Globals | 'drag' | 'no-drag' | Variable | undefined;
+  MozWindowShadow?:
+    | Globals
+    | 'default'
+    | 'menu'
+    | 'none'
+    | 'sheet'
+    | 'tooltip'
+    | Variable
+    | undefined;
+  OAnimation?:
+    | Globals
+    | 'alternate'
+    | 'alternate-reverse'
+    | 'auto'
+    | 'backwards'
+    | 'both'
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'forwards'
+    | 'infinite'
+    | 'linear'
+    | 'none'
+    | 'normal'
+    | 'paused'
+    | 'reverse'
+    | 'running'
+    | 'step-end'
+    | 'step-start'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  OAnimationDelay?: Globals | (string & {}) | undefined;
+  OAnimationDirection?:
+    | Globals
+    | 'alternate'
+    | 'alternate-reverse'
+    | 'normal'
+    | 'reverse'
+    | (string & {})
+    | undefined;
+  OAnimationDuration?: Globals | 'auto' | (string & {}) | undefined;
+  OAnimationFillMode?:
+    | Globals
+    | 'backwards'
+    | 'both'
+    | 'forwards'
+    | 'none'
+    | (string & {})
+    | undefined;
+  OAnimationIterationCount?:
+    | Globals
+    | 'infinite'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  OAnimationName?: Globals | 'none' | (string & {}) | undefined;
+  OAnimationPlayState?:
+    | Globals
+    | 'paused'
+    | 'running'
+    | (string & {})
+    | undefined;
+  OAnimationTimingFunction?:
+    | Globals
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'linear'
+    | 'step-end'
+    | 'step-start'
+    | (string & {})
+    | undefined;
+  OBackgroundSize?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | (string & {})
+    | undefined;
+  OBorderImage?:
+    | Globals
+    | 'none'
+    | 'repeat'
+    | 'round'
+    | 'space'
+    | 'stretch'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  OObjectFit?:
+    | Globals
+    | 'contain'
+    | 'cover'
+    | 'fill'
+    | 'none'
+    | 'scale-down'
+    | Variable
+    | undefined;
+  OObjectPosition?:
+    | Globals
+    | Overrides
+    | 'block-end'
+    | 'block-start'
+    | 'bottom'
+    | 'center'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'right'
+    | 'top'
+    | 'x-end'
+    | 'x-start'
+    | 'y-end'
+    | 'y-start'
+    | (string & {})
+    | undefined;
+  OTabSize?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
+  OTextOverflow?:
+    | Globals
+    | 'clip'
+    | 'ellipsis'
+    | 'fade'
+    | (string & {})
+    | undefined;
+  OTransform?: Globals | 'none' | (string & {}) | undefined;
+  OTransformOrigin?:
+    | Globals
+    | Overrides
+    | 'bottom'
+    | 'center'
+    | 'left'
+    | 'right'
+    | 'top'
+    | (string & {})
+    | undefined;
+  OTransition?:
+    | Globals
+    | 'all'
+    | 'allow-discrete'
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'linear'
+    | 'none'
+    | 'normal'
+    | 'step-end'
+    | 'step-start'
+    | (string & {})
+    | undefined;
+  OTransitionDelay?: Globals | (string & {}) | undefined;
+  OTransitionDuration?: Globals | (string & {}) | undefined;
+  OTransitionProperty?: Globals | 'all' | 'none' | (string & {}) | undefined;
+  OTransitionTimingFunction?:
+    | Globals
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'linear'
+    | 'step-end'
+    | 'step-start'
+    | (string & {})
     | undefined;
   WebkitAlignContent?:
     | Globals
@@ -523,18 +1267,17 @@ export interface CssProperties<
     | 'flow-end'
     | 'flow-start'
     | 'normal'
-    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitAlignItems?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'baseline'
     | 'center'
     | 'end'
@@ -543,17 +1286,16 @@ export interface CssProperties<
     | 'flow-end'
     | 'flow-start'
     | 'normal'
-    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitAlignSelf?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'auto'
     | 'baseline'
     | 'center'
@@ -563,12 +1305,10 @@ export interface CssProperties<
     | 'flow-end'
     | 'flow-start'
     | 'normal'
-    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
   WebkitAnimation?:
@@ -637,25 +1377,57 @@ export interface CssProperties<
     | 'step-start'
     | (string & {})
     | undefined;
-  WebkitAppRegion?: Globals | (string & {}) | undefined;
   WebkitAppearance?:
     | Globals
     | '-apple-pay-button'
     | 'auto'
+    | 'base'
     | 'base-select'
     | 'button'
+    | 'button-bevel'
+    | 'caret'
     | 'checkbox'
+    | 'default-button'
+    | 'inner-spin-button'
     | 'listbox'
+    | 'listitem'
+    | 'media-controls-background'
+    | 'media-controls-fullscreen-background'
+    | 'media-current-time-display'
+    | 'media-enter-fullscreen-button'
+    | 'media-exit-fullscreen-button'
+    | 'media-fullscreen-button'
+    | 'media-mute-button'
+    | 'media-overlay-play-button'
+    | 'media-play-button'
+    | 'media-seek-back-button'
+    | 'media-seek-forward-button'
+    | 'media-slider'
+    | 'media-sliderthumb'
+    | 'media-time-remaining-display'
+    | 'media-toggle-closed-captions-button'
+    | 'media-volume-slider'
+    | 'media-volume-slider-container'
+    | 'media-volume-sliderthumb'
     | 'menulist'
     | 'menulist-button'
+    | 'menulist-text'
+    | 'menulist-textfield'
     | 'meter'
     | 'none'
     | 'progress-bar'
+    | 'progress-bar-value'
     | 'push-button'
     | 'radio'
     | 'searchfield'
+    | 'searchfield-cancel-button'
+    | 'searchfield-decoration'
+    | 'searchfield-results-button'
+    | 'searchfield-results-decoration'
     | 'slider-horizontal'
     | 'slider-vertical'
+    | 'sliderthumb-horizontal'
+    | 'sliderthumb-vertical'
     | 'square-button'
     | 'textarea'
     | 'textfield'
@@ -940,10 +1712,8 @@ export interface CssProperties<
     | Overrides
     | (string & {})
     | undefined;
-  WebkitBorderHorizontalSpacing?: Globals | (string & {}) | undefined;
   WebkitBorderImage?:
     | Globals
-    | 'fill'
     | 'none'
     | 'repeat'
     | 'round'
@@ -952,41 +1722,19 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  WebkitBorderImageSlice?: Globals | (number & {}) | (string & {}) | undefined;
   WebkitBorderRadius?: Globals | Overrides | (string & {}) | undefined;
   WebkitBorderTopLeftRadius?: Globals | Overrides | (string & {}) | undefined;
   WebkitBorderTopRightRadius?: Globals | Overrides | (string & {}) | undefined;
-  WebkitBorderVerticalSpacing?: Globals | (string & {}) | undefined;
-  WebkitBoxAlign?:
-    | Globals
-    | 'baseline'
-    | 'center'
-    | 'end'
-    | 'start'
-    | 'stretch'
-    | Variable
-    | undefined;
+  WebkitBoxAlign?: Globals | (string & {}) | undefined;
   WebkitBoxDecorationBreak?: Globals | 'clone' | 'slice' | Variable | undefined;
-  WebkitBoxDirection?: Globals | 'normal' | 'reverse' | Variable | undefined;
-  WebkitBoxFlex?: Globals | (number & {}) | (string & {}) | undefined;
-  WebkitBoxFlexGroup?: Globals | (number & {}) | (string & {}) | undefined;
-  WebkitBoxLines?: Globals | 'multiple' | 'single' | Variable | undefined;
-  WebkitBoxOrdinalGroup?: Globals | (number & {}) | (string & {}) | undefined;
-  WebkitBoxOrient?:
-    | Globals
-    | 'block-axis'
-    | 'horizontal'
-    | 'inline-axis'
-    | 'vertical'
-    | Variable
-    | undefined;
-  WebkitBoxPack?:
-    | Globals
-    | 'center'
-    | 'end'
-    | 'justify'
-    | 'start'
-    | Variable
-    | undefined;
+  WebkitBoxDirection?: Globals | (string & {}) | undefined;
+  WebkitBoxFlex?: Globals | (string & {}) | undefined;
+  WebkitBoxFlexGroup?: Globals | (string & {}) | undefined;
+  WebkitBoxLines?: Globals | (string & {}) | undefined;
+  WebkitBoxOrdinalGroup?: Globals | (string & {}) | undefined;
+  WebkitBoxOrient?: Globals | (string & {}) | undefined;
+  WebkitBoxPack?: Globals | (string & {}) | undefined;
   WebkitBoxReflect?:
     | Globals
     | Overrides
@@ -1008,6 +1756,7 @@ export interface CssProperties<
     | 'border-box'
     | 'content-box'
     | 'fill-box'
+    | 'half-border-box'
     | 'margin-box'
     | 'none'
     | 'padding-box'
@@ -1015,18 +1764,19 @@ export interface CssProperties<
     | 'view-box'
     | (string & {})
     | undefined;
-  WebkitColumnAxis?: Globals | (string & {}) | undefined;
-  WebkitColumnBreakAfter?: Globals | (string & {}) | undefined;
-  WebkitColumnBreakBefore?: Globals | (string & {}) | undefined;
-  WebkitColumnBreakInside?: Globals | (string & {}) | undefined;
   WebkitColumnCount?:
     | Globals
     | 'auto'
     | (number & {})
     | (string & {})
     | undefined;
-  WebkitColumnFill?: Globals | 'auto' | 'balance' | Variable | undefined;
-  WebkitColumnProgression?: Globals | (string & {}) | undefined;
+  WebkitColumnFill?:
+    | Globals
+    | 'auto'
+    | 'balance'
+    | 'balance-all'
+    | Variable
+    | undefined;
   WebkitColumnRule?:
     | Globals
     | Overrides
@@ -1134,6 +1884,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -1260,26 +2011,42 @@ export interface CssProperties<
   WebkitColumnRuleWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
     | (string & {})
     | undefined;
-  WebkitColumnSpan?: Globals | 'all' | 'none' | Variable | undefined;
-  WebkitColumnWidth?: Globals | Overrides | 'auto' | Variable | undefined;
+  WebkitColumnSpan?: Globals | 'all' | 'auto' | 'none' | Variable | undefined;
+  WebkitColumnWidth?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | Variable
+    | undefined;
   WebkitColumns?:
     | Globals
     | Overrides
     | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
     | (number & {})
     | (string & {})
     | undefined;
-  WebkitCursorVisibility?: Globals | (string & {}) | undefined;
   WebkitFilter?: Globals | 'none' | (string & {}) | undefined;
   WebkitFlex?:
     | Globals
     | Overrides
     | 'auto'
+    | 'contain'
     | 'content'
     | 'fit-content'
     | 'max-content'
@@ -1292,8 +2059,8 @@ export interface CssProperties<
   WebkitFlexBasis?:
     | Globals
     | Overrides
-    | '-webkit-auto'
     | 'auto'
+    | 'contain'
     | 'content'
     | 'fit-content'
     | 'max-content'
@@ -1329,7 +2096,7 @@ export interface CssProperties<
     | 'nowrap'
     | 'wrap'
     | 'wrap-reverse'
-    | Variable
+    | (string & {})
     | undefined;
   WebkitFontFeatureSettings?: Globals | 'normal' | (string & {}) | undefined;
   WebkitFontKerning?:
@@ -1339,23 +2106,23 @@ export interface CssProperties<
     | 'normal'
     | Variable
     | undefined;
-  WebkitFontSmoothing?:
+  WebkitFontSmoothing?: Globals | (string & {}) | undefined;
+  WebkitFontVariantLigatures?:
     | Globals
-    | 'antialiased'
-    | 'auto'
+    | 'common-ligatures'
+    | 'contextual'
+    | 'discretionary-ligatures'
+    | 'historical-ligatures'
+    | 'no-common-ligatures'
+    | 'no-contextual'
+    | 'no-discretionary-ligatures'
+    | 'no-historical-ligatures'
     | 'none'
-    | 'subpixel-antialiased'
-    | Variable
-    | undefined;
-  WebkitHyphenateCharacter?: Globals | 'auto' | (string & {}) | undefined;
-  WebkitHyphenateLimitAfter?: Globals | (string & {}) | undefined;
-  WebkitHyphenateLimitBefore?: Globals | (string & {}) | undefined;
-  WebkitHyphenateLimitLines?:
-    | Globals
-    | 'no-limit'
-    | (number & {})
+    | 'normal'
     | (string & {})
     | undefined;
+  WebkitHyphenateCharacter?: Globals | 'auto' | (string & {}) | undefined;
+  WebkitHyphenateLimitLines?: Globals | (string & {}) | undefined;
   WebkitHyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
   WebkitInitialLetter?:
     | Globals
@@ -1374,17 +2141,13 @@ export interface CssProperties<
     | 'left'
     | 'normal'
     | 'right'
-    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
-  WebkitLineAlign?: Globals | (string & {}) | undefined;
-  WebkitLineBoxContain?: Globals | (string & {}) | undefined;
   WebkitLineBreak?:
     | Globals
     | 'anywhere'
@@ -1400,13 +2163,11 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
-  WebkitLineGrid?: Globals | (string & {}) | undefined;
-  WebkitLineSnap?: Globals | (string & {}) | undefined;
-  WebkitLocale?: Globals | (string & {}) | undefined;
   WebkitLogicalHeight?:
     | Globals
     | Overrides
     | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -1416,8 +2177,8 @@ export interface CssProperties<
   WebkitLogicalWidth?:
     | Globals
     | Overrides
-    | '-webkit-fill-available'
     | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -1433,6 +2194,8 @@ export interface CssProperties<
     | Overrides
     | 'add'
     | 'alpha'
+    | 'block-end'
+    | 'block-start'
     | 'border'
     | 'border-box'
     | 'bottom'
@@ -1441,9 +2204,13 @@ export interface CssProperties<
     | 'content-box'
     | 'exclude'
     | 'fill-box'
+    | 'half-border-box'
+    | 'inline-end'
+    | 'inline-start'
     | 'intersect'
     | 'left'
     | 'luminance'
+    | 'margin-box'
     | 'match-source'
     | 'no-clip'
     | 'no-repeat'
@@ -1451,6 +2218,8 @@ export interface CssProperties<
     | 'padding'
     | 'padding-box'
     | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
     | 'repeat-x'
     | 'repeat-y'
     | 'right'
@@ -1465,6 +2234,13 @@ export interface CssProperties<
     | 'x-start'
     | 'y-end'
     | 'y-start'
+    | (string & {})
+    | undefined;
+  WebkitMaskAttachment?:
+    | Globals
+    | 'fixed'
+    | 'local'
+    | 'scroll'
     | (string & {})
     | undefined;
   WebkitMaskBoxImage?:
@@ -1539,9 +2315,6 @@ export interface CssProperties<
   WebkitMaskImage?: Globals | 'none' | (string & {}) | undefined;
   WebkitMaskOrigin?:
     | Globals
-    | '-webkit-border'
-    | '-webkit-content'
-    | '-webkit-padding'
     | 'border'
     | 'border-box'
     | 'content'
@@ -1556,8 +2329,12 @@ export interface CssProperties<
   WebkitMaskPosition?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -1587,11 +2364,29 @@ export interface CssProperties<
     | Globals
     | 'no-repeat'
     | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
     | 'repeat-x'
     | 'repeat-y'
     | 'round'
     | 'space'
     | (string & {})
+    | undefined;
+  WebkitMaskRepeatX?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'round'
+    | 'space'
+    | Variable
+    | undefined;
+  WebkitMaskRepeatY?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'round'
+    | 'space'
+    | Variable
     | undefined;
   WebkitMaskSize?:
     | Globals
@@ -1601,21 +2396,31 @@ export interface CssProperties<
     | 'cover'
     | (string & {})
     | undefined;
-  WebkitMaskSourceType?: Globals | (string & {}) | undefined;
-  WebkitMaxLogicalHeight?: Globals | (string & {}) | undefined;
-  WebkitMaxLogicalWidth?: Globals | (string & {}) | undefined;
-  WebkitMinLogicalHeight?: Globals | (string & {}) | undefined;
-  WebkitMinLogicalWidth?: Globals | (string & {}) | undefined;
-  WebkitNbspMode?: Globals | (string & {}) | undefined;
+  WebkitMaxInlineSize?:
+    | Globals
+    | Overrides
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'none'
+    | 'stretch'
+    | (string & {})
+    | undefined;
   WebkitOrder?: Globals | (number & {}) | (string & {}) | undefined;
+  WebkitOverflowScrolling?: Globals | 'auto' | 'touch' | Variable | undefined;
   WebkitPaddingEnd?: Globals | Overrides | (string & {}) | undefined;
   WebkitPaddingStart?: Globals | Overrides | (string & {}) | undefined;
   WebkitPerspective?: Globals | Overrides | 'none' | Variable | undefined;
   WebkitPerspectiveOrigin?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -1625,16 +2430,24 @@ export interface CssProperties<
     | 'y-start'
     | (string & {})
     | undefined;
-  WebkitPerspectiveOriginX?: Globals | (string & {}) | undefined;
-  WebkitPerspectiveOriginY?: Globals | (string & {}) | undefined;
   WebkitPrintColorAdjust?: Globals | 'economy' | 'exact' | Variable | undefined;
-  WebkitRtlOrdering?: Globals | (string & {}) | undefined;
   WebkitRubyPosition?:
     | Globals
     | 'alternate'
     | 'inter-character'
     | 'over'
     | 'under'
+    | (string & {})
+    | undefined;
+  WebkitScrollSnapType?:
+    | Globals
+    | 'block'
+    | 'both'
+    | 'inline'
+    | 'none'
+    | 'pair'
+    | 'x'
+    | 'y'
     | (string & {})
     | undefined;
   WebkitShapeMargin?: Globals | Overrides | (string & {}) | undefined;
@@ -1644,7 +2457,13 @@ export interface CssProperties<
     | 'transparent'
     | (string & {})
     | undefined;
-  WebkitTextCombine?: Globals | 'horizontal' | 'none' | Variable | undefined;
+  WebkitTextCombine?:
+    | Globals
+    | 'all'
+    | 'digits'
+    | 'none'
+    | (string & {})
+    | undefined;
   WebkitTextDecorationColor?:
     | Globals
     | 'currentColor'
@@ -1665,7 +2484,13 @@ export interface CssProperties<
   WebkitTextDecorationSkip?:
     | Globals
     | 'auto'
+    | 'box-decoration'
+    | 'edges'
+    | 'leading-spaces'
     | 'none'
+    | 'objects'
+    | 'spaces'
+    | 'trailing-spaces'
     | (string & {})
     | undefined;
   WebkitTextDecorationStyle?:
@@ -1677,7 +2502,6 @@ export interface CssProperties<
     | 'wavy'
     | Variable
     | undefined;
-  WebkitTextDecorationsInEffect?: Globals | (string & {}) | undefined;
   WebkitTextEmphasis?:
     | Globals
     | 'AccentColor'
@@ -1891,9 +2715,7 @@ export interface CssProperties<
   WebkitTextEmphasisPosition?:
     | Globals
     | 'auto'
-    | 'left'
     | 'over'
-    | 'right'
     | 'under'
     | (string & {})
     | undefined;
@@ -1919,11 +2741,9 @@ export interface CssProperties<
     | Globals
     | 'mixed'
     | 'sideways'
-    | 'sideways-right'
     | 'upright'
     | Variable
     | undefined;
-  WebkitTextSecurity?: Globals | (string & {}) | undefined;
   WebkitTextSizeAdjust?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   WebkitTextStroke?:
     | Globals
@@ -2028,6 +2848,7 @@ export interface CssProperties<
     | 'green'
     | 'greenyellow'
     | 'grey'
+    | 'hairline'
     | 'honeydew'
     | 'hotpink'
     | 'indianred'
@@ -2058,6 +2879,7 @@ export interface CssProperties<
     | 'linen'
     | 'magenta'
     | 'maroon'
+    | 'medium'
     | 'mediumaquamarine'
     | 'mediumblue'
     | 'mediumorchid'
@@ -2110,6 +2932,8 @@ export interface CssProperties<
     | 'steelblue'
     | 'tan'
     | 'teal'
+    | 'thick'
+    | 'thin'
     | 'thistle'
     | 'tomato'
     | 'transparent'
@@ -2128,7 +2952,15 @@ export interface CssProperties<
     | 'transparent'
     | (string & {})
     | undefined;
-  WebkitTextStrokeWidth?: Globals | Overrides | Variable | undefined;
+  WebkitTextStrokeWidth?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'thick'
+    | 'thin'
+    | Variable
+    | undefined;
   WebkitTextUnderlinePosition?:
     | Globals
     | 'auto'
@@ -2138,7 +2970,6 @@ export interface CssProperties<
     | 'under'
     | (string & {})
     | undefined;
-  WebkitTextZoom?: Globals | (string & {}) | undefined;
   WebkitTouchCallout?: Globals | 'default' | 'none' | Variable | undefined;
   WebkitTransform?: Globals | 'none' | (string & {}) | undefined;
   WebkitTransformOrigin?:
@@ -2151,9 +2982,6 @@ export interface CssProperties<
     | 'top'
     | (string & {})
     | undefined;
-  WebkitTransformOriginX?: Globals | (string & {}) | undefined;
-  WebkitTransformOriginY?: Globals | (string & {}) | undefined;
-  WebkitTransformOriginZ?: Globals | (string & {}) | undefined;
   WebkitTransformStyle?:
     | Globals
     | 'flat'
@@ -2194,7 +3022,6 @@ export interface CssProperties<
     | 'step-start'
     | (string & {})
     | undefined;
-  WebkitUserDrag?: Globals | (string & {}) | undefined;
   WebkitUserModify?:
     | Globals
     | 'read-only'
@@ -2206,6 +3033,7 @@ export interface CssProperties<
     | Globals
     | 'all'
     | 'auto'
+    | 'contain'
     | 'none'
     | 'text'
     | Variable
@@ -2213,11 +3041,8 @@ export interface CssProperties<
   WebkitWritingMode?:
     | Globals
     | 'horizontal-tb'
-    | 'lr'
-    | 'rl'
     | 'sideways-lr'
     | 'sideways-rl'
-    | 'tb'
     | 'vertical-lr'
     | 'vertical-rl'
     | Variable
@@ -2239,18 +3064,17 @@ export interface CssProperties<
     | 'flow-end'
     | 'flow-start'
     | 'normal'
-    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
   alignItems?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'baseline'
     | 'center'
     | 'end'
@@ -2259,17 +3083,16 @@ export interface CssProperties<
     | 'flow-end'
     | 'flow-start'
     | 'normal'
-    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
   alignSelf?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'auto'
     | 'baseline'
     | 'center'
@@ -2279,12 +3102,25 @@ export interface CssProperties<
     | 'flow-end'
     | 'flow-start'
     | 'normal'
-    | 'safe'
     | 'self-end'
     | 'self-start'
     | 'start'
     | 'stretch'
-    | 'unsafe'
+    | (string & {})
+    | undefined;
+  alignTracks?:
+    | Globals
+    | 'baseline'
+    | 'center'
+    | 'end'
+    | 'flex-end'
+    | 'flex-start'
+    | 'normal'
+    | 'space-around'
+    | 'space-between'
+    | 'space-evenly'
+    | 'start'
+    | 'stretch'
     | (string & {})
     | undefined;
   alignmentBaseline?:
@@ -2302,7 +3138,7 @@ export interface CssProperties<
     | 'text-top'
     | Variable
     | undefined;
-  all?: Globals | Variable | undefined;
+  all?: Globals | 'revert-rule' | Variable | undefined;
   anchorName?: Globals | 'none' | (string & {}) | undefined;
   anchorScope?: Globals | 'all' | 'none' | (string & {}) | undefined;
   animation?:
@@ -2337,6 +3173,8 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   animationDelay?: Globals | (string & {}) | undefined;
+  animationDelayEnd?: Globals | (string & {}) | undefined;
+  animationDelayStart?: Globals | (string & {}) | undefined;
   animationDirection?:
     | Globals
     | 'alternate'
@@ -2376,6 +3214,12 @@ export interface CssProperties<
     | 'entry-crossing'
     | 'exit'
     | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
+  animationRangeCenter?:
+    | Globals
+    | Overrides
     | 'normal'
     | (string & {})
     | undefined;
@@ -2419,6 +3263,7 @@ export interface CssProperties<
   appearance?:
     | Globals
     | 'auto'
+    | 'base'
     | 'base-select'
     | 'button'
     | 'checkbox'
@@ -2491,6 +3336,8 @@ export interface CssProperties<
     | 'bisque'
     | 'black'
     | 'blanchedalmond'
+    | 'block-end'
+    | 'block-start'
     | 'blue'
     | 'blueviolet'
     | 'border-area'
@@ -2550,6 +3397,8 @@ export interface CssProperties<
     | 'hotpink'
     | 'indianred'
     | 'indigo'
+    | 'inline-end'
+    | 'inline-start'
     | 'ivory'
     | 'khaki'
     | 'lavender'
@@ -2616,6 +3465,8 @@ export interface CssProperties<
     | 'rebeccapurple'
     | 'red'
     | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
     | 'repeat-x'
     | 'repeat-y'
     | 'right'
@@ -2680,6 +3531,7 @@ export interface CssProperties<
     | 'multiply'
     | 'normal'
     | 'overlay'
+    | 'plus-lighter'
     | 'saturation'
     | 'screen'
     | 'soft-light'
@@ -2711,8 +3563,12 @@ export interface CssProperties<
   backgroundPosition?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -2720,6 +3576,22 @@ export interface CssProperties<
     | 'x-start'
     | 'y-end'
     | 'y-start'
+    | (string & {})
+    | undefined;
+  backgroundPositionBlock?:
+    | Globals
+    | Overrides
+    | 'center'
+    | 'end'
+    | 'start'
+    | (string & {})
+    | undefined;
+  backgroundPositionInline?:
+    | Globals
+    | Overrides
+    | 'center'
+    | 'end'
+    | 'start'
     | (string & {})
     | undefined;
   backgroundPositionX?:
@@ -2746,8 +3618,42 @@ export interface CssProperties<
     | Globals
     | 'no-repeat'
     | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
     | 'repeat-x'
     | 'repeat-y'
+    | 'round'
+    | 'space'
+    | (string & {})
+    | undefined;
+  backgroundRepeatBlock?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'round'
+    | 'space'
+    | (string & {})
+    | undefined;
+  backgroundRepeatInline?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'round'
+    | 'space'
+    | (string & {})
+    | undefined;
+  backgroundRepeatX?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'round'
+    | 'space'
+    | (string & {})
+    | undefined;
+  backgroundRepeatY?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
     | 'round'
     | 'space'
     | (string & {})
@@ -2758,6 +3664,41 @@ export interface CssProperties<
     | 'auto'
     | 'contain'
     | 'cover'
+    | (string & {})
+    | undefined;
+  backgroundTbd?:
+    | Globals
+    | Overrides
+    | 'block-end'
+    | 'block-start'
+    | 'border-area'
+    | 'border-box'
+    | 'bottom'
+    | 'center'
+    | 'content-box'
+    | 'fixed'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'local'
+    | 'no-repeat'
+    | 'none'
+    | 'padding-box'
+    | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
+    | 'repeat-x'
+    | 'repeat-y'
+    | 'right'
+    | 'round'
+    | 'scroll'
+    | 'space'
+    | 'text'
+    | 'top'
+    | 'x-end'
+    | 'x-start'
+    | 'y-end'
+    | 'y-start'
     | (string & {})
     | undefined;
   baselineShift?:
@@ -2772,19 +3713,72 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   baselineSource?: Globals | 'auto' | 'first' | 'last' | Variable | undefined;
+  blockEllipsis?:
+    | Globals
+    | 'ellipsis'
+    | 'no-ellipsis'
+    | (string & {})
+    | undefined;
   blockSize?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
     | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
     | 'stretch'
     | (string & {})
     | undefined;
+  blockStep?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'center'
+    | 'content-box'
+    | 'down'
+    | 'end'
+    | 'margin-box'
+    | 'nearest'
+    | 'none'
+    | 'padding-box'
+    | 'start'
+    | 'up'
+    | (string & {})
+    | undefined;
+  blockStepAlign?:
+    | Globals
+    | 'auto'
+    | 'center'
+    | 'end'
+    | 'start'
+    | Variable
+    | undefined;
+  blockStepInsert?:
+    | Globals
+    | 'content-box'
+    | 'margin-box'
+    | 'padding-box'
+    | Variable
+    | undefined;
+  blockStepRound?: Globals | 'down' | 'nearest' | 'up' | Variable | undefined;
+  blockStepSize?: Globals | Overrides | 'none' | Variable | undefined;
+  bookmarkLabel?:
+    | Globals
+    | 'circle'
+    | 'close-quote'
+    | 'contents'
+    | 'disc'
+    | 'disclosure-closed'
+    | 'disclosure-open'
+    | 'no-close-quote'
+    | 'no-open-quote'
+    | 'open-quote'
+    | 'square'
+    | (string & {})
+    | undefined;
+  bookmarkLevel?: Globals | 'none' | (number & {}) | (string & {}) | undefined;
+  bookmarkState?: Globals | 'closed' | 'open' | Variable | undefined;
   border?:
     | Globals
     | Overrides
@@ -2892,6 +3886,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -3102,6 +4097,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -3205,6 +4201,7 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderBlockClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderBlockColor?:
     | Globals
     | 'currentColor'
@@ -3318,6 +4315,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -3421,12 +4419,14 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderBlockEndClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderBlockEndColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
     | (string & {})
     | undefined;
+  borderBlockEndRadius?: Globals | Overrides | (string & {}) | undefined;
   borderBlockEndStyle?:
     | Globals
     | 'dashed'
@@ -3444,6 +4444,7 @@ export interface CssProperties<
   borderBlockEndWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -3556,6 +4557,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -3659,12 +4661,19 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderBlockStartClip?:
+    | Globals
+    | Overrides
+    | 'none'
+    | (string & {})
+    | undefined;
   borderBlockStartColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
     | (string & {})
     | undefined;
+  borderBlockStartRadius?: Globals | Overrides | (string & {}) | undefined;
   borderBlockStartStyle?:
     | Globals
     | 'dashed'
@@ -3682,6 +4691,7 @@ export interface CssProperties<
   borderBlockStartWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -3704,6 +4714,7 @@ export interface CssProperties<
   borderBlockWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -3816,6 +4827,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -3919,6 +4931,7 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderBottomClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderBottomColor?:
     | Globals
     | 'currentColor'
@@ -3926,6 +4939,7 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   borderBottomLeftRadius?: Globals | Overrides | (string & {}) | undefined;
+  borderBottomRadius?: Globals | Overrides | (string & {}) | undefined;
   borderBottomRightRadius?: Globals | Overrides | (string & {}) | undefined;
   borderBottomStyle?:
     | Globals
@@ -3944,11 +4958,20 @@ export interface CssProperties<
   borderBottomWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
     | Variable
     | undefined;
+  borderBoundary?:
+    | Globals
+    | 'display'
+    | 'none'
+    | 'parent'
+    | Variable
+    | undefined;
+  borderClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderCollapse?: Globals | 'collapse' | 'separate' | Variable | undefined;
   borderColor?:
     | Globals
@@ -3960,7 +4983,6 @@ export interface CssProperties<
   borderEndStartRadius?: Globals | Overrides | (string & {}) | undefined;
   borderImage?:
     | Globals
-    | 'fill'
     | 'none'
     | 'repeat'
     | 'round'
@@ -4099,6 +5121,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -4202,6 +5225,7 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderInlineClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderInlineColor?:
     | Globals
     | 'currentColor'
@@ -4315,6 +5339,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -4418,12 +5443,19 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderInlineEndClip?:
+    | Globals
+    | Overrides
+    | 'none'
+    | (string & {})
+    | undefined;
   borderInlineEndColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
     | (string & {})
     | undefined;
+  borderInlineEndRadius?: Globals | Overrides | (string & {}) | undefined;
   borderInlineEndStyle?:
     | Globals
     | 'dashed'
@@ -4441,6 +5473,7 @@ export interface CssProperties<
   borderInlineEndWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -4553,6 +5586,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -4656,12 +5690,19 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderInlineStartClip?:
+    | Globals
+    | Overrides
+    | 'none'
+    | (string & {})
+    | undefined;
   borderInlineStartColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
     | (string & {})
     | undefined;
+  borderInlineStartRadius?: Globals | Overrides | (string & {}) | undefined;
   borderInlineStartStyle?:
     | Globals
     | 'dashed'
@@ -4679,6 +5720,7 @@ export interface CssProperties<
   borderInlineStartWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -4701,6 +5743,7 @@ export interface CssProperties<
   borderInlineWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -4813,6 +5856,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -4916,12 +5960,14 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderLeftClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderLeftColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
     | (string & {})
     | undefined;
+  borderLeftRadius?: Globals | Overrides | (string & {}) | undefined;
   borderLeftStyle?:
     | Globals
     | 'dashed'
@@ -4939,10 +5985,18 @@ export interface CssProperties<
   borderLeftWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
     | Variable
+    | undefined;
+  borderLimit?:
+    | Globals
+    | 'all'
+    | 'corners'
+    | 'sides'
+    | (string & {})
     | undefined;
   borderRadius?: Globals | Overrides | (string & {}) | undefined;
   borderRight?:
@@ -5052,6 +6106,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -5155,12 +6210,14 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderRightClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderRightColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
     | (string & {})
     | undefined;
+  borderRightRadius?: Globals | Overrides | (string & {}) | undefined;
   borderRightStyle?:
     | Globals
     | 'dashed'
@@ -5178,6 +6235,7 @@ export interface CssProperties<
   borderRightWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -5308,6 +6366,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -5411,6 +6470,7 @@ export interface CssProperties<
     | 'yellowgreen'
     | (string & {})
     | undefined;
+  borderTopClip?: Globals | Overrides | 'none' | (string & {}) | undefined;
   borderTopColor?:
     | Globals
     | 'currentColor'
@@ -5418,6 +6478,7 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   borderTopLeftRadius?: Globals | Overrides | (string & {}) | undefined;
+  borderTopRadius?: Globals | Overrides | (string & {}) | undefined;
   borderTopRightRadius?: Globals | Overrides | (string & {}) | undefined;
   borderTopStyle?:
     | Globals
@@ -5436,6 +6497,7 @@ export interface CssProperties<
   borderTopWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -5444,41 +6506,98 @@ export interface CssProperties<
   borderWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
     | (string & {})
     | undefined;
   bottom?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  boxAlign?:
+    | Globals
+    | 'baseline'
+    | 'center'
+    | 'end'
+    | 'start'
+    | 'stretch'
+    | Variable
+    | undefined;
   boxDecorationBreak?: Globals | 'clone' | 'slice' | Variable | undefined;
+  boxDirection?: Globals | 'normal' | 'reverse' | Variable | undefined;
+  boxFlex?: Globals | (number & {}) | (string & {}) | undefined;
+  boxFlexGroup?: Globals | (number & {}) | (string & {}) | undefined;
+  boxLines?: Globals | 'multiple' | 'single' | Variable | undefined;
+  boxOrdinalGroup?: Globals | (number & {}) | (string & {}) | undefined;
+  boxOrient?:
+    | Globals
+    | 'block-axis'
+    | 'horizontal'
+    | 'inline-axis'
+    | 'vertical'
+    | Variable
+    | undefined;
+  boxPack?:
+    | Globals
+    | 'center'
+    | 'end'
+    | 'justify'
+    | 'start'
+    | Variable
+    | undefined;
   boxShadow?: Globals | 'none' | (string & {}) | undefined;
+  boxShadowBlur?: Globals | Overrides | (string & {}) | undefined;
+  boxShadowColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  boxShadowOffset?: Globals | Overrides | 'none' | (string & {}) | undefined;
+  boxShadowPosition?: Globals | 'inset' | 'outset' | (string & {}) | undefined;
+  boxShadowSpread?: Globals | Overrides | (string & {}) | undefined;
   boxSizing?: Globals | 'border-box' | 'content-box' | Variable | undefined;
+  boxSnap?:
+    | Globals
+    | 'baseline'
+    | 'block-end'
+    | 'block-start'
+    | 'center'
+    | 'last-baseline'
+    | 'none'
+    | Variable
+    | undefined;
   breakAfter?:
     | Globals
+    | 'all'
     | 'always'
     | 'auto'
     | 'avoid'
     | 'avoid-column'
     | 'avoid-page'
+    | 'avoid-region'
     | 'column'
     | 'left'
     | 'page'
     | 'recto'
+    | 'region'
     | 'right'
     | 'verso'
     | Variable
     | undefined;
   breakBefore?:
     | Globals
+    | 'all'
     | 'always'
     | 'auto'
     | 'avoid'
     | 'avoid-column'
     | 'avoid-page'
+    | 'avoid-region'
     | 'column'
     | 'left'
     | 'page'
     | 'recto'
+    | 'region'
     | 'right'
     | 'verso'
     | Variable
@@ -5489,10 +6608,21 @@ export interface CssProperties<
     | 'avoid'
     | 'avoid-column'
     | 'avoid-page'
+    | 'avoid-region'
     | Variable
     | undefined;
-  bufferedRendering?: Globals | 'auto' | 'static' | Variable | undefined;
   captionSide?: Globals | 'bottom' | 'top' | Variable | undefined;
+  caret?:
+    | Globals
+    | 'auto'
+    | 'bar'
+    | 'block'
+    | 'currentColor'
+    | 'manual'
+    | 'transparent'
+    | 'underscore'
+    | (string & {})
+    | undefined;
   caretAnimation?: Globals | 'auto' | 'manual' | Variable | undefined;
   caretColor?:
     | Globals
@@ -5511,12 +6641,18 @@ export interface CssProperties<
     | undefined;
   clear?:
     | Globals
+    | 'block-end'
+    | 'block-start'
     | 'both'
+    | 'both-block'
+    | 'both-inline'
+    | 'bottom'
     | 'inline-end'
     | 'inline-start'
     | 'left'
     | 'none'
     | 'right'
+    | 'top'
     | Variable
     | undefined;
   clip?: Globals | 'auto' | (string & {}) | undefined;
@@ -5525,6 +6661,7 @@ export interface CssProperties<
     | 'border-box'
     | 'content-box'
     | 'fill-box'
+    | 'half-border-box'
     | 'margin-box'
     | 'none'
     | 'padding-box'
@@ -5549,24 +6686,31 @@ export interface CssProperties<
     | 'sRGB'
     | Variable
     | undefined;
-  colorRendering?:
-    | Globals
-    | 'auto'
-    | 'optimizeQuality'
-    | 'optimizeSpeed'
-    | Variable
-    | undefined;
   colorScheme?:
     | Globals
     | 'dark'
     | 'light'
     | 'normal'
-    | 'only'
     | (string & {})
     | undefined;
   columnCount?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
-  columnFill?: Globals | 'auto' | 'balance' | Variable | undefined;
-  columnGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
+  columnFill?:
+    | Globals
+    | 'auto'
+    | 'balance'
+    | 'balance-all'
+    | Variable
+    | undefined;
+  columnGap?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'normal'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   columnHeight?: Globals | Overrides | 'auto' | Variable | undefined;
   columnRule?:
     | Globals
@@ -5675,6 +6819,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'hidden'
     | 'honeydew'
     | 'hotpink'
@@ -5870,18 +7015,34 @@ export interface CssProperties<
   columnRuleWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
     | (string & {})
     | undefined;
-  columnSpan?: Globals | 'all' | 'none' | Variable | undefined;
-  columnWidth?: Globals | Overrides | 'auto' | Variable | undefined;
+  columnSpan?: Globals | 'all' | 'auto' | 'none' | Variable | undefined;
+  columnWidth?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | Variable
+    | undefined;
   columnWrap?: Globals | 'auto' | 'nowrap' | 'wrap' | Variable | undefined;
   columns?:
     | Globals
     | Overrides
     | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
     | (number & {})
     | (string & {})
     | undefined;
@@ -5927,15 +7088,7 @@ export interface CssProperties<
     | 'none'
     | (string & {})
     | undefined;
-  container?:
-    | Globals
-    | 'inline-size'
-    | 'none'
-    | 'normal'
-    | 'scroll-state'
-    | 'size'
-    | (string & {})
-    | undefined;
+  container?: Globals | 'none' | (string & {}) | undefined;
   containerName?: Globals | 'none' | (string & {}) | undefined;
   containerType?:
     | Globals
@@ -5947,12 +7100,18 @@ export interface CssProperties<
     | undefined;
   content?:
     | Globals
+    | 'circle'
     | 'close-quote'
+    | 'contents'
+    | 'disc'
+    | 'disclosure-closed'
+    | 'disclosure-open'
     | 'no-close-quote'
     | 'no-open-quote'
     | 'none'
     | 'normal'
     | 'open-quote'
+    | 'square'
     | (string & {})
     | undefined;
   contentVisibility?:
@@ -5962,8 +7121,53 @@ export interface CssProperties<
     | 'visible'
     | Variable
     | undefined;
+  continue?:
+    | Globals
+    | '-webkit-legacy'
+    | 'collapse'
+    | 'discard'
+    | 'fragments'
+    | 'normal'
+    | 'overflow'
+    | 'paginate'
+    | Variable
+    | undefined;
+  copyInto?: Globals | 'none' | (string & {}) | undefined;
+  corner?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerBlockEnd?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerBlockEndShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerBlockStart?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -5982,8 +7186,41 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
+  cornerBottom?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerBottomLeft?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerBottomLeftShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerBottomRight?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -6012,8 +7249,30 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
+  cornerEndEnd?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerEndEndShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerEndStart?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -6032,8 +7291,30 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
+  cornerInlineEnd?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerInlineEndShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerInlineStart?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -6052,8 +7333,30 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
+  cornerLeft?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerLeftShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerRight?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -6082,8 +7385,30 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
+  cornerStartEnd?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerStartEndShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerStartStart?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -6102,8 +7427,41 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
+  cornerTop?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerTopLeft?:
+    | Globals
+    | Overrides
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
   cornerTopLeftShape?:
     | Globals
+    | 'bevel'
+    | 'notch'
+    | 'round'
+    | 'scoop'
+    | 'square'
+    | 'squircle'
+    | (string & {})
+    | undefined;
+  cornerTopRight?:
+    | Globals
+    | Overrides
     | 'bevel'
     | 'notch'
     | 'round'
@@ -6132,18 +7490,14 @@ export interface CssProperties<
     | 'squircle'
     | (string & {})
     | undefined;
-  counterIncrement?: Globals | 'list-item' | 'none' | (string & {}) | undefined;
-  counterReset?: Globals | 'list-item' | 'none' | (string & {}) | undefined;
-  counterSet?: Globals | 'list-item' | 'none' | (string & {}) | undefined;
+  counterIncrement?: Globals | 'none' | (string & {}) | undefined;
+  counterReset?: Globals | 'none' | (string & {}) | undefined;
+  counterSet?: Globals | 'none' | (string & {}) | undefined;
+  cue?: Globals | 'none' | (string & {}) | undefined;
+  cueAfter?: Globals | 'none' | (string & {}) | undefined;
+  cueBefore?: Globals | 'none' | (string & {}) | undefined;
   cursor?:
     | Globals
-    | '-moz-grab'
-    | '-moz-zoom-in'
-    | '-moz-zoom-out'
-    | '-webkit-grab'
-    | '-webkit-grabbing'
-    | '-webkit-zoom-in'
-    | '-webkit-zoom-out'
     | 'alias'
     | 'all-scroll'
     | 'auto'
@@ -6188,10 +7542,6 @@ export interface CssProperties<
   direction?: Globals | 'ltr' | 'rtl' | Variable | undefined;
   display?:
     | Globals
-    | '-ms-grid'
-    | '-ms-inline-grid'
-    | '-webkit-flex'
-    | '-webkit-inline-flex'
     | 'block'
     | 'contents'
     | 'flex'
@@ -6204,6 +7554,7 @@ export interface CssProperties<
     | 'inline-flex'
     | 'inline-grid'
     | 'inline-grid-lanes'
+    | 'inline-list-item'
     | 'inline-table'
     | 'list-item'
     | 'math'
@@ -6246,9 +7597,23 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   emptyCells?: Globals | 'hide' | 'show' | Variable | undefined;
+  environment?:
+    | Globals
+    | 'auto'
+    | 'none'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  environmentIntensity?: Globals | (number & {}) | (string & {}) | undefined;
+  environmentMap?: Globals | 'auto' | 'none' | (string & {}) | undefined;
+  environmentRotate?: Globals | (string & {}) | undefined;
+  eventTrigger?: Globals | 'none' | (string & {}) | undefined;
+  eventTriggerName?: Globals | 'none' | (string & {}) | undefined;
+  eventTriggerSource?: Globals | 'none' | (string & {}) | undefined;
   fieldSizing?: Globals | 'content' | 'fixed' | Variable | undefined;
   fill?:
     | Globals
+    | 'child'
     | 'context-fill'
     | 'context-stroke'
     | 'currentColor'
@@ -6256,8 +7621,70 @@ export interface CssProperties<
     | 'transparent'
     | (string & {})
     | undefined;
+  fillBreak?:
+    | Globals
+    | 'bounding-box'
+    | 'clone'
+    | 'slice'
+    | Variable
+    | undefined;
+  fillColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  fillImage?: Globals | 'child' | 'none' | (string & {}) | undefined;
   fillOpacity?: Globals | (number & {}) | (string & {}) | undefined;
+  fillOrigin?:
+    | Globals
+    | 'border-box'
+    | 'content-box'
+    | 'fill-box'
+    | 'match-parent'
+    | 'padding-box'
+    | 'stroke-box'
+    | Variable
+    | undefined;
+  fillPosition?:
+    | Globals
+    | Overrides
+    | 'block-end'
+    | 'block-start'
+    | 'bottom'
+    | 'center'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'right'
+    | 'top'
+    | 'x-end'
+    | 'x-start'
+    | 'y-end'
+    | 'y-start'
+    | (string & {})
+    | undefined;
+  fillRepeat?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
+    | 'repeat-x'
+    | 'repeat-y'
+    | 'round'
+    | 'space'
+    | (string & {})
+    | undefined;
   fillRule?: Globals | 'evenodd' | 'nonzero' | Variable | undefined;
+  fillSize?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | (string & {})
+    | undefined;
   filter?: Globals | 'none' | (string & {}) | undefined;
   fitTolerance?:
     | Globals
@@ -6270,6 +7697,7 @@ export interface CssProperties<
     | Globals
     | Overrides
     | 'auto'
+    | 'contain'
     | 'content'
     | 'fit-content'
     | 'max-content'
@@ -6282,11 +7710,8 @@ export interface CssProperties<
   flexBasis?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-auto'
     | 'auto'
+    | 'contain'
     | 'content'
     | 'fit-content'
     | 'max-content'
@@ -6323,15 +7748,38 @@ export interface CssProperties<
     | 'nowrap'
     | 'wrap'
     | 'wrap-reverse'
-    | Variable
+    | (string & {})
     | undefined;
   float?:
     | Globals
+    | 'block-end'
+    | 'block-start'
+    | 'bottom'
+    | 'footnote'
     | 'inline-end'
     | 'inline-start'
     | 'left'
     | 'none'
     | 'right'
+    | 'snap-block'
+    | 'snap-inline'
+    | 'top'
+    | Variable
+    | undefined;
+  floatDefer?:
+    | Globals
+    | 'last'
+    | 'none'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  floatOffset?: Globals | Overrides | (string & {}) | undefined;
+  floatReference?:
+    | Globals
+    | 'column'
+    | 'inline'
+    | 'page'
+    | 'region'
     | Variable
     | undefined;
   floodColor?:
@@ -6341,13 +7789,9 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   floodOpacity?: Globals | (number & {}) | (string & {}) | undefined;
-  flowTolerance?:
-    | Globals
-    | Overrides
-    | 'infinite'
-    | 'normal'
-    | (string & {})
-    | undefined;
+  flowFrom?: Globals | 'none' | (string & {}) | undefined;
+  flowInto?: Globals | 'none' | (string & {}) | undefined;
+  flowTolerance?: Globals | (string & {}) | undefined;
   font?:
     | Globals
     | 'caption'
@@ -6360,7 +7804,6 @@ export interface CssProperties<
     | undefined;
   fontFamily?:
     | Globals
-    | '-apple-system'
     | 'cursive'
     | 'emoji'
     | 'fangsong'
@@ -6410,6 +7853,22 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  fontSmooth?:
+    | Globals
+    | Overrides
+    | 'always'
+    | 'auto'
+    | 'large'
+    | 'medium'
+    | 'never'
+    | 'small'
+    | 'x-large'
+    | 'x-small'
+    | 'xx-large'
+    | 'xx-small'
+    | 'xxx-large'
+    | Variable
+    | undefined;
   fontStretch?:
     | Globals
     | 'condensed'
@@ -6417,7 +7876,6 @@ export interface CssProperties<
     | 'extra-condensed'
     | 'extra-expanded'
     | 'normal'
-    | 'percentage'
     | 'semi-condensed'
     | 'semi-expanded'
     | 'ultra-condensed'
@@ -6427,8 +7885,10 @@ export interface CssProperties<
   fontStyle?:
     | Globals
     | 'italic'
+    | 'left'
     | 'normal'
     | 'oblique'
+    | 'right'
     | (string & {})
     | undefined;
   fontSynthesis?:
@@ -6573,7 +8033,6 @@ export interface CssProperties<
     | 'bolder'
     | 'lighter'
     | 'normal'
-    | 'number'
     | (number & {})
     | (string & {})
     | undefined;
@@ -6584,13 +8043,20 @@ export interface CssProperties<
     | 'extra-condensed'
     | 'extra-expanded'
     | 'normal'
-    | 'percentage'
     | 'semi-condensed'
     | 'semi-expanded'
     | 'ultra-condensed'
     | 'ultra-expanded'
     | (string & {})
     | undefined;
+  footnoteDisplay?:
+    | Globals
+    | 'block'
+    | 'compact'
+    | 'inline'
+    | Variable
+    | undefined;
+  footnotePolicy?: Globals | 'auto' | 'block' | 'line' | Variable | undefined;
   forcedColorAdjust?:
     | Globals
     | 'auto'
@@ -6607,7 +8073,17 @@ export interface CssProperties<
     | 'content-width'
     | Variable
     | undefined;
-  gap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
+  frontLimit?: Globals | Overrides | 'max' | Variable | undefined;
+  gap?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'normal'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   glyphOrientationVertical?:
     | Globals
     | 'auto'
@@ -6641,14 +8117,44 @@ export interface CssProperties<
     | undefined;
   gridColumn?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   gridColumnEnd?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
+  gridColumnGap?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'normal'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   gridColumnStart?:
     | Globals
     | 'auto'
     | (number & {})
     | (string & {})
     | undefined;
+  gridGap?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'normal'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   gridRow?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   gridRowEnd?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
+  gridRowGap?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'normal'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   gridRowStart?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
   gridTemplate?: Globals | 'none' | (string & {}) | undefined;
   gridTemplateAreas?: Globals | 'none' | (string & {}) | undefined;
@@ -6684,12 +8190,8 @@ export interface CssProperties<
   height?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
     | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -6703,13 +8205,31 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  hyphenateLimitLast?:
+    | Globals
+    | 'always'
+    | 'column'
+    | 'none'
+    | 'page'
+    | 'spread'
+    | Variable
+    | undefined;
   hyphenateLimitLines?:
     | Globals
     | 'no-limit'
     | (number & {})
     | (string & {})
     | undefined;
+  hyphenateLimitZone?: Globals | Overrides | (string & {}) | undefined;
   hyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
+  imageAnimation?:
+    | Globals
+    | 'normal'
+    | 'paused'
+    | 'running'
+    | 'stopped'
+    | Variable
+    | undefined;
   imageOrientation?:
     | Globals
     | 'flip'
@@ -6719,15 +8239,14 @@ export interface CssProperties<
     | undefined;
   imageRendering?:
     | Globals
-    | '-moz-crisp-edges'
-    | '-webkit-optimize-contrast'
     | 'auto'
     | 'crisp-edges'
-    | 'optimizeSpeed'
+    | 'high-quality'
     | 'pixelated'
     | 'smooth'
     | Variable
     | undefined;
+  imageResolution?: Globals | 'from-image' | (string & {}) | undefined;
   imeMode?:
     | Globals
     | 'active'
@@ -6743,27 +8262,119 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  initialLetterAlign?:
+    | Globals
+    | 'alphabetic'
+    | 'auto'
+    | 'border-box'
+    | 'hanging'
+    | 'ideographic'
+    | 'leading'
+    | Variable
+    | undefined;
+  initialLetterWrap?:
+    | Globals
+    | Overrides
+    | 'all'
+    | 'first'
+    | 'grid'
+    | 'none'
+    | (string & {})
+    | undefined;
   inlineSize?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
     | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
     | 'stretch'
     | (string & {})
     | undefined;
+  inlineSizing?: Globals | 'normal' | 'stretch' | Variable | undefined;
+  inputSecurity?: Globals | 'auto' | 'none' | Variable | undefined;
   inset?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  insetArea?:
+    | Globals
+    | 'back'
+    | 'block-end'
+    | 'block-start'
+    | 'bottom'
+    | 'center'
+    | 'end'
+    | 'front'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'none'
+    | 'origin'
+    | 'right'
+    | 'self-block-end'
+    | 'self-block-start'
+    | 'self-end'
+    | 'self-inline-end'
+    | 'self-inline-start'
+    | 'self-start'
+    | 'self-x-end'
+    | 'self-x-start'
+    | 'self-y-end'
+    | 'self-y-start'
+    | 'span-all'
+    | 'span-back'
+    | 'span-block-end'
+    | 'span-block-start'
+    | 'span-bottom'
+    | 'span-end'
+    | 'span-front'
+    | 'span-inline-end'
+    | 'span-inline-start'
+    | 'span-left'
+    | 'span-right'
+    | 'span-self-block-end'
+    | 'span-self-block-start'
+    | 'span-self-end'
+    | 'span-self-inline-end'
+    | 'span-self-inline-start'
+    | 'span-self-start'
+    | 'span-self-x-end'
+    | 'span-self-x-start'
+    | 'span-self-y-end'
+    | 'span-self-y-start'
+    | 'span-start'
+    | 'span-top'
+    | 'span-x-end'
+    | 'span-x-self-end'
+    | 'span-x-self-start'
+    | 'span-x-start'
+    | 'span-y-end'
+    | 'span-y-self-end'
+    | 'span-y-self-start'
+    | 'span-y-start'
+    | 'start'
+    | 'top'
+    | 'x-end'
+    | 'x-self-end'
+    | 'x-self-start'
+    | 'x-start'
+    | 'y-end'
+    | 'y-self-end'
+    | 'y-self-start'
+    | 'y-start'
+    | (string & {})
+    | undefined;
+  insetBack?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetBlock?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetBlockEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetBlockStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  insetBottom?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  insetFront?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetInline?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetInlineEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   insetInlineStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  insetLeft?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  insetRight?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  insetTop?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   interactivity?: Globals | 'auto' | 'inert' | Variable | undefined;
   interestDelay?: Globals | 'normal' | (string & {}) | undefined;
   interestDelayEnd?: Globals | 'normal' | (string & {}) | undefined;
@@ -6786,18 +8397,17 @@ export interface CssProperties<
     | 'left'
     | 'normal'
     | 'right'
-    | 'safe'
     | 'space-around'
     | 'space-between'
     | 'space-evenly'
     | 'start'
     | 'stretch'
-    | 'unsafe'
     | (string & {})
     | undefined;
   justifyItems?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'baseline'
     | 'center'
     | 'end'
@@ -6818,6 +8428,7 @@ export interface CssProperties<
   justifySelf?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'auto'
     | 'baseline'
     | 'center'
@@ -6831,6 +8442,22 @@ export interface CssProperties<
     | 'right'
     | 'self-end'
     | 'self-start'
+    | 'start'
+    | 'stretch'
+    | (string & {})
+    | undefined;
+  justifyTracks?:
+    | Globals
+    | 'center'
+    | 'end'
+    | 'flex-end'
+    | 'flex-start'
+    | 'left'
+    | 'normal'
+    | 'right'
+    | 'space-around'
+    | 'space-between'
+    | 'space-evenly'
     | 'start'
     | 'stretch'
     | (string & {})
@@ -6852,6 +8479,24 @@ export interface CssProperties<
     | 'strict'
     | Variable
     | undefined;
+  lineClamp?:
+    | Globals
+    | 'auto'
+    | 'ellipsis'
+    | 'no-ellipsis'
+    | 'none'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  lineFitEdge?:
+    | Globals
+    | 'ideographic'
+    | 'ideographic-ink'
+    | 'leading'
+    | 'text'
+    | (string & {})
+    | undefined;
+  lineGrid?: Globals | 'create' | 'match-parent' | Variable | undefined;
   lineHeight?:
     | Globals
     | Overrides
@@ -6859,6 +8504,10 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  lineHeightStep?: Globals | Overrides | Variable | undefined;
+  linePadding?: Globals | Overrides | Variable | undefined;
+  lineSnap?: Globals | 'baseline' | 'contain' | 'none' | Variable | undefined;
+  linkParameters?: Globals | 'none' | (string & {}) | undefined;
   listStyle?:
     | Globals
     | 'inside'
@@ -6868,20 +8517,13 @@ export interface CssProperties<
     | undefined;
   listStyleImage?: Globals | 'none' | (string & {}) | undefined;
   listStylePosition?: Globals | 'inside' | 'outside' | Variable | undefined;
-  listStyleType?:
-    | Globals
-    | 'disc'
-    | 'disclosure-closed'
-    | 'disclosure-open'
-    | 'none'
-    | 'square'
-    | (string & {})
-    | undefined;
+  listStyleType?: Globals | 'none' | (string & {}) | undefined;
   margin?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginBlock?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginBlockEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginBlockStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginBottom?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  marginBreak?: Globals | 'auto' | 'discard' | 'keep' | Variable | undefined;
   marginInline?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginInlineEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginInlineStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
@@ -6890,27 +8532,35 @@ export interface CssProperties<
   marginTop?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   marginTrim?:
     | Globals
+    | 'all'
     | 'block'
     | 'block-end'
     | 'block-start'
+    | 'in-flow'
     | 'none'
-    | Variable
+    | (string & {})
     | undefined;
   marker?: Globals | 'none' | (string & {}) | undefined;
   markerEnd?: Globals | 'none' | (string & {}) | undefined;
   markerMid?: Globals | 'none' | (string & {}) | undefined;
+  markerSide?: Globals | 'match-parent' | 'match-self' | Variable | undefined;
   markerStart?: Globals | 'none' | (string & {}) | undefined;
   mask?:
     | Globals
     | Overrides
     | 'add'
     | 'alpha'
+    | 'block-end'
+    | 'block-start'
     | 'border-box'
     | 'bottom'
     | 'center'
     | 'content-box'
     | 'exclude'
     | 'fill-box'
+    | 'half-border-box'
+    | 'inline-end'
+    | 'inline-start'
     | 'intersect'
     | 'left'
     | 'luminance'
@@ -6921,6 +8571,8 @@ export interface CssProperties<
     | 'none'
     | 'padding-box'
     | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
     | 'repeat-x'
     | 'repeat-y'
     | 'right'
@@ -6948,6 +8600,7 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  maskBorderMode?: Globals | 'alpha' | 'luminance' | Variable | undefined;
   maskBorderOutset?:
     | Globals
     | Overrides
@@ -6973,15 +8626,12 @@ export interface CssProperties<
     | undefined;
   maskClip?:
     | Globals
-    | 'border'
     | 'border-box'
     | 'content-box'
     | 'fill-box'
     | 'no-clip'
-    | 'padding'
     | 'padding-box'
     | 'stroke-box'
-    | 'text'
     | 'view-box'
     | (string & {})
     | undefined;
@@ -7003,13 +8653,9 @@ export interface CssProperties<
     | undefined;
   maskOrigin?:
     | Globals
-    | '-webkit-border'
-    | '-webkit-padding'
-    | 'border'
     | 'border-box'
     | 'content-box'
     | 'fill-box'
-    | 'padding'
     | 'padding-box'
     | 'stroke-box'
     | 'view-box'
@@ -7018,8 +8664,12 @@ export interface CssProperties<
   maskPosition?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -7033,6 +8683,8 @@ export interface CssProperties<
     | Globals
     | 'no-repeat'
     | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
     | 'repeat-x'
     | 'repeat-y'
     | 'round'
@@ -7048,15 +8700,21 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   maskType?: Globals | 'alpha' | 'luminance' | Variable | undefined;
+  masonryAutoFlow?:
+    | Globals
+    | 'definite-first'
+    | 'next'
+    | 'ordered'
+    | 'pack'
+    | (string & {})
+    | undefined;
   mathDepth?: Globals | 'auto-add' | (number & {}) | (string & {}) | undefined;
   mathShift?: Globals | 'compact' | 'normal' | Variable | undefined;
   mathStyle?: Globals | 'compact' | 'normal' | Variable | undefined;
   maxBlockSize?:
     | Globals
     | Overrides
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -7067,15 +8725,8 @@ export interface CssProperties<
   maxHeight?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
+    | 'contain'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
     | 'none'
@@ -7085,10 +8736,25 @@ export interface CssProperties<
   maxInlineSize?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'none'
+    | 'stretch'
+    | (string & {})
+    | undefined;
+  maxLines?:
+    | Globals
+    | 'auto'
+    | 'none'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  maxSize?:
+    | Globals
+    | Overrides
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -7099,15 +8765,8 @@ export interface CssProperties<
   maxWidth?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
+    | 'contain'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
     | 'none'
@@ -7117,10 +8776,8 @@ export interface CssProperties<
   minBlockSize?:
     | Globals
     | Overrides
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
     | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -7130,16 +8787,9 @@ export interface CssProperties<
   minHeight?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
+    | 'contain'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
     | 'stretch'
@@ -7148,11 +8798,26 @@ export interface CssProperties<
   minInlineSize?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
     | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | (string & {})
+    | undefined;
+  minIntrinsicSizing?:
+    | Globals
+    | 'legacy'
+    | 'zero-if-extrinsic'
+    | 'zero-if-scroll'
+    | (string & {})
+    | undefined;
+  minSize?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
     | 'fit-content'
     | 'max-content'
     | 'min-content'
@@ -7162,19 +8827,11 @@ export interface CssProperties<
   minWidth?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
-    | '-webkit-min-content'
     | 'auto'
+    | 'contain'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -7200,6 +8857,352 @@ export interface CssProperties<
     | 'soft-light'
     | Variable
     | undefined;
+  motion?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'block-end'
+    | 'block-start'
+    | 'border-box'
+    | 'bottom'
+    | 'center'
+    | 'content-box'
+    | 'fill-box'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'none'
+    | 'normal'
+    | 'padding-box'
+    | 'right'
+    | 'stroke-box'
+    | 'top'
+    | 'view-box'
+    | 'x-end'
+    | 'x-start'
+    | 'y-end'
+    | 'y-start'
+    | (string & {})
+    | undefined;
+  motionDistance?: Globals | Overrides | (string & {}) | undefined;
+  motionPath?:
+    | Globals
+    | 'border-box'
+    | 'content-box'
+    | 'fill-box'
+    | 'none'
+    | 'padding-box'
+    | 'stroke-box'
+    | 'view-box'
+    | (string & {})
+    | undefined;
+  motionRotation?: Globals | 'auto' | 'reverse' | (string & {}) | undefined;
+  msAccelerator?: Globals | 'false' | 'true' | Variable | undefined;
+  msBlockProgression?:
+    | Globals
+    | 'bt'
+    | 'lr'
+    | 'rl'
+    | 'tb'
+    | Variable
+    | undefined;
+  msContentZoomChaining?: Globals | 'chained' | 'none' | Variable | undefined;
+  msContentZoomLimit?: Globals | (string & {}) | undefined;
+  msContentZoomLimitMax?: Globals | (string & {}) | undefined;
+  msContentZoomLimitMin?: Globals | (string & {}) | undefined;
+  msContentZoomSnap?:
+    | Globals
+    | 'mandatory'
+    | 'none'
+    | 'proximity'
+    | (string & {})
+    | undefined;
+  msContentZoomSnapPoints?: Globals | (string & {}) | undefined;
+  msContentZoomSnapType?:
+    | Globals
+    | 'mandatory'
+    | 'none'
+    | 'proximity'
+    | Variable
+    | undefined;
+  msContentZooming?: Globals | 'none' | 'zoom' | Variable | undefined;
+  msFilter?: Globals | (string & {}) | undefined;
+  msFlex?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'content'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'none'
+    | 'stretch'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  msFlexDirection?:
+    | Globals
+    | 'column'
+    | 'column-reverse'
+    | 'row'
+    | 'row-reverse'
+    | Variable
+    | undefined;
+  msFlexPositive?: Globals | (number & {}) | (string & {}) | undefined;
+  msFlowFrom?: Globals | 'none' | (string & {}) | undefined;
+  msFlowInto?: Globals | 'none' | (string & {}) | undefined;
+  msGridColumns?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'max-content'
+    | 'min-content'
+    | 'none'
+    | (string & {})
+    | undefined;
+  msGridRows?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'max-content'
+    | 'min-content'
+    | 'none'
+    | (string & {})
+    | undefined;
+  msHighContrastAdjust?: Globals | 'auto' | 'none' | Variable | undefined;
+  msHyphenateLimitChars?:
+    | Globals
+    | 'auto'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  msHyphenateLimitLines?:
+    | Globals
+    | 'no-limit'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  msHyphenateLimitZone?: Globals | Overrides | (string & {}) | undefined;
+  msHyphens?: Globals | 'auto' | 'manual' | 'none' | Variable | undefined;
+  msImeAlign?: Globals | 'after' | 'auto' | Variable | undefined;
+  msImeMode?: Globals | (string & {}) | undefined;
+  msLineBreak?:
+    | Globals
+    | 'anywhere'
+    | 'auto'
+    | 'loose'
+    | 'normal'
+    | 'strict'
+    | Variable
+    | undefined;
+  msOrder?: Globals | (number & {}) | (string & {}) | undefined;
+  msOverflowStyle?:
+    | Globals
+    | '-ms-autohiding-scrollbar'
+    | 'auto'
+    | 'none'
+    | 'scrollbar'
+    | Variable
+    | undefined;
+  msOverflowX?:
+    | Globals
+    | 'auto'
+    | 'clip'
+    | 'hidden'
+    | 'scroll'
+    | 'visible'
+    | Variable
+    | undefined;
+  msOverflowY?:
+    | Globals
+    | 'auto'
+    | 'clip'
+    | 'hidden'
+    | 'scroll'
+    | 'visible'
+    | Variable
+    | undefined;
+  msScrollChaining?: Globals | 'chained' | 'none' | Variable | undefined;
+  msScrollLimit?: Globals | (string & {}) | undefined;
+  msScrollLimitXMax?: Globals | Overrides | 'auto' | Variable | undefined;
+  msScrollLimitXMin?: Globals | Overrides | Variable | undefined;
+  msScrollLimitYMax?: Globals | Overrides | 'auto' | Variable | undefined;
+  msScrollLimitYMin?: Globals | Overrides | Variable | undefined;
+  msScrollRails?: Globals | 'none' | 'railed' | Variable | undefined;
+  msScrollSnapPointsX?: Globals | (string & {}) | undefined;
+  msScrollSnapPointsY?: Globals | (string & {}) | undefined;
+  msScrollSnapType?:
+    | Globals
+    | 'mandatory'
+    | 'none'
+    | 'proximity'
+    | Variable
+    | undefined;
+  msScrollSnapX?: Globals | (string & {}) | undefined;
+  msScrollSnapY?: Globals | (string & {}) | undefined;
+  msScrollTranslation?:
+    | Globals
+    | 'none'
+    | 'vertical-to-horizontal'
+    | Variable
+    | undefined;
+  msScrollbarArrowColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msScrollbarBaseColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msScrollbarDarkshadowColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msScrollbarFaceColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msScrollbarHighlightColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msScrollbarShadowColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msScrollbarTrackColor?:
+    | Globals
+    | 'currentColor'
+    | 'transparent'
+    | (string & {})
+    | undefined;
+  msTextAutospace?:
+    | Globals
+    | 'ideograph-alpha'
+    | 'ideograph-numeric'
+    | 'ideograph-parenthesis'
+    | 'ideograph-space'
+    | 'none'
+    | Variable
+    | undefined;
+  msTextCombineHorizontal?:
+    | Globals
+    | 'all'
+    | 'digits'
+    | 'none'
+    | (string & {})
+    | undefined;
+  msTextOverflow?:
+    | Globals
+    | 'clip'
+    | 'ellipsis'
+    | 'fade'
+    | (string & {})
+    | undefined;
+  msTouchAction?:
+    | Globals
+    | 'auto'
+    | 'manipulation'
+    | 'none'
+    | 'pan-down'
+    | 'pan-left'
+    | 'pan-right'
+    | 'pan-up'
+    | 'pan-x'
+    | 'pan-y'
+    | 'pinch-zoom'
+    | (string & {})
+    | undefined;
+  msTouchSelect?: Globals | 'grippers' | 'none' | Variable | undefined;
+  msTransform?: Globals | 'none' | (string & {}) | undefined;
+  msTransformOrigin?:
+    | Globals
+    | Overrides
+    | 'bottom'
+    | 'center'
+    | 'left'
+    | 'right'
+    | 'top'
+    | (string & {})
+    | undefined;
+  msTransition?:
+    | Globals
+    | 'all'
+    | 'allow-discrete'
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'linear'
+    | 'none'
+    | 'normal'
+    | 'step-end'
+    | 'step-start'
+    | (string & {})
+    | undefined;
+  msTransitionDelay?: Globals | (string & {}) | undefined;
+  msTransitionDuration?: Globals | (string & {}) | undefined;
+  msTransitionProperty?: Globals | 'all' | 'none' | (string & {}) | undefined;
+  msTransitionTimingFunction?:
+    | Globals
+    | 'ease'
+    | 'ease-in'
+    | 'ease-in-out'
+    | 'ease-out'
+    | 'linear'
+    | 'step-end'
+    | 'step-start'
+    | (string & {})
+    | undefined;
+  msUserSelect?: Globals | 'element' | 'none' | 'text' | Variable | undefined;
+  msWordBreak?:
+    | Globals
+    | 'auto-phrase'
+    | 'break-all'
+    | 'break-word'
+    | 'keep-all'
+    | 'manual'
+    | 'normal'
+    | Variable
+    | undefined;
+  msWrapFlow?:
+    | Globals
+    | 'auto'
+    | 'both'
+    | 'clear'
+    | 'end'
+    | 'maximum'
+    | 'start'
+    | Variable
+    | undefined;
+  msWrapMargin?: Globals | Overrides | Variable | undefined;
+  msWrapThrough?: Globals | 'none' | 'wrap' | Variable | undefined;
+  msWritingMode?:
+    | Globals
+    | 'horizontal-tb'
+    | 'sideways-lr'
+    | 'sideways-rl'
+    | 'vertical-lr'
+    | 'vertical-rl'
+    | Variable
+    | undefined;
+  navDown?: Globals | 'auto' | (string & {}) | undefined;
+  navLeft?: Globals | 'auto' | (string & {}) | undefined;
+  navRight?: Globals | 'auto' | (string & {}) | undefined;
+  navUp?: Globals | 'auto' | (string & {}) | undefined;
   objectFit?:
     | Globals
     | 'contain'
@@ -7212,8 +9215,12 @@ export interface CssProperties<
   objectPosition?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -7228,13 +9235,16 @@ export interface CssProperties<
     | Globals
     | Overrides
     | 'auto'
+    | 'block-end'
+    | 'block-start'
     | 'border-box'
     | 'bottom'
     | 'center'
     | 'content-box'
     | 'fill-box'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
-    | 'margin-box'
     | 'none'
     | 'normal'
     | 'padding-box'
@@ -7252,8 +9262,12 @@ export interface CssProperties<
     | Globals
     | Overrides
     | 'auto'
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -7263,13 +9277,18 @@ export interface CssProperties<
     | 'y-start'
     | (string & {})
     | undefined;
+  offsetBlock?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  offsetBlockEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  offsetBlockStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   offsetDistance?: Globals | Overrides | (string & {}) | undefined;
+  offsetInline?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  offsetInlineEnd?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  offsetInlineStart?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   offsetPath?:
     | Globals
     | 'border-box'
     | 'content-box'
     | 'fill-box'
-    | 'margin-box'
     | 'none'
     | 'padding-box'
     | 'stroke-box'
@@ -7280,8 +9299,12 @@ export interface CssProperties<
     | Globals
     | Overrides
     | 'auto'
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'normal'
     | 'right'
@@ -7293,6 +9316,7 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   offsetRotate?: Globals | 'auto' | 'reverse' | (string & {}) | undefined;
+  offsetRotation?: Globals | 'auto' | 'reverse' | (string & {}) | undefined;
   opacity?: Globals | (number & {}) | (string & {}) | undefined;
   order?: Globals | (number & {}) | (string & {}) | undefined;
   orphans?: Globals | (number & {}) | (string & {}) | undefined;
@@ -7404,6 +9428,7 @@ export interface CssProperties<
     | 'greenyellow'
     | 'grey'
     | 'groove'
+    | 'hairline'
     | 'honeydew'
     | 'hotpink'
     | 'indianred'
@@ -7531,6 +9556,7 @@ export interface CssProperties<
   outlineWidth?:
     | Globals
     | Overrides
+    | 'hairline'
     | 'medium'
     | 'thick'
     | 'thin'
@@ -7541,7 +9567,6 @@ export interface CssProperties<
     | 'auto'
     | 'clip'
     | 'hidden'
-    | 'overlay'
     | 'scroll'
     | 'visible'
     | (string & {})
@@ -7552,12 +9577,97 @@ export interface CssProperties<
     | 'auto'
     | 'clip'
     | 'hidden'
-    | 'overlay'
     | 'scroll'
     | 'visible'
     | Variable
     | undefined;
+  overflowClipBox?:
+    | Globals
+    | 'content-box'
+    | 'padding-box'
+    | Variable
+    | undefined;
   overflowClipMargin?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginBlock?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginBlockEnd?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginBlockStart?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginBottom?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginInline?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginInlineEnd?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginInlineStart?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginLeft?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginRight?:
+    | Globals
+    | Overrides
+    | 'border-box'
+    | 'content-box'
+    | 'padding-box'
+    | (string & {})
+    | undefined;
+  overflowClipMarginTop?:
     | Globals
     | Overrides
     | 'border-box'
@@ -7570,7 +9680,6 @@ export interface CssProperties<
     | 'auto'
     | 'clip'
     | 'hidden'
-    | 'overlay'
     | 'scroll'
     | 'visible'
     | Variable
@@ -7587,7 +9696,6 @@ export interface CssProperties<
     | 'auto'
     | 'clip'
     | 'hidden'
-    | 'overlay'
     | 'scroll'
     | 'visible'
     | Variable
@@ -7597,7 +9705,6 @@ export interface CssProperties<
     | 'auto'
     | 'clip'
     | 'hidden'
-    | 'overlay'
     | 'scroll'
     | 'visible'
     | Variable
@@ -7643,6 +9750,14 @@ export interface CssProperties<
     | 'none'
     | Variable
     | undefined;
+  overscrollContainerType?:
+    | Globals
+    | 'auto'
+    | 'none'
+    | 'overlay'
+    | 'push'
+    | Variable
+    | undefined;
   padding?: Globals | Overrides | (string & {}) | undefined;
   paddingBlock?: Globals | Overrides | (string & {}) | undefined;
   paddingBlockEnd?: Globals | Overrides | (string & {}) | undefined;
@@ -7661,7 +9776,9 @@ export interface CssProperties<
     | 'auto'
     | 'avoid'
     | 'left'
+    | 'recto'
     | 'right'
+    | 'verso'
     | Variable
     | undefined;
   pageBreakBefore?:
@@ -7670,7 +9787,9 @@ export interface CssProperties<
     | 'auto'
     | 'avoid'
     | 'left'
+    | 'recto'
     | 'right'
+    | 'verso'
     | Variable
     | undefined;
   pageBreakInside?: Globals | 'auto' | 'avoid' | Variable | undefined;
@@ -7682,12 +9801,47 @@ export interface CssProperties<
     | 'stroke'
     | (string & {})
     | undefined;
+  pathLength?: Globals | Overrides | 'none' | Variable | undefined;
+  pause?:
+    | Globals
+    | 'medium'
+    | 'none'
+    | 'strong'
+    | 'weak'
+    | 'x-strong'
+    | 'x-weak'
+    | (string & {})
+    | undefined;
+  pauseAfter?:
+    | Globals
+    | 'medium'
+    | 'none'
+    | 'strong'
+    | 'weak'
+    | 'x-strong'
+    | 'x-weak'
+    | (string & {})
+    | undefined;
+  pauseBefore?:
+    | Globals
+    | 'medium'
+    | 'none'
+    | 'strong'
+    | 'weak'
+    | 'x-strong'
+    | 'x-weak'
+    | (string & {})
+    | undefined;
   perspective?: Globals | Overrides | 'none' | Variable | undefined;
   perspectiveOrigin?:
     | Globals
     | Overrides
+    | 'block-end'
+    | 'block-start'
     | 'bottom'
     | 'center'
+    | 'inline-end'
+    | 'inline-start'
     | 'left'
     | 'right'
     | 'top'
@@ -7717,6 +9871,7 @@ export interface CssProperties<
   placeItems?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'baseline'
     | 'center'
     | 'end'
@@ -7734,6 +9889,7 @@ export interface CssProperties<
   placeSelf?:
     | Globals
     | 'anchor-center'
+    | 'anchor-origin'
     | 'auto'
     | 'baseline'
     | 'center'
@@ -7764,12 +9920,37 @@ export interface CssProperties<
     | 'visibleStroke'
     | Variable
     | undefined;
+  pointerTimeline?: Globals | 'none' | (string & {}) | undefined;
+  pointerTimelineAxis?:
+    | Globals
+    | 'block'
+    | 'inline'
+    | 'x'
+    | 'y'
+    | (string & {})
+    | undefined;
+  pointerTimelineName?: Globals | 'none' | (string & {}) | undefined;
+  portalAction?:
+    | Globals
+    | 'none'
+    | 'orbit'
+    | 'pan'
+    | 'pan-block'
+    | 'pan-inline'
+    | 'pan-x'
+    | 'pan-y'
+    | 'pan-z'
+    | 'resize'
+    | (string & {})
+    | undefined;
+  portalStage?: Globals | Overrides | 'auto' | (string & {}) | undefined;
+  portalTransform?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   position?:
     | Globals
-    | '-webkit-sticky'
     | 'absolute'
     | 'fixed'
     | 'relative'
+    | 'spatial-absolute'
     | 'static'
     | 'sticky'
     | Variable
@@ -7777,21 +9958,25 @@ export interface CssProperties<
   positionAnchor?:
     | Globals
     | 'auto'
+    | 'match-parent'
     | 'none'
     | 'normal'
     | (string & {})
     | undefined;
   positionArea?:
     | Globals
+    | 'back'
     | 'block-end'
     | 'block-start'
     | 'bottom'
     | 'center'
     | 'end'
+    | 'front'
     | 'inline-end'
     | 'inline-start'
     | 'left'
     | 'none'
+    | 'origin'
     | 'right'
     | 'self-block-end'
     | 'self-block-start'
@@ -7804,10 +9989,12 @@ export interface CssProperties<
     | 'self-y-end'
     | 'self-y-start'
     | 'span-all'
+    | 'span-back'
     | 'span-block-end'
     | 'span-block-start'
     | 'span-bottom'
     | 'span-end'
+    | 'span-front'
     | 'span-inline-end'
     | 'span-inline-start'
     | 'span-left'
@@ -7844,6 +10031,7 @@ export interface CssProperties<
     | 'y-start'
     | (string & {})
     | undefined;
+  positionContext?: Globals | 'anchor' | 'container' | Variable | undefined;
   positionTry?:
     | Globals
     | 'block-end'
@@ -7980,6 +10168,74 @@ export interface CssProperties<
     | 'y-start'
     | (string & {})
     | undefined;
+  positionTryOptions?:
+    | Globals
+    | 'block-end'
+    | 'block-start'
+    | 'bottom'
+    | 'center'
+    | 'end'
+    | 'flip-block'
+    | 'flip-inline'
+    | 'flip-start'
+    | 'flip-x'
+    | 'flip-y'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'none'
+    | 'right'
+    | 'self-block-end'
+    | 'self-block-start'
+    | 'self-end'
+    | 'self-inline-end'
+    | 'self-inline-start'
+    | 'self-start'
+    | 'self-x-end'
+    | 'self-x-start'
+    | 'self-y-end'
+    | 'self-y-start'
+    | 'span-all'
+    | 'span-block-end'
+    | 'span-block-start'
+    | 'span-bottom'
+    | 'span-end'
+    | 'span-inline-end'
+    | 'span-inline-start'
+    | 'span-left'
+    | 'span-right'
+    | 'span-self-block-end'
+    | 'span-self-block-start'
+    | 'span-self-end'
+    | 'span-self-inline-end'
+    | 'span-self-inline-start'
+    | 'span-self-start'
+    | 'span-self-x-end'
+    | 'span-self-x-start'
+    | 'span-self-y-end'
+    | 'span-self-y-start'
+    | 'span-start'
+    | 'span-top'
+    | 'span-x-end'
+    | 'span-x-self-end'
+    | 'span-x-self-start'
+    | 'span-x-start'
+    | 'span-y-end'
+    | 'span-y-self-end'
+    | 'span-y-self-start'
+    | 'span-y-start'
+    | 'start'
+    | 'top'
+    | 'x-end'
+    | 'x-self-end'
+    | 'x-self-start'
+    | 'x-start'
+    | 'y-end'
+    | 'y-self-end'
+    | 'y-self-start'
+    | 'y-start'
+    | (string & {})
+    | undefined;
   positionTryOrder?:
     | Globals
     | 'most-block-size'
@@ -8014,6 +10270,7 @@ export interface CssProperties<
     | Variable
     | undefined;
   readingOrder?: Globals | (number & {}) | (string & {}) | undefined;
+  regionFragment?: Globals | 'auto' | 'break' | Variable | undefined;
   resize?:
     | Globals
     | 'block'
@@ -8024,9 +10281,48 @@ export interface CssProperties<
     | 'vertical'
     | Variable
     | undefined;
+  rest?:
+    | Globals
+    | 'medium'
+    | 'none'
+    | 'strong'
+    | 'weak'
+    | 'x-strong'
+    | 'x-weak'
+    | (string & {})
+    | undefined;
+  restAfter?:
+    | Globals
+    | 'medium'
+    | 'none'
+    | 'strong'
+    | 'weak'
+    | 'x-strong'
+    | 'x-weak'
+    | (string & {})
+    | undefined;
+  restBefore?:
+    | Globals
+    | 'medium'
+    | 'none'
+    | 'strong'
+    | 'weak'
+    | 'x-strong'
+    | 'x-weak'
+    | (string & {})
+    | undefined;
   right?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   rotate?: Globals | 'none' | (string & {}) | undefined;
-  rowGap?: Globals | Overrides | 'normal' | (string & {}) | undefined;
+  rowGap?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'normal'
+    | 'thick'
+    | 'thin'
+    | (string & {})
+    | undefined;
   rowRule?:
     | Globals
     | Overrides
@@ -8342,6 +10638,14 @@ export interface CssProperties<
     | 'space-around'
     | 'space-between'
     | 'start'
+    | Variable
+    | undefined;
+  rubyMerge?:
+    | Globals
+    | 'auto'
+    | 'collapse'
+    | 'merge'
+    | 'separate'
     | Variable
     | undefined;
   rubyOverhang?: Globals | 'auto' | 'none' | 'spaces' | Variable | undefined;
@@ -8660,7 +10964,9 @@ export interface CssProperties<
     | Globals
     | 'after'
     | 'before'
+    | 'links'
     | 'none'
+    | 'tabs'
     | (string & {})
     | undefined;
   scrollPadding?: Globals | Overrides | 'auto' | (string & {}) | undefined;
@@ -8712,11 +11018,34 @@ export interface CssProperties<
     | 'start'
     | (string & {})
     | undefined;
+  scrollSnapCoordinate?:
+    | Globals
+    | Overrides
+    | 'bottom'
+    | 'center'
+    | 'left'
+    | 'none'
+    | 'right'
+    | 'top'
+    | (string & {})
+    | undefined;
+  scrollSnapDestination?:
+    | Globals
+    | Overrides
+    | 'bottom'
+    | 'center'
+    | 'left'
+    | 'right'
+    | 'top'
+    | (string & {})
+    | undefined;
   scrollSnapMargin?: Globals | Overrides | (string & {}) | undefined;
   scrollSnapMarginBottom?: Globals | Overrides | Variable | undefined;
   scrollSnapMarginLeft?: Globals | Overrides | Variable | undefined;
   scrollSnapMarginRight?: Globals | Overrides | Variable | undefined;
   scrollSnapMarginTop?: Globals | Overrides | Variable | undefined;
+  scrollSnapPointsX?: Globals | 'none' | (string & {}) | undefined;
+  scrollSnapPointsY?: Globals | 'none' | (string & {}) | undefined;
   scrollSnapStop?: Globals | 'always' | 'normal' | Variable | undefined;
   scrollSnapType?:
     | Globals
@@ -8729,6 +11058,20 @@ export interface CssProperties<
     | 'y'
     | (string & {})
     | undefined;
+  scrollSnapTypeX?:
+    | Globals
+    | 'mandatory'
+    | 'none'
+    | 'proximity'
+    | Variable
+    | undefined;
+  scrollSnapTypeY?:
+    | Globals
+    | 'mandatory'
+    | 'none'
+    | 'proximity'
+    | Variable
+    | undefined;
   scrollTargetGroup?: Globals | 'auto' | 'none' | Variable | undefined;
   scrollTimeline?: Globals | 'none' | (string & {}) | undefined;
   scrollTimelineAxis?:
@@ -8740,26 +11083,30 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   scrollTimelineName?: Globals | 'none' | (string & {}) | undefined;
-  scrollbarColor?:
-    | Globals
-    | 'auto'
-    | 'currentColor'
-    | 'transparent'
-    | (string & {})
-    | undefined;
+  scrollbarColor?: Globals | 'auto' | (string & {}) | undefined;
   scrollbarGutter?: Globals | 'auto' | 'stable' | (string & {}) | undefined;
   scrollbarWidth?: Globals | 'auto' | 'none' | 'thin' | Variable | undefined;
   shapeImageThreshold?: Globals | (number & {}) | (string & {}) | undefined;
+  shapeInside?:
+    | Globals
+    | 'auto'
+    | 'display'
+    | 'outside-shape'
+    | 'shape-box'
+    | (string & {})
+    | undefined;
   shapeMargin?: Globals | Overrides | (string & {}) | undefined;
   shapeOutside?:
     | Globals
     | 'border-box'
     | 'content-box'
+    | 'half-border-box'
     | 'margin-box'
     | 'none'
     | 'padding-box'
     | (string & {})
     | undefined;
+  shapePadding?: Globals | Overrides | (string & {}) | undefined;
   shapeRendering?:
     | Globals
     | 'auto'
@@ -8768,7 +11115,47 @@ export interface CssProperties<
     | 'optimizeSpeed'
     | Variable
     | undefined;
-  speak?: Globals | 'none' | 'normal' | 'spell-out' | Variable | undefined;
+  size?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'fit-content'
+    | 'max-content'
+    | 'min-content'
+    | 'stretch'
+    | (string & {})
+    | undefined;
+  sliderOrientation?:
+    | Globals
+    | 'auto'
+    | 'bottom-to-top'
+    | 'left-to-right'
+    | 'right-to-left'
+    | 'top-to-bottom'
+    | Variable
+    | undefined;
+  spatial?: Globals | 'none' | 'page' | 'portal' | Variable | undefined;
+  spatialNavigationAction?:
+    | Globals
+    | 'auto'
+    | 'focus'
+    | 'scroll'
+    | Variable
+    | undefined;
+  spatialNavigationContain?:
+    | Globals
+    | 'auto'
+    | 'contain'
+    | Variable
+    | undefined;
+  spatialNavigationFunction?:
+    | Globals
+    | 'grid'
+    | 'normal'
+    | Variable
+    | undefined;
+  speak?: Globals | 'always' | 'auto' | 'never' | Variable | undefined;
   speakAs?:
     | Globals
     | 'digits'
@@ -8785,8 +11172,10 @@ export interface CssProperties<
     | (string & {})
     | undefined;
   stopOpacity?: Globals | (number & {}) | (string & {}) | undefined;
+  stringSet?: Globals | 'none' | (string & {}) | undefined;
   stroke?:
     | Globals
+    | 'child'
     | 'context-fill'
     | 'context-stroke'
     | 'currentColor'
@@ -8794,10 +11183,42 @@ export interface CssProperties<
     | 'transparent'
     | (string & {})
     | undefined;
+  strokeAlign?: Globals | 'center' | 'inset' | 'outset' | Variable | undefined;
+  strokeAlignment?:
+    | Globals
+    | 'center'
+    | 'inner'
+    | 'outer'
+    | Variable
+    | undefined;
+  strokeBreak?:
+    | Globals
+    | 'bounding-box'
+    | 'clone'
+    | 'slice'
+    | Variable
+    | undefined;
   strokeColor?:
     | Globals
     | 'currentColor'
     | 'transparent'
+    | (string & {})
+    | undefined;
+  strokeDashCorner?: Globals | Overrides | 'none' | Variable | undefined;
+  strokeDashJustify?:
+    | Globals
+    | 'compress'
+    | 'dashes'
+    | 'gaps'
+    | 'none'
+    | 'stretch'
+    | (string & {})
+    | undefined;
+  strokeDashadjust?:
+    | Globals
+    | 'compress'
+    | 'none'
+    | 'stretch'
     | (string & {})
     | undefined;
   strokeDasharray?:
@@ -8807,34 +11228,102 @@ export interface CssProperties<
     | (number & {})
     | (string & {})
     | undefined;
+  strokeDashcorner?: Globals | Overrides | 'none' | Variable | undefined;
   strokeDashoffset?:
     | Globals
     | Overrides
     | (number & {})
     | (string & {})
     | undefined;
+  strokeImage?: Globals | 'child' | 'none' | (string & {}) | undefined;
   strokeLinecap?: Globals | 'butt' | 'round' | 'square' | Variable | undefined;
-  strokeLinejoin?: Globals | 'bevel' | 'miter' | 'round' | Variable | undefined;
+  strokeLinejoin?:
+    | Globals
+    | 'arcs'
+    | 'bevel'
+    | 'crop'
+    | 'fallback'
+    | 'miter'
+    | 'miter-clip'
+    | 'round'
+    | Variable
+    | undefined;
   strokeMiterlimit?: Globals | (number & {}) | (string & {}) | undefined;
   strokeOpacity?: Globals | (number & {}) | (string & {}) | undefined;
-  strokeWidth?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
-  tabSize?:
+  strokeOrigin?:
+    | Globals
+    | 'border-box'
+    | 'content-box'
+    | 'fill-box'
+    | 'match-parent'
+    | 'padding-box'
+    | 'stroke-box'
+    | Variable
+    | undefined;
+  strokePosition?:
     | Globals
     | Overrides
-    | 'length'
+    | 'block-end'
+    | 'block-start'
+    | 'bottom'
+    | 'center'
+    | 'inline-end'
+    | 'inline-start'
+    | 'left'
+    | 'right'
+    | 'top'
+    | 'x-end'
+    | 'x-start'
+    | 'y-end'
+    | 'y-start'
+    | (string & {})
+    | undefined;
+  strokeRepeat?:
+    | Globals
+    | 'no-repeat'
+    | 'repeat'
+    | 'repeat-block'
+    | 'repeat-inline'
+    | 'repeat-x'
+    | 'repeat-y'
+    | 'round'
+    | 'space'
+    | (string & {})
+    | undefined;
+  strokeSize?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | (string & {})
+    | undefined;
+  strokeWidth?:
+    | Globals
+    | Overrides
+    | 'hairline'
+    | 'medium'
+    | 'thick'
+    | 'thin'
     | (number & {})
     | (string & {})
     | undefined;
+  tabSize?: Globals | Overrides | (number & {}) | (string & {}) | undefined;
   tableLayout?: Globals | 'auto' | 'fixed' | Variable | undefined;
   textAlign?:
     | Globals
-    | '-moz-center'
-    | '-moz-left'
-    | '-moz-right'
-    | '-webkit-center'
-    | '-webkit-left'
-    | '-webkit-match-parent'
-    | '-webkit-right'
+    | 'center'
+    | 'end'
+    | 'justify'
+    | 'justify-all'
+    | 'left'
+    | 'match-parent'
+    | 'right'
+    | 'start'
+    | Variable
+    | undefined;
+  textAlignAll?:
+    | Globals
     | 'center'
     | 'end'
     | 'justify'
@@ -8842,7 +11331,7 @@ export interface CssProperties<
     | 'match-parent'
     | 'right'
     | 'start'
-    | Variable
+    | (string & {})
     | undefined;
   textAlignLast?:
     | Globals
@@ -8865,11 +11354,13 @@ export interface CssProperties<
     | 'insert'
     | 'no-autospace'
     | 'normal'
+    | 'punctuation'
+    | 'replace'
     | (string & {})
     | undefined;
+  textAutospaceSize?: Globals | (number & {}) | (string & {}) | undefined;
   textBox?:
     | Globals
-    | 'alphabetic'
     | 'auto'
     | 'cap'
     | 'ex'
@@ -8885,7 +11376,6 @@ export interface CssProperties<
     | undefined;
   textBoxEdge?:
     | Globals
-    | 'alphabetic'
     | 'auto'
     | 'cap'
     | 'ex'
@@ -9019,6 +11509,7 @@ export interface CssProperties<
     | 'green'
     | 'greenyellow'
     | 'grey'
+    | 'hairline'
     | 'honeydew'
     | 'hotpink'
     | 'indianred'
@@ -9050,6 +11541,7 @@ export interface CssProperties<
     | 'linen'
     | 'magenta'
     | 'maroon'
+    | 'medium'
     | 'mediumaquamarine'
     | 'mediumblue'
     | 'mediumorchid'
@@ -9106,6 +11598,8 @@ export interface CssProperties<
     | 'steelblue'
     | 'tan'
     | 'teal'
+    | 'thick'
+    | 'thin'
     | 'thistle'
     | 'tomato'
     | 'transparent'
@@ -9143,13 +11637,35 @@ export interface CssProperties<
     | 'underline'
     | (string & {})
     | undefined;
-  textDecorationSkip?: Globals | 'auto' | 'none' | (string & {}) | undefined;
+  textDecorationSkip?:
+    | Globals
+    | 'auto'
+    | 'box-decoration'
+    | 'edges'
+    | 'leading-spaces'
+    | 'none'
+    | 'objects'
+    | 'spaces'
+    | 'trailing-spaces'
+    | (string & {})
+    | undefined;
+  textDecorationSkipBox?: Globals | 'all' | 'none' | Variable | undefined;
   textDecorationSkipInk?:
     | Globals
     | 'all'
     | 'auto'
     | 'none'
     | Variable
+    | undefined;
+  textDecorationSkipSelf?:
+    | Globals
+    | 'auto'
+    | 'no-skip'
+    | 'skip-all'
+    | 'skip-line-through'
+    | 'skip-overline'
+    | 'skip-underline'
+    | (string & {})
     | undefined;
   textDecorationSkipSpaces?:
     | Globals
@@ -9173,7 +11689,10 @@ export interface CssProperties<
     | Overrides
     | 'auto'
     | 'from-font'
-    | 'percentage'
+    | 'hairline'
+    | 'medium'
+    | 'thick'
+    | 'thin'
     | (string & {})
     | undefined;
   textEmphasis?:
@@ -9389,10 +11908,16 @@ export interface CssProperties<
   textEmphasisPosition?:
     | Globals
     | 'auto'
-    | 'left'
     | 'over'
-    | 'right'
     | 'under'
+    | (string & {})
+    | undefined;
+  textEmphasisSkip?:
+    | Globals
+    | 'narrow'
+    | 'punctuation'
+    | 'spaces'
+    | 'symbols'
     | (string & {})
     | undefined;
   textEmphasisStyle?:
@@ -9407,42 +11932,42 @@ export interface CssProperties<
     | 'triangle'
     | (string & {})
     | undefined;
-  textFit?:
+  textFit?: Globals | 'grow' | 'none' | 'shrink' | (string & {}) | undefined;
+  textGroupAlign?:
     | Globals
-    | 'consistent'
-    | 'grow'
+    | 'center'
+    | 'end'
+    | 'left'
     | 'none'
-    | 'per-line'
-    | 'per-line-all'
-    | 'percentage'
-    | 'shrink'
-    | (string & {})
+    | 'right'
+    | 'start'
+    | Variable
     | undefined;
-  textIndent?:
-    | Globals
-    | Overrides
-    | 'each-line'
-    | 'hanging'
-    | (string & {})
-    | undefined;
+  textIndent?: Globals | Overrides | (string & {}) | undefined;
   textJustify?:
     | Globals
     | 'auto'
-    | 'distribute'
     | 'inter-character'
     | 'inter-word'
+    | 'no-compress'
     | 'none'
+    | 'ruby'
     | Variable
     | undefined;
   textOrientation?:
     | Globals
     | 'mixed'
     | 'sideways'
-    | 'sideways-right'
     | 'upright'
     | Variable
     | undefined;
-  textOverflow?: Globals | 'clip' | 'ellipsis' | (string & {}) | undefined;
+  textOverflow?:
+    | Globals
+    | 'clip'
+    | 'ellipsis'
+    | 'fade'
+    | (string & {})
+    | undefined;
   textRendering?:
     | Globals
     | 'auto'
@@ -9453,11 +11978,43 @@ export interface CssProperties<
     | undefined;
   textShadow?: Globals | 'none' | (string & {}) | undefined;
   textSizeAdjust?: Globals | 'auto' | 'none' | (string & {}) | undefined;
+  textSpacing?:
+    | Globals
+    | 'allow-end'
+    | 'auto'
+    | 'ideograph-alpha'
+    | 'ideograph-numeric'
+    | 'insert'
+    | 'no-autospace'
+    | 'none'
+    | 'punctuation'
+    | 'replace'
+    | 'space-adjacent'
+    | 'space-all'
+    | 'space-end'
+    | 'space-first'
+    | 'space-start'
+    | 'trim-adjacent'
+    | 'trim-all'
+    | 'trim-both'
+    | 'trim-end'
+    | 'trim-start'
+    | (string & {})
+    | undefined;
   textSpacingTrim?:
     | Globals
+    | 'allow-end'
+    | 'auto'
     | 'normal'
+    | 'space-adjacent'
     | 'space-all'
+    | 'space-end'
     | 'space-first'
+    | 'space-start'
+    | 'trim-adjacent'
+    | 'trim-all'
+    | 'trim-both'
+    | 'trim-end'
     | 'trim-start'
     | Variable
     | undefined;
@@ -9476,7 +12033,6 @@ export interface CssProperties<
     | Globals
     | Overrides
     | 'auto'
-    | 'percentage'
     | (string & {})
     | undefined;
   textUnderlinePosition?:
@@ -9491,6 +12047,7 @@ export interface CssProperties<
   textWrap?:
     | Globals
     | 'auto'
+    | 'avoid-short-last-line'
     | 'balance'
     | 'nowrap'
     | 'pretty'
@@ -9502,19 +12059,14 @@ export interface CssProperties<
   textWrapStyle?:
     | Globals
     | 'auto'
+    | 'avoid-short-last-line'
     | 'balance'
     | 'pretty'
     | 'stable'
     | Variable
     | undefined;
   timelineScope?: Globals | 'all' | 'none' | (string & {}) | undefined;
-  timelineTrigger?:
-    | Globals
-    | 'auto'
-    | 'none'
-    | 'normal'
-    | (string & {})
-    | undefined;
+  timelineTrigger?: Globals | 'none' | (string & {}) | undefined;
   timelineTriggerActivationRange?:
     | Globals
     | Overrides
@@ -9554,7 +12106,82 @@ export interface CssProperties<
     | 'normal'
     | (string & {})
     | undefined;
+  timelineTriggerExitRange?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | 'entry'
+    | 'entry-crossing'
+    | 'exit'
+    | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
+  timelineTriggerExitRangeEnd?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | 'entry'
+    | 'entry-crossing'
+    | 'exit'
+    | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
+  timelineTriggerExitRangeStart?:
+    | Globals
+    | Overrides
+    | 'auto'
+    | 'contain'
+    | 'cover'
+    | 'entry'
+    | 'entry-crossing'
+    | 'exit'
+    | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
   timelineTriggerName?: Globals | 'none' | (string & {}) | undefined;
+  timelineTriggerRange?:
+    | Globals
+    | Overrides
+    | 'contain'
+    | 'cover'
+    | 'entry'
+    | 'entry-crossing'
+    | 'exit'
+    | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
+  timelineTriggerRangeEnd?:
+    | Globals
+    | Overrides
+    | 'contain'
+    | 'cover'
+    | 'entry'
+    | 'entry-crossing'
+    | 'exit'
+    | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
+  timelineTriggerRangeStart?:
+    | Globals
+    | Overrides
+    | 'contain'
+    | 'cover'
+    | 'entry'
+    | 'entry-crossing'
+    | 'exit'
+    | 'exit-crossing'
+    | 'normal'
+    | (string & {})
+    | undefined;
   timelineTriggerSource?: Globals | 'auto' | 'none' | (string & {}) | undefined;
   top?: Globals | Overrides | 'auto' | (string & {}) | undefined;
   touchAction?:
@@ -9631,9 +12258,6 @@ export interface CssProperties<
   triggerScope?: Globals | 'all' | 'none' | (string & {}) | undefined;
   unicodeBidi?:
     | Globals
-    | '-webkit-isolate'
-    | '-webkit-isolate-override'
-    | '-webkit-plaintext'
     | 'bidi-override'
     | 'embed'
     | 'isolate'
@@ -9646,11 +12270,20 @@ export interface CssProperties<
     | Globals
     | 'all'
     | 'auto'
+    | 'contain'
     | 'none'
     | 'text'
     | Variable
     | undefined;
-  vectorEffect?: Globals | 'non-scaling-stroke' | 'none' | Variable | undefined;
+  vectorEffect?:
+    | Globals
+    | 'fixed-position'
+    | 'non-rotation'
+    | 'non-scaling-size'
+    | 'non-scaling-stroke'
+    | 'none'
+    | Variable
+    | undefined;
   verticalAlign?:
     | Globals
     | Overrides
@@ -9701,14 +12334,75 @@ export interface CssProperties<
   visibility?:
     | Globals
     | 'collapse'
+    | 'force-hidden'
     | 'hidden'
     | 'visible'
     | Variable
+    | undefined;
+  voiceBalance?:
+    | Globals
+    | 'center'
+    | 'left'
+    | 'leftwards'
+    | 'right'
+    | 'rightwards'
+    | (number & {})
+    | (string & {})
+    | undefined;
+  voiceDuration?: Globals | 'auto' | (string & {}) | undefined;
+  voiceFamily?: Globals | 'preserve' | (string & {}) | undefined;
+  voicePitch?:
+    | Globals
+    | 'high'
+    | 'low'
+    | 'medium'
+    | 'x-high'
+    | 'x-low'
+    | (string & {})
+    | undefined;
+  voiceRange?:
+    | Globals
+    | 'high'
+    | 'low'
+    | 'medium'
+    | 'x-high'
+    | 'x-low'
+    | (string & {})
+    | undefined;
+  voiceRate?:
+    | Globals
+    | 'fast'
+    | 'medium'
+    | 'normal'
+    | 'slow'
+    | 'x-fast'
+    | 'x-slow'
+    | (string & {})
+    | undefined;
+  voiceStress?:
+    | Globals
+    | 'moderate'
+    | 'none'
+    | 'normal'
+    | 'reduced'
+    | 'strong'
+    | Variable
+    | undefined;
+  voiceVolume?:
+    | Globals
+    | 'loud'
+    | 'medium'
+    | 'silent'
+    | 'soft'
+    | 'x-loud'
+    | 'x-soft'
+    | (string & {})
     | undefined;
   whiteSpace?:
     | Globals
     | 'break-spaces'
     | 'collapse'
+    | 'discard'
     | 'discard-after'
     | 'discard-before'
     | 'discard-inner'
@@ -9728,6 +12422,7 @@ export interface CssProperties<
     | Globals
     | 'break-spaces'
     | 'collapse'
+    | 'discard'
     | 'preserve'
     | 'preserve-breaks'
     | 'preserve-spaces'
@@ -9745,18 +12440,11 @@ export interface CssProperties<
   width?:
     | Globals
     | Overrides
-    | '-moz-fit-content'
-    | '-moz-max-content'
-    | '-moz-min-content'
-    | '-webkit-fill-available'
-    | '-webkit-fit-content'
-    | '-webkit-max-content'
     | 'auto'
+    | 'contain'
     | 'fit-content'
-    | 'intrinsic'
     | 'max-content'
     | 'min-content'
-    | 'min-intrinsic'
     | 'stretch'
     | (string & {})
     | undefined;
@@ -9774,8 +12462,16 @@ export interface CssProperties<
     | 'break-all'
     | 'break-word'
     | 'keep-all'
+    | 'manual'
     | 'normal'
     | Variable
+    | undefined;
+  wordSpaceTransform?:
+    | Globals
+    | 'ideographic-space'
+    | 'none'
+    | 'space'
+    | (string & {})
     | undefined;
   wordSpacing?: Globals | Overrides | 'normal' | Variable | undefined;
   wordWrap?:
@@ -9785,21 +12481,75 @@ export interface CssProperties<
     | 'normal'
     | Variable
     | undefined;
+  wrapAfter?:
+    | Globals
+    | 'auto'
+    | 'avoid'
+    | 'avoid-flex'
+    | 'avoid-line'
+    | 'flex'
+    | 'line'
+    | Variable
+    | undefined;
+  wrapBefore?:
+    | Globals
+    | 'auto'
+    | 'avoid'
+    | 'avoid-flex'
+    | 'avoid-line'
+    | 'flex'
+    | 'line'
+    | Variable
+    | undefined;
+  wrapFlow?:
+    | Globals
+    | 'auto'
+    | 'both'
+    | 'clear'
+    | 'end'
+    | 'maximum'
+    | 'minimum'
+    | 'start'
+    | Variable
+    | undefined;
   wrapInside?: Globals | 'auto' | 'avoid' | Variable | undefined;
+  wrapThrough?: Globals | 'none' | 'wrap' | Variable | undefined;
   writingMode?:
     | Globals
     | 'horizontal-tb'
-    | 'lr'
-    | 'rl'
     | 'sideways-lr'
     | 'sideways-rl'
-    | 'tb'
     | 'vertical-lr'
     | 'vertical-rl'
     | Variable
     | undefined;
   x?: Globals | Overrides | (string & {}) | undefined;
   y?: Globals | Overrides | (string & {}) | undefined;
+  zAlignItems?:
+    | Globals
+    | 'anchor-origin'
+    | 'back'
+    | 'center'
+    | 'front'
+    | 'normal'
+    | (string & {})
+    | undefined;
+  zAlignSelf?:
+    | Globals
+    | 'anchor-origin'
+    | 'auto'
+    | 'back'
+    | 'center'
+    | 'front'
+    | 'normal'
+    | (string & {})
+    | undefined;
   zIndex?: Globals | 'auto' | (number & {}) | (string & {}) | undefined;
-  zoom?: Globals | 'normal' | (number & {}) | (string & {}) | undefined;
+  zoom?:
+    | Globals
+    | 'normal'
+    | 'reset'
+    | (number & {})
+    | (string & {})
+    | undefined;
 }

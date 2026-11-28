@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 interface SpecificationFeature {
   name: string;
+  logicalPropertyGroup?: string;
+  longhands?: string[];
   legacyAliasOf?: string;
   syntax?: string;
   styleDeclaration?: string[];
@@ -27,6 +29,9 @@ interface ValueSyntax {
   number: boolean;
   lengths: boolean;
   foreign: boolean;
+  colour: boolean;
+  plain: boolean;
+  textual: boolean;
 }
 
 const OPAQUE: ValueSyntax = {
@@ -38,15 +43,28 @@ const OPAQUE: ValueSyntax = {
   number: false,
   lengths: false,
   foreign: false,
+  colour: false,
+  plain: false,
+  textual: false,
 };
 
-const OPEN: ValueSyntax = { ...OPAQUE, open: true };
+const OPEN: ValueSyntax = { ...OPAQUE, open: true, plain: true };
 
 const FOREIGN: ValueSyntax = { ...OPEN, foreign: true };
 
-const LENGTH: ValueSyntax = { ...OPAQUE, length: true, lengths: true };
+const LENGTH: ValueSyntax = {
+  ...OPAQUE,
+  length: true,
+  lengths: true,
+  plain: true,
+};
 
-const NUMBER: ValueSyntax = { ...OPAQUE, number: true, numeric: true };
+const NUMBER: ValueSyntax = {
+  ...OPAQUE,
+  number: true,
+  numeric: true,
+  plain: true,
+};
 
 const BASE_TYPES = new Map<string, ValueSyntax>([
   ['length', LENGTH],
@@ -90,8 +108,10 @@ const UNDEFINED_TYPE_REFERENCES: ReadonlyMap<string, readonly string[]> =
         'autospace',
         'custom-ident',
         'dashed-ident',
+        'declaration-value',
         'flex',
         'hex-color',
+        'resolution',
         'string',
         'time',
         'url',
@@ -134,11 +154,17 @@ function alone(terms: ValueSyntax[]): ValueSyntax {
   const keywords = new Set<string>();
   let length = false;
   let numeric = false;
+  let colour = false;
+  let plain = false;
+  let textual = false;
   terms.forEach((term, index) => {
     if (!terms.every((other, at) => at === index || other.empty)) return;
     for (const keyword of term.keywords) keywords.add(keyword);
     length ||= term.length;
     numeric ||= term.numeric;
+    colour ||= term.colour;
+    plain ||= term.plain;
+    textual ||= term.textual;
   });
   const parts = components(terms);
   return {
@@ -146,6 +172,9 @@ function alone(terms: ValueSyntax[]): ValueSyntax {
     empty: terms.every((term) => term.empty),
     length,
     numeric,
+    colour,
+    plain,
+    textual,
     ...parts,
     open: parts.open || terms.length > 1,
   };
@@ -157,6 +186,9 @@ function anyOf(terms: ValueSyntax[]): ValueSyntax {
     empty: terms.some((term) => term.empty),
     length: terms.some((term) => term.length),
     numeric: terms.some((term) => term.numeric),
+    colour: terms.some((term) => term.colour),
+    plain: terms.some((term) => term.plain),
+    textual: terms.some((term) => term.textual),
     ...components(terms),
   };
 }
@@ -173,16 +205,22 @@ function syntaxSummaries(
   opaque: ReadonlySet<string> = new Set()
 ): (key: string) => ValueSyntax {
   const resolved = new Map<string, ValueSyntax>();
+  const resolving: string[] = [];
   const reference = (key: string): ValueSyntax => {
     const known = resolved.get(key);
     if (known) return known;
-    resolved.set(key, OPAQUE);
+    if (resolving.includes(key)) {
+      throw new Error(
+        `css-keywords: ${source} grammar reference cycle: ${[...resolving.slice(resolving.indexOf(key)), key].join(' -> ')}`
+      );
+    }
+    resolving.push(key);
     const node = definition(key);
     let syntax: ValueSyntax;
     if (node !== undefined) {
       syntax = summarize(node);
     } else if (key === '<timeline-range-name>') {
-      syntax = OPEN;
+      syntax = { ...OPEN, plain: false };
     } else if (
       key.endsWith('()>') ||
       UNDEFINED_TYPE_REFERENCES.get(source)?.includes(key.slice(1, -1))
@@ -193,6 +231,7 @@ function syntaxSummaries(
         `css-keywords: ${source} has no grammar for ${key}; list it in UNDEFINED_TYPE_REFERENCES only if the source references it without defining it`
       );
     }
+    resolving.pop();
     resolved.set(key, syntax);
     return syntax;
   };
@@ -205,9 +244,15 @@ function syntaxSummaries(
           number: NUMERIC_KEYWORD.test(node.name),
           numeric: NUMERIC_KEYWORD.test(node.name),
         };
-      case 'Type':
+      case 'Type': {
+        if (node.name === 'color') {
+          const colour = opaque.has('color') ? OPEN : reference('<color>');
+          return { ...colour, colour: true, plain: false };
+        }
         if (opaque.has(node.name)) return OPAQUE;
-        return BASE_TYPES.get(node.name) ?? reference(`<${node.name}>`);
+        const type = BASE_TYPES.get(node.name) ?? reference(`<${node.name}>`);
+        return node.name === 'string' ? { ...type, textual: true } : type;
+      }
       case 'Property':
         return reference(`<'${node.name}'>`);
       case 'Multiplier': {
@@ -219,6 +264,9 @@ function syntaxSummaries(
           empty: node.min === 0 || term.empty,
           length: single && term.length,
           numeric: single && term.numeric,
+          colour: single && term.colour,
+          plain: single && term.plain,
+          textual: single && term.textual,
           open: term.open || node.max === 0 || node.max > 1,
         };
       }
@@ -338,218 +386,50 @@ function packageJson<T>(url: string): T {
   return JSON.parse(readFileSync(fileURLToPath(url), 'utf8'));
 }
 
-interface WebFeatures {
-  features: Record<
-    string,
-    {
-      status?: {
-        by_compat_key?: Record<
-          string,
-          { baseline?: string | false; support: Record<string, string> }
-        >;
-      };
-    }
-  >;
-}
-
-const SHIPPED_PROPERTY = /^css\.properties\.([a-z-]+)$/;
-
-function shippedPropertyNames(): ReadonlySet<string> {
-  const { features } = packageJson<WebFeatures>(
-    import.meta.resolve('web-features/data.json')
-  );
-  const shipped = new Set<string>();
-  for (const feature of Object.values(features)) {
-    const statuses = Object.entries(feature.status?.by_compat_key ?? {});
-    for (const [key, { support }] of statuses) {
-      const property = SHIPPED_PROPERTY.exec(key)?.[1];
-      if (property && Object.keys(support).length > 0) shipped.add(property);
-    }
-  }
-  return shipped;
-}
-
 interface SupportStatement {
-  version_added?: string | boolean | null;
-  version_removed?: string | boolean | null;
-  flags?: object[];
-  prefix?: string;
   alternative_name?: string;
-}
-
-interface CompatFeature {
-  __compat?: {
-    support?: Record<string, SupportStatement | SupportStatement[]>;
-  };
-  [value: string]: CompatFeature | CompatFeature['__compat'];
+  prefix?: string;
 }
 
 interface CompatData {
-  browsers: Record<string, { releases: Record<string, { status: string }> }>;
-  css: { properties: Record<string, CompatFeature> };
+  css: {
+    properties: Record<
+      string,
+      {
+        __compat?: {
+          support?: Record<string, SupportStatement | SupportStatement[]>;
+        };
+      }
+    >;
+  };
 }
 
-let compat: CompatData | undefined;
-
-function compatData(): CompatData {
-  compat ??= packageJson<CompatData>(
+function alternativeNames(): ReadonlyMap<string, string> {
+  const compat = packageJson<CompatData>(
     import.meta.resolve('@mdn/browser-compat-data')
   );
-  return compat;
+  const alternatives = new Map<string, string>();
+  for (const [property, entry] of Object.entries(compat.css.properties)) {
+    for (const support of Object.values(entry.__compat?.support ?? {})) {
+      for (const statement of [support].flat()) {
+        if (statement.alternative_name !== undefined) {
+          alternatives.set(statement.alternative_name, property);
+        }
+        if (statement.prefix !== undefined) {
+          alternatives.set(`${statement.prefix}${property}`, property);
+        }
+      }
+    }
+  }
+  return alternatives;
 }
-
-function released(statement: SupportStatement): boolean {
-  const added = statement.version_added;
-  return (
-    (added === true || (typeof added === 'string' && added !== 'preview')) &&
-    statement.flags === undefined
-  );
-}
-
-function shipsUnderItsName(statement: SupportStatement): boolean {
-  return (
-    released(statement) &&
-    statement.prefix === undefined &&
-    statement.alternative_name === undefined
-  );
-}
-
-let currentBrowsers: ReadonlySet<string> | undefined;
-
-function currentStatements(
-  feature: CompatFeature | undefined
-): SupportStatement[] {
-  currentBrowsers ??= new Set(
-    Object.entries(compatData().browsers)
-      .filter(([, browser]) =>
-        Object.values(browser.releases).some(
-          (release) => release.status === 'current'
-        )
-      )
-      .map(([name]) => name)
-  );
-  const browsers = currentBrowsers;
-  return Object.entries(feature?.__compat?.support ?? {})
-    .filter(([browser]) => browsers.has(browser))
-    .flatMap(([, support]) => [support].flat())
-    .filter((statement) => released(statement) && !statement.version_removed);
-}
-
-type ValueStatus = 'shipped' | 'unshipped' | 'unrecorded';
-
-function valueStatus(property: string, keyword: string): ValueStatus {
-  const value = compatData().css.properties[property]?.[keyword] as
-    | CompatFeature
-    | undefined;
-  if (value?.__compat === undefined) return 'unrecorded';
-  return currentStatements(value).some(shipsUnderItsName)
-    ? 'shipped'
-    : 'unshipped';
-}
-
-const VENDOR = /^-(webkit|moz|ms|o)-(.+)$/;
-
-const DATA_SILENT_BROWSER_VERIFIED_PROPERTIES: ReadonlyMap<string, string> =
-  new Map([
-    ['-webkit-border-before-color', 'border-block-start-color'],
-    ['-webkit-border-before-style', 'border-block-start-style'],
-    ['-webkit-border-before-width', 'border-block-start-width'],
-    ['-webkit-font-smoothing', '-webkit-font-smoothing'],
-    ['-webkit-logical-height', 'block-size'],
-    ['-webkit-logical-width', 'inline-size'],
-  ]);
-
-const TIMELINE_RANGE_NAMES = [
-  'contain',
-  'cover',
-  'entry',
-  'entry-crossing',
-  'exit',
-  'exit-crossing',
-];
-
-const DATA_SILENT_BROWSER_VERIFIED_KEYWORDS: ReadonlyMap<
-  string,
-  readonly string[]
-> = new Map([
-  [
-    '-webkit-appearance',
-    [
-      '-apple-pay-button',
-      'push-button',
-      'slider-horizontal',
-      'slider-vertical',
-      'square-button',
-    ],
-  ],
-  ['-webkit-mask', ['border', 'content', 'padding', 'text']],
-  [
-    '-webkit-mask-composite',
-    [
-      'clear',
-      'copy',
-      'destination-atop',
-      'destination-in',
-      'destination-out',
-      'destination-over',
-      'source-atop',
-      'source-in',
-      'source-out',
-      'source-over',
-      'xor',
-    ],
-  ],
-  [
-    '-webkit-font-smoothing',
-    ['antialiased', 'auto', 'none', 'subpixel-antialiased'],
-  ],
-  ['-webkit-text-combine', ['horizontal', 'none']],
-  ['animation-range', TIMELINE_RANGE_NAMES],
-  ['animation-range-end', TIMELINE_RANGE_NAMES],
-  ['animation-range-start', TIMELINE_RANGE_NAMES],
-  ['color-rendering', ['optimizeQuality']],
-  ['font-family', ['emoji', 'fangsong']],
-  ['speak', ['none', 'normal', 'spell-out']],
-  ['zoom', ['normal']],
-]);
-
-const MDN_DOCUMENTED_FIREFOX_ONLY_PROPERTIES: ReadonlyMap<
-  string,
-  readonly string[]
-> = new Map([['-moz-osx-font-smoothing', ['auto', 'grayscale']]]);
-
-const BROWSER_REJECTED_PROPERTIES: ReadonlySet<string> = new Set([
-  '-ms-high-contrast-adjust',
-  '-webkit-border-image-slice',
-  '-webkit-font-variant-ligatures',
-  '-webkit-max-inline-size',
-  '-webkit-scroll-snap-type',
-  'motion',
-  'motion-distance',
-  'motion-path',
-  'motion-rotation',
-  'offset-rotation',
-]);
-
-const BROWSER_REJECTED_KEYWORDS: ReadonlyMap<string, readonly string[]> =
-  new Map([
-    ['break-after', ['all', 'avoid-region', 'region']],
-    ['break-before', ['all', 'avoid-region', 'region']],
-    ['break-inside', ['avoid-region']],
-    ['speak', ['always', 'auto', 'never']],
-    ['stroke-linejoin', ['arcs']],
-    ['text-align', ['-khtml-center', '-khtml-left', '-khtml-right']],
-    ['vector-effect', ['fixed-position', 'non-rotation', 'non-scaling-size']],
-  ]);
 
 const STAYS_CLOSED: ReadonlySet<string> = new Set([
   'color-interpolation',
   'column-width',
-  'flex-wrap',
   'float',
   'initial-letter-align',
   'letter-spacing',
-  'margin-trim',
   'object-fit',
   'position',
   'stroke-linejoin',
@@ -561,8 +441,6 @@ const STAYS_CLOSED: ReadonlySet<string> = new Set([
 
 const COLOUR_KEYWORDS = ['currentColor', 'transparent'];
 
-const PAINT_KEYWORDS = ['context-fill', 'context-stroke', 'none'];
-
 const GLOBALS = [
   '-moz-initial',
   'inherit',
@@ -571,52 +449,6 @@ const GLOBALS = [
   'revert-layer',
   'unset',
 ];
-
-let alternatives: ReadonlyMap<string, string> | undefined;
-
-function alternativeOf(name: string): string | undefined {
-  alternatives ??= new Map(
-    Object.entries(compatData().css.properties).flatMap(([property, entry]) =>
-      currentStatements(entry)
-        .filter((statement) => statement.alternative_name !== undefined)
-        .map((statement): [string, string] => [
-          statement.alternative_name ?? '',
-          property,
-        ])
-    )
-  );
-  return alternatives.get(name);
-}
-
-interface Origin {
-  ships: boolean;
-  base: string;
-}
-
-function originOf(name: string, aliasOf: string | undefined): Origin {
-  const properties = compatData().css.properties;
-  if (
-    currentStatements(properties[name]).some(
-      (statement) =>
-        statement.prefix === undefined &&
-        statement.alternative_name === undefined
-    )
-  ) {
-    return { ships: true, base: aliasOf ?? name };
-  }
-  const vendor = VENDOR.exec(name);
-  if (
-    vendor &&
-    currentStatements(properties[vendor[2]]).some(
-      (statement) => statement.prefix === `-${vendor[1]}-`
-    )
-  ) {
-    return { ships: true, base: vendor[2] };
-  }
-  const alternative = alternativeOf(name);
-  if (alternative !== undefined) return { ships: true, base: alternative };
-  return { ships: false, base: aliasOf ?? vendor?.[2] ?? name };
-}
 
 const VENDOR_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['-webkit-', 'Webkit'],
@@ -636,36 +468,38 @@ function camelKey(name: string): string {
     : camel;
 }
 
-function isColourKey(key: string): boolean {
+const SIZE_GROUPS: ReadonlySet<string> = new Set([
+  'border-width',
+  'inset',
+  'max-size',
+  'min-size',
+  'size',
+]);
+
+function isSize(name: string): boolean {
+  const feature = specificationGrammar().css.properties.find(
+    (property) => property.name === name
+  );
+  if (feature === undefined) return false;
+  if (feature.logicalPropertyGroup !== undefined) {
+    return SIZE_GROUPS.has(feature.logicalPropertyGroup);
+  }
   return (
-    key === 'color' ||
-    key.endsWith('Color') ||
-    key === 'fill' ||
-    key === 'stroke'
+    feature.longhands !== undefined &&
+    feature.longhands.length > 0 &&
+    feature.longhands.every(isSize)
   );
 }
 
-function vendorValues(
-  name: string,
-  property: string,
-  keywords: readonly string[]
-): string[] {
-  const values = compatData().css.properties[property] ?? {};
-  const own = VENDOR.exec(name)?.[1];
-  const matches = (spelling: string) => {
-    const vendor = VENDOR.exec(spelling)?.[1];
-    return own === undefined || vendor === undefined || vendor === own;
-  };
-  return keywords.flatMap((keyword) =>
-    currentStatements(values[keyword] as CompatFeature | undefined)
-      .flatMap((statement) => [
-        ...(statement.prefix ? [`${statement.prefix}${keyword}`] : []),
-        ...(statement.alternative_name &&
-        IDENTIFIER.test(statement.alternative_name)
-          ? [statement.alternative_name]
-          : []),
-      ])
-      .filter(matches)
+function colourOnly(summaries: readonly (ValueSyntax | undefined)[]): boolean {
+  const known = summaries.filter(
+    (summary): summary is ValueSyntax => summary !== undefined
+  );
+  return (
+    known.some((summary) => summary.colour) &&
+    known.every(
+      (summary) => !summary.length && !summary.numeric && !summary.textual
+    )
   );
 }
 
@@ -677,43 +511,7 @@ interface PropertyVocabulary {
   numeric: boolean;
   unitless: boolean;
   open: boolean;
-}
-
-let grammarKeywords: ReadonlySet<string> | undefined;
-
-function keywordsInAnyGrammar(): ReadonlySet<string> {
-  if (grammarKeywords) return grammarKeywords;
-  const found = new Set<string>();
-  const visit = (node: DSNode) => {
-    if (node.type === 'Keyword') found.add(node.name);
-    if (node.type === 'Multiplier') visit(node.term);
-    if (node.type === 'Group') node.terms.forEach(visit);
-  };
-  const { css } = specificationGrammar();
-  const { properties, types } = mdnSyntaxes();
-  for (const syntax of [
-    ...css.properties.map((property) => property.syntax),
-    ...css.types.map((type) => type.syntax),
-    ...Object.values(properties).map((entry) => entry.syntax),
-    ...Object.values(types).map((entry) => entry.syntax),
-  ]) {
-    if (syntax !== undefined) visit(definitionSyntax.parse(syntax));
-  }
-  grammarKeywords = found;
-  return found;
-}
-
-function recordedValues(property: string): string[] {
-  const keywords = keywordsInAnyGrammar();
-  const functions = new Set(
-    specificationGrammar().css.functions.map(({ name }) =>
-      name.replace(/\(\)$/, '')
-    )
-  );
-  return Object.keys(compatData().css.properties[property] ?? {}).filter(
-    (value) =>
-      value !== '__compat' && keywords.has(value) && !functions.has(value)
-  );
+  size: boolean;
 }
 
 let vocabularyCache: PropertyVocabulary[] | undefined;
@@ -728,88 +526,68 @@ function propertyVocabulary(): PropertyVocabulary[] {
   const currentColourless = valueSyntaxes(css, new Set(['color'])).syntaxOf;
   const established = establishedSyntaxes();
   const establishedColourless = establishedSyntaxes(new Set(['color']));
-  const shipped = shippedPropertyNames();
+  const defined = (name: string) =>
+    webref.get(name)?.syntax !== undefined || established(name) !== undefined;
+  const bases = new Map<string, string>();
+  const ungrammatical = new Set<string>();
+  for (const [alternative, property] of alternativeNames()) {
+    if (defined(alternative)) continue;
+    if (
+      webref.get(property)?.syntax !== undefined &&
+      established(property) !== undefined
+    ) {
+      bases.set(alternative, property);
+    } else {
+      ungrammatical.add(alternative);
+    }
+  }
   const names = new Set([
     ...webref.keys(),
     ...Object.keys(mdnSyntaxes().properties),
-    ...DATA_SILENT_BROWSER_VERIFIED_PROPERTIES.keys(),
-    ...Object.entries(compatData().css.properties).flatMap(
-      ([property, entry]) => [
-        property,
-        ...currentStatements(entry).flatMap((statement) => [
-          ...(statement.prefix ? [`${statement.prefix}${property}`] : []),
-          ...(statement.alternative_name ? [statement.alternative_name] : []),
-        ]),
-      ]
-    ),
+    ...bases.keys(),
+    ...ungrammatical,
   ]);
   const entries = new Map<string, PropertyVocabulary>();
+  const usedClosures = new Set<string>();
   for (const name of [...names].sort()) {
-    if (!/^-?[a-z][a-z-]*$/.test(name) || name === 'custom-property') continue;
+    if (!/^-?[a-z][a-z-]*$/.test(name)) continue;
     const feature = webref.get(name);
-    if (BROWSER_REJECTED_PROPERTIES.has(name)) continue;
-    const firefoxOnly = MDN_DOCUMENTED_FIREFOX_ONLY_PROPERTIES.get(name);
-    const verified =
-      DATA_SILENT_BROWSER_VERIFIED_PROPERTIES.get(name) ??
-      (firefoxOnly === undefined ? undefined : name);
-    const origin =
-      verified === undefined
-        ? originOf(name, feature?.legacyAliasOf)
-        : { ships: true, base: verified };
-    if (!origin.ships && !shipped.has(name)) continue;
+    const base = bases.get(name) ?? feature?.legacyAliasOf ?? name;
     const key = feature ? styleKey(feature) : camelKey(name);
     if (entries.has(key)) continue;
-    const grammarName = [name, origin.base].find(
+    const lookups = ungrammatical.has(name) ? [] : [name, base];
+    const grammarName = lookups.find(
       (candidate) => webref.get(candidate)?.syntax !== undefined
     );
-    const establishedName = [name, origin.base].find(
+    const establishedName = lookups.find(
       (candidate) => established(candidate) !== undefined
     );
-    const colour = isColourKey(key);
     const summary = (
       syntaxes: (property: string) => ValueSyntax | undefined,
       property: string | undefined
     ) => (property === undefined ? undefined : syntaxes(property));
+    const colour = colourOnly([
+      summary(current, grammarName),
+      summary(established, establishedName),
+    ]);
     const own = summary(colour ? currentColourless : current, grammarName);
     const mdn = summary(
       colour ? establishedColourless : established,
       establishedName
     );
-    const candidates = new Set([
-      ...(own?.keywords ?? []),
-      ...(mdn?.keywords ?? []),
-      ...recordedValues(origin.base),
-    ]);
-    let keywords = [...candidates].filter((keyword) => {
-      if (!IDENTIFIER.test(keyword)) return false;
-      const status = valueStatus(origin.base, keyword);
-      if (status !== 'unrecorded') return status === 'shipped';
-      return (
-        (own !== undefined || mdn !== undefined) &&
-        (own?.keywords.has(keyword) ?? true) &&
-        (mdn?.keywords.has(keyword) ?? true)
-      );
-    });
-    keywords.push(...vendorValues(name, origin.base, [...candidates]));
-    keywords.push(
-      ...(DATA_SILENT_BROWSER_VERIFIED_KEYWORDS.get(name) ?? []),
-      ...(firefoxOnly ?? [])
+    let keywords = [
+      ...new Set([...(own?.keywords ?? []), ...(mdn?.keywords ?? [])]),
+    ].filter((keyword) => IDENTIFIER.test(keyword));
+    const grammatical = own !== undefined || mdn !== undefined;
+    const grammarOpen = Boolean(
+      own?.open || mdn?.open || (mdn ?? own)?.numeric
     );
-    const rejected = new Set(BROWSER_REJECTED_KEYWORDS.get(origin.base) ?? []);
-    keywords = keywords.filter((keyword) => !rejected.has(keyword));
-    const open =
-      colour ||
-      (own === undefined && mdn === undefined
-        ? keywords.length === 0
-        : !STAYS_CLOSED.has(origin.base) &&
-          Boolean(own?.open || mdn?.open || (mdn ?? own)?.numeric));
-    if (colour) {
-      keywords = [
-        ...COLOUR_KEYWORDS,
-        ...(key === 'fill' || key === 'stroke' ? PAINT_KEYWORDS : []),
-        ...keywords,
-      ];
+    if (STAYS_CLOSED.has(base) && grammarOpen && !colour) {
+      usedClosures.add(base);
     }
+    const open =
+      colour || !grammatical || (!STAYS_CLOSED.has(base) && grammarOpen);
+    if (colour) keywords = [...COLOUR_KEYWORDS, ...keywords];
     const spelled = new Set<string>(GLOBALS);
     keywords = keywords.filter((keyword) => {
       const lower = keyword.toLowerCase();
@@ -827,7 +605,14 @@ function propertyVocabulary(): PropertyVocabulary[] {
       ),
       unitless: Boolean(own?.number || mdn?.number),
       open,
+      size: Boolean(own?.length || mdn?.length) && isSize(base),
     });
+  }
+  const unused = [...STAYS_CLOSED].filter((base) => !usedClosures.has(base));
+  if (unused.length > 0) {
+    throw new Error(
+      `css-keywords: STAYS_CLOSED entries no longer change the output: ${unused.join(', ')}`
+    );
   }
   vocabularyCache = [...entries.values()].sort((a, b) =>
     a.key < b.key ? -1 : 1
@@ -863,6 +648,7 @@ export interface CssKeywords {
   globals: string[];
   properties: Record<string, string[]>;
   propertyNames: string[];
+  sizeProperties: string[];
 }
 
 interface ToolRun {
@@ -913,9 +699,14 @@ export function renderPropertyTypes(): string {
         'undefined',
       ].join(' | ')};`
   );
+  const sizes = propertyVocabulary()
+    .filter(({ size }) => size)
+    .map(({ key }) => quoted(key));
   const types = [
     '/* oxlint-disable anti-slop/no-shape-in-symbol-names */',
     `export type Globals = ${GLOBALS.map(quoted).join(' | ')};`,
+    '',
+    `export type SizeProperty = ${sizes.join(' | ')};`,
     '',
     'export interface CssProperties<Overrides = (string & {}) | 0, Variable = never> {',
     ...members,
@@ -935,6 +726,7 @@ export function deriveCssKeywords(): CssKeywords {
         .map(({ key, keywords }) => [key, keywords])
     ),
     propertyNames: vocabulary.map(({ key }) => key),
+    sizeProperties: vocabulary.filter(({ size }) => size).map(({ key }) => key),
   };
 }
 

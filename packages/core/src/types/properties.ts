@@ -1,37 +1,22 @@
-import { type CssProperties } from './css-properties';
+import { type CssProperties, type SizeProperty } from './css-properties';
+
+type Substitution = `var(--${string})` | `env(${string})`;
 
 type VariableReference<Overrides> = [Overrides] extends [never]
   ? never
-  : `var(--${string}`;
+  : Substitution | `${Substitution} !important`;
 
 type Properties<Overrides> = CssProperties<
   Overrides,
   VariableReference<Overrides>
 >;
 
-type SizeProperties =
-  | 'left'
-  | 'right'
-  | 'top'
-  | 'bottom'
-  | 'inset'
-  | 'width'
-  | 'height'
-  | `${string}${'Width' | 'Height'}`
-  | 'inlineSize'
-  | 'blockSize'
-  | `${string}${'InlineSize' | 'BlockSize'}`
-  | `inset${'Inline' | 'Block'}${'' | 'Start' | 'End'}`;
-
 type SizeValues =
   | `${number}${'px' | 'rem' | 'vh' | 'vw' | 'vmax' | 'vmin' | '%'}`
   | `calc(${any})`;
 
 type SizeGlobals<Overrides> = {
-  [K in Extract<keyof CssProperties, SizeProperties>]?:
-    | Properties<Overrides>[K]
-    | SizeValues
-    | (number & {});
+  [K in SizeProperty]?: Properties<Overrides>[K] | SizeValues | (number & {});
 };
 
 type FontSizeGlobals<Overrides> = {
