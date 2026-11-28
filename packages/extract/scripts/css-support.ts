@@ -3,6 +3,13 @@ import { join } from 'node:path';
 
 import { formatted } from './css-keywords.ts';
 
+import type {
+  CompatData,
+  CompatStatement,
+  Identifier,
+  SupportStatement,
+} from '@mdn/browser-compat-data/types';
+
 const ROOT = join(import.meta.dirname, '../../..');
 
 const SUPPORT_FILE = join(
@@ -27,14 +34,14 @@ const NOT_FUNCTION_GROUPS = new Set([
   'url',
 ]);
 
-interface CompatStatus {
-  support: Partial<Record<(typeof BROWSERS)[number], string>>;
-}
+type Browser = (typeof BROWSERS)[number];
+
+const RELEASED = new Set(['current', 'esr', 'retired']);
 
 interface WebFeature {
   kind: string;
   name: string;
-  status?: { by_compat_key?: Record<string, CompatStatus> };
+  compat_features?: string[];
 }
 
 interface Specification {
@@ -42,7 +49,7 @@ interface Specification {
   types: { name: string }[];
 }
 
-type Entry = { feature: string; support: CompatStatus['support'] };
+type Entry = { feature: string; support: Partial<Record<Browser, string>> };
 
 function readJson<T>(specifier: string): T {
   return JSON.parse(
@@ -50,46 +57,115 @@ function readJson<T>(specifier: string): T {
   );
 }
 
+function compareVersions(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { numeric: true });
+}
+
+function releasedVersion(
+  bcd: CompatData,
+  browser: Browser,
+  raw: string | false | undefined
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const written = raw.replace(/^≤/, '');
+  return RELEASED.has(bcd.browsers[browser].releases[written]?.status ?? '')
+    ? written
+    : undefined;
+}
+
+function shippedSince(
+  bcd: CompatData,
+  browser: Browser,
+  statements: SupportStatement | undefined
+): string | undefined {
+  const spans = [statements ?? []].flat().flatMap((statement) => {
+    if (statement.prefix || statement.alternative_name || statement.flags) {
+      return [];
+    }
+    const added = releasedVersion(bcd, browser, statement.version_added);
+    if (added === undefined) return [];
+    const removed = releasedVersion(bcd, browser, statement.version_removed);
+    return [{ added, removed }];
+  });
+  let since = spans
+    .filter(({ removed }) => removed === undefined)
+    .map(({ added }) => added)
+    .sort(compareVersions)[0];
+  if (since === undefined) return undefined;
+  for (let extended = true; extended;) {
+    extended = false;
+    for (const { added, removed } of spans) {
+      if (
+        compareVersions(added, since) < 0 &&
+        (removed === undefined || compareVersions(removed, since) >= 0)
+      ) {
+        since = added;
+        extended = true;
+      }
+    }
+  }
+  return since;
+}
+
+function keySupport(
+  bcd: CompatData,
+  key: string
+): Entry['support'] | undefined {
+  const path = key.split('.');
+  const support: Entry['support'] = {};
+  let node: Identifier | undefined = bcd.css;
+  const chain: CompatStatement[] = [];
+  for (const part of path.slice(1)) {
+    node = node[part];
+    if (node === undefined) return undefined;
+    if (node.__compat) chain.push(node.__compat);
+  }
+  for (const browser of BROWSERS) {
+    const versions = chain.map((compat) =>
+      shippedSince(bcd, browser, compat.support[browser])
+    );
+    if (versions.includes(undefined)) continue;
+    support[browser] = (versions as string[]).sort(compareVersions).at(-1);
+  }
+  return support;
+}
+
 function compatEntries(): Map<string, Entry> {
   const { features } = readJson<{ features: Record<string, WebFeature> }>(
     'web-features/data.json'
   );
+  const bcd = readJson<CompatData>('@mdn/browser-compat-data');
   const entries = new Map<string, Entry>();
   for (const [feature, record] of Object.entries(features)) {
     if (record.kind !== 'feature') continue;
-    for (const [key, status] of Object.entries(
-      record.status?.by_compat_key ?? {}
-    )) {
-      if (key.startsWith('css.')) {
-        entries.set(key, { feature, support: status.support });
+    for (const key of record.compat_features ?? []) {
+      if (!key.startsWith('css.')) continue;
+      const support = keySupport(bcd, key);
+      if (support === undefined) {
+        throw new Error(
+          `css-support: ${key} is missing from browser-compat-data`
+        );
       }
+      entries.set(key, { feature, support });
     }
   }
   return entries;
 }
 
-function version(raw: string | undefined): string {
-  return raw === undefined ? '-' : raw.replace(/^≤/, '');
-}
-
 function row(entry: Entry): string {
-  return [
-    entry.feature,
-    ...BROWSERS.map((b) => version(entry.support[b])),
-  ].join(' ');
+  return [entry.feature, ...BROWSERS.map((b) => entry.support[b] ?? '-')].join(
+    ' '
+  );
 }
 
 function widest(entries: Entry[]): Entry {
-  const support: CompatStatus['support'] = {};
+  const support: Entry['support'] = {};
   for (const browser of BROWSERS) {
     const versions = entries
       .map((entry) => entry.support[browser])
-      .filter((v): v is string => v !== undefined)
-      .map((v) => v.replace(/^≤/, ''));
+      .filter((v): v is string => v !== undefined);
     if (versions.length === 0) continue;
-    support[browser] = versions.sort((a, b) =>
-      a.localeCompare(b, 'en', { numeric: true })
-    )[0];
+    support[browser] = versions.sort(compareVersions)[0];
   }
   return { feature: entries[0]!.feature, support };
 }

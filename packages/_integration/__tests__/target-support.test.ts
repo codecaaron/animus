@@ -22,9 +22,12 @@ export const Tip = ds
 export const App = () => <Tip />;
 `;
 
-function reported(targets: LightningTargets): ManifestDiagnostic[] {
+function reported(
+  targets: LightningTargets,
+  styled = source
+): ManifestDiagnostic[] {
   const manifest = JSON.parse(
-    analyzeProject(JSON.stringify([{ path, source }]), {
+    analyzeProject(JSON.stringify([{ path, source: styled }]), {
       analysisContextJson: JSON.stringify({
         unsupportedFeatures: Object.fromEntries(unsupportedFeatures(targets)),
       }),
@@ -50,4 +53,12 @@ test('a property the targets lack is reported at the property, unless the target
   expect(lacking[0]!.message).toContain('safari 16.4');
 
   expect(reported({ chrome: 130 << 16 })).toEqual([]);
+});
+
+test('a property with only a partial implementation in a target browser is not reported', () => {
+  const outlined = `import { ds } from './setup';
+export const Ring = ds.styles({ outline: '2px solid' }).asElement('div');
+export const App = () => <Ring />;
+`;
+  expect(reported({ safari: 15 << 16 }, outlined)).toEqual([]);
 });
