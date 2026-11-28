@@ -18,21 +18,16 @@ import type {
 type CachedSourceEntry = { hash: string; source: string };
 
 export interface SourceCorpusCache {
-  /** rootDir-relative original path → entry. */
   fileCache: ReadonlyMap<string, CachedSourceEntry>;
-  /** rootDir-relative external file → owning specifier; absence means "not
-   *  external". */
   externalFileOwners: Readonly<ExternalFileOwners>;
 }
 
 export interface PublishedSourceCorpus {
   readonly analysisEntries: ReadonlyMap<string, CachedSourceEntry>;
-  /** Original path → the analysis entries it owns (zero-entry owners kept). */
   readonly ownership: Readonly<Record<string, SourceEntryOwnership>>;
 }
 
 export interface AbortedParseRejection {
-  /** Original path → hash of the bytes whose parse aborted. */
   originals: ReadonlyMap<string, string>;
   message: string;
 }
@@ -41,14 +36,7 @@ export interface SourceCorpus {
   prepare(
     input: readonly RawSourceEntry[] | SourceCorpusCache
   ): Promise<SourceIngestionResult>;
-  /** The engine's facts for parser-ready entries, through the ingestion's
-   *  cache (`SourceIngestor.facts`). */
   facts(entries: readonly AnalysisSourceEntry[]): ExtractModuleFactsResult;
-  /** Non-null when an admitted original's parse aborted: the parser yielded
-   *  no chains, imports or exports for it, so analyzing it would publish a
-   *  generation without the styles its served module still uses. The attempt
-   *  must not analyze or publish; hosts check this between `prepare` and
-   *  analysis. */
   rejection(prepared: SourceIngestionResult): AbortedParseRejection | null;
   publish(accepted: SourceIngestionResult): void;
   readonly published: PublishedSourceCorpus;

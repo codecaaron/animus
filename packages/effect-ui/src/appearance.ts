@@ -18,21 +18,11 @@ export {
   SYSTEM_MODE,
 };
 
-/**
- * Minimal push-stream sink matching Effect's `Stream.callback` / `Queue.offer`
- * emission pattern so Effect UI subscriptions can bridge color-mode changes
- * without forcing a hard dependency on a specific `effect` version.
- */
 export interface ColorModeSubscriber<Message> {
   readonly onMode: (mode: string) => Message;
   readonly emit: (message: Message) => void;
 }
 
-/**
- * Connects a `ColorModeController` to an Effect UI subscription sink. Emits
- * the current mode immediately when `emitInitial` is true (default), then
- * emits every subsequent change. Returns the unsubscribe teardown.
- */
 export function observeColorMode<Message>(
   controller: ColorModeController,
   subscriber: ColorModeSubscriber<Message>,

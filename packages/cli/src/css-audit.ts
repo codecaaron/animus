@@ -35,12 +35,6 @@ import type {
 type StyleRule = Extract<SheetNode, { type: 'style' }>;
 type AtRule = Extract<SheetNode, { type: 'at' }>;
 
-/** Bytes a change saves, each file compressed on its own; negative where
- *  it costs bytes. A compressed size is `null` where it was not measured:
- *  gzip where the raw saving stays under the floor, Brotli where the gzip
- *  saving does or the finding ranks too low to measure. A measured finding
- *  without a Brotli measurement ranks below the floor; an unproven one is
- *  never ranked, nor below it. */
 export interface Saving {
   raw: number;
   gzip: number | null;
@@ -49,67 +43,40 @@ export interface Saving {
 
 export type Confidence = 'high' | 'medium' | 'low';
 
-/** The host a built output looks like it came from. Split stylesheets and
- *  `removeUnbundledComponents` are options of the Vite plugin only. */
 export type DeliveryHost = 'vite' | 'next' | 'other';
 
-/** The delivery section, or why it was not estimated. */
 export type DeliveryReport = DeliveryEstimate | { unavailable: string };
 
 export interface DeliveryEstimate {
   host: DeliveryHost;
-  /** How the shipped CSS is delivered now: Animus's layers in one file, or
-   *  cut into slices. */
   stylesheets: 'single' | 'split';
-  /** The files holding Animus's layers. */
   sheets: string[];
-  /** What a split costs over one file: positive is bytes added. */
   splitCost: Saving;
-  /** What `removeUnbundledComponents` would remove from the (split) CSS
-   *  now, and the ids of the components it removes; `null` where removal
-   *  must keep every component. */
   removal: {
     components: number;
     saving: Saving;
     removed: string[];
   } | null;
   removalKept: string | null;
-  /** Output files the scan could not read as text, left out of the
-   *  removal estimate; a Vite build would keep every component if they
-   *  are part of its output. */
   unread: string[];
-  /** Removal's saving less the split's cost, where the CSS is single now;
-   *  removal's saving where it is split already. */
   net: Saving;
-  /** Whether the verdict turns removal on: it would remove a component,
-   *  and on single CSS its saving outweighs the split's cost. */
   removalRecommended: boolean;
   verdict: string;
   preconditions: string[];
 }
 
 export interface SlotGroup {
-  /** The rule of the use proof that keeps them (`opaque-delivery`, …). */
   rule: string;
-  /** System props this rule keeps a slot for. */
   props: number;
-  /** Of those, the props no other rule keeps, which closing it closes. */
   only: number;
-  /** What closing this rule alone saves: the slot rules of `only`. The
-   *  groups' savings add up, since each prop is `only` in one group at
-   *  most. */
   saving: Saving;
-  /** The components it keeps them for, most props first, each with the
-   *  sites where the rule applies to it. */
   owners: Array<{ component: string; props: number; sites: string[] }>;
 }
 
 export interface SlotReport {
   props: number;
-  /** What closing every kept slot saves: the slot rules' whole cost. */
   saving: Saving;
   groups: SlotGroup[];
-  /** Why usage is not proven project-wide, by rule. */
   usageGaps: Record<string, number>;
   componentSlots: {
     slots: number;
@@ -126,92 +93,43 @@ export type RestructureKind =
 export interface Restructure {
   kind: RestructureKind;
   title: string;
-  /** Component ids it changes. */
   components: string[];
   suggestion: string;
   confidence: Confidence;
-  /** What keeps the confidence below high. */
   caveats: string[];
   saving: Saving;
-  /** It measures under the floor, so it is listed collapsed and counts in
-   *  their total. An unproven finding never is: it promises no saving. */
   belowFloor: boolean;
-  /** Every component it changes is one `removeUnbundledComponents` would
-   *  remove, so the delivery estimate already counts its saving. */
   removedByDelivery: boolean;
-  /** Present where a site passing a value no literal spells holds the
-   *  finding back: it is never ranked, nor counted below the floor,
-   *  whatever it measures; its saving is what pruning would remove if no
-   *  such site reaches the options. */
   unproven?: Unproven;
 }
 
-/** What holds a kept-option finding back: each site that passes a value no
- *  literal spells, `file:line` (`file@byte` where its source cannot be
- *  read, `file (createElement)` for a call). */
 export interface Unproven {
   dynamicSites: string[];
-  /** The sites among them that pass on their component's own prop, which
-   *  the component's callers write. */
   forwards: Array<{ site: string; component: string; prop: string }>;
-  /** The sites among them whose value is computed from their component's
-   *  own props: its callers decide them, but not which option the site
-   *  takes, so no literal at the site keeps the component's API. */
   derived: Array<{
     site: string;
     component: string;
     props: string[];
-    /** The React context it also reads, as `Context.member`. */
     contexts?: string[];
-    /** The literal a destructuring defaults a context read to, by read. */
     contextDefaults?: Record<string, JsonValue>;
     through: string | null;
   }>;
-  /** The sites among them that pass a React state hook's state slot, which
-   *  changes at run time: \`at\` is the hook's call, \`file:line\`. */
   runtimeState: Array<{ site: string; hook: string; at: string }>;
-  /** The sites among them whose value is read from React context and no
-   *  prop (`Context.member`): what provides the context decides it. */
   context: Array<{
     site: string;
     reads: string[];
-    /** The literal a destructuring defaults a read to, by read: what the
-     *  value takes where the context leaves the member out. */
     defaults?: Record<string, JsonValue>;
     through: string | null;
   }>;
-  /** Each site's origin for each axis it keeps, as the text reads it: one
-   *  site can pass one axis from a prop and another from context, and an
-   *  axis whose value has no origin says so. */
   byAxis: Array<{ site: string; axis: string; origin: string }>;
-  /** Evidence, where every dynamic site forwards: the listed options, by
-   *  axis, that the callers the engine matches to the forwarding component
-   *  through the module graph pass, as values the analysis proves. A caller
-   *  the audit cannot match, or a branch before the render, can differ.
-   *  `null` where a site computes its value, or no caller is matched. */
   reachedByCallers: Array<{ axis: string; options: string[] }> | null;
-  /** Candidates, not a promise: the listed options no matched caller
-   *  passes, as `axis: option`. `null` with `reachedByCallers`, or where a
-   *  matched caller passes a value the audit cannot read. */
   notPassedByMatchedCallers: string[] | null;
-  /** Where `reachedByCallers` is: whether the matched callers are in the
-   *  forwarding component's own module, through imports, or both, and the
-   *  components whose callers were read too because a caller passes the
-   *  prop on from one of their own (`Button`, whose `<ButtonBehavior
-   *  {...props} />` passes on what its callers write). */
   matchedCallers: {
     inModule: boolean;
     throughImports: boolean;
     chain: string[];
-    /** A forwarding component is also reached by a route the matching does
-     *  not follow (a dynamic import, an escape, a namespace member), so no
-     *  not-passed list is given. */
     unmatchedRoute: boolean;
-    /** The matched callers that pass a React state hook's state slot,
-     *  which changes at run time: the hook and its call, `file:line`. */
     runtimeState: Array<{ hook: string; at: string }>;
-    /** The matched callers that pass a value computed from their own
-     *  component's props, which those components' callers decide. */
     derived: Array<{
       at: string;
       component: string;
@@ -220,23 +138,11 @@ export interface Unproven {
       contextDefaults?: Record<string, JsonValue>;
       through: string | null;
     }>;
-    /** A matched caller passes a value the audit cannot read and cannot
-     *  say where it comes from. */
     unexplained: boolean;
-    /** The forwarded props a matched caller leaves out whose default is a
-     *  value the audit cannot read, as `Component's prop`. */
     unreadDefaults: string[];
   } | null;
-  /** Where an origin above names React context, what it rests on
-   *  (`CONTEXT_ASSUMPTION`): no code mutates the value the provider
-   *  supplies, which no module's analysis can prove. */
   contextAssumption?: string;
-  /** The build-wide hold (`CssAuditReport.restructures.pruningHold`) keeps
-   *  every option of this component, so no change at a site can remove one
-   *  until it closes. */
   blocked: boolean;
-  /** What the finding's `saving` measures: the CSS pruning would remove if
-   *  no dynamic site reached these options, which the audit cannot prove. */
   savingMeans: 'removed-if-proven-unreached';
 }
 
@@ -245,42 +151,22 @@ export interface Refusal {
   title: string;
   components: string[];
   rule: string;
-  /** As `Restructure.unproven`. */
   unproven?: Unproven;
 }
 
 export interface CssAuditReport {
   manifest: string;
   dist: string;
-  /** What the audit could not confirm: output without Animus's layers,
-   *  whose classes it cannot tell from the app's. */
   warnings: string[];
-  /** Animus's CSS: the files holding an `@layer anm-…` block, or every CSS
-   *  file where none does. */
   css: { files: number; sizes: Sizes; others: string[] };
   components: number;
   delivery: DeliveryReport;
-  /** `null` where the manifest carries no slot provenance (a build without
-   *  `--verbose`). */
   slots: SlotReport | null;
   restructures: {
-    /** Findings saving less Brotli than this are listed collapsed. */
     floor: number;
     findings: Restructure[];
     refused: Refusal[];
-    /** How sites were matched to components: by the engine's tag table,
-     *  or by binding name where the manifest carries none. */
     siteEvidence: 'component-id' | 'binding-name';
-    /** What keeps every variant and state option of every component, as
-     *  the engine holds pruning off. Where code may patch a built-in every
-     *  render reads through (the manifest's `patches-intrinsics` usage
-     *  gaps): how many such sites, in how many files, the first few,
-     *  `file:line`, and every site with the rule that makes it count
-     *  (`prototype-use`, `unowned-write`, …; `null` where the manifest names
-     *  none). The engine records the first site of each kind in a file, so
-     *  the count is a floor. `unseen`: each source the analysis may not
-     *  read, by kind, with what releases it. `null` where nothing holds, or
-     *  the manifest carries no slot provenance. */
     pruningHold: {
       patchSites: number;
       files: number;
@@ -296,51 +182,30 @@ export interface CssAuditReport {
   };
 }
 
-/** The share of CSS Brotli under which a restructure is listed collapsed. */
 const FLOOR_SHARE = 0.0025;
 
-/** At most this many restructures per kind get a Brotli measurement, the
- *  largest gzip savings first; the rest keep their gzip measurement. */
 const BROTLI_PER_KIND = 12;
 
-/** A declaration block shorter than this is too small to share. */
 const MIN_SHARED_DECLARATIONS = 3;
 
-/** Findings under the floor the text names. */
 const BELOW_SHOWN = 3;
 
-/** Dynamic sites a finding's text names. */
 const SITES_SHOWN = 3;
 
-/** Owners listed per slot group, and sites per owner. */
 const OWNERS_SHOWN = 5;
 const SITES_PER_OWNER = 2;
 
-// ---------------------------------------------------------------- input
-
 type Literal = string | number | boolean | null;
 
-/** An attribute as the manifest's `proven` usage reports it. */
 interface UsageAttr {
   name: string;
-  /** Every value it can write that is known: literals, or breakpoint
-   *  objects of them. */
   values: JsonValue[];
-  /** The analysis proves `values` are all it writes; otherwise it may
-   *  write another. */
   proven: boolean;
   skip?: boolean;
-  /** Written by only some branches of a spread, so it may be left out. */
   optional?: boolean;
-  /** A proven value may also be `undefined` or `null`. */
   absent?: boolean;
-  /** Where a runtime value is written, in UTF-8 bytes of its file. */
   dynamicSpan?: { start: number; end: number };
-  /** The enclosing component's own prop a runtime value passes on
-   *  unchanged. */
   forwarded?: ForwardedFact;
-  /** The enclosing component's props a runtime value is computed from,
-   *  and the React context it also reads (`Context.member`). */
   derived?: {
     component: string;
     props: string[];
@@ -348,18 +213,12 @@ interface UsageAttr {
     contextDefaults?: Record<string, JsonValue>;
     through?: string;
   };
-  /** The React context a runtime value is read from, and no prop, with
-   *  the literal a destructuring defaults a read to. */
   context?: {
     reads: string[];
     defaults?: Record<string, JsonValue>;
     through?: string;
   };
-  /** The state slot of a React state hook, its call at byte `at`. */
   runtimeState?: { hook: string; at: number };
-  /** For an inline object no static value as a whole, its members read
-   *  one by one: literal `readable` ones, `unreadable` keys, and `open`
-   *  where a spread or computed key may write any key. */
   members?: {
     readable: { [key: string]: JsonValue };
     unreadable?: string[];
@@ -367,14 +226,8 @@ interface UsageAttr {
   };
 }
 
-/** The props of its component a value is computed from (`UsageAttr`). */
 type Derived = NonNullable<UsageAttr['derived']>;
 
-/** A prop of the enclosing component a value passes on: the prop as a
- *  caller writes it, or a member of the object it holds (`path`); left
- *  out, `default`, or `nullish`, which also replaces `null`; with
- *  `nullToUndefined` (`prop ?? undefined`), a `null` passed on as
- *  `undefined`. */
 interface ForwardedFact {
   component: string;
   prop: string;
@@ -382,12 +235,7 @@ interface ForwardedFact {
   default?: Literal;
   nullish?: Literal;
   nullToUndefined?: boolean;
-  /** Its destructuring defaults the prop to a value the engine cannot
-   *  read (an import, an expression). */
   defaultUnread?: boolean;
-  /** Whose unread default a prop left out here takes, as `Component's
-   *  prop`, where a forward passes it on to another component's; the
-   *  audit's own, never the engine's. */
   unreadDefaultOf?: string;
 }
 
@@ -395,11 +243,7 @@ interface UsageFact {
   element?: {
     tag: { ident?: string; member?: string };
     attrs: UsageAttr[];
-    /** A spread that can deliver any prop follows the first `spread`
-     *  attrs, so it can replace them. */
     spread?: number;
-    /** That spread passes on the enclosing component's own props: its
-     *  props object, or a rest of them that never carries `omits`. */
     spreadForward?: { component: string; omits?: string[] };
   };
   createElement?: { ident: string | null; member: string | null };
@@ -410,24 +254,16 @@ interface DistFile {
   text: string;
 }
 
-/** What the scan of the built output read. */
 interface Dist {
-  /** Every file's path, relative to the output directory. */
   names: string[];
-  /** The files read as text. */
   files: DistFile[];
-  /** Files whose bytes are no UTF-8 text, other than media, OS metadata
-   *  and compressed copies of files read, which are skipped unread. */
   unread: string[];
 }
 
-/** The most bytes Node reads into one buffer. */
 const MAX_FILE_BYTES = 2 ** 31 - 1;
 
-/** Files an OS writes beside a folder's own: never build output. */
 const OS_METADATA = /^(?:\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$/i;
 
-/** A precompressed copy (`app.js.br`) of a file written beside it. */
 const COMPRESSED_COPY = /\.(?:br|gz|zst)$/;
 
 function walk(dir: string): string[] {
@@ -437,7 +273,6 @@ function walk(dir: string): string[] {
   });
 }
 
-/** A JSON value, as `JSON.parse` returns it. */
 type JsonValue =
   | string
   | number
@@ -447,10 +282,6 @@ type JsonValue =
   | { [key: string]: JsonValue };
 type JsonRecord = { [key: string]: JsonValue };
 
-// A JSON value's kind, without `typeof`: an object is the only JSON value
-// equal to its own conversion to an object, and a string the only other one
-// equal to its own conversion to a string. An object is never converted to
-// a string, since that runs whatever it holds under `toString`.
 const isObject = (value: JsonValue | undefined): boolean =>
   Object(value) === value;
 const isText = (value: JsonValue | undefined): value is string =>
@@ -459,12 +290,9 @@ const isRecord = (value: JsonValue | undefined): value is JsonRecord =>
   isObject(value) && !Array.isArray(value);
 const isList = (value: JsonValue | undefined): value is JsonValue[] =>
   Array.isArray(value);
-/** A string, number, boolean or null: what a literal attribute value is. */
 const isLiteral = (value: JsonValue | undefined): value is Literal =>
   value !== undefined && !isObject(value);
 
-/** The value `record` holds under `key` itself, never one it inherits
- *  (a prop or tag named `constructor`). */
 function ownEntry<Value>(
   record: Readonly<Record<string, Value>> | undefined,
   key: string
@@ -474,16 +302,12 @@ function ownEntry<Value>(
     : undefined;
 }
 
-/** `value` where it is a record, else an empty one. */
 const recordOf = (value: JsonValue | undefined): JsonRecord =>
   isRecord(value) ? value : {};
 
-/** Each value of a record, or `null` where `value` is no record. */
 const recordValues = (value: JsonValue | undefined): JsonValue[] | null =>
   isRecord(value) ? Object.values(value) : null;
 
-/** A record each of whose values is a record of `isEntry` values: a table
- *  the audit looks up by file or binding, then by tag or axis. */
 const tableOf = (
   value: JsonValue | undefined,
   isEntry: (entry: JsonValue) => boolean
@@ -492,17 +316,13 @@ const tableOf = (
     (inner) => recordValues(inner)?.every(isEntry) ?? false
   ) ?? false;
 
-/** A slot opening the audit reads: its rule, as text. */
 const isOpening = (value: JsonValue): boolean =>
   isRecord(value) && isText(value.rule);
 
-/** Each opening list of a record of them is one. */
 const openingLists = (value: JsonValue | undefined): boolean =>
   recordValues(value)?.every((list) => isList(list) && list.every(isOpening)) ??
   false;
 
-/** One usage fact the audit reads: an element with a tag and attributes,
- *  or a `createElement` call. */
 function isUsageFact(fact: JsonValue): boolean {
   if (!isRecord(fact)) return false;
   if (fact.element !== undefined) {
@@ -527,7 +347,6 @@ function isUsageFact(fact: JsonValue): boolean {
   return fact.createElement === undefined || isRecord(fact.createElement);
 }
 
-/** The first part of `raw` the audit cannot read, or `null`. */
 function manifestProblem(raw: JsonRecord): string | null {
   for (const section of [
     'components',
@@ -657,7 +476,6 @@ function manifestProblem(raw: JsonRecord): string | null {
   return null;
 }
 
-/** A manifest the audit has checked, with its usage facts. */
 interface AuditedManifest {
   manifest: FullProjectManifest;
   usage: Record<string, { proven?: UsageFact[] }>;
@@ -668,7 +486,6 @@ function readManifest(path: string): AuditedManifest {
     'pass --manifest the manifest.json `animus build --verbose` writes, or one a host captured, from the same @animus-ui version';
   let raw: JsonValue;
   try {
-    // SAFETY: JSON.parse returns a JSON value, which `JsonValue` spells.
     raw = JSON.parse(readFileSync(path, 'utf8')) as JsonValue;
   } catch (error) {
     throw new UsageFailure(
@@ -689,20 +506,12 @@ function readManifest(path: string): AuditedManifest {
     report.components_forced = 0;
   }
   return {
-    // SAFETY: `manifestProblem` checked every section and field the audit
-    // reads, and the optional ones it reads are filled in above.
     manifest: raw as FullProjectManifest & JsonRecord,
-    // SAFETY: each file's proven usage was checked by `isUsageFact`.
     usage: raw.fileFacts as Record<string, { proven?: UsageFact[] }> &
       JsonRecord,
   };
 }
 
-/**
- * The built output's files: media, OS metadata and precompressed copies
- * of files beside them skipped before they are read; a file no UTF-8 text
- * spells set aside as unread.
- */
 function readDist(dir: string): Dist {
   const remedy = 'pass --dist the directory the build wrote its output to';
   let paths: string[];
@@ -751,21 +560,14 @@ function readDist(dir: string): Dist {
   return { names, files, unread };
 }
 
-// ---------------------------------------------------------- measurement
-
-/** How far a measurement goes: raw bytes, then gzip, then Brotli. */
 type Depth = 'raw' | 'gzip' | 'brotli';
 
-/** The texts an edit replaces and what it replaces them with. */
 interface Edit {
   before: string[];
   after: string[];
 }
 
-/** The shipped CSS files, and what an edit of them saves. */
 class Measured {
-  /** The compressed sizes of the shipped files, which every measurement
-   *  starts from; an edited text is measured once and dropped. */
   private readonly known = new Map<
     string,
     { gzip?: number; brotli?: Promise<number> }
@@ -801,7 +603,6 @@ class Measured {
     return known.brotli;
   }
 
-  /** The texts' summed sizes, as deep as `depth`. */
   async sizes(texts: string[], depth: Depth): Promise<Saving> {
     const raw = texts.reduce((n, text) => n + Buffer.byteLength(text), 0);
     const gzip =
@@ -818,7 +619,6 @@ class Measured {
     return { raw, gzip, brotli };
   }
 
-  /** What an edit saves, as deep as `depth`. */
   async saving({ before, after }: Edit, depth: Depth): Promise<Saving> {
     const [a, b] = await Promise.all([
       this.sizes(before, depth),
@@ -827,8 +627,6 @@ class Measured {
     return subtract(a, b);
   }
 
-  /** The edit that drops the selectors `drop` picks, and the at-rules
-   *  `dropAt` picks, from every file. */
   without(
     drop: (selector: SheetSelector, rule: StyleRule) => boolean,
     dropAt?: (rule: AtRule) => boolean
@@ -844,23 +642,14 @@ class Measured {
   }
 }
 
-/** A declaration's property name. */
 const propertyOf = (declaration: string): string => {
   const name = declaration.slice(0, declaration.indexOf(':')).trim();
   return name.startsWith('--') ? name : name.toLowerCase();
 };
 
-/** The physical sides and sizes, whose logical names differ. */
 const SIDES = new Set(['top', 'right', 'bottom', 'left']);
 const SIZES = /^(?:(?:min|max)-)?(?:width|height|inline-size|block-size)$/;
 
-/**
- * A property's family: the properties a shorthand sets with it, and their
- * logical and physical sides, under one name (`padding` for
- * `padding-top` and `padding-block-start`, `inset` for `top`, `gap` for
- * `row-gap`, `align` for `place-items`). Coarse on purpose: two
- * properties of one family may set the same longhand.
- */
 function familyOf(property: string): string {
   const name = property.replace(/^-(?:webkit|moz|ms|o)-/, '');
   if (name.startsWith('--')) return name;
@@ -872,41 +661,22 @@ function familyOf(property: string): string {
   return name.split('-')[0]!;
 }
 
-// --------------------------------------------------------------- sites
-
 interface Site {
   file: string;
   attrs: UsageAttr[] | null;
-  /** As `UsageFact.element.spread`. */
   spread?: number;
-  /** As `UsageFact.element.spreadForward`. */
   spreadForward?: { component: string; omits?: string[] };
-  /** Matched by binding name, not by the engine's tag table. */
   byName: boolean;
-  /** Where the site renders an `.asComponent()` component, which passes
-   *  its props on to the declaration it renders: what it keeps back. */
   through?: AsComponentPass;
 }
 
-/** What an `.asComponent()` component passes on to the declaration it
- *  renders (the runtime's `createComponent`), for one prop: `'kept'` for
- *  its own variants and states it does not forward, which the target
- *  never sees, and its system props; `'unread'` where its config names the
- *  prop otherwise (a custom prop), which the audit does not read; the
- *  value a forwarded variant (its default) or state (`false`) takes where
- *  a caller leaves it out; `undefined` for a prop it passes unchanged. */
 type AsComponentPass = (
   prop: string
 ) => 'kept' | 'unread' | { omitted: Literal | undefined } | undefined;
 
-/** The declarations a route the matching does not follow reaches
- *  (`unmatched_routes`), with the target of each `.asComponent()` component
- *  one reaches: its sites are read as its target's callers
- *  (`componentSites`), so a route to it reaches the target's renders. */
 function unmatchedRoutes(manifest: FullProjectManifest): Set<string> {
   const routes = new Set(manifest.unmatched_routes ?? []);
   const targets = Object.entries(manifest.as_component_targets ?? {});
-  // A target may itself render through `.asComponent()`: until none is added.
   for (let size = -1; size !== routes.size;) {
     size = routes.size;
     for (const [component, target] of targets) {
@@ -919,16 +689,9 @@ function unmatchedRoutes(manifest: FullProjectManifest): Set<string> {
   return routes;
 }
 
-/** Each component's JSX sites: by the engine's tag table where the manifest
- *  carries it, else by binding name. A `createElement` site has no attrs
- *  the audit can read. An `.asComponent()` component's sites are callers
- *  of the declaration it renders too (`as_component_targets`). */
 interface ComponentSites {
   sites: Map<string, Site[]>;
   evidence: 'component-id' | 'binding-name';
-  /** Every element's site by the declaration its tag names, `file::binding`,
-   *  where the engine resolves it (`tag_declarations`): the callers of a
-   *  component a forward names. */
   byDeclaration: Map<string, Site[]>;
 }
 
@@ -992,8 +755,6 @@ function componentSites(audited: AuditedManifest): ComponentSites {
   return { sites, evidence, byDeclaration };
 }
 
-/** What `component`, an `.asComponent()` one, passes on (`AsComponentPass`),
- *  read from its config. */
 function asComponentPass(
   manifest: FullProjectManifest,
   component: ManifestComponentDescriptor
@@ -1026,10 +787,6 @@ const coApplies = (site: Site): boolean =>
     (attr) => attr.name === 'className' || attr.name === 'asChild'
   ) ?? false;
 
-// ------------------------------------------------------------ delivery
-
-/** Whether an `@layer` prelude names one of Animus's layers, or a layer
- *  inside one (`anm-base.inner`), comments aside. */
 function namesAnimusLayer(prelude: string): boolean {
   return prelude
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
@@ -1037,8 +794,6 @@ function namesAnimusLayer(prelude: string): boolean {
     .some((name) => /^anm-[\w-]*(?:\.|$)/i.test(name.trim()));
 }
 
-/** Whether `nodes` hold a block of one of Animus's layers, at any depth:
- *  what marks a file as its output. */
 function hasAnimusLayer(nodes: readonly SheetNode[]): boolean {
   return nodes.some(
     (node) =>
@@ -1049,12 +804,9 @@ function hasAnimusLayer(nodes: readonly SheetNode[]): boolean {
   );
 }
 
-/** The entry script Vite writes into a page it builds, or a split
- *  stylesheet link the Vite plugin writes, whatever `build.assetsDir`. */
 const VITE_PAGE =
   /<script\b[^>]*\btype="module"[^>]*\bcrossorigin\b|\bdata-animus-stylesheet\b/;
 
-/** The host whose output a dist looks like, by its file names and pages. */
 function hostOf(dist: Dist): DeliveryHost {
   const { names } = dist;
   if (
@@ -1078,7 +830,6 @@ function hostOf(dist: Dist): DeliveryHost {
   return 'other';
 }
 
-/** `sheets` are the files holding Animus's layers (`animusSheets`). */
 async function deliveryReport(
   audited: AuditedManifest,
   measured: Measured,
@@ -1095,9 +846,6 @@ async function deliveryReport(
   const host = hostOf(dist);
   const single = sheets.length === 1;
   const texts = sheets.map((file) => measured.files.get(file)!);
-  // A split cuts Animus's stylesheet into its slices, and the app's own CSS
-  // the one file also held ships as a file of its own; a split sheet is
-  // measured against its slices joined in link order.
   const slices = single
     ? sheets.flatMap((file) => {
         const css = measured.files.get(file)!;
@@ -1161,7 +909,6 @@ async function deliveryReport(
       edit,
     };
   }
-  // What the slices weigh over one file: positive is bytes the split adds.
   const [splitCost, removalSaving] = await Promise.all([
     measured.saving({ before: slices, after: joined }, 'brotli'),
     removalEdit && measured.saving(removalEdit.edit, 'brotli'),
@@ -1206,16 +953,6 @@ async function deliveryReport(
   };
 }
 
-/**
- * Where Animus's stylesheet sits in a file that also holds the app's own
- * CSS, to the end of its last `@layer anm-…` block. It starts at its theme
- * variables: of the top-level `:root` rules before its first `@property`
- * registration (one of its own slot variables) or layer block, the one
- * declaring the most custom properties the manifest's CSS reads, the
- * later on a tie, with the `@property` registrations right before it. An
- * app's own `:root` declares few of them; without any, the region starts at
- * that registration or block.
- */
 function animusRegion(
   sheet: Sheet,
   manifest: FullProjectManifest
@@ -1260,8 +997,6 @@ function animusRegion(
       start = node.start;
     }
   }
-  // Animus registers its typed custom properties just before its theme
-  // variables: the `@property` rules right before the start are its own.
   let index = top.findIndex((node) => node.start === start);
   while (index > 0) {
     const previous = top[index - 1]!;
@@ -1272,8 +1007,6 @@ function animusRegion(
   return [start, end];
 }
 
-/** Where a split file goes in link order: the slice most of it is, as
- *  `splitStylesheet` cuts it. */
 function sliceRank(css: string): number {
   const sizes = splitStylesheet(css).map(({ css: slice }) => slice.length);
   return STYLESHEET_SLICES.findIndex(
@@ -1281,8 +1014,6 @@ function sliceRank(css: string): number {
   );
 }
 
-/** The verdict for the Vite plugin, which alone has these options; for
- *  another host, said as what they would do there. */
 function deliveryVerdict(
   host: DeliveryHost,
   single: boolean,
@@ -1325,8 +1056,6 @@ function viteVerdict(
   return `turn on removeUnbundledComponents: it would remove ${removal.components} components, ${bytes(removalBrotli)} Brotli; the split already costs ${bytes(cost)} over one stylesheet`;
 }
 
-// --------------------------------------------------------------- slots
-
 async function slotReport(
   manifest: FullProjectManifest,
   measured: Measured
@@ -1334,9 +1063,6 @@ async function slotReport(
   const provenance = manifest.slot_provenance;
   if (!provenance) return null;
   const ownerName = componentNames(manifest);
-  // A slot's rules name its class, or the class with a suffix after a `-`
-  // (`{slot}-md`, `{slot}--keep-md`); its variable is registered the same
-  // way (`@property {var}`, `@property {var}-md`), for the slot alone.
   const named = (names: ReadonlySet<string>, name: string): boolean =>
     names.has(name) ||
     [...name.matchAll(/-/g)].some(({ index }) =>
@@ -1444,9 +1170,6 @@ async function slotReport(
   };
 }
 
-/** Each component as the report names it, in every section alike: its
- *  binding, and its file where another component of the manifest shares
- *  the binding. */
 function componentNames(manifest: FullProjectManifest): (id: string) => string {
   const counts = new Map<string, number>();
   for (const { binding } of Object.values(manifest.components)) {
@@ -1461,18 +1184,14 @@ function componentNames(manifest: FullProjectManifest): (id: string) => string {
   };
 }
 
-/** Where a slot opening applies: `file:line (detail)`. */
 const placeOf = (opening: SlotOpening): string =>
   `${opening.file}${opening.line !== undefined ? `:${opening.line}` : ''}${opening.detail ? ` (${opening.detail})` : ''}`;
-
-// --------------------------------------------------------- restructures
 
 interface Candidate {
   finding: Omit<Restructure, 'saving' | 'belowFloor' | 'removedByDelivery'>;
   drop: (selector: SheetSelector, rule: StyleRule) => boolean;
 }
 
-/** The JSON object or array that opens at `at` in `text`, as text. */
 function jsonValueAt(text: string, at: number): string | null {
   let depth = 0;
   for (let i = at; i < text.length; i++) {
@@ -1490,8 +1209,6 @@ function jsonValueAt(text: string, at: number): string | null {
   return null;
 }
 
-/** The JSON value a component's runtime record gives `key`, where it
- *  gives one: an object, an array, or a scalar (`"forward":true`). */
 function recordEntry(replacement: string, key: string): JsonValue | undefined {
   const name = `"${key}":`;
   const at = replacement.indexOf(name);
@@ -1505,16 +1222,12 @@ function recordEntry(replacement: string, key: string): JsonValue | undefined {
         )?.[0] ?? null);
   if (text === null) return undefined;
   try {
-    // SAFETY: JSON.parse returns a JSON value, which `JsonValue` spells.
     return JSON.parse(text) as JsonValue;
   } catch {
     return undefined;
   }
 }
 
-/** The variant axes of a component's runtime record, each with its
- *  options (from the record, or the cross-file facts where the record
- *  does not list them) and its default. */
 function variantsOf(
   manifest: FullProjectManifest,
   component: ManifestComponentDescriptor
@@ -1537,29 +1250,17 @@ function variantsOf(
   return axes;
 }
 
-/**
- * The literals `name` receives at `sites`: written strings, numbers and
- * booleans, the values a conditional of literals enumerates, and `omitted`
- * where a site leaves the prop out; with how many sites pass a value the
- * audit cannot read.
- */
 interface SiteLiterals {
   values: Set<string>;
-  /** Sites passing a value no literal spells, each with where the value is
-   *  written, where the facts say. */
   dynamic: DynamicSite[];
 }
 
 interface DynamicSite {
   site: Site;
   start: number | null;
-  /** The component's own prop the site passes on, where it does. */
   forwarded?: ForwardedFact;
-  /** The component's own props the site computes its value from. */
   derived?: NonNullable<UsageAttr['derived']>;
-  /** The React state slot the site passes. */
   runtimeState?: NonNullable<UsageAttr['runtimeState']>;
-  /** The React context the site reads its value from, and no prop. */
   context?: NonNullable<UsageAttr['context']>;
 }
 
@@ -1579,8 +1280,6 @@ function literalsOf(
     else if (attr === undefined || attr.skip) add(omitted);
     else {
       for (const value of attr.values) if (isLiteral(value)) add(value);
-      // A value the analysis does not prove, a breakpoint object, or any
-      // value no literal spells may pass any option.
       if (!attr.proven || !attr.values.every(isLiteral)) {
         dynamic.push({
           site,
@@ -1618,7 +1317,6 @@ function keptOptions(
       dynamic: DynamicSite[];
     }> = [];
     for (const [axis, config] of axes) {
-      // Only an option that ships and is no default can be saved.
       const shipped = config.options.filter(
         (option) =>
           option !== config.default &&
@@ -1626,7 +1324,6 @@ function keptOptions(
       );
       if (shipped.length === 0) continue;
       const { values, dynamic } = literalsOf(axis, used, config.default);
-      // Every site literal: the engine prunes what none writes itself.
       if (dynamic.length === 0) continue;
       const options = shipped.filter((option) => !values.has(option));
       if (options.length > 0) kept.push({ axis, options, dynamic });
@@ -1636,8 +1333,6 @@ function keptOptions(
       .map(({ axis, options }) => `${axis}: ${options.join(', ')}`)
       .join('; ');
     const count = kept.reduce((n, { options }) => n + options.length, 0);
-    // A site is counted once, however many axes it leaves unproven, and
-    // names each origin it passes, for each axis.
     const bySite = new Map<
       Site,
       Array<{ axis: string; dynamic: DynamicSite }>
@@ -1797,12 +1492,6 @@ function keptOptions(
   return candidates;
 }
 
-/** Where every dynamic site of `kept` passes on its component's own prop:
- *  the listed options its matched callers pass, by axis, and those none of
- *  them passes (`Unproven`). A caller is matched to that component through
- *  the module graph (`tag_declarations`, `as_component_targets`); one that
- *  passes on a prop of its own component in turn, by an attribute or a
- *  spread, is read through that component's callers. */
 function reachedByCallers(
   kept: ReadonlyArray<{
     axis: string;
@@ -1879,34 +1568,18 @@ function reachedByCallers(
   };
 }
 
-/** What reading the callers of forwards found, across them all. */
 interface CallerReading {
-  /** Some matched caller passes a value the audit cannot read. */
   unread: boolean;
-  /** A forwarding component is also reached by a route the matching does
-   *  not follow (`unmatched_routes`). */
   unmatchedRoute: boolean;
   inModule: boolean;
   throughImports: boolean;
-  /** The components whose callers were read because a caller passes the
-   *  prop on from its own, in the order met. */
   chain: string[];
-  /** The matched callers that pass a React state hook's state slot. */
   states: Array<{ site: Site; hook: string; at: number }>;
-  /** The matched callers that pass a value computed from their own
-   *  component's props, where it is written. */
   derived: Array<{ site: Site; at: number | null; derived: Derived }>;
-  /** A matched caller passes a value no origin explains. */
   unexplained: boolean;
-  /** The forwarded props a matched caller leaves out whose default the
-   *  audit cannot read, as `Component's prop`. */
   unreadDefaults: string[];
 }
 
-/** Every value the matched callers of `forwarded`, declared in `file`, pass
- *  for its prop, following a caller that passes on its own component's
- *  prop to that component's callers. A declaration already on the way in
- *  is a cycle, and unread. */
 function forwardedValues(
   file: string,
   forwarded: ForwardedFact,
@@ -1916,7 +1589,6 @@ function forwardedValues(
     reading: CallerReading;
   },
   onPath: Set<string>,
-  /** Reached through a caller that passes its own prop on. */
   followed: boolean
 ): Set<string> {
   const { reading } = read;
@@ -1967,9 +1639,6 @@ function forwardedValues(
   return values;
 }
 
-/** The literal `value` holds at `path`, `undefined` where it holds none
- *  there, or `null` where what it holds is no literal, or where an object
- *  on the way that lacks the key holds a `__proto__`, which may supply it. */
 function memberAt(
   value: JsonValue,
   path: readonly string[]
@@ -1979,8 +1648,6 @@ function memberAt(
     if (!isRecord(current)) return undefined;
     const record: JsonRecord = current;
     current = ownEntry(record, key);
-    // An object literal's `__proto__: value` sets its prototype, which may
-    // supply a key it does not write.
     if (current === undefined && ownEntry(record, '__proto__') !== undefined) {
       return null;
     }
@@ -1989,10 +1656,6 @@ function memberAt(
   return isLiteral(current) ? current : null;
 }
 
-/** The literal an inline object's `members` hold at `path`, `undefined`
- *  where the object leaves it out, or `null` where they cannot say: a
- *  member written with a value the engine cannot read, or a key an open
- *  object may write. */
 function membersAt(
   members: NonNullable<UsageAttr['members']>,
   path: readonly string[]
@@ -2005,14 +1668,6 @@ function membersAt(
   return members.open ? null : undefined;
 }
 
-/** Every value `site` passes as `forwarded`'s prop, or the prop of its own
- *  component it passes on there, or the origin a caller's value has (React
- *  state, or computed from its own component's props), or `null` where one
- *  may be a value the audit cannot read: no proven literal, a member it
- *  cannot read, or a spread that can replace the attribute or deliver the
- *  prop. A prop left out takes its default, else its `nullish` literal;
- *  `null` and a missing member take the `nullish` literal. A prop left out
- *  whose default the engine cannot read is named (`unreadDefault`). */
 function callerValues(
   site: Site,
   forwarded: ForwardedFact
@@ -2042,21 +1697,16 @@ function callerValues(
   const passing = site.through?.(prop);
   if (passing === 'kept') return leftOut();
   if (passing === 'unread') return null;
-  // The runtime fills a forwarded option's default for `undefined` and
-  // `null` alike (`??=`); one without a default arrives as written.
   if (passing !== undefined && passing.omitted !== undefined) {
     omitted = passing.omitted;
     nullish = passing.omitted;
     defaultUnread = false;
   }
-  // A spread that may hold the prop: any but a rest that never carries it.
   const spread =
     site.spread !== undefined &&
     !(site.spreadForward?.omits ?? []).includes(prop)
       ? site.spread
       : undefined;
-  // A spread of the enclosing component's props passes on what its
-  // callers write, `null` included, or `fallback` where they leave it out.
   const throughSpread = (fallback: Literal | undefined, unread = false) =>
     site.spreadForward === undefined || path.length > 0 || values.size > 0
       ? null
@@ -2069,8 +1719,6 @@ function callerValues(
             ...(unread && { defaultUnread: true, unreadDefaultOf: unreadOf }),
           },
         };
-  // Walking back, an attribute settles the prop unless a branch of a
-  // spread may leave it out, when the one before it may take its place.
   for (let index = site.attrs.length - 1; index >= 0; index--) {
     const attr = site.attrs[index]!;
     if (attr.name !== prop || attr.skip) continue;
@@ -2099,11 +1747,6 @@ function callerValues(
       values.size === 0 &&
       path.length === 0
     ) {
-      // What the caller leaves out or makes null falls through to this
-      // forward's own fallbacks, then this prop's; a `null` it passes on
-      // as `undefined` arrives here left out.
-      // A default the engine cannot read, the caller's own or this
-      // prop's where the caller's leaves it to it, stays unread.
       const {
         nullToUndefined,
         defaultUnread: innerUnread,
@@ -2129,7 +1772,6 @@ function callerValues(
       };
     }
     if (!attr.proven) {
-      // An inline object's literal members read on their own.
       if (path.length === 0 || attr.members === undefined) return null;
       const member = membersAt(attr.members, path);
       if (member === null) return null;
@@ -2145,8 +1787,6 @@ function callerValues(
       } else if (isLiteral(value)) take(value ?? nullish);
       else return null;
     }
-    // A value that may be `undefined` or `null` also selects what leaving
-    // the prop out does, and what `null` does.
     if (attr.absent) {
       if (path.length > 0) return null;
       if (defaultUnread) return unreadDefault;
@@ -2155,15 +1795,12 @@ function callerValues(
     }
     if (!attr.optional) return { values };
   }
-  // Left out by the spread's callers, the prop takes what leaving it out
-  // here does.
   if (spread !== undefined) return throughSpread(omitted, defaultUnread);
   if (defaultUnread) return unreadDefault;
   take(omitted);
   return { values };
 }
 
-/** "derived from Wrap's color through parseThemeColor". */
 function derivedPhrase({
   component,
   props,
@@ -2184,8 +1821,6 @@ function derivedPhrase({
   return `derived from ${named}${through === null ? '' : ` through ${through}`}`;
 }
 
-/** "read from SegmentContext.treatment through ??"; a read a destructuring
- *  defaults says so: "SegmentContext.size (default lg)". */
 function contextPhrase({
   reads,
   defaults,
@@ -2198,7 +1833,6 @@ function contextPhrase({
   return `read from ${reads.map((read) => withDefault(read, defaults)).join(' and ')}${through === null ? '' : ` through ${through}`}`;
 }
 
-/** A context read with the literal its destructuring defaults it to. */
 function withDefault(
   read: string,
   defaults: Record<string, JsonValue> | undefined
@@ -2209,15 +1843,10 @@ function withDefault(
     : `${read} (default ${JSON.stringify(fallback)})`;
 }
 
-/** The contexts a list of reads names (`SegmentContext` of
- *  `SegmentContext.size`), joined. */
 function contextsOf(reads: string[]): string {
   return [...new Set(reads.map((name) => name.split('.')[0]))].join(' and ');
 }
 
-/** Who decides a derived value: its component's callers, and where it
- *  also reads React context, what provides that context wherever the
- *  value does not take the props (a caller leaving them out, for one). */
 function derivedDecides(
   derived: { component: string; props: string[]; contexts?: string[] },
   where: 'here' | 'there'
@@ -2230,14 +1859,6 @@ function derivedDecides(
   const provided = contextsOf(contexts);
   return `what ${component}'s callers pass decides it, and what provides ${provided} decides it wherever the value does not take the ${prop} (where a caller leaves ${props.length === 1 ? 'it' : 'them'} out, for one), so a change belongs at those callers and where ${provided} is provided; a literal ${where} would drop ${component}'s ${prop} and the context.`;
 }
-/** What a change could let the engine see for a kept finding's options:
- *  literals at a forward's callers, a literal at a site that computes its
- *  value. Never a promise that options prune, which also takes holds a site
- *  cannot see, and never a literal where a site computes its value from its
- *  component's props, which would drop that prop. Empty where the hold
- *  blocks every change, or nothing is left to suggest: the matched callers
- *  already pass every listed option, and the other sites pass runtime
- *  state. */
 function keptSuggestion(unproven: Unproven): string {
   if (unproven.blocked) {
     return 'Blocked: pruning is off for this build (see the hold at the top), so no change here can remove an option until it closes.';
@@ -2256,8 +1877,6 @@ function keptSuggestion(unproven: Unproven): string {
         unproven.forwards.map(({ component, prop }) => `${component}'s ${prop}`)
       ),
     ];
-    // A caller whose value is React state, or computed from its own
-    // component's props, gets no literal remedy: one would replace it.
     const matched = unproven.matchedCallers;
     const origins =
       matched !== null &&
@@ -2313,8 +1932,6 @@ function keptSuggestion(unproven: Unproven): string {
   return parts.join(' ');
 }
 
-/** What a kept finding's matched callers pass, as evidence, never a
- *  verdict: `null` where it has none. */
 function callerEvidence(unproven: Unproven | undefined): string | null {
   const reached = unproven?.reachedByCallers;
   const matched = unproven?.matchedCallers;
@@ -2329,8 +1946,6 @@ function callerEvidence(unproven: Unproven | undefined): string | null {
   ]
     .filter(Boolean)
     .join(' and ');
-  // The components whose callers pass the prop on in turn, after the one
-  // whose site this is.
   const followed = matched.chain;
   const through =
     followed.length > 0
@@ -2365,7 +1980,6 @@ function callerEvidence(unproven: Unproven | undefined): string | null {
     );
 }
 
-/** The kept options no matched caller passes, as `axis: option`. */
 function unreachedOptions(
   kept: ReadonlyArray<{ axis: string; options: string[] }>,
   reached: ReadonlyArray<{ axis: string; options: string[] }>
@@ -2380,15 +1994,11 @@ function unreachedOptions(
   });
 }
 
-/** High without caveats; low where a caveat changes what the rewrite
- *  must do (unseen sites, another element); medium otherwise. */
 function confidenceOf(caveats: string[], low: boolean): Confidence {
   if (low) return 'low';
   return caveats.length === 0 ? 'high' : 'medium';
 }
 
-/** A component's rules from its fragments, each as `layer | conditions |
- *  selector with its class as & | declarations`. */
 function fragmentKeys(manifest: FullProjectManifest, id: string): Set<string> {
   const component = manifest.components[id]!;
   const keys = new Set<string>();
@@ -2412,7 +2022,6 @@ function fragmentKeys(manifest: FullProjectManifest, id: string): Set<string> {
 
 const DEFAULT_OPTION_RULE = /^[^|]*\|[^|]*\|&--[\w-]+-default(?![\w-])/;
 
-/** The runtime record after its element and class, defaults blanked. */
 const recordAfterClass = (component: ManifestComponentDescriptor): string =>
   component.replacement
     .slice(
@@ -2547,8 +2156,6 @@ function repeatedBaseBlocks(
   for (const [id, component] of Object.entries(manifest.components)) {
     byClass.set(component.class_name, id);
   }
-  // Every property each component's class sets, by rule, to find the
-  // members that set a block's property elsewhere.
   const setBy = new Map<string, Array<{ rule: StyleRule; props: string[] }>>();
   const groups = new Map<
     string,
@@ -2676,12 +2283,6 @@ function repeatedBaseBlocks(
   return candidates;
 }
 
-/**
- * Each candidate's saving: raw for all; gzip where the raw saving reaches
- * the floor, since no deletion compresses to more than it removes; Brotli,
- * run in parallel, for the largest gzip savings that reach it, at most
- * `BROTLI_PER_KIND` per kind.
- */
 async function measureCandidates(
   candidates: Candidate[],
   measured: Measured,
@@ -2712,8 +2313,6 @@ async function measureCandidates(
           'brotli'
         );
       }
-      // Ranked on Brotli alone: one not measured stays below the floor, and
-      // an unproven one is neither ranked nor below it.
       return {
         ...candidate.finding,
         saving: final,
@@ -2731,12 +2330,6 @@ async function measureCandidates(
   );
 }
 
-/**
- * The findings with the delivery estimate's overlap marked, where its
- * verdict turns removal on: one whose every component removal removes saves
- * nothing once it is on, and the delivery saving already counts its CSS,
- * so it leaves the ranking; one that shares some components says so.
- */
 function withoutRemoved(
   findings: Restructure[],
   delivery: DeliveryReport
@@ -2766,19 +2359,12 @@ function withoutRemoved(
   });
 }
 
-// --------------------------------------------------------------- audit
-
 export interface CssAuditOptions {
   manifest: string;
   dist: string;
-  /** The project root the manifest's file paths are relative to, for the
-   *  lines of the sites it names; without it a site is named by byte. */
   root?: string;
 }
 
-/** Names a dynamic site `file:line`, reading its file under `root`, or
- *  `file@byte` where the file cannot be read; a site whose value has no
- *  position (a `createElement` call's) by its file. */
 function siteLocator(
   root: string | undefined
 ): (dynamic: DynamicSite) => string {
@@ -2805,8 +2391,6 @@ function siteLocator(
   };
 }
 
-/** Reads a build's full manifest and its built output, and measures what
- *  each finding would save. Writes nothing. */
 export async function runCssAudit(
   options: CssAuditOptions
 ): Promise<CssAuditReport> {
@@ -2820,8 +2404,6 @@ export async function runCssAudit(
         .map(({ file, text }) => [file, text])
     )
   );
-  // The totals and the floor are Animus's CSS alone: another stylesheet
-  // the app ships (an editor's, a library's) changes with none of these.
   const layered = [...measured.files.keys()].filter((file) =>
     hasAnimusLayer(measured.sheet(file).rules)
   );
@@ -2832,8 +2414,6 @@ export async function runCssAudit(
   );
   const floor = Math.round(total.brotli! * FLOOR_SHARE);
   const classes = new Set<string>();
-  // The classes rules of Animus's layers name, for the mismatch check, and
-  // the files with classes but none of Animus's layers.
   const layerClasses = new Set<string>();
   const inLayer = (rule: StyleRule) =>
     rule.context.some(
@@ -2848,20 +2428,15 @@ export async function runCssAudit(
       unlayered.push(file);
     }
   }
-  // A component ships where a rule names its class or one derived from it.
   const stems = new Set([...classes].map(classStem));
   const shipped = (className: string) => stems.has(className);
   const emitted = new Set<string>();
-  // The classes the manifest emits outside its layers (a global block
-  // registered unlayered).
   const emittedUnlayered = new Set<string>();
   for (const css of [manifest.css, ...Object.values(manifest.sheets ?? {})]) {
     const { rules } = parseSheet(css);
     addNamedClasses(rules, emitted);
     addNamedClasses(rules, emittedUnlayered, (rule) => !inLayer(rule));
   }
-  // Every class the manifest can emit: its CSS's and sheets', and its
-  // components', utilities' and dynamic slots' by name.
   const owned = new Set([
     ...emitted,
     ...Object.values(manifest.components).map((leaf) => leaf.class_name),
@@ -2872,12 +2447,6 @@ export async function runCssAudit(
       (meta) => meta.slotClass ?? []
     ),
   ]);
-  // Only Animus's layers tell its classes from the app's: without them a
-  // class name alone cannot. A file with classes and no Animus layer is
-  // audited with a warning that names it where it may hold this build's
-  // output: no file has the layers, or the manifest emits classes outside
-  // them. Beside layered output from a manifest that emits none, it is
-  // another stylesheet the app ships (an editor's, a library's).
   const warnings: string[] = [];
   if (
     unlayered.length > 0 &&
@@ -2888,12 +2457,6 @@ export async function runCssAudit(
       `css audit: ${files.slice(0, 3).join(', ')}${files.length > 3 ? `, +${files.length - 3} more` : ''} ${files.length === 1 ? 'has' : 'have'} classes and no Animus layers, so the audit cannot confirm this manifest comes from the same build as ${files.length === 1 ? 'it' : 'them'}`
     );
   }
-  // Every class a rule of Animus's layers selects in the shipped CSS is one
-  // the manifest can emit: a build that read a source differently (a
-  // transform it could not resolve, other sources) names that component's
-  // class from another fingerprint. Class names are what this compares: a
-  // build that differs only in a declaration's value, or in a global rule
-  // that selects no class, passes.
   const foreign = [...layerClasses].filter((name) => !owned.has(name));
   if (foreign.length > 0) {
     const named = foreign.sort();
@@ -2947,8 +2510,6 @@ export async function runCssAudit(
   };
 }
 
-/** The usage gaps where the analysis may not read a source that renders
- *  (analyze_css.rs's `analysis_gaps`), each with what releases it. */
 const UNSEEN = {
   'unread-load': {
     what: 'a computed load that may load a file analysis does not read',
@@ -2976,11 +2537,6 @@ const UNSEEN = {
 
 type UnseenKind = keyof typeof UNSEEN;
 
-/** What holds pruning off, as the engine holds it: the sites that may
- *  patch a built-in every render reads through (the manifest's
- *  `patches-intrinsics` usage gaps), and every source the analysis may not
- *  read (`UNSEEN`). While any is open the engine keeps every variant and
- *  state option of every component. */
 function pruningHold(
   manifest: FullProjectManifest,
   root: string | undefined
@@ -3003,7 +2559,6 @@ function pruningHold(
     if (entry === undefined) return [];
     return [
       {
-        // SAFETY: `ownEntry` found the rule as an own key of `UNSEEN`.
         kind: gap.rule as UnseenKind,
         site: siteOf(gap),
         detail: gap.detail ?? null,
@@ -3025,8 +2580,6 @@ function pruningHold(
   };
 }
 
-/** Why each rule of the patches-intrinsics hold counts a site
- *  (usage_facts/forwarding.rs and analyze_css.rs's patch gaps). */
 const PATCH_RULES = {
   'prototype-use':
     'a computed read (`x[key]`) the analysis cannot bound may read a prototype (`__proto__`, `constructor`) off the object, and what it reads may be written through or handed on',
@@ -3047,8 +2600,6 @@ const PATCH_RULES = {
   'prototype-name-write':
     "a write of a built-in method's name into `this`, which a caller may bind to the global object",
 } satisfies Record<string, string>;
-
-// -------------------------------------------------------------- report
 
 const zero = (): Saving => ({ raw: 0, gzip: 0, brotli: 0 });
 
@@ -3121,8 +2672,6 @@ export function formatCssAudit(report: CssAuditReport): string {
   const above = restructures.findings.filter(
     (finding) => !finding.belowFloor && finding.unproven === undefined
   );
-  // A finding a dynamic site holds back saves nothing the audit can
-  // promise: it is listed as kept, never in a saving or a total.
   const below = restructures.findings.filter(
     (finding) => finding.belowFloor && !finding.removedByDelivery
   );
@@ -3196,7 +2745,6 @@ export function formatCssAudit(report: CssAuditReport): string {
   return `${lines.join('\n')}\n`;
 }
 
-/** The build-wide hold, said once at the top of the report. */
 function holdLines(
   hold: CssAuditReport['restructures']['pruningHold']
 ): string[] {
@@ -3246,12 +2794,9 @@ function holdLines(
   ];
 }
 
-/** What a context origin assumes: React treats context values as
- *  immutable, and code in another module could still mutate one. */
 const CONTEXT_ASSUMPTION =
   'a context origin holds only if no code mutates the value its provider supplies (React treats context values as immutable)';
 
-/** Whether any origin a finding lists names React context. */
 function namesContext(unproven: Unproven): boolean {
   return (
     unproven.context.length > 0 ||
@@ -3268,9 +2813,6 @@ const keptByCount = (sites: number): string =>
 const findings = (n: number): string =>
   `${n} ${n === 1 ? 'finding' : 'findings'}`;
 
-/** A finding's title, and the dynamic sites that keep its options where
- *  any do, the first few named, each by its full path: a `file:line` in the
- *  file before it as its line alone. */
 function titleText({ title, unproven }: Restructure | Refusal): string {
   if (unproven === undefined) return title;
   const { dynamicSites } = unproven;
@@ -3293,7 +2835,6 @@ function titleText({ title, unproven }: Restructure | Refusal): string {
   for (const read of unproven.context) {
     forwarded.set(read.site, contextPhrase(read));
   }
-  // A site that keeps more than one axis names each axis's origin.
   const axesAt = new Map<string, Array<{ axis: string; origin: string }>>();
   for (const { site, axis, origin } of unproven.byAxis) {
     axesAt.set(site, [...(axesAt.get(site) ?? []), { axis, origin }]);

@@ -2,8 +2,6 @@ import type { ReactNode } from 'react';
 
 import { ds } from '../../ds';
 
-// ─── Styled Elements ────────────────────────────────────────────
-
 export const MetricGrid = ds
   .styles({
     display: 'grid',
@@ -73,8 +71,6 @@ const MetricDelta = ds
     },
   })
   .asElement('span');
-
-// ─── Component ──────────────────────────────────────────────────
 
 export function MetricCard({
   value,

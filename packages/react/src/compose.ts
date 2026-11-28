@@ -13,10 +13,6 @@ import type {
   SharedConfig,
 } from './types/component';
 
-/**
- * Shared variants propagate through the CSS cascade, so a slot only inherits
- * as a DOM descendant of Root; `composeWithContext` covers portaled children.
- */
 export function compose<
   Slots extends { Root: AnyBrandedComponent } & Record<
     string,

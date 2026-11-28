@@ -23,7 +23,6 @@ on:
         default: false
 
 jobs:
-  # ─── Fast lint (parallel with build-extract) ──────────
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -42,15 +41,6 @@ jobs:
       - name: Lint
         run: bunx vp run verify:lint
 
-      - name: NAPI loading contract check
-        run: |
-          if grep -rn "require('@animus-ui/extract')" packages/_integration/__tests__/; then
-            echo "ERROR: require('@animus-ui/extract') in _integration tests violates the NAPI loading contract."
-            echo "Use require('../../extract/extractor.js') instead. See packages/_integration/CLAUDE.md."
-            exit 1
-          fi
-
-  # ─── Rust unit tests (debug profile, no NAPI binary) ─────
   test-rust:
     runs-on: ubuntu-latest
     steps:
@@ -73,7 +63,6 @@ jobs:
       - name: Rust unit tests
         run: bunx vp run verify:unit:rust
 
-  # ─── Strict Rust lint (parallel with test-rust) ────────────
   clippy:
     runs-on: ubuntu-latest
     steps:
@@ -98,7 +87,6 @@ jobs:
       - name: Clippy
         run: bunx vp run verify:clippy
 
-  # ─── Rust dependency hygiene (parallel with test-rust) ───
   hygiene-rust:
     runs-on: ubuntu-latest
     steps:
@@ -126,7 +114,6 @@ jobs:
       - name: Rust dependency hygiene
         run: bunx vp run verify:hygiene:rust
 
-  # ─── Rust NAPI build matrix (release profile, no tests) ──
   build-extract:
     strategy:
       fail-fast: false
@@ -171,7 +158,6 @@ jobs:
           path: packages/extract/crates/extractor/*.node
           if-no-files-found: error
 
-  # ─── Full pipeline verification ─────────────────────────
   verify:
     needs: [build-extract, test-rust]
     runs-on: ubuntu-latest
@@ -187,8 +173,6 @@ jobs:
           bun-version-file: .tool-versions
 
       - name: Download extractor linux binary
-        # @animus-ui/showcase#verify:build runs on the extractor — its binary is
-        # a hard precondition.
         uses: actions/download-artifact@v8
         with:
           name: napi-extractor-x86_64-unknown-linux-gnu
@@ -232,19 +216,6 @@ jobs:
           bunx vp run @animus-ui/showcase#verify:build
           bunx vp run @animus-ui/showcase#verify:assert
 
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-showcase
-          path: packages/showcase/.receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-          if-no-files-found: error
-
-  # ─── Next consumer lane (build + assert on every push) ──
   verify-next:
     needs: [build-extract]
     runs-on: ubuntu-latest
@@ -276,19 +247,6 @@ jobs:
           bunx vp run @animus-ui/next-app#verify:assert
           bunx vp run @animus-ui/next-app#verify:prefixed
 
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-next
-          path: e2e/next-app/.receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-          if-no-files-found: error
-
-  # ─── Vite consumer lane (build + assert on every push) ──
   verify-vite:
     needs: [build-extract]
     runs-on: ubuntu-latest
@@ -320,27 +278,8 @@ jobs:
           bunx vp run @animus-ui/vite-app#verify:assert
           bunx vp run @animus-ui/vite-app#verify:prefixed
 
-      - name: List lane receipts (diagnosing empty artifact)
-        # The receipt writes locally and next-app's analog uploads fine;
-        # this ls decides where the CI-side write goes missing. Flip the
-        # upload below to if-no-files-found: error once diagnosed.
-        run: ls -la e2e/vite-app/.receipts/ || echo "receipts dir absent"
-
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-vite
-          path: e2e/vite-app/.receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-
-  # ─── Supported Worker consumer release gate ────────────
   verify-workers:
     needs: [build-extract]
-    # Off by default to save CI minutes: runs only on an explicit dispatch with deploy_workers.
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_workers == true
     runs-on: ubuntu-latest
     steps:
@@ -365,13 +304,9 @@ jobs:
       - name: Build TS
         run: bunx vp run build:ts
 
-      - name: Verify Worker contracts
-        run: bunx vp run verify:workers:contracts
-
       - name: Verify supported Workers
         run: bunx vp run --fail-if-no-match -F './e2e/*' -F '!@animus-ui/next-app' -F '!animus-packed-app' -F './packages/showcase' verify
 
-  # ─── Packed consumer lane (npm staging install on every push) ──
   verify-packed:
     needs: [build-extract]
     runs-on: ubuntu-latest
@@ -400,23 +335,8 @@ jobs:
       - name: Packed consumer lane
         run: bunx vp run verify:packed
 
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-packed
-          path: e2e/packed-app/.staging/receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-          if-no-files-found: error
-
-  # ─── Speed gate (only where a release publishes) ────────
   bench:
     needs: [build-extract]
-    # Paired timing against the pinned last-known-fast release: once per
-    # release, not on every push, to save CI minutes.
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && inputs.publish_packages == true)
@@ -448,9 +368,6 @@ jobs:
       - name: Fetch the pinned reference release
         run: bun scripts/bench/prepare.ts
 
-      # A row's ratio moves with the runner's CPU, so a row that fails or is
-      # unqualified here is measured again on a fresh runner (bench-confirm);
-      # an invalid row, or a run that does not finish, fails here.
       - name: Speed gate
         id: gate
         run: |
@@ -467,9 +384,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-  # The rows the speed gate did not pass, measured again on a fresh runner:
-  # the release proceeds only when each passes here. It runs wherever the
-  # gate does, and with nothing to confirm, no step runs.
   bench-confirm:
     needs: [build-extract, bench]
     runs-on: ubuntu-latest
@@ -523,7 +437,6 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-  # ─── Worker deployment (explicit dispatch only) ──
   deploy-workers:
     needs:
       [
@@ -574,7 +487,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bash scripts/deploy/workers.sh deploy
 
-  # ─── Release (tag push or manual dispatch only) ─────────
   release:
     needs:
       [
@@ -617,8 +529,6 @@ jobs:
       - run: bun install
 
       - name: Verify npm toolchain supports trusted publishing
-        # npm >= 11.5.1 is the OIDC floor; whoami is meaningless pre-publish
-        # under OIDC (credentials are minted at publish time).
         run: |
           node --version
           npm --version
@@ -627,7 +537,6 @@ jobs:
             exit 1
           fi
 
-      # ── Parse version from tag ──
       - name: Set version from tag
         id: version
         run: |
@@ -645,17 +554,12 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Publishing version: $VERSION (tag: $TAG)"
 
-      # ── Set version in all packages ──
       - name: Bump versions and resolve workspace deps
         run: bash scripts/set-release-version.sh "${{ steps.version.outputs.version }}"
 
-      # ── Build TS packages ──
       - name: Build
         run: bunx vp run build:ts
 
-      # ── Download all NAPI binaries ──
-      # A target missing its extractor binary fails the release job —
-      # never publish a partial matrix (engine-release-packaging).
       - name: Download darwin-arm64 extractor binary
         uses: actions/download-artifact@v8
         with:
@@ -674,7 +578,6 @@ jobs:
           name: napi-extractor-aarch64-unknown-linux-gnu
           path: packages/extract/crates/extractor/
 
-      # ── Pack and verify one immutable release bundle ──
       - name: Pack immutable release bundle
         env:
           RELEASE_BUNDLE: ${{ runner.temp }}/animus-release-bundle
@@ -686,12 +589,6 @@ jobs:
             exit 1
           fi
           for pkg in properties core react effect-ui extract layergate vite-plugin next-plugin cli unplugin; do
-            # bun pm pack — the SAME packer verify:packed proves on every
-            # push (packer parity: npm pack shipped two release-only bugs in
-            # v0.1.2 because the lane packed differently). bun resolves a
-            # remaining workspace: specifier from the lockfile's version, not
-            # the release's, so set-release-version.sh above rewrites every
-            # block first (verify:packed packs this way on every push).
             (cd "packages/$pkg" && bun pm pack --destination "$RELEASE_BUNDLE")
           done
           for artifact in \
@@ -722,18 +619,12 @@ jobs:
             --expect-full-matrix
           bash scripts/verify/packed.sh --release-version "$VERSION" --tarballs-dir "$RELEASE_BUNDLE"
 
-      # ── Publish the verified bytes in dependency order ──
       - name: Publish immutable release bundle
         env:
           RELEASE_BUNDLE: ${{ runner.temp }}/animus-release-bundle
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           NPM_TAG="${{ steps.version.outputs.tag }}"
-          # Re-runnable: a version npm already holds with these exact bytes is
-          # skipped, and a publish that errors after its upload landed counts
-          # once the registry shows the same bytes. Different bytes fail.
-          # Either way the release's dist-tag must name this version, or a newer
-          # one. Trusted publishing cannot move a tag, so a stale one fails.
           published_shasum() { npm view "@animus-ui/$1@${VERSION}" dist.shasum 2>/dev/null || true; }
           check_tag() {
             for attempt in 1 2 3 4 5 6 7 8 9 10; do

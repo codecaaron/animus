@@ -118,7 +118,6 @@ const CollapseToggle = ds
   })
   .asElement('button');
 
-/** Keeps a copy click from reaching the title bar's toggle without adding a box. */
 const CopyClickBoundary = ds
   .styles({
     display: 'contents',
@@ -287,8 +286,6 @@ const animusTheme: PrismTheme = {
   ],
 };
 
-/** The languages the highlighter accepts. Consumers that forward a
- *  `language` import this type rather than re-declaring a narrower copy. */
 export type Language =
   | 'tsx'
   | 'css'
@@ -413,7 +410,7 @@ export function SyntaxBlock({
                 const hasDiff = diffType === '+' || diffType === '-';
                 return (
                   <SyntaxLine
-                    // oxlint-disable-next-line react/no-array-index-key -- stable token list from syntax highlighter
+                    // oxlint-disable-next-line react/no-array-index-key
                     key={i}
                     highlighted={isHighlighted && !hasDiff}
                     diff={
@@ -444,7 +441,7 @@ export function SyntaxBlock({
                       </LineNumberSpan>
                     )}
                     {line.map((token, j) => (
-                      // oxlint-disable-next-line react/no-array-index-key -- stable token list from syntax highlighter
+                      // oxlint-disable-next-line react/no-array-index-key
                       <span key={j} {...getTokenProps({ token })} />
                     ))}
                   </SyntaxLine>

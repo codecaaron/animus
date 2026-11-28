@@ -4,7 +4,7 @@ import { createSystem, createTheme } from '../src';
 
 import type { ConditionsOf, SelectorsOf } from '../src';
 
-export const tokens = createTheme()
+const tokens = createTheme()
   .addBreakpoints({ xs: 480, sm: 768, md: 1024, lg: 1200, xl: 1440 })
   .addScale({
     name: 'space',
@@ -48,13 +48,9 @@ const bundle = createSystem()
   })
   .build();
 
-export const { createGlobalStyles, createKeyframes } = bundle;
-
 export const ds = bundle.seal();
 
 declare module '../src' {
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Conditions extends Record<ConditionsOf<typeof ds>, true> {}
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Selectors extends Record<SelectorsOf<typeof ds>, true> {}
 }

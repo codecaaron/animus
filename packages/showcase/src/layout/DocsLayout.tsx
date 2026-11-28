@@ -2,14 +2,11 @@ import { Outlet } from 'react-router-dom';
 
 import { compose } from '@animus-ui/react';
 
-import { DocsContentProvider } from '../components/docs/MDXProvider';
+import { Stack } from '../components';
 import { PageNav } from '../components/docs/PageNav';
 import { PageToc } from '../components/docs/PageToc';
 import { Sidebar } from '../components/docs/Sidebar';
 import { ds } from '../ds';
-
-// One tree only: a second tree would render <Outlet /> twice and duplicate
-// the page content in the DOM.
 
 const LayoutRoot = ds
   .styles({
@@ -121,9 +118,9 @@ export function DocsLayout() {
         <Sidebar />
       </Layout.Sidebar>
       <Layout.Content>
-        <DocsContentProvider>
+        <Stack>
           <Outlet />
-        </DocsContentProvider>
+        </Stack>
         <PageNav />
       </Layout.Content>
       <Layout.Toc>

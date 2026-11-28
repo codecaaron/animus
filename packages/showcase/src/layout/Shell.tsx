@@ -65,13 +65,11 @@ export function Shell() {
   const isDocsRoute = location.pathname.startsWith('/docs');
   const breadcrumb = isDocsRoute ? resolveBreadcrumb(location.pathname) : {};
 
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- pathname triggers close on route change
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     setSidebarOpen(false);
   }, [location.pathname]);
 
-  // The attribute's absence is not `dark` — it is the OS-driven state, so
-  // the label shows the system name, not a mode the user never picked.
   const [modeLabel, setModeLabel] = useState(
     () =>
       document.documentElement.getAttribute('data-color-mode') ?? SYSTEM_MODE
@@ -101,8 +99,6 @@ export function Shell() {
             <NavBar.Brand>Animus</NavBar.Brand>
           </NavLink>
           <NavBar.Links>
-            {/* asChild keeps a single <a>; NavLink appends its default
-                `active` class to the merged className, driving `&.active`. */}
             <NavItem asChild>
               <NavLink to="/docs">docs</NavLink>
             </NavItem>

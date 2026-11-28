@@ -4,9 +4,7 @@ import {
   findJsFiles,
   readAllConcat,
   readRequiredCss,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
-import effectUiManifest from '@effect/ui/package.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -47,12 +45,12 @@ function parseDependencyMap(
 
   const entries: [string, string][] = [];
   for (const [dependency, version] of Object.entries(value)) {
-    if (Object.prototype.toString.call(version) !== '[object String]') {
+    if (typeof version !== 'string') {
       throw new AssertionError(
         `Effect UI canary manifest dependency ${field}.${dependency} must have a string version`
       );
     }
-    entries.push([dependency, String(version)]);
+    entries.push([dependency, version]);
   }
   return new Map(entries);
 }
@@ -107,23 +105,6 @@ function classToken(tag: string, pattern: RegExp, label: string): string {
   return matches[0];
 }
 
-function emitLaneReceipt(): void {
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-effect-ui.json'),
-    {
-      lane: '@animus-ui/effect-ui-app#verify:assert',
-      host: 'effect-ui',
-      hostVersion: effectUiManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'vite.config.ts'),
-    }
-  );
-  console.log(
-    `[effect-ui-app:assert] receipt → .receipts/verify-assert-effect-ui.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
-}
-
 function assertFrameworkNeutralArtifact(
   label: string,
   javascript: string
@@ -163,7 +144,6 @@ async function main(): Promise<void> {
   assertFrameworkNeutralArtifact('Client JavaScript', clientJavascript);
   assertFrameworkNeutralArtifact('SSR JavaScript', ssrJavascript);
 
-  // Zero-React proof: neither `react` nor `@types/react` may appear in any manifest field.
   const dependencies = parseManifestDependencies(manifest);
   for (const field of DEPENDENCY_FIELDS) {
     expect(
@@ -179,7 +159,6 @@ async function main(): Promise<void> {
   const ssrModule: SsrArtifact = await import(pathToFileURL(SSR_ENTRY).href);
   const html = await ssrModule.renderCanaryHtml();
 
-  // 1. Alert: required variant + conditional defaulted variant + state + static system prop + dynamic custom prop + caller class.
   const alertTag = markedTag(html, 'div', 'alert');
   const alertClasses = attribute(alertTag, 'class').split(/\s+/);
   const alertBase = classToken(
@@ -212,7 +191,6 @@ async function main(): Promise<void> {
     `Alert SSR element must carry inline CSS custom property for dynamic gap=14px (${alertTag})`
   );
 
-  // 1b. InteractiveLink `.asPart(['button', 'a'])`: tag-bound href contract + unused variant pruning.
   const linkTag = markedTag(html, 'a', 'link-part');
   const linkBase = classToken(
     linkTag,
@@ -230,7 +208,6 @@ async function main(): Promise<void> {
     'InteractiveLink .asPart must carry emphasis=strong'
   );
 
-  // Unused defaulted variant & unused state & unused custom prop must prune from CSS.
   const compactedCss = compact(css);
   expect(
     compactedCss.includes(`.${alertBase}--size-sm`),
@@ -257,7 +234,6 @@ async function main(): Promise<void> {
     'InteractiveLink .asPart unused variant emphasis=unusedEmphasis must prune'
   );
 
-  // 2. ActionButton composed with @effect/ui-kit Button + Collapsible trigger.
   const buttonTag = markedTag(html, 'button', 'button');
   const buttonBase = classToken(
     buttonTag,
@@ -284,8 +260,6 @@ async function main(): Promise<void> {
     'Built-in _disabled selector must preserve native :disabled alongside [data-disabled]'
   );
 
-  // 2b. Stored fluent builder (`const storedBanner = StoredBanner(h).tone('info'); storedBanner.tone('warn')...`)
-  //     must NOT over-prune: variant, state, system prop, and dynamic custom prop all survive.
   const storedTag = markedTag(html, 'aside', 'stored-banner');
   const storedBase = classToken(
     storedTag,
@@ -323,7 +297,6 @@ async function main(): Promise<void> {
     `compose({ vars }) must preserve Card.$vars after extraction (got ${String(ssrModule.cardVarsName)})`
   );
 
-  // 3. Card compose() family: Root prunes unused standalone sizes & emits descendant cascade for Title.
   const cardRootTag = markedTag(html, 'section', 'card-root');
   const cardRootBase = classToken(
     cardRootTag,
@@ -361,7 +334,6 @@ async function main(): Promise<void> {
     'defineVars() CardVars.pad.name and CardVars.pad.ref must extract statically into CSS'
   );
 
-  // 3b. List rows inside `.map(...)` rendered directly into `h.ul(...)` prune unused variants.
   const statusRowTag = markedTag(html, 'li', 'status-api');
   const statusRowBase = classToken(
     statusRowTag,
@@ -379,8 +351,6 @@ async function main(): Promise<void> {
     'StatusRow .map() list item must prune unused level=unusedLevel'
   );
 
-  // 4. StyledCollapsible via composeKit: closure-scoped density="compact" across root + trigger,
-  //    and Panel carries data-open + kitVars.collapsible.panel.height.ref.
   const disclosureRootTag = markedTag(html, 'div', 'disclosure-root');
   const disclosureRootBase = classToken(
     disclosureRootTag,
@@ -433,8 +403,6 @@ async function main(): Promise<void> {
     compactedCss.includes('var(--collapsible-panel-height)'),
     'kitVars.collapsible.panel.height.ref must extract into Panel CSS'
   );
-
-  emitLaneReceipt();
   console.log('[effect-ui-app:assert] all assertions passed');
 }
 

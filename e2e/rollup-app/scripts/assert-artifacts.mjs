@@ -25,7 +25,6 @@ for (const name of names) {
 const commit = JSON.parse(readFileSync(join(outDir, 'commit.json'), 'utf-8'));
 check('commit schema is 1', commit.schema === 1);
 for (const [name, { hash }] of Object.entries(commit.payloads)) {
-  // Raw bytes: asset entries (fonts) are not UTF-8.
   const actual = contentHash(readFileSync(join(outDir, name)));
   check(`commit hash verifies: ${name}`, actual === hash);
 }
@@ -53,7 +52,6 @@ for (const name of assetUrls) {
     Object.hasOwn(commit.payloads, `assets/${name}`)
   );
 }
-// asset() in a theme scale value: `Textured` inlines it into component CSS.
 const textureUrl = styles.match(
   /background-image:\s*url\(\.\/assets\/([^)'"]+)\)/
 )?.[1];
@@ -80,8 +78,6 @@ execFileSync(
     '--system',
     './src/ds.ts',
     '--strict',
-    // The same exclusion the lane's build uses: the negative fixtures under
-    // fixtures/ must not enter this analysis.
     '--exclude',
     'fixtures/**',
     '--out-dir',
@@ -120,8 +116,6 @@ check(
   badSystem.stderr.includes('missing.ts')
 );
 
-// A truly empty root: the system module resolves one level UP from the
-// root, so discovery has nothing to walk and no include supplies files.
 const zeroFiles = run([
   'build',
   '--root',
@@ -148,8 +142,6 @@ check(
   `got ${unknownFlagless.status}`
 );
 
-// An error-kind diagnostic fails the build in every mode — no `--strict`
-// here — naming the component and the file.
 const extractionError = run([
   'build',
   '--root',
@@ -174,8 +166,6 @@ check(
   extractionError.stderr.includes('Component.tsx')
 );
 
-// A system module that fails to load is fatal without `--strict`: no
-// warn-and-continue path exists for it.
 const brokenSystem = run([
   'build',
   '--root',

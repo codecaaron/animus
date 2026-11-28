@@ -1,6 +1,4 @@
 import { color, layout, transitions } from '@animus-ui/core/groups';
-// A prefixed consumer: one registered and one unregistered contextual
-// variable, written under their declared names.
 import { createSystem, createTheme } from '@animus-ui/react';
 
 import type { ConditionsOf } from '@animus-ui/react';

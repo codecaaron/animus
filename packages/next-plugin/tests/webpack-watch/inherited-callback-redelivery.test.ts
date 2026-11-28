@@ -9,6 +9,7 @@ import {
 } from '../../../extract/session/singleton';
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import {
   probeRealEnginePrerequisites,
@@ -30,6 +31,11 @@ import {
 
 import type { CompilationRecord } from './watch-session';
 
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
+
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const disposers: Array<() => void> = [];
@@ -49,8 +55,6 @@ export const theme = createTheme().addBreakpoints({ sm: 640 }).build();
 export const ds = createSystem().build().seal();
 `;
 
-/** The callback closes over private module state: editing STEP changes what
- *  the parent module delivers without changing any replacement plan. */
 function parentSource(step: number): string {
   return `import { ds } from './ds';
 
@@ -79,7 +83,6 @@ export const Plain = ds
   .asElement('div');
 `;
 
-/** Runtime-only values keep each extension's inherited callback delivered. */
 const USAGE_SOURCE = `import { Child } from './Child';
 import { Grand } from './Grand';
 import { Plain } from './Plain';
@@ -103,8 +106,6 @@ interface HarnessAsset {
   source: { source(): string | Buffer };
 }
 
-/** Records the module ids each compilation's hot update carries: the set a
- *  host re-evaluates in place. */
 function hotUpdateRecorder(updates: HotUpdateRecord[]) {
   return {
     apply(compiler: {
@@ -134,8 +135,6 @@ function hotUpdateRecorder(updates: HotUpdateRecord[]) {
   };
 }
 
-/** A watched project whose Parent, Child and Grand form an extension chain
- *  across three modules, with an unrelated Plain. */
 function createInheritingProject() {
   const webpack = loadFixtureWebpack(WEBPACK_FIXTURES[0].webpackPath);
   resetAnimusGlobals();
@@ -172,6 +171,7 @@ function createInheritingProject() {
     ].join('\n')
   );
   const shimPath = writeLoaderShim(project.root);
+  vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
   project.backdateAll();
   const state = createWatchState();
   const outputs: Array<{ file: string; turn: number; code: string }> = [];
@@ -183,7 +183,7 @@ function createInheritingProject() {
     root: project.root,
     shimPath,
     plugins: [
-      new AnimusWebpackPlugin({ system: './src/ds.ts', loaderPath: shimPath }),
+      new AnimusWebpackPlugin({ system: './src/ds.ts' }),
       new webpack.HotModuleReplacementPlugin(),
       hotUpdateRecorder(updates),
     ],
@@ -217,7 +217,6 @@ describe.skipIf(!prereq.ok)(
         config,
         state,
         steps: [
-          // The turn after cold absorbs a one-time cold-artifact recheck.
           () => {
             epochs.push(getReplacementEpoch(latestSessionKey()));
             project.write('src/Plain.ts', PLAIN_SOURCE + '// touch\n');
@@ -240,7 +239,6 @@ describe.skipIf(!prereq.ok)(
       for (const record of records) {
         expect(record.errors, evidence).toEqual([]);
       }
-      // The premise: the edit moves neither a plan nor the epoch.
       expect(epochs[2], evidence).not.toBeNull();
       expect(epochs[2], evidence).toBe(epochs[1]);
 
@@ -295,9 +293,7 @@ describe.skipIf(!prereq.ok)(
       expect(records[broken].errors.join('\n'), evidence).toMatch(
         /analysis not published: .*src\/Parent\.ts/
       );
-      // The rejected attempt published nothing: the held generation stands.
       expect(heldHashes[1], evidence).toBe(heldHashes[0]);
-      // Extensions rebuilt in the failed turn keep the held generation.
       const childAt = (turn: number) =>
         outputs.findLast((o) => o.file === 'src/Child.ts' && o.turn <= turn)
           ?.code;

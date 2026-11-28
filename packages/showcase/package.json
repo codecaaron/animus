@@ -22,17 +22,13 @@
     "@animus-ui/test-ds": "workspace:*",
     "@animus-ui/vite-plugin": "workspace:*",
     "@ark-ui/react": "^5.39.3",
-    "@mdx-js/react": "^3.1.1",
-    "@mdx-js/rollup": "^3.1.1",
     "lucide-react": "^1.55.0",
     "prism-react-renderer": "^2.4.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router-dom": "^7.18.4",
-    "remark-gfm": "^4.0.1"
+    "react-router-dom": "^7.18.4"
   },
   "devDependencies": {
-    "@types/mdx": "^2.0.14",
     "@vitejs/plugin-react": "^6.1.2",
     "vite": "^8.3.5"
   }

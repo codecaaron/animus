@@ -38,8 +38,6 @@ async function canonicalCss(css: string): Promise<string> {
   return new TextDecoder().decode(res.code);
 }
 
-/** Statement at-rules (`@layer a,b;`, `@import ...;`) end at a depth-0
- *  semicolon before any brace; without that case they glue to the next rule. */
 function siblingRules(css: string): string[] {
   const rules: string[] = [];
   let depth = 0;
@@ -67,8 +65,6 @@ function siblingRules(css: string): string[] {
   return rules;
 }
 
-/** Inner rules carry their at-rule header, so a reorder inside a layer still
- *  classifies as rule-order rather than as a selector change. */
 function flattenRules(css: string): string[] {
   const out: string[] = [];
   for (const rule of siblingRules(css)) {
@@ -115,7 +111,6 @@ function normalizeAst(node: JsonValue): JsonValue {
   if (isJsonObject(node)) {
     const out: JsonObject = {};
     for (const k of Object.keys(node).sort()) {
-      // raw carries quote style / literal spelling; value is the semantic field
       if (
         k === 'start' ||
         k === 'end' ||
@@ -128,8 +123,6 @@ function normalizeAst(node: JsonValue): JsonValue {
     }
     const properties = out.properties;
     if (out.type === 'ObjectExpression' && Array.isArray(properties)) {
-      // Sorting is safe only for plain record literals: spreads, computed
-      // keys and duplicates make property order semantically load-bearing.
       const keys = properties.map((property) => {
         if (!isJsonObject(property)) return null;
         if (property.type !== 'Property' || property.computed) return null;
@@ -195,8 +188,6 @@ export async function compareUnit(
       baselineSha256: hashArtifact(a, artifact),
       candidateSha256: hashArtifact(b, artifact),
     };
-    // The key stays absent rather than present-and-undefined: a recorded row
-    // is compared by its serialized form.
     if (classification !== undefined) row.classification = classification;
     return row;
   };

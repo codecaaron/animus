@@ -37,8 +37,6 @@ function divergenceRow(unit: string, d: Divergence): string {
   return `  ${unit} · ${d.artifact}${cls}${reg}${hashes} — ${d.detail}`;
 }
 
-/** Code-unit comparison, not `localeCompare`, so the committed bytes do not
- *  depend on the host's collation. */
 function compareRows(a: Divergence, b: Divergence): number {
   const left = `${a.artifact} ${a.detail}`;
   const right = `${b.artifact} ${b.detail}`;

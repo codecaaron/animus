@@ -6,7 +6,6 @@ import { clearAnalysisCache, runPipeline, transformFile } from './run-pipeline';
 
 import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
-// Inline rather than under fixtures/components, which is also the parity corpus.
 const SYSTEM = {
   path: 'fixtures/member-system.ts',
   source: `import { createSystem } from '@animus-ui/react';
@@ -33,7 +32,6 @@ export const WideSelectContent = SelectContent.extend().styles({ minWidth: '320p
 `,
 };
 
-/** Another library's builder with Animus's method names. */
 const LOOKALIKE_KIT = {
   path: 'fixtures/lookalike-kit.tsx',
   source: `import { lib } from 'other-lib';
@@ -51,7 +49,6 @@ ${LOOKALIKE_DECLARATION}
 `,
 };
 
-/** Objects whose `Content` a later spread, computed key or write may replace. */
 const OVERWRITE_KIT = {
   path: 'fixtures/overwrite-kit.tsx',
   source: `import { foreignParts } from 'other-lib';
@@ -111,8 +108,6 @@ describe('extending a member of an exported Animus namespace object', () => {
   let diagnostics: ManifestDiagnostic[];
   let childDiagnostics: ManifestDiagnostic[];
 
-  // Transform reads the engine of the latest analysis, so analysis runs here
-  // rather than at collection time, where another file's clear can follow it.
   beforeAll(() => {
     clearAnalysisCache();
     ({ manifest, css } = runPipeline(
@@ -264,8 +259,6 @@ export const AbsentSelectContent = Kit.Absent.extend().styles({ opacity: '0.06' 
 `,
 };
 
-/** A named import of a namespace whose member is itself an extension of a
- *  namespace member. */
 const CHAINED_NAMESPACE = {
   path: 'fixtures/chained-namespace.tsx',
   source: `import { tall } from './chained-barrel';
@@ -354,8 +347,6 @@ export const NamespaceCast = (Kit as any).SelectContent.extend().styles({ opacit
 `,
 };
 
-// Contract: a type assertion on an extension's parent is erased, so the
-// extension extracts as it does without one.
 test('an extension whose parent is written through a type assertion extracts', () => {
   clearAnalysisCache();
   const { manifest, css } = runPipeline([SYSTEM, KIT, CAST_CHILD], {

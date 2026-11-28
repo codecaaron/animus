@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# verify:parity after oracle inversion: committed extractor baselines vs a fresh extractor.
-# Ordinary verification never writes packages/_parity/baselines/**.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

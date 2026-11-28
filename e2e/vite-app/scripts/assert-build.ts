@@ -24,13 +24,11 @@ import {
   layerBlockBody,
   readAllConcat,
   systemSchemeVariableSpans,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
 import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import viteManifest from 'vite/package.json' with { type: 'json' };
 
 import { theme } from '../src/ds';
 
@@ -91,25 +89,6 @@ function assertGlobalBaseline(css: string): void {
   }
 }
 
-function emitLaneReceipt(): void {
-  // Engine identity is derived by writeLaneReceipt from the fixture config,
-  // never spelled here; hostVersion is the installed host, not a range.
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-vite.json'),
-    {
-      lane: '@animus-ui/vite-app#verify:assert',
-      host: 'vite',
-      hostVersion: viteManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'vite.config.ts'),
-    }
-  );
-  console.log(
-    `[vite-app:assert] receipt → .receipts/verify-assert-vite.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
-}
-
 async function main(): Promise<void> {
   const cssFiles = await findCssFiles(DIST);
   if (cssFiles.length === 0) {
@@ -117,8 +96,6 @@ async function main(): Promise<void> {
   }
   const css = await readAllConcat(cssFiles);
 
-  // The minifier elides the empty anm-global/compounds/custom blocks, and
-  // Lightning CSS emits `:root` after the layers, so neither is asserted.
   assertLayerOrder(css, {
     layers: [
       layerBlock('anm-base'),
@@ -151,7 +128,6 @@ async function main(): Promise<void> {
     );
   });
 
-  // asset() in a theme scale value: `Textured` inlines it into component CSS.
   const textureUrl = css.match(
     /background-image:\s*url\((['"]?)([^'")]+)\1\)/
   )?.[2];
@@ -167,7 +143,6 @@ async function main(): Promise<void> {
     );
   });
 
-  // asset() in an emitted scale: the theme declares it on `:root`.
   const grainUrl = css.match(
     /--patterns-grain:\s*url\((['"]?)([^'")]+)\1\)/
   )?.[2];
@@ -183,14 +158,10 @@ async function main(): Promise<void> {
     );
   });
 
-  // The theme's system-fallback blocks stay unlayered beside `:root` so an
-  // explicit mode can override the OS fallback at the same cascade level.
   assertConditionsInsideLayers(css, {
     exemptSpans: systemSchemeVariableSpans(css),
   });
 
-  // A container unit on a strict scale prop must ship verbatim; the minifier
-  // may reformat the prelude but not the declaration value.
   if (!css.includes('gap:2cqi') && !css.includes('gap: 2cqi')) {
     throw new AssertionError(
       'container-unit emission pin: expected `gap:2cqi` (verbatim container unit on a strict scale prop) in the dist CSS',
@@ -198,8 +169,6 @@ async function main(): Promise<void> {
     );
   }
 
-  // `positioning` reaches this app only through `.extend(testDs)` — ds.ts
-  // does not re-register it — so these declarations prove the merged config.
   for (const probe of [
     ['top:12px', 'top: 12px'],
     ['z-index:10', 'z-index: 10'],
@@ -240,11 +209,8 @@ async function main(): Promise<void> {
     code: artifact.code,
     cspHash: artifact.cspHash,
   });
-  // `preload: true` on the face: the preload names the @font-face URL.
   assertFontPreload(indexHtml, fontUrl);
 
-  // Three blocks: the fixture's `fadeIn` and `pulse` plus the kit's `pulse`,
-  // reached through the test-ds package entry.
   assertKeyframesExtracted(css, {
     insideLayer: 'anm-global',
     minBlocks: 3,
@@ -258,8 +224,6 @@ async function main(): Promise<void> {
     optionSuffixes: ['size-sm', 'size-md', 'size-lg'],
   });
 
-  // Two matches: the app ActiveItem and the kit GroupItem each emit a
-  // `[data-active]` ancestor subject.
   assertSelectorEmitted(css, {
     pattern: /\[data-active="?true"?\]\s*\.animus-[\w-]+/,
     label: 'raw ancestor subject ([data-active="true"] &)',
@@ -304,8 +268,6 @@ async function main(): Promise<void> {
     assertNoDevDiagnostics(js);
   }
 
-  // A missed transform still emits CSS while the component renders with an
-  // empty className, so every emitted class must be referenced from a bundle.
   const cardClasses = new Set(css.match(/animus-Card-[0-9a-f]+/g) ?? []);
   if (cardClasses.size < 2) {
     throw new AssertionError(
@@ -325,8 +287,6 @@ async function main(): Promise<void> {
   console.log(
     `[vite-app:assert] ${cssFiles.length} CSS file(s), ${jsFiles.length} JS file(s) validated — all assertions passed`
   );
-
-  emitLaneReceipt();
 }
 
 main().catch((err) => {

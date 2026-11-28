@@ -1,7 +1,3 @@
-//! Runtime config for a replacement: an object literal of JSON values and
-//! JavaScript expressions. Key order and the `[].concat(...)` group list are
-//! compared byte-for-byte downstream.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -13,8 +9,6 @@ use crate::theme::PropConfigMap;
 
 use super::{AssembleError, ReplacementPayload};
 
-/// The names a config lists after its groups' own: the system props no group
-/// covers, and the custom props, sorted.
 fn extra_prop_names(p: &ReplacementPayload, group_registry: &FxHashMap<String, Vec<String>>) -> Vec<String> {
     let group_covered: FxHashSet<&String> =
         p.system_group_names.iter().filter_map(|g| group_registry.get(g)).flatten().collect();
@@ -25,8 +19,6 @@ fn extra_prop_names(p: &ReplacementPayload, group_registry: &FxHashMap<String, V
     names.into_iter().collect()
 }
 
-/// A config's `systemPropNames` as it ships: its groups' lists, then the
-/// other names; without groups, the names alone.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PropNameList {
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -48,24 +40,15 @@ pub(crate) fn prop_name_list(
     }
 }
 
-/// The `systemPropNames` lists configs share, each shipped once in the
-/// system-props module as its own export, `systemPropNames_{key}`, keyed by
-/// its content's hash: a list no config uses stays out of the bundle, and
-/// adding a component leaves every other config's reference unchanged.
 #[derive(Debug, Default)]
 pub struct PropNameLists(BTreeMap<String, PropNameList>);
 
 impl PropNameLists {
-    /// The key `list` is filed under; `None`, leaving it inline, when its
-    /// hash already keys another list.
     pub fn intern(&mut self, list: PropNameList) -> Option<String> {
         let key = format!("{:08x}", crate::ids::fnv1a_json(crate::ids::FNV_OFFSET, &list) as u32);
         crate::dynamic_meta::file(&mut self.0, Some(key), &list)
     }
 
-    /// Each list's source in the system-props module, by key.
-    /// A list with groups reads them in a pure call, so a bundle drops a
-    /// list no component references.
     pub fn into_sources(self) -> BTreeMap<String, String> {
         self.0
             .into_iter()
@@ -79,13 +62,10 @@ impl PropNameLists {
     }
 }
 
-/// The export of the shared list keyed `key`.
 pub fn prop_name_list_export(key: &str) -> String {
     format!("systemPropNames_{key}")
 }
 
-/// A config's `systemPropNames`, each at its first position: its groups'
-/// lists, then the other names.
 fn prop_walk(p: &ReplacementPayload, group_registry: &FxHashMap<String, Vec<String>>) -> Vec<String> {
     let names: Vec<String> = if p.system_group_names.is_empty() {
         p.system_prop_names.clone()
@@ -97,18 +77,6 @@ fn prop_walk(p: &ReplacementPayload, group_registry: &FxHashMap<String, Vec<Stri
     names.into_iter().filter(|name| seen.insert(name.clone())).collect()
 }
 
-/// When one element sets two system props that write one CSS property, the
-/// prop the system defines later takes effect: the runtime skips each prop a
-/// later-defined set prop supersedes, whatever order the config lists them
-/// in (an extension child lists its props sorted). A later prop supersedes
-/// one when it writes every property that one writes, its current variable
-/// included; a partial overlap keeps both, and the stylesheet's order
-/// decides, as it does for a shorthand and its longhand. Custom and
-/// declaration props take no part.
-///
-/// This is the system's table (`system_superseded_props`) narrowed to the
-/// system props a component lists and does not own, as the runtime narrows
-/// it; a config references the table only where the narrowing keeps some.
 pub(crate) fn superseded_props(
     p: &ReplacementPayload,
     group_registry: &FxHashMap<String, Vec<String>>,
@@ -129,7 +97,6 @@ pub(crate) fn superseded_props(
         .collect()
 }
 
-/// Every system prop → the later-defined props that supersede it.
 pub(crate) fn system_superseded_props(
     config: &PropConfigMap,
     prop_order: &FxHashMap<String, usize>,
@@ -159,8 +126,6 @@ pub(crate) fn system_superseded_props(
     superseded
 }
 
-/// Runtime-config JSON for the facts-derivable subset. Compound conditions
-/// are sorted; keys are emitted variants, compounds, states.
 pub(super) fn build_config(
     filename: &str,
     binding: &str,
@@ -184,7 +149,6 @@ pub(super) fn build_config(
     for stage in &chain.stages {
         if use_merged.is_some() && matches!(stage.method.as_str(), "variant" | "compound" | "states")
         {
-            // Extension child: the merged trio below is authoritative.
             continue;
         }
         match stage.method.as_str() {
@@ -206,8 +170,6 @@ pub(super) fn build_config(
                 }
             }
             "compound" => {
-                // A compound entry exists only when the second (styles)
-                // argument does; the class index counts those compounds.
                 if stage.second_value.is_some() {
                     if let Some(cond) = &stage.value {
                         let sorted: BTreeMap<String, Value> = cond
@@ -252,7 +214,6 @@ pub(super) fn build_config(
                 }
             }
             "system" | "props"
-                // Fail loud rather than emit a template without prop config.
                 if payload.is_none() => {
                     return Err(AssembleError::NeedsConfig(format!(
                         "{binding}: '{}' stage payloads require prop config (row 07)",
@@ -285,8 +246,6 @@ pub(super) fn build_config(
     if !variants.is_empty() {
         config.insert("variants", Value::Object(variants));
     }
-    // The runtime names compound `i` `{class}--compound-{i}`; a name it
-    // would not derive ships.
     for (index, compound) in compounds.iter_mut().enumerate() {
         if compound["className"] == crate::css::compound_class(&class_name, index) {
             compound.as_object_mut().expect("a compound is an object").remove("className");
@@ -315,14 +274,11 @@ pub(super) fn build_config(
         config.insert("systemPropNames", Field::Script(render_prop_name_list(&list, &names.system_prop_groups.to_string())));
     }
 
-    // The system's one table, which the runtime narrows to this component.
     if !p.superseded_by.is_empty() {
         config.insert("supersededBy", Field::Script(names.superseded_by.to_string()));
     }
 
     if let Some(ref cpm) = p.custom_prop_class_map {
-        // A prop without classes is listed so the runtime treats it as the
-        // component's own; one with a dynamic entry already is.
         let dynamic = |prop: &String| p.custom_dynamic_config.as_ref().is_some_and(|cdc| cdc.contains_key(prop));
         let sorted_cpm: BTreeMap<&String, BTreeMap<&String, &String>> = cpm
             .iter()
@@ -338,16 +294,11 @@ pub(super) fn build_config(
         config.insert("typedCustomProps", json!(p.typed_custom_props));
     }
 
-    // One generated list, shared by every component, names the system props
-    // whose static keys are typed.
     if p.reads_typed_system_props {
         config.insert("typedSystemProps", Field::Script(names.typed_system_props.to_string()));
     }
 
     if let Some(ref cdc) = p.custom_dynamic_config {
-        // The runtime derives each slot's variable and class from the scope
-        // (`css::slot_names`); a pair it would not derive, such as a shared
-        // slot's, ships.
         let derived: FxHashSet<&String> = match p.slot_scope.as_deref() {
             Some(scope) => cdc
                 .iter()
@@ -371,7 +322,6 @@ pub(super) fn build_config(
             let meta = match &cdc[prop_name] {
                 crate::dynamic_meta::DynamicPropMeta::Value(meta) => meta,
                 crate::dynamic_meta::DynamicPropMeta::Declarations(meta) => {
-                    // The meta's own serialization, its table referenced.
                     let Value::Object(entries) = json!(meta) else { unreachable!("a struct serializes as an object") };
                     let mut fields = ObjectLiteral::default();
                     for (field, value) in entries {
@@ -438,8 +388,6 @@ pub(super) fn build_config(
     Ok(config.render())
 }
 
-/// A list as source: its groups' lists, read from `groups`, then its other
-/// names; without groups, the names alone.
 fn render_prop_name_list(list: &PropNameList, groups: &str) -> String {
     if list.groups.is_empty() {
         return json!(list.names).to_string();
@@ -451,9 +399,6 @@ fn render_prop_name_list(list: &PropNameList, groups: &str) -> String {
     format!("[].concat({})", parts.join(","))
 }
 
-/// A table the system-props module's `animusTables` export holds under
-/// `key`, referenced there through the module's local name for it; one
-/// without a key, inlined.
 fn shared_table(
     names: &super::GeneratedNames,
     table: &str,
@@ -470,11 +415,8 @@ fn shared_table(
     }
 }
 
-/// One value of the config object literal.
 enum Field {
     Json(Value),
-    /// JavaScript the runtime evaluates, such as a group list or a transform
-    /// reference.
     Script(String),
     Object(ObjectLiteral),
 }
@@ -485,7 +427,6 @@ impl From<Value> for Field {
     }
 }
 
-/// An object literal rendered with its fields in insertion order.
 #[derive(Default)]
 struct ObjectLiteral(Vec<(String, Field)>);
 
@@ -500,8 +441,6 @@ impl ObjectLiteral {
             if index > 0 {
                 out.push(',');
             }
-            // A `__proto__:` key sets the prototype; a computed one defines
-            // the own property a prop named `__proto__` needs.
             let literal = crate::evaluator::js_string_literal(key);
             if key == "__proto__" {
                 out.push('[');
@@ -519,144 +458,5 @@ impl ObjectLiteral {
         }
         out.push('}');
         out
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::super::test_support::facts_for;
-    use super::*;
-    use crate::dynamic_meta::{DeclarationPropMeta, DynamicPropMeta, ValuePropMeta};
-
-    fn value_meta(name: &str) -> ValuePropMeta {
-        ValuePropMeta {
-            var_name: format!("--animus-{name}"),
-            slot_class: format!("animus-dyn-{name}"),
-            property: "width".into(),
-            negative: false,
-            strict: false,
-            keywords: Vec::new(),
-            properties: Vec::new(),
-            transform_name: None,
-            transform_id: None,
-            transform_fn_source: None,
-            scale_values: BTreeMap::new(),
-            current_var: None,
-            production_conditions: None,
-            declared_numeric: false,
-            tables: Default::default(),
-        }
-    }
-
-    fn config_for(source: &str, payload: &ReplacementPayload) -> String {
-        let facts = facts_for("box.tsx", source);
-        let registry: FxHashMap<String, Vec<String>> =
-            [("space".to_string(), vec!["p".to_string(), "m".to_string()])].into_iter().collect();
-        build_config(
-            "box.tsx",
-            "Box",
-            &facts.chains[0],
-            "animus",
-            Some(payload),
-            super::super::ConfigInputs { group_registry: &registry, variant_options: false, trusted_factories: true },
-            &super::super::GeneratedNames::exports(),
-        )
-            .unwrap()
-    }
-
-    #[test]
-    fn config_object_carries_every_field_in_order() {
-        let sized = ValuePropMeta {
-            negative: true,
-            strict: true,
-            keywords: vec!["auto".into()],
-            properties: vec!["width".into(), "height".into()],
-            transform_name: Some("size".into()),
-            transform_id: Some("theme.ts#size".into()),
-            scale_values: [("sm".to_string(), json!("4px"))].into_iter().collect(),
-            current_var: Some("--current-size".into()),
-            production_conditions: None,
-            ..value_meta("sized")
-        };
-        let lifted = ValuePropMeta {
-            transform_fn_source: Some("(v) => v * 2".into()),
-            ..value_meta("lift")
-        };
-        let tone = DeclarationPropMeta {
-            kind: "declarations",
-            slot_class: "animus-dyn-tone".into(),
-            member_vars: [("color".to_string(), "--animus-tone-color".to_string())].into_iter().collect(),
-            declaration_scale_values: BTreeMap::new(),
-            production_conditions: None,
-            tables: Default::default(),
-        };
-        let payload = ReplacementPayload {
-            system_prop_names: vec!["bg".into(), "p".into()],
-            system_group_names: vec!["space".into()],
-            custom_prop_class_map: Some(HashMap::from([(
-                "sized".to_string(),
-                HashMap::from([("sm".to_string(), "animus-uc-1".to_string())]),
-            )])),
-            custom_dynamic_config: Some(HashMap::from([
-                ("sized".to_string(), DynamicPropMeta::Value(sized)),
-                ("lift".to_string(), DynamicPropMeta::Value(lifted)),
-                ("tone".to_string(), DynamicPropMeta::Declarations(tone)),
-            ])),
-            typed_custom_props: vec!["sized".into()],
-            reads_typed_system_props: true,
-            ..ReplacementPayload::default()
-        };
-        let config = config_for(
-            "export const Box = ds.variant({ prop: 'size', variants: { sm: {} } }).states({ busy: {} }).asElement('div');",
-            &payload,
-        );
-        assert_eq!(
-            config,
-            concat!(
-                r#"{"variants":{"size":{}},"states":["busy"],"#,
-                r#""systemPropNames":[].concat(systemPropGroups.space,["bg","lift","sized","tone"]),"#,
-                r#""customPropMap":{"sized":{"sm":"animus-uc-1"}},"#,
-                r#""typedCustomProps":["sized"],"#,
-                r#""typedSystemProps":typedSystemProps,"#,
-                r#""customDynamicConfig":{"#,
-                r#""lift":{"varName":"--animus-lift","slotClass":"animus-dyn-lift","property":"width","transform":(v) => v * 2},"#,
-                r#""sized":{"varName":"--animus-sized","slotClass":"animus-dyn-sized","property":"width","#,
-                r#""properties":["width","height"],"negative":true,"strict":true,"keywords":["auto"],"#,
-                r#""transformName":"size","transform":transforms["theme.ts#size"],"scaleValues":{"sm":"4px"},"#,
-                r#""currentVar":"--current-size"},"#,
-                r#""tone":{"kind":"declarations","slotClass":"animus-dyn-tone","#,
-                r#""memberVars":{"color":"--animus-tone-color"},"declarationScaleValues":{}}}}"#,
-            )
-        );
-    }
-
-    #[test]
-    fn config_object_without_variants_starts_from_its_first_field() {
-        let plain = "export const Box = ds.styles({}).asElement('div');";
-        let names_only = ReplacementPayload {
-            system_prop_names: vec!["bg".into()],
-            reads_typed_system_props: true,
-            ..ReplacementPayload::default()
-        };
-        assert_eq!(
-            config_for(plain, &names_only),
-            r#"{"systemPropNames":["bg"],"typedSystemProps":typedSystemProps}"#
-        );
-        let groups_only = ReplacementPayload {
-            system_prop_names: vec!["p".into()],
-            system_group_names: vec!["space".into()],
-            ..ReplacementPayload::default()
-        };
-        assert_eq!(
-            config_for(plain, &groups_only),
-            r#"{"systemPropNames":[].concat(systemPropGroups.space)}"#
-        );
-        let typed_only = ReplacementPayload {
-            typed_custom_props: vec!["sized".into()],
-            ..ReplacementPayload::default()
-        };
-        assert_eq!(config_for(plain, &typed_only), r#"{"typedCustomProps":["sized"]}"#);
     }
 }

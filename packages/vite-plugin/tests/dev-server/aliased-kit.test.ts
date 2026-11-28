@@ -1,6 +1,4 @@
-/**
- * @vitest-environment node
- */
+/** @vitest-environment node */
 import { createServer } from 'vite-plus';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -31,15 +29,10 @@ afterEach(() => {
   disposeTempRoots();
 });
 
-/** Contract (C8): under Vite's `resolve.alias`, the system evaluates the
- *  kit instance the alias names, the one extraction analyses, so a strict
- *  dev server serves that instance's vocabulary. */
 test.skipIf(!prerequisites.ok)(
   'an aliased kit is evaluated from the instance the alias names',
   async () => {
     const root = createAliasedKitApp('animus-vite-aliased-', { esm: true });
-    // SAFETY: vite-plus runs Vite's server and consumes the same plugin
-    // hooks; only the nominal declarations differ.
     const startDevServer = createServer as StartDevServer;
     const server = await startDevServer({
       root,
@@ -52,7 +45,6 @@ test.skipIf(!prerequisites.ok)(
     });
     try {
       await server.pluginContainer.buildStart({});
-      // The served stylesheet module, which embeds the CSS text.
       const served = await server.environments.client.transformRequest(
         '\0virtual:animus/styles.css'
       );

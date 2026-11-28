@@ -46,27 +46,15 @@ import type {
   RequiredForward,
 } from './types/component';
 
-/** `T`'s declared keys, without a string index signature. */
 type KnownKeys<T> = keyof {
   [K in keyof T as string extends K ? never : K]: T[K];
 };
 
-/**
- * The options an extension inherits on the axis `PropKey`. Redeclaring the
- * axis merges its options at runtime, so a default may name any of them. An
- * axis the parent never declared resolves through the extension's string
- * index to a table with no declared options.
- */
 type InheritedOptions<Variants, PropKey extends string> = Variants[PropKey &
   keyof Variants] extends { variants: infer Options }
   ? Extract<KnownKeys<Options>, string>
   : never;
 
-/**
- * The inherited custom props without those `Own` redeclares, then `Own`.
- * Key remapping keeps the known keys beside the extension's index signature,
- * which `Omit` would collapse.
- */
 type Redeclared<Inherited, Own> = {
   [K in keyof Inherited as K extends keyof Own ? never : K]: Inherited[K];
 } & Own;
@@ -109,8 +97,6 @@ export class AnimusExtendedWithAll<
     this.compounds = compounds;
   }
 
-  // `protected` keeps the terminals' bound `extend` working while keeping the
-  // call off every builder stage's type surface.
   protected extend(): AnimusExtended<
     PropRegistry,
     GroupRegistry,
@@ -153,8 +139,6 @@ export class AnimusExtendedWithAll<
     >;
   }
 
-  // The constraint stays the fixed `ComponentType<any>`: an inferred `P` in
-  // `C extends ComponentType<P>` silently stops checking the argument.
   asComponent<C extends ComponentType<any>>(
     AsComponent: C
   ): AnimusWrappedComponent<
@@ -167,8 +151,6 @@ export class AnimusExtendedWithAll<
     ActiveGroups,
     CustomProps
   >;
-  // Forwarding reads the builder's names from the receiver, so the
-  // classes' own type parameters never carry the check.
   asComponent<
     C extends ComponentType<any>,
     const F extends ForwardOption<This['variants'], This['statesConfig']>,
@@ -190,7 +172,6 @@ export class AnimusExtendedWithAll<
   >;
   asComponent(
     AsComponent: ComponentType<any>,
-    // `unknown`: a refused call's options type `forward` as the message.
     options?: { forward?: unknown }
   ): unknown {
     const config = {
@@ -219,8 +200,6 @@ export class AnimusExtendedWithAll<
     return createClassResolver('', config);
   }
 
-  // The inferred return prints `variants: … | undefined`, which fails
-  // `asClass()`'s receiver under `exactOptionalPropertyTypes`.
   _buildComponentConfig(): ClassResolverConfig {
     assertDisjointStylingNames(
       this.variants as Record<string, VariantConfig>,

@@ -1,7 +1,3 @@
-/** Declaration maps that follow a packet: segments move with the text a
- *  rewrite shifts, and source paths are re-relativized from the compiler's
- *  output directory to the packet's. */
-
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 
 import { toPosix } from './types-resolve';
@@ -9,18 +5,15 @@ import { toPosix } from './types-resolve';
 export interface TextEdit {
   start: number;
   end: number;
-  /** Length of the replacement text. */
   length: number;
 }
 
-/** The fields a relocation rewrites; the rest round-trip untouched. */
 interface RawSourceMap {
   sourceRoot?: string;
   sources: string[];
   mappings: string;
 }
 
-/** A scheme such as `https:` or `file:`; a Windows drive letter is a path. */
 const URL_LIKE = /^[a-z][a-z0-9+.-]+:/i;
 
 const BASE64 =
@@ -82,8 +75,6 @@ function lineOf(starts: readonly number[], offset: number): number {
   return low;
 }
 
-/** Where `offset` in the original text lands after `edits`, or null when an
- *  edit replaced it. An edit's first character keeps its place. */
 function shiftOffset(
   edits: readonly TextEdit[],
   offset: number
@@ -98,8 +89,6 @@ function shiftOffset(
   return offset + delta;
 }
 
-/** The map for a declaration rewritten by `edits` (sorted, disjoint) and
- *  moved from `fromFile` to `toFile`, as JSON text. */
 export function relocateDeclarationMap(
   mapText: string,
   original: string,
@@ -108,12 +97,9 @@ export function relocateDeclarationMap(
   fromFile: string,
   toFile: string
 ): string {
-  // SAFETY: a declaration map is compiler output; the fields read below are
-  // the v3 ones, and a malformed map throws during decoding.
   const map = JSON.parse(mapText) as RawSourceMap;
   const fromDir = dirname(fromFile);
   const toDir = dirname(toFile);
-  // A URL root or source names no file here; only file paths move.
   if (map.sourceRoot === undefined || !URL_LIKE.test(map.sourceRoot)) {
     map.sources = map.sources.map((source) =>
       URL_LIKE.test(source) || isAbsolute(source)

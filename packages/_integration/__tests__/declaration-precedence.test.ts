@@ -10,18 +10,6 @@ import { analyzeProject } from './run-pipeline';
 
 import type { ProjectManifest } from '@animus-ui/extract/pipeline';
 
-/**
- * Declaration-scale precedence as the changelog states it: within one layer a
- * same-condition atomic rule wins over a declaration, and a responsive
- * declaration wins over a base atomic rule; the custom layer outranks the
- * system layer; prop order changes nothing. A nested consumer without a base
- * key adopts its ancestor's shared system member values.
- *
- * Each element renders through its real replacement and runtime, and its
- * computed value is read from the emitted stylesheet by the cascade model
- * below.
- */
-
 const SM = 640;
 const BG = 'background-color';
 const BORDER = 'border-color';
@@ -87,14 +75,11 @@ const USES = {
   customAtomic: use('Card', { tone: 'pink', look: 'loud' }),
   customBaseDeclaration: use('Card', { mood: 'calm', bg: { sm: 'blue' } }),
   customBaseless: use('Card', { mood: { sm: 'calm' }, bg: 'blue' }),
-  // Binds only a breakpoint key, inside another component's base key.
   adopter: use('Box', { look: { sm: 'calm' } }, use('Card', { look: 'loud' })),
 };
 
 interface Rule {
-  /** The rank of the rule's top-level cascade layer. */
   layer: number;
-  /** The rule's `min-width` media condition in px; 0 without one. */
   minWidth: number;
   className: string;
   declarations: Map<string, string>;
@@ -105,11 +90,6 @@ interface Element {
   parent?: Element;
 }
 
-/**
- * The style rules of an emitted stylesheet, in source order. The model knows
- * plain class selectors in top-level `@layer` blocks, under `@media
- * (min-width)` conditions; it throws on any other rule.
- */
 function parseRules(css: string): Rule[] {
   const layers: string[] = [];
   const rules: Rule[] = [];
@@ -175,7 +155,6 @@ function styleRule(
   return { layer, minWidth, className: plain[1], declarations };
 }
 
-/** The rule whose `property` wins, among layers ranked below `below`. */
 function winner(
   rules: readonly Rule[],
   element: Element,
@@ -198,7 +177,6 @@ function winner(
   return best;
 }
 
-/** Resolves a value that is one `var()`, reading inherited custom properties. */
 function substitute(
   rules: readonly Rule[],
   element: Element,
@@ -217,10 +195,6 @@ function substitute(
   return fallback ?? 'unset';
 }
 
-/**
- * The computed value of a property that does not inherit: `revert-layer`
- * rolls back to the layers below the rule that produced it.
- */
 function computed(
   rules: readonly Rule[],
   element: Element,
@@ -256,7 +230,6 @@ function jsx(element: Use, reversed: boolean, child?: string): string {
   return element.parent ? jsx(element.parent, reversed, markup) : markup;
 }
 
-/** Extracts every use with its props in authored or reversed order. */
 async function project(reversed: boolean) {
   const uses = Object.values(USES).map((element) => jsx(element, reversed));
   const source = `${COMPONENTS}export const App = () => <>${uses.join('')}</>;\n`;
@@ -268,7 +241,6 @@ async function project(reversed: boolean) {
     })
   );
   const rules = parseRules(manifest.css);
-  // The module the replacements import in a build.
   const systemProps = await import(
     `data:text/javascript,${encodeURIComponent(
       buildSystemPropsModule({
@@ -297,7 +269,6 @@ async function project(reversed: boolean) {
         reorder(element.props, reversed)
       )
     );
-    // The model reads classes only; a runtime-delivered value would be inline.
     expect(html, element.component).not.toContain('style=');
     const classes = /class="([^"]*)"/.exec(html)?.[1] ?? '';
     return {
@@ -341,7 +312,6 @@ describe.each([
     expect(style(USES.customAtomic, 0, BG)).toBe('pink');
     expect(style(USES.customAtomic, 0, BORDER)).toBe('darkred');
     expect(style(USES.customBaseDeclaration, SM, BG)).toBe('green');
-    // Where the custom declaration has no value, the system layer holds.
     expect(style(USES.customBaseless, 0, BG)).toBe('blue');
     expect(style(USES.customBaseless, SM, BG)).toBe('green');
   });

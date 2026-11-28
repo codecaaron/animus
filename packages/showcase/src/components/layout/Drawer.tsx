@@ -231,7 +231,7 @@ export function Drawer({
 
   if (!open) return null;
 
-  /* oxlint-disable react/refs -- createElement forwards the ref; render never reads it */
+  /* oxlint-disable react/refs */
   return createPortal(
     createElement(
       DrawerContext.Provider,

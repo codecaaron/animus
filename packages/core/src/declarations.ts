@@ -1,19 +1,13 @@
 import type { DeclarationProp, SystemProp } from './types/config';
 
-/** One key's declarations: canonical member name → CSS value. */
 export interface DeclarationRecord {
   [member: string]: string | number;
 }
 
-/** Scale key → that key's complete record. */
 export interface DeclarationScaleValues {
   [key: string]: DeclarationRecord;
 }
 
-/**
- * What an author can hand a declaration scale before it is validated: plain
- * JavaScript data whose shape the types may not have enforced.
- */
 export type AuthoredDeclarationValue =
   | string
   | number
@@ -27,10 +21,6 @@ export interface AuthoredDeclarationRecord {
   readonly [key: string]: AuthoredDeclarationValue;
 }
 
-/**
- * Fields of a value prop. A declaration prop carrying one would imply a
- * primary property, a transform or a negative form it does not have.
- */
 const VALUE_PROP_FIELDS = [
   'property',
   'properties',
@@ -42,7 +32,6 @@ const VALUE_PROP_FIELDS = [
 
 const MEMBER_NAME = /^-?[A-Za-z][A-Za-z0-9-]*$/;
 
-/** Representation tags, which tell data apart without trusting its type. */
 function tagOf(value: AuthoredDeclarationValue): string {
   return Object.prototype.toString.call(value);
 }
@@ -54,11 +43,7 @@ function isRecord(
 }
 
 function isText(value: AuthoredDeclarationValue): value is string {
-  return tagOf(value) === '[object String]';
-}
-
-function isFiniteNumber(value: AuthoredDeclarationValue): value is number {
-  return tagOf(value) === '[object Number]' && Number.isFinite(value);
+  return typeof value === 'string';
 }
 
 export function isDeclarationProp(
@@ -67,11 +52,6 @@ export function isDeclarationProp(
   return entry?.kind === 'declarations';
 }
 
-/**
- * The camelCase spelling of a CSS property, so `font-size` and `fontSize`
- * name one member; vendor prefixes follow React's spelling (`WebkitX`,
- * `msX`). Custom properties are not members.
- */
 export function canonicalMemberName(name: string): string | undefined {
   if (!MEMBER_NAME.test(name) || name.endsWith('-') || name.includes('--')) {
     return undefined;
@@ -92,7 +72,6 @@ export function canonicalMemberName(name: string): string | undefined {
   );
 }
 
-/** Canonical members in authored order; a duplicate spelling throws. */
 function canonicalMembers(
   label: string,
   members: readonly AuthoredDeclarationValue[]
@@ -115,10 +94,6 @@ function canonicalMembers(
   });
 }
 
-/**
- * A declaration prop with its members canonicalized. Matching its members
- * against the effective scale happens where the system and theme meet.
- */
 export function validateDeclarationProp(
   propName: string,
   entry: DeclarationProp
@@ -142,8 +117,6 @@ export function validateDeclarationProp(
   return {
     kind: 'declarations',
     scale: entry.scale,
-    // SAFETY: each member passed `canonicalMemberName`, which keeps the
-    // camelCase spelling the property types use.
     members: canonicalMembers(
       label,
       entry.members
@@ -160,7 +133,7 @@ function describeLeaf(value: AuthoredDeclarationValue): string {
   if (value === undefined) return 'undefined';
   if (Array.isArray(value)) return 'an array';
   if (isRecord(value)) return 'a nested record';
-  if (tagOf(value) === '[object Number]') return String(value);
+  if (typeof value === 'number') return String(value);
   return tagOf(value).slice(8, -1).toLowerCase();
 }
 
@@ -182,7 +155,10 @@ function validateRecord(
     if (name in canonical) {
       throw new Error(`${where}: member '${name}' is set more than once.`);
     }
-    if (!isText(value) && !isFiniteNumber(value)) {
+    if (
+      !isText(value) &&
+      !(typeof value === 'number' && Number.isFinite(value))
+    ) {
       throw new Error(
         `${where}: member '${name}' must be a string or finite number, got ${describeLeaf(value)}.`
       );
@@ -192,11 +168,6 @@ function validateRecord(
   return canonical;
 }
 
-/**
- * Each record must be flat, with string or finite-number values, and every
- * record of one scale must set the same members. Returns the records with
- * canonical member names.
- */
 export function validateDeclarationRecords(
   label: string,
   scale: string,
@@ -218,7 +189,6 @@ export function validateDeclarationRecords(
   return result;
 }
 
-/** Every record names the members of the first; the diagnostic names the gap. */
 export function assertUniformMembers(
   label: string,
   scale: string,

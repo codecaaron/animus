@@ -21,9 +21,6 @@ import type {
   HotUpdateOptions,
 } from 'vite';
 
-/** Vite dispatches this hook once per environment for one file event: the
- *  dispatch that claims it submits the file to the Session, and invalidation
- *  runs in each. */
 export async function handleHotUpdate(
   ctx: PluginContext,
   environment: DevEnvironment,
@@ -83,8 +80,6 @@ export async function handleHotUpdate(
   return invalidateStaleModules(ctx, environment, modules, result);
 }
 
-/** Each context's pending system-dependency events, and the window they
- *  wait out together. */
 const systemReloads = new WeakMap<
   PluginContext,
   {
@@ -93,10 +88,6 @@ const systemReloads = new WeakMap<
   }
 >();
 
-/** A system dependency's event waits out the coalescing window (SA19)
- *  before the Session reads it: a watcher can report a write as it starts
- *  and drop the event for its end, so an immediate read would load a
- *  half-written module. Events in one window reload once. */
 function requestSystemReload(
   ctx: PluginContext,
   absFile: string,
@@ -121,23 +112,12 @@ function requestSystemReload(
   state.window.note();
 }
 
-/** Runs a pending system reload now, closing its window (the window's
- *  bypass), and settles with it. */
-export async function flushSystemReload(ctx: PluginContext): Promise<void> {
-  await systemReloads.get(ctx)?.window.flush();
-}
-
-/** Drops a pending system reload: the context is closing. */
 export function cancelSystemReload(ctx: PluginContext): void {
   const state = systemReloads.get(ctx);
   state?.window.cancel();
   state?.pending.clear();
 }
 
-/** Reloads the system through the Session over the window's events. It
- *  runs from a timer, so it never throws: a failed reload keeps the last
- *  good system served and warns; under `strict` the client overlay reports
- *  it too. */
 async function reloadSystem(
   ctx: PluginContext,
   events: ReadonlyArray<[string, HotUpdateOptions['type']]>
@@ -161,19 +141,15 @@ async function reloadSystem(
         err: { message, stack, plugin: 'animus-extract' },
       });
     }
-    // The failed reload re-serves the last good system.
     ctx.invalidateSystemReloadModules(true);
     return;
   }
   const merged = mergePublished(outcomes);
   applyPublished(ctx, merged);
-  // The reload goes out as Animus's own payload, which Vite does not log as
-  // it logs the page reloads it decides.
   if (merged.full && ctx.devServer) {
     const changed = events.map(([path]) => relative(ctx.rootDir, path));
     ctx.info(`page reload ${changed.join(', ')} (system reload)`);
   }
-  // A held reload re-serves the published system's unchanged bytes.
   if (!merged.published) ctx.invalidateSystemReloadModules(false);
   else {
     ctx.log(
@@ -182,8 +158,6 @@ async function reloadSystem(
   }
 }
 
-/** The once-per-event analysis half; its result is what the remaining
- *  environments act on. */
 async function analyzeChangedFile(
   ctx: PluginContext,
   file: string,
@@ -211,9 +185,6 @@ async function analyzeChangedFile(
     return { kind: 'ignored' };
   }
 
-  // Vite's `read` retries on the empty content an atomic save exposes, and
-  // returns the settled bytes while the disk may still be empty: the
-  // Session analyzes those bytes, not a second read of the disk.
   let settled: string | undefined;
   try {
     settled = read ? await read() : undefined;
@@ -229,29 +200,21 @@ async function analyzeChangedFile(
       : { ...changes, sources: new Map([[absFile, settled]]) }
   );
   const last = outcomes.at(-1)?.outcome;
-  // Nothing published: the Session read no change.
   if (last === undefined) {
     ctx.trace(`HMR skip: ${relPath} (unchanged)`);
     return { kind: 'unchanged' };
   }
-  // An aborted parse holds publication and keeps this edit for the repair
-  // to publish. Only broken bytes reach Vite, which reports them; a held
-  // valid edit delivers nothing until the repair re-delivers it.
   if (last.kind === 'held') {
     return last.abortedOriginals.has(relPath)
       ? { kind: 'ignored' }
       : { kind: 'unchanged' };
   }
-  // Reconcile on-disk sources before acting on the result: a parent whose
-  // create event was lost folds in here, so the consumer re-serves extracted.
   const merged = mergePublished([
     ...outcomes,
     ...(await reconcileSourceCorpus(ctx)),
   ]);
   applyPublished(ctx, merged);
 
-  // Ending a hold re-delivers the edited module too: the client may hold a
-  // failed request for it, or none after a reload during the failure.
   const published = ctx.session!.corpus.published;
   const nativeEntry = published.analysisEntries.get(relPath);
   const presentationOnly =
@@ -259,11 +222,7 @@ async function analyzeChangedFile(
       ? isPresentationOnlyEdit(ctx, relPath, nativeEntry.source)
       : false;
 
-  // An extension reads the callbacks it inherits from its parent's module as
-  // it runs, so every module re-delivered here re-delivers its extensions.
   const redelivered = presentationOnly ? [] : [relPath, ...merged.redeliver];
-  // Filtered by resolved path, not cache key — MDX plans carry the
-  // `.tsx`-suffixed key, and the changed file is already in the module list.
   const staleDefinitionFiles = [
     ...new Set([
       ...merged.planChanged,
@@ -289,8 +248,6 @@ async function analyzeChangedFile(
   };
 }
 
-/** True when the file's transform output is byte-identical across the edit.
- *  Compares the full served bytes and fails open, so mixed edits deliver. */
 function isPresentationOnlyEdit(
   ctx: PluginContext,
   scannerRelPath: string,
@@ -309,8 +266,6 @@ function isPresentationOnlyEdit(
   }
 }
 
-/** A deleted file leaves the Session's corpus, so its CSS stops being
- *  re-emitted. */
 async function pruneDeletedFile(
   ctx: PluginContext,
   absFile: string
@@ -322,9 +277,6 @@ async function pruneDeletedFile(
   applyPublished(ctx, merged);
   ctx.trace(`Deleted file pruned: ${relative(ctx.rootDir, absFile)}`);
 
-  // No exclusion: evicting the deleted file's own residual nodes is harmless
-  // and closes the delete-then-recreate-same-path window. A full pass has
-  // already evicted them (applyPublished).
   if (!merged.full) invalidateFileModules(ctx, [...merged.planChanged]);
 
   ctx.invalidateExtractedModules();
@@ -335,8 +287,6 @@ type InvalidationPlan = Omit<
   'kind'
 >;
 
-/** The per-environment invalidation half. Static CSS is left alone: it only
- *  changes on a system reload, since vars and globals are stable in dev. */
 function invalidateStaleModules(
   ctx: PluginContext,
   environment: DevEnvironment,
@@ -346,8 +296,6 @@ function invalidateStaleModules(
   const graph = environment.moduleGraph;
   const modulesToUpdate = analyzed.presentationOnly ? [] : [...modules];
 
-  // The components module this environment holds is current while the CSS
-  // it was built from is; nothing it was built from changes in between.
   const moduleIds: string[] = [];
   const served = ctx.servedComponentCss.get(environment.name);
   if (served === undefined || served !== ctx.resolvedComponentCss) {
@@ -384,12 +332,9 @@ function invalidateStaleModules(
       `HMR (${environment.name}): presentation-only — ${modules.length} module update(s) suppressed, ${delivered}`
     );
     for (const mod of modules) {
-      // A server closing mid-warm must not surface as an unhandled rejection.
       if (mod.url)
         void environment.transformRequest?.(mod.url)?.catch(() => {});
     }
-    // Returning the set is the suppression: a void return lets Vite update
-    // the changed module by default.
     return modulesToUpdate;
   }
 
@@ -397,7 +342,6 @@ function invalidateStaleModules(
   if (added.length > 0) {
     const named = added.map((mod) => {
       if (mod.id === RESOLVED_COMPONENTS_ID) return 'components.js';
-      // The map module accepts nothing: its update reaches its importers.
       if (mod.id === RESOLVED_SYSTEM_PROPS_ID) {
         return 'system-props to its importers';
       }

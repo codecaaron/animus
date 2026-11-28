@@ -9,10 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createComponent } from '../src/runtime';
 
-// Contract: an asComponent() target receives exactly the variants and states
-// its terminal forwards, a variant as its resolved value (the written one,
-// else its default), a state as written, else `false`; the classes are
-// unchanged, and a string terminal forwards nothing.
 interface WrapperProps {
   size?: string;
   error?: boolean;

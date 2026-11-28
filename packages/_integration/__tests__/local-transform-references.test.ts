@@ -9,7 +9,6 @@ import {
 
 import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
-// A configured definition carrying the readable name of the local one below.
 const decoy = createTransform('double', (value) => `${Number(value) * 9}px`);
 const configured = createSystem()
   .addProps({ decoyWidth: { property: 'width', transform: decoy } })
@@ -17,7 +16,6 @@ const configured = createSystem()
   .seal()
   .toConfig();
 
-// Analyzed beside the components, so their Animus origin is proven.
 const SYSTEM = {
   path: 'fixtures/local-references-system.ts',
   source: `import { createSystem } from '@animus-ui/react';
@@ -104,8 +102,6 @@ describe('module-local transform references in .props()', () => {
       expect(replacement(binding)).not.toContain('transformName');
       expect(replacement(binding)).not.toContain('transforms[');
     }
-    // 90px is the configured decoy's result; 10px is the raw literal a lost
-    // callback would apply.
     expect(manifest.css).not.toMatch(/min-width:\s*(90px|10px)/);
   });
 
@@ -129,7 +125,6 @@ describe('module-local transform references in .props()', () => {
   });
 });
 
-// A `.ts` module, so angle-bracket assertions parse.
 const DECLARATIONS = {
   path: 'fixtures/local-reference-declarations.ts',
   source: `import { createTransform as ct } from '@animus-ui/react';
@@ -164,7 +159,6 @@ export const Foreign = ds.props({ x: { property: 'left', transform: foreign } })
 `,
 };
 
-// Runtime values, so each prop keeps its slot and its delivered reference.
 const RENDERS = {
   path: 'fixtures/local-reference-renders.tsx',
   source: `import { Declared } from './local-reference-declarations';
@@ -208,7 +202,6 @@ describe('captured createTransform bindings, callee source and asserted referenc
     const bails = diagnosticsOf(DECLARATIONS.path).filter(
       (d) => d.kind === 'bail'
     );
-    // `unused` shares `closed`'s readable name; only its own capture is reported.
     expect(bails).toHaveLength(1);
     expect(bails[0].component).toBe("createTransform('double')");
     expect(bails[0].message).toContain("'offset'");

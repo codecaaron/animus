@@ -37,10 +37,6 @@ export type PrivateThemeKeys = {
   _tokens: Record<string | number, any>;
 };
 
-/**
- * Nesting flattens to dash-joined keys: `{ button: { bg: { hover } } }`
- * becomes `button-bg-hover`.
- */
 export type ColorModeConfig<Colors> = Record<
   string,
   | Colors

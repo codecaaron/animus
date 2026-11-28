@@ -17,12 +17,6 @@ export type MediaQueryMap<T> = { _?: T } & (string extends BreakpointKeys
 
 export type ResponsiveProp<T> = T | MediaQueryMap<T>;
 
-/**
- * A component prop's responsive value, where any breakpoint may hold
- * `undefined`, which the runtime drops. Kept apart from `ResponsiveProp`:
- * giving that one an `undefined` parameter, even unused, makes TS 5.9
- * overflow (TS2590) relating a multi-group component's props.
- */
 export type ResponsivePropValue<T> =
   | T
   | ({ _?: T | undefined } & (string extends BreakpointKeys

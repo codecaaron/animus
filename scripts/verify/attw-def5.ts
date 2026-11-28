@@ -11,10 +11,6 @@ interface Def5Baseline {
   [packageName: string]: Def5Tuple[];
 }
 
-// @animus-ui/properties and @animus-ui/react ship bundled declarations whose
-// imports name their files (`./chunk.js`), so nothing fails node16-ESM
-// resolution and both lists are empty. An entry here is a regression to fix,
-// not one to record.
 export const DEF5_BASELINE: Def5Baseline = {
   '@animus-ui/properties': [],
   '@animus-ui/core': [],
@@ -24,7 +20,6 @@ export const DEF5_BASELINE: Def5Baseline = {
 
 export const ESM_ONLY_IGNORED_RESOLUTIONS = new Set(['node10', 'node16-cjs']);
 
-// 99 is TypeScript's ModuleKind.ESNext, the mode attw reports for ESM.
 const MODULE_KIND_ESM = 99;
 
 type AttwValue =
@@ -40,14 +35,12 @@ interface AttwBlock {
   [key: string]: AttwValue;
 }
 
-// `typeof` cannot separate a keyed block from a list or from null; the
-// representation tag can.
 function isAttwBlock(value: AttwValue): value is AttwBlock {
   return Object.prototype.toString.call(value) === '[object Object]';
 }
 
 function isAttwText(value: AttwValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 interface AttwProblem {
@@ -60,8 +53,6 @@ interface AttwProblem {
   entrypoint?: AttwValue;
 }
 
-// A malformed entry reads as a problem with no fields, not as a dropped one,
-// so it still reaches the verdict as an added non-resolution problem.
 function readProblem(entry: AttwValue): AttwProblem {
   const block = isAttwBlock(entry) ? entry : {};
   return {

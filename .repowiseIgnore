@@ -1,6 +1,3 @@
-# Archived packages retained for reference only.
-legacy/
-
 # NAPI-RS generated bindings.
 packages/extract/crates/extractor/index.d.ts
 

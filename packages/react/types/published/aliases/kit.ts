@@ -1,0 +1,33 @@
+import { color, space } from '@animus-ui/core/groups';
+import { createSystem, createTheme } from '@animus-ui/react';
+
+import type { ConditionsOf, SelectorsOf } from '@animus-ui/react';
+
+export const theme = createTheme()
+  .addScale({ name: 'space', values: { sm: '0.5rem', md: '1rem' } })
+  .addColors({ ink: '#111', paper: '#fff' })
+  .build();
+
+const bundle = createSystem()
+  .addGroup('space', space)
+  .addGroup('colors', color)
+  .addSelectors({ _busy: '&[aria-busy="true"]' })
+  .build();
+
+export const ds = bundle.seal();
+
+type KitTheme = typeof theme;
+
+declare module '@animus-ui/react' {
+  interface Theme extends KitTheme {}
+  interface Conditions extends Record<
+    ConditionsOf<typeof bundle.system>,
+    true
+  > {}
+  interface Selectors extends Record<SelectorsOf<typeof bundle.system>, true> {}
+}
+
+export type Published = [
+  ConditionsOf<typeof bundle.system>,
+  SelectorsOf<typeof bundle.system>,
+];

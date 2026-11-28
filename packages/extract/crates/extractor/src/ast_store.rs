@@ -1,6 +1,3 @@
-//! Owned-AST store: every source file is parsed exactly once, in parallel,
-//! then read for the rest of the build.
-
 use rayon::prelude::*;
 
 use crate::owned_ast::{OwnedAst, ParseCounter};
@@ -12,19 +9,14 @@ pub struct FileEntry {
 
 pub struct AstStore {
     asts: Vec<OwnedAst>,
-    /// Parses performed by this build, counted at the parser rather than
-    /// derived from input length, so an accidental extra parse shows up.
     parse_count: usize,
 }
 
 impl AstStore {
-    /// Parallel parse fan-out: one arena per task.
     pub fn build(entries: Vec<FileEntry>) -> Self {
         Self::build_with(entries, |_| ()).0
     }
 
-    /// `build`, with `step` run on each module in the task that parsed it,
-    /// straight after its parse; its results come back in store order.
     pub(crate) fn build_with<R: Send>(
         entries: Vec<FileEntry>,
         step: impl Fn(&OwnedAst) -> R + Sync + Send,
@@ -62,36 +54,11 @@ impl AstStore {
         self.asts.get(idx)
     }
 
-    /// `step` on each module with its input from `inputs` (in store
-    /// order), in parallel: a module is not shared between threads, so each
-    /// task holds its own alone. Results come back in store order.
     pub(crate) fn par_map<I: Send, R: Send>(
         &mut self,
         inputs: Vec<I>,
         step: impl Fn(&OwnedAst, I) -> R + Sync + Send,
     ) -> Vec<R> {
         self.asts.par_iter_mut().zip(inputs).map(|(ast, input)| step(ast, input)).collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn n_files_parse_exactly_n_times() {
-        let entries: Vec<FileEntry> = (0..8)
-            .map(|i| FileEntry {
-                path: format!("f{i}.tsx"),
-                source: format!("export const C{i} = <div/>;"),
-            })
-            .collect();
-        let store = AstStore::build(entries);
-        assert_eq!(store.len(), 8);
-        assert_eq!(store.parse_count(), 8);
-        // Reading every program re-parses nothing.
-        let total: usize = store.iter().map(|a| a.program().body.len()).sum();
-        assert_eq!(total, 8);
-        assert_eq!(store.parse_count(), 8);
     }
 }

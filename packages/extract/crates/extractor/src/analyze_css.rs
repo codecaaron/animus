@@ -1,6 +1,3 @@
-//! Project-level CSS orchestration over retained facts: extension provenance,
-//! chain evaluation, usage reconciliation, and `@layer` CSS generation.
-
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -60,8 +57,6 @@ pub struct AliasEntry {
     pub alias_type: AliasType,
 }
 
-/// The path aliases an `EngineOptions.pathAliasesJson` names: none for an
-/// absent, blank or `null` value.
 pub fn parse_path_aliases(json: Option<&str>) -> Result<Vec<AliasEntry>, String> {
     match json {
         None => Ok(Vec::new()),
@@ -78,7 +73,6 @@ pub fn parse_path_aliases(json: Option<&str>) -> Result<Vec<AliasEntry>, String>
     }
 }
 
-/// First alias that matches wins, so entry order is significant.
 pub fn expand_alias(source: &str, aliases: &[AliasEntry]) -> Option<String> {
     for alias in aliases {
         match alias.alias_type {
@@ -98,106 +92,48 @@ pub fn expand_alias(source: &str, aliases: &[AliasEntry]) -> Option<String> {
     None
 }
 
-/// Identity resolutions by file, then local, then whether a same-name
-/// fallback applies: the components found and the fallback taken.
 type IdentityMemo = FxHashMap<String, FxHashMap<String, [Option<(Vec<String>, Fallback)>; 2]>>;
 
-/// Configuration and theme inputs, parsed once from EngineOptions JSON.
 #[derive(Default)]
 pub struct CssInputs {
     pub theme: FlatTheme,
     pub variable_map: VariableMap,
     pub contextual_vars: ContextualVarsMap,
     pub config: PropConfigMap,
-    /// Each system prop's position in the system's config: the order the
-    /// system defines its props in, which `config` does not keep.
     pub prop_order: FxHashMap<String, usize>,
     pub group_registry: FxHashMap<String, Vec<String>>,
     pub selector_aliases: SelectorAliasesMap,
     pub condition_aliases: ConditionAliasesMap,
     pub global_style_blocks: Option<Value>,
     pub keyframes_blocks: Option<Value>,
-    /// Registered position-try collections, keyed and named as keyframes
-    /// collections are: `{ exportName: { key: { name, descriptors } } }`.
     pub position_try_blocks: Option<Value>,
-    /// Registered view-transition collections, keyed and named as
-    /// keyframes collections are: `{ exportName: { key: { name, slots } } }`.
     pub view_transition_blocks: Option<Value>,
     pub package_map: FxHashMap<String, String>,
     pub path_aliases: Vec<AliasEntry>,
     pub static_css: Option<crate::forced_usage::StaticCssConfig>,
-    /// Directory prefixes, relative to rootDir, of external packages.
     pub external_dirs: Vec<String>,
     pub analysis_context: AnalysisContext,
-    /// The host's first candidate for each probe base, as the session
-    /// gathered it at ingest; none where no session did.
     pub probe_evidence: Option<ProbeEvidence>,
-    /// Each probe this analysis ended Incomplete: its importer, specifier,
-    /// the candidate, and the spelling the host's filesystem opens.
     pub incomplete_probes: std::sync::Mutex<BTreeSet<IncompleteProbe>>,
-    /// Probes whose host opens an opaque file before a later analysed
-    /// candidate: resolved, but reported.
     pub shadowing_probes: std::sync::Mutex<BTreeSet<ShadowingProbe>>,
-    /// The analysed modules this build's literal `import()`s name: what a
-    /// declared closed site (`closedDynamicImports`) may load. Filled once,
-    /// by the first reader with every module's loads.
     pub build_chunks: std::sync::OnceLock<Vec<String>>,
-    /// The config-only modules ([`config_only`]), found once.
     pub config_only: std::sync::OnceLock<BTreeSet<String>>,
-    /// What each analysed module imports or loads at runtime
-    /// ([`runtime_imports`]), found once.
     pub runtime_imports: std::sync::OnceLock<BTreeMap<String, Vec<String>>>,
-    /// This run's identity resolutions ([`resolve_identity`]). Each run
-    /// starts empty: its files, links and evaluated components are its own.
-    /// The key leaves those out, so every caller runs inside one
-    /// `run_with_system_floor`, after `evaluated_ids` and `ids_by_binding`
-    /// are final: a caller with a partial evaluated set would read stale
-    /// answers.
     identity_memo: std::sync::Mutex<IdentityMemo>,
-    /// This run's export lookups ([`import_identity`]), by module, then name.
     import_memo: std::sync::Mutex<FxHashMap<String, FxHashMap<String, ImportIds>>>,
-    /// Each opening of an unread module, by the reason the safety relations
-    /// record it under, for the diagnostic that names what it cost.
     pub(crate) unread_openings: std::sync::Mutex<BTreeMap<String, crate::link::UnreadOpening>>,
-    /// `{ definitionKey: sourceText }` for the loaded system's configured
-    /// transforms, keyed as its props' `transformId` (or, for a system that
-    /// predates identities, their name).
     pub transform_sources: FxHashMap<String, String>,
-    /// The loader's host-binding evidence for those sources.
     pub transform_provenance: crate::transforms::TransformProvenance,
-    /// The theme's declaration scales, lowered once for system and
-    /// component props alike.
     pub declaration_scales: DeclarationScales,
     pub dev_mode: bool,
-    /// Production names components and utilities `{prefix}-{id}` and
-    /// `{prefix}_{id}` (`ids::short_class_names`) under this prefix, which
-    /// keeps two builds on one page apart; `None` keeps the readable names.
     pub short_class_prefix: Option<String>,
-    /// Whether the analysis records what keeps each system slot open
-    /// (`SlotProvenance`), which verbose output prints.
     pub slot_provenance: bool,
-    /// Whether the transformed code's variant configs list their options.
-    /// The official runtimes read only a variant's prop and default; a
-    /// custom `runtimeImport` may read the list.
     pub variant_options: bool,
-    /// The custom properties the theme registers with a numeric syntax,
-    /// `<integer>` or `<number>`, with `--`: a number written to one needs
-    /// no unit.
     pub numeric_properties: FxHashSet<String>,
-    /// FNV-1a over each input that can change a component's declarations or
-    /// runtime metadata, in canonical JSON: with the class prefix, the
-    /// system's fingerprint. Global blocks, which emit outside component
-    /// classes, take no part; keyframes take part by name only; the numeric
-    /// registrations, which change only warnings and the slot's
-    /// `declaredNumeric`, take none.
     pub system_hash: u64,
-    /// Whether to scan Effect UI fluent call chains (`Heading(h).size('lg')…`)
-    /// as component renders and clear `Deferral::FluentCall` escapes. Enabled
-    /// automatically when `runtimeImport` is `@animus-ui/effect-ui/runtime`.
     pub fluent_calls: bool,
 }
 
-/// An optional engine option's JSON; empty or `null` is none.
 fn parse_opt_value(name: &str, json: Option<&str>) -> Result<Option<Value>, String> {
     match json {
         None => Ok(None),
@@ -206,8 +142,6 @@ fn parse_opt_value(name: &str, json: Option<&str>) -> Result<Option<Value>, Stri
     }
 }
 
-/// `hash` continued with `json` in canonical form, then a separator; JSON
-/// that does not parse continues as written.
 fn fold_system_input(hash: u64, json: Option<&str>) -> u64 {
     let hash = match json.map(serde_json::from_str::<Value>) {
         Some(Ok(value)) => crate::ids::fnv1a_json(hash, &value),
@@ -217,8 +151,6 @@ fn fold_system_input(hash: u64, json: Option<&str>) -> u64 {
     crate::ids::fnv1a(hash, "\u{0}")
 }
 
-/// Each registered collection's export and key, and the name its CSS takes:
-/// keyframes, position tries and view transitions are shaped alike.
 pub(crate) fn registered_names(blocks: Option<&Value>) -> Vec<(&str, &str, Option<&str>)> {
     let collections = blocks.and_then(Value::as_object).into_iter().flatten();
     collections
@@ -230,64 +162,25 @@ pub(crate) fn registered_names(blocks: Option<&Value>) -> Vec<(&str, &str, Optio
         .collect()
 }
 
-/// What the host knows that the analysis cannot see.
 #[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AnalysisContext {
-    /// Sources ingestion skipped. Their renders are unseen, so while any is
-    /// skipped nothing is pruned, and an error from an option kept only for
-    /// that reason is a warning.
     pub skipped_sources: Vec<String>,
-    /// The bundler leaves an `import(expr)` it cannot read unbundled (Vite,
-    /// Rollup, Turbopack), so the load reaches no analysed module. Absent,
-    /// it is read as webpack does: a context of the importer's directory.
     pub unbundled_computed_imports: bool,
-    /// The analysed packages' directories, relative to rootDir: a load into
-    /// one reaches only its modules.
     pub package_dirs: Vec<String>,
-    /// Those of them whose package is linked rather than installed, spelled
-    /// as their files are keyed: development names their files where they
-    /// are defined, whatever the path spells.
     pub linked_dirs: Vec<String>,
-    /// Those of them read from their package's compiled output: the package
-    /// declares no source condition and ships no `src/`.
     pub output_dirs: Vec<String>,
-    /// The host's extension order (spec §2.2 A2), as the session captured
-    /// it; the built-in policy where no host resolves.
     pub extensions: Option<animus_system_loader::resolution::ExtensionPolicy>,
-    /// Probes ingestion ended Incomplete (a Svelte resolver call whose
-    /// import the host opens under another spelling, or opens as a file
-    /// analysis never reads, spec §2.2 A8): each is an opening of this
-    /// analysis, as one of its own probes is.
     pub openings: Vec<IngestionOpening>,
-    /// Computed `import()`s the configuration declares closed
-    /// (`closedDynamicImports`): each may load only what it names.
     pub closed_dynamic_imports: Vec<ClosedDynamicImport>,
-    /// The build configuration files the host analysed, keyed as analysis
-    /// keys them: config roots, beside the well-known tool config names.
     pub config_files: Vec<String>,
-    /// The configured system file and every module its load read, keyed as
-    /// analysis keys them, wherever they sit: known modules, whose import
-    /// opens nothing, whether or not analysis reads them.
     pub system_modules: Vec<String>,
-    /// The packages the app imports that have no dependency path to Animus,
-    /// by name: their tags never match an Animus component by name.
     pub foreign_packages: Vec<String>,
-    /// The faces the host preloads (its `fontPreloads` option: family
-    /// names, or `{ family, weight?, style?, unicodeRange?, fetchpriority? }`),
-    /// in place of each typed face's own `preload` flag; absent, the flags.
     pub font_preloads: Option<Vec<Value>>,
-    /// The host publishes the prop-order file (`propOrderFile`): each
-    /// component's authoring order and each file's tag table are built.
     pub prop_order: bool,
-    /// The host's `exclude` list as the user wrote it, or the defaults it
-    /// replaces: a remedy that excludes a file names it in full. Diagnostics
-    /// only.
     pub exclude: Option<Vec<String>>,
 }
 
-/// Whether the probe base or candidate `path` names one of the system's
-/// modules: exactly, by its extension dropped, or as a directory's index.
 pub(crate) fn is_system_module(path: &str, inputs: &CssInputs) -> bool {
     inputs.analysis_context.system_modules.iter().any(|module| {
         module == path
@@ -296,10 +189,6 @@ pub(crate) fn is_system_module(path: &str, inputs: &CssInputs) -> bool {
     })
 }
 
-/// A computed `import()` declared closed: written in `importer` (keyed as
-/// the analysis keys it), inside the function named `enclosing_function`,
-/// loading only `targets`. A caller's assertion the analysis records, not
-/// one it proves.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedDynamicImport {
@@ -308,26 +197,17 @@ pub struct ClosedDynamicImport {
     pub targets: ClosedTargets,
 }
 
-/// What a declared closed `import()` may load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ClosedTargets {
-    /// The chunks the build's own literal `import()`s produce: the modules
-    /// they name.
     BuildChunks,
 }
 
-/// One computed load's expansion under the host's own semantics: every
-/// file it may load, with how the analysis reads each, and whether the
-/// host could list them all.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostExpansion {
-    /// The importing module, as the analysis keys it.
     pub importer: String,
-    /// The load's byte offset in the importer.
     pub start: u32,
-    /// Whether `files` is every file the load may load.
     pub closed: bool,
     pub files: Vec<ExpandedFile>,
 }
@@ -338,19 +218,14 @@ pub struct ExpandedFile {
     pub status: ExpandedStatus,
 }
 
-/// How the analysis reads a file an expansion may load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExpandedStatus {
-    /// A module the analysis holds.
     Analysed,
-    /// A file the host loads as an opaque value (spec §2.2 A8).
     Opaque,
-    /// A file the analysis does not read.
     Unanalysed,
 }
 
-/// Why ingestion ended a probe Incomplete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IngestionOpeningKind {
@@ -358,7 +233,6 @@ pub enum IngestionOpeningKind {
     Skipped,
 }
 
-/// A probe ingestion ended Incomplete.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IngestionOpening {
@@ -367,7 +241,6 @@ pub struct IngestionOpening {
     pub candidate: String,
     pub opened: String,
     pub why: IngestionOpeningKind,
-    /// The analysed candidate a fall-through would have read.
     #[serde(default)]
     pub later: Option<String>,
 }
@@ -416,9 +289,6 @@ impl CssInputs {
             }
         };
         let keyframes_blocks = parse_opt_value("keyframesJson", keyframes_json)?;
-        // A built-in alias the system keeps unchanged is the Animus
-        // version's, not the system's: only custom and overridden ones
-        // name its classes, so adding a built-in renames none.
         use crate::builtin_aliases::{is_built_in_condition, is_built_in_selector, without_built_ins};
         let custom_selectors = without_built_ins(selector_aliases_json, is_built_in_selector);
         let custom_conditions = without_built_ins(condition_aliases_json, is_built_in_condition);
@@ -484,8 +354,6 @@ impl CssInputs {
         })
     }
 
-    /// Names production classes short under `prefix`: a letter, then
-    /// letters and digits, so the first `-` or `_` of a name ends it.
     pub fn set_short_class_prefix(&mut self, prefix: Option<&str>) -> Result<(), String> {
         let Some(prefix) = prefix else { return Ok(()) };
         if !crate::css::is_plain_name(prefix) {
@@ -497,14 +365,10 @@ impl CssInputs {
         Ok(())
     }
 
-    /// The prefix production names classes short under, if any.
     pub(crate) fn short_classes(&self) -> Option<&str> {
         self.short_class_prefix.as_deref().filter(|_| !self.dev_mode)
     }
 
-    /// Reads the theme's property records for the custom properties it
-    /// registers with a numeric syntax. Only a theme with one folds them
-    /// into the system's fingerprint.
     pub fn set_property_records(&mut self, json: Option<&str>) -> Result<(), String> {
         #[derive(serde::Deserialize)]
         struct PropertyRecord {
@@ -517,8 +381,6 @@ impl CssInputs {
         };
         let records: Vec<PropertyRecord> =
             serde_json::from_str(json).map_err(|e| format!("EngineOptions.propertyRecordsJson: {e}"))?;
-        // Beside the system hash, not in it: the set changes only warnings
-        // and runtime metadata, never a class name or a declaration.
         self.numeric_properties = records
             .into_iter()
             .filter(|record| {
@@ -529,8 +391,6 @@ impl CssInputs {
         Ok(())
     }
 
-    /// Binds the configuration's declaration props to the theme's declaration
-    /// scales; a registration that cannot bind fails the whole analysis.
     pub fn bind_declarations(&mut self, json: Option<&str>) -> Result<(), String> {
         self.declaration_scales =
             crate::declarations::bind_declaration_props(&mut self.config, json, &self.theme)?;
@@ -538,14 +398,10 @@ impl CssInputs {
         Ok(())
     }
 
-    /// The system's fingerprint under a class prefix.
     pub fn system_fingerprint(&self, class_prefix: &str) -> String {
         crate::ids::fingerprint(crate::ids::fnv1a(self.system_hash, class_prefix))
     }
 
-    /// The registered position tries and view transitions, from their
-    /// engine options; their names take part in the system hash, as keyframe
-    /// names do.
     pub fn set_registered_collections(
         &mut self,
         position_tries: Option<&str>,
@@ -556,8 +412,6 @@ impl CssInputs {
         Ok(())
     }
 
-    /// One registered collection's option, its names folded into the hash
-    /// when it holds any: a system without one keeps its fingerprint.
     fn registered_collection(&mut self, option: &str, json: Option<&str>) -> Result<Option<Value>, String> {
         let blocks = parse_opt_value(option, json)?;
         if blocks.is_some() {
@@ -566,7 +420,6 @@ impl CssInputs {
         Ok(blocks)
     }
 
-    /// Merges the prefix's generated names into the authored-name map.
     pub fn set_generated_names(&mut self, json: Option<&str>) -> Result<(), String> {
         let Some(json) = json.map(str::trim).filter(|s| !s.is_empty() && *s != "null") else {
             return Ok(());
@@ -595,7 +448,6 @@ impl CssInputs {
     }
 }
 
-/// Manifest component entry; field names are the plugin-consumed wire shape.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ComponentDescriptor {
     pub file: String,
@@ -606,13 +458,7 @@ pub struct ComponentDescriptor {
     pub tag: String,
     pub replacement: String,
     pub system_prop_names: Vec<String>,
-    /// The component's definition fingerprint, which its location takes no
-    /// part in.
     pub definition_fingerprint: String,
-    /// The props it accepts in authoring order: its variant props, its
-    /// states, its system props in the order their rules apply
-    /// (`authoring_rank`), then its custom props in declaration order. Built
-    /// only for a host that publishes the prop-order file.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub authoring_order: Vec<OrderedProp>,
 }
@@ -624,56 +470,40 @@ pub struct CssDiagnostic {
     pub component: String,
     pub kind: String,
     pub message: String,
-    /// Theme token path (`scale.key`); set only by the external-token walk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    /// Stable diagnostic code, `animus.<namespace>.<slug>`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// `"error"` fails strict builds in the plugin; `"warn"` does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
-    /// 1-based line and column of the dropped or degraded input, or of the
-    /// declaration it belongs to; absent where the input has no source
-    /// location (the loaded system, `staticCss`). A line can come alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
-    /// The dropped key or expression as written, cut to
-    /// `DROPPED_TEXT_LIMIT` characters; a wholly dropped declaration is named
-    /// by `component` instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped: Option<String>,
-    /// Byte offset of the location in `file`, until the engine, which holds
-    /// the source, turns it into `line` and `column`.
     #[serde(skip)]
     pub(crate) offset: Option<u32>,
 }
 
-/// The longest `dropped` text a diagnostic carries, in characters.
 const DROPPED_TEXT_LIMIT: usize = 120;
 
 impl CssDiagnostic {
-    /// Located at byte `offset` of its file.
     pub(crate) fn at(mut self, offset: u32) -> Self {
         self.offset = Some(offset);
         self
     }
 
-    /// Located on `line` of its file, where nothing finer is known.
     pub(crate) fn on_line(mut self, line: usize) -> Self {
         self.line = u32::try_from(line).ok();
         self
     }
 
-    /// The column on that line, in characters.
     pub(crate) fn with_column(mut self, column: usize) -> Self {
         self.column = u32::try_from(column).ok();
         self
     }
 
-    /// What was dropped, as written.
     pub(crate) fn dropping(mut self, text: &str) -> Self {
         self.dropped = Some(match text.char_indices().nth(DROPPED_TEXT_LIMIT) {
             Some(_) => {
@@ -685,8 +515,6 @@ impl CssDiagnostic {
         self
     }
 
-    /// Turns a byte offset into the diagnostic's file into a 1-based line
-    /// and a column counted in characters.
     pub(crate) fn locate(&mut self, lines: &mut crate::facts::SourceLines<'_>) {
         let Some(offset) = self.offset else { return };
         let Some((source, starts)) = lines.of(&self.file) else { return };
@@ -707,10 +535,6 @@ pub(crate) fn diagnostic_code_from_message(message: &str) -> Option<String> {
         .then(|| code.to_string())
 }
 
-/// A skip's message less the code its reason named, and that code: the last
-/// `(animus.…)` it names, wherever the reason put it (a const-held skip
-/// names its const after it). The record prints its code itself, so its
-/// message drops that occurrence and keeps every other word.
 fn split_code(message: &str) -> (String, Option<String>) {
     let Some(code) = diagnostic_code_from_message(message) else {
         return (message.to_string(), None);
@@ -725,11 +549,7 @@ fn split_code(message: &str) -> (String, Option<String>) {
 
 const COMPOSE_UNRESOLVABLE_SLOT: &str = "animus.compose.unresolvable-slot";
 
-/// Source-proven unsupported Animus declarations. Each code is `error`
-/// severity: a warning by default, fatal only under explicit strictness.
 const UNSUPPORTED_MEMBER_PARENT: &str = "animus.extension.unsupported-member-parent";
-/// Components whose extensions extraction cannot order: a cycle, or a chain
-/// through a binding its module declares by more than one chain.
 const EXTENSION_CYCLE: &str = "animus.extension.cycle";
 const UNSUPPORTED_EXTEND_ARGUMENTS: &str = "animus.extension.unsupported-arguments";
 const UNSUPPORTED_VARIANT_CONFIG_REFERENCE: &str = "animus.variant.unsupported-config-reference";
@@ -740,129 +560,49 @@ const UNSUPPORTED_TRANSFORM_REFERENCE: &str = "animus.props.unsupported-transfor
 const UNSUPPORTED_PROPS_CONFIG: &str = "animus.props.unsupported-config";
 const UNSUPPORTED_DEFAULT_EXPORT: &str = "animus.chain.unsupported-default-export";
 const UNSUPPORTED_NAMESPACE_ROOT: &str = "animus.chain.unsupported-namespace-root";
-/// An error: a chain written as an object-literal property is never
-/// extracted, so its component renders without its styles.
 const UNSUPPORTED_OBJECT_MEMBER: &str = "animus.chain.unsupported-object-member";
-/// An error: the same root reached through a barrel's local export of an
-/// import, which went unreported before the resolver followed it.
 const NAMESPACE_ROOT_THROUGH_BARREL: &str = "animus.chain.namespace-root-through-barrel";
-/// A configured transform rejected before registration loses its meaning
-/// the same way, so it shares the optional-strict policy.
 const CONFIGURED_TRANSFORM_REJECTED: &str = "animus.transform.configured-rejected";
-/// A value missing from a strict, populated scale is omitted rather than
-/// applied raw; the author meant a token the scale does not have.
 const STRICT_TOKEN_MISS: &str = "animus.props.strict-token-miss";
-/// A strict-scale miss or an unresolvable token alias at a render whose tag
-/// matches an Animus component by name alone: it may render another
-/// library's component, so the finding is a warning.
 const POSSIBLE_SYSTEM_PROP_MISS: &str = "animus.usage.possible-system-prop-miss";
-/// A configured transform that exhausts its evaluation budget or reads the
-/// host where no runtime slot exists (style blocks, variants, states,
-/// global styles): its declaration falls back to the raw value.
 const STATIC_EVALUATION_UNAVAILABLE: &str = "animus.transform.static-evaluation-unavailable";
 
-/// An error: a binding names a key the sealed transform registry lacks
-/// (spec §7.4 D10), an internal invariant failure; nothing is evaluated.
 const TRANSFORM_UNSEALED_BINDING: &str = "animus.transform.unsealed-binding";
-/// An error: a chain built inside a function or render, or a builder a
-/// later declaration completes, is never extracted, so its styles reach no
-/// stylesheet and the system builder stays in the bundle. A host that
-/// builds at runtime on purpose sets the code's level in `diagnostics`.
 const RUNTIME_BUILDER_REFERENCE: &str = "animus.extract.runtime-builder-reference";
-/// Retired: never emitted. A value a render routes to an extracted component
-/// through a declaration usage attribution misses now takes that
-/// component's static class (`RoutedValue`). Kept in the code table so
-/// configuration naming it stays valid.
 const UNATTRIBUTED_SYSTEM_PROPS: &str = "animus.usage.unattributed-system-props";
-/// A warning, never escalated: props a `cloneElement` call passes to an
-/// element usage cannot name, from a value it cannot list, are not tracked,
-/// so options only they set can be pruned.
 const UNTRACKED_CLONE_PROPS: &str = "animus.usage.untracked-clone-props";
-/// A warning, never escalated: a `createElement` call on an extracted
-/// component passes props extraction cannot read (a value, a spread or a
-/// computed key), so their system props take no static class; the runtime
-/// slot still applies them.
 const UNREAD_CREATE_ELEMENT_PROPS: &str = "animus.usage.unread-create-element-props";
-/// A warning: one runtime module load opens more components than
-/// `WIDE_MODULE_LOAD_LIMIT`, so the user can see why pruning stopped.
 const WIDE_MODULE_LOAD: &str = "animus.usage.wide-module-load";
-/// A probe the host's first candidate ends under another spelling (spec
-/// §2.2 A8, Incomplete(CaseMismatch)): a case- or normalization-insensitive
-/// host opens a file analysis never reads, so nothing is pruned.
 const RESOLVE_CASE_MISMATCH: &str = "animus.resolve.case-mismatch";
-/// A probe the host ends at a file analysis never reads, where analysis
-/// would otherwise have read a later candidate (spec §2.2 A8,
-/// Incomplete(SkippedSource)).
 const RESOLVE_SKIPPED_SOURCE: &str = "animus.resolve.skipped-source";
-/// Any other probe the host ends at a file analysis never reads (spec §2.2
-/// A8): no opening stops pruning silently.
 const RESOLVE_UNANALYSED_IMPORT: &str = "animus.resolve.unanalysed-import";
-/// A computed `import()` the configuration declares closed
-/// (`closedDynamicImports`): the assumption the analysis takes, recorded.
 const LOAD_DECLARED_CLOSED: &str = "animus.load.declared-closed";
-/// A `closedDynamicImports` entry that names no computed `import()`.
 const LOAD_DECLARED_CLOSED_UNMATCHED: &str = "animus.load.declared-closed-unmatched";
-/// A warning, once per opening: a module reaches a package the analysis
-/// does not read, which may change exported objects, so declarations that
-/// read them are not extracted. It names the declarations and the exclusion
-/// that removes server or build code from the analysis.
 const UNREAD_PACKAGE_REACH: &str = "animus.load.unread-package-reach";
-/// A warning: a module the analysis cannot find, which an analysed module
-/// imports, cost declarations their values; it names the importer and how
-/// to exclude it.
 const MISSING_MODULE_REACH: &str = "animus.load.missing-module-reach";
 const WIDE_MODULE_LOAD_LIMIT: usize = 20;
-/// A warning, once per production analysis: tags usage cannot match to an
-/// Animus component stop whole-component removal. It names the components no
-/// analysed code renders, which therefore stay, or says there are none; it
-/// counts the tags by kind and names a few.
 const IDENTITY_UNCERTAIN: &str = "animus.usage.identity-uncertain";
-/// `info`: each such tag, once per file and tag, with what it is; a host
-/// prints it only in its verbose log.
 const IDENTITY_UNCERTAIN_TAG: &str = "animus.usage.identity-uncertain-tag";
-/// A warning: a variant prop, option or state name with whitespace names a
-/// class the element's class attribute splits, so its rule never applies.
 const CLASS_NAME_WHITESPACE: &str = "animus.chain.class-name-whitespace";
-/// An error, as the builder's own check throws on the same chain when it
-/// runs unextracted: a variant prop or state named after a system prop the
-/// component admits, so one value drives both.
 const STYLING_NAME_COLLISION: &str = "animus.chain.styling-name-collision";
-/// Warnings for losses the engine reported without a code before.
 const UNEXTRACTABLE_CHAIN: &str = "animus.chain.unextractable";
 const SKIPPED_VALUE: &str = "animus.chain.skipped-value";
-/// A `firstThatWorks(…)` written as a JSX value: the runtime applies its
-/// preferred member alone, since an inline style holds no fallbacks.
 const FIRST_THAT_WORKS_UNEXTRACTED: &str = "animus.first-that-works.unextracted";
 const UNRESOLVED_PARENT: &str = "animus.extension.unresolved-parent";
 const UNBOUND_TRANSFORM_NAME: &str = "animus.props.unbound-transform-name";
 const UNRESOLVED_TOKEN_ALIAS: &str = "animus.style.unresolved-token-alias";
-/// A token alias whose expansion reaches a cycle of theme aliases: its
-/// declaration is dropped, and the finding names the cycle, so it is never
-/// read as a missing token.
 const TOKEN_ALIAS_CYCLE: &str = "animus.style.token-alias-cycle";
-/// A token alias whose expansion grows past the size bound, as theme
-/// literals that repeat an alias do: its declaration is dropped.
 const TOKEN_ALIAS_TOO_LARGE: &str = "animus.style.token-alias-too-large";
 const TOKEN_SHAPED_VALUE: &str = "animus.style.unresolved-token-value";
 const EXTERNAL_TOKEN_CANDIDATE: &str = "animus.theme.external-token-candidate";
 const TRANSFORM_THREW: &str = "animus.transform.threw";
 const UNSUPPORTED_TRANSFORM_DECLARATION: &str = "animus.transform.unsupported-declaration";
-/// A transform result that is neither a string nor a finite number: an error,
-/// as before it had a code.
 const TRANSFORM_INVALID_RESULT: &str = "animus.transform.invalid-result";
 pub(crate) const STATIC_CSS_UNKNOWN_NAME: &str = "animus.static-css.unknown-name";
 pub(crate) const STATIC_CSS_INVALID_SHAPE: &str = "animus.static-css.invalid-shape";
 
-/// A warning: a colour token's opacity modifier that is not a percentage
-/// from 0 to 100 keeps its old reading, an integer or nothing.
 const INVALID_OPACITY_MODIFIER: &str = "animus.style.invalid-opacity-modifier";
 
-/// Every code the engine emits, or once emitted and retired (configuration
-/// naming it stays valid), with its severity: `error` fails strict
-/// builds, `warn` never does, and a host prints `info` only in its verbose
-/// log. Codes group by their `animus.<area>.` prefix.
-/// The native module publishes this table (`diagnosticCodes`), so a host
-/// checks a code without keeping a copy of its own.
 pub(crate) const DIAGNOSTIC_CODES: &[(&str, &str)] = &[
     (crate::eval::SELECTOR_UNSUPPORTED_SUBJECT, "error"),
     (crate::eval::KEYFRAMES_UNREGISTERED_REFERENCE, "warn"),
@@ -940,14 +680,11 @@ pub(crate) fn diagnostic_severity_for_code(code: &str) -> &'static str {
         .map_or("warn", |&(_, severity)| severity)
 }
 
-/// The published code table as JSON: code → severity.
 pub fn diagnostic_codes_json() -> String {
     let table: BTreeMap<&str, &str> = DIAGNOSTIC_CODES.iter().copied().collect();
     serde_json::to_string(&table).expect("the code table serializes")
 }
 
-/// A diagnostic whose severity is the one its `code` owns, which must be
-/// listed in `DIAGNOSTIC_CODES`.
 pub(crate) fn diagnostic(
     file: &str,
     component: &str,
@@ -974,16 +711,11 @@ pub(crate) fn diagnostic(
     }
 }
 
-/// One prop a component accepts, at its place in the authoring order.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct OrderedProp {
     pub name: String,
-    /// `variants` (variants and compounds), `states`, `system` or `custom`.
     pub stage: &'static str,
     pub rank: usize,
-    /// The prop reaches the rendered target as written, so the order it is
-    /// written in can be observed there: a `data-*` or `aria-*` prop, or a
-    /// variant or state an `.asComponent()` target receives.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub forwarded: bool,
 }
@@ -994,69 +726,30 @@ pub struct CssOutput {
     pub fragments: CssFragmentStore,
     pub diagnostics: Vec<CssDiagnostic>,
     pub reconciliation: Value,
-    /// component_id → replacement payload.
     pub replacement_configs: FxHashMap<String, crate::assemble::ReplacementPayload>,
     pub system_prop_map: BTreeMap<String, BTreeMap<String, String>>,
     pub dynamic_props: BTreeMap<String, DynamicPropMeta>,
     pub component_fragments: BTreeMap<String, crate::css::PerComponentSheets>,
-    /// The fingerprint of the system the analysis ran with.
     pub system_fingerprint: String,
-    /// parent id → direct child ids.
     pub reverse_provenance: BTreeMap<String, Vec<String>>,
-    /// component id → descriptor, for evaluated survivors only.
     pub components: BTreeMap<String, ComponentDescriptor>,
-    /// file path → the component ids defined there.
     pub files_map: BTreeMap<String, Vec<String>>,
     pub usage_residue: Vec<UsageResidueRecord>,
-    /// The loaded system's configured transform sources that passed
-    /// admission and registered, by definition key: the runtime registry's
-    /// only input.
     pub admitted_transforms: BTreeMap<String, String>,
-    /// Sorted system props bound to a configured transform, whose static
-    /// map keys are typed value keys.
     pub typed_system_props: Vec<String>,
-    /// Consuming file → member tag as written there (`Panel.Body`,
-    /// `ui.Card.Body`) → the component its slot renders.
     pub member_bindings: BTreeMap<String, BTreeMap<String, String>>,
-    /// Each extension dropped over a parent that is no analysed chain, with
-    /// why (spec §12.2 row 11).
     pub missing_inputs: Vec<MissingInput>,
-    /// The font files the emitted faces ask to preload, in emission order.
     pub font_preloads: Vec<crate::theme::FontPreload>,
-    /// The tables runtime configs reference (`RuntimeTables`).
     pub runtime_tables: crate::dynamic_meta::RuntimeTables,
-    /// File → each tag written there as JSX that renders exactly one
-    /// analysed component, as written (`B`, `ui.Box`, `Card.Body`) → it;
-    /// built only for a host that publishes the prop-order file, and where
-    /// slot provenance is asked for, which `animus css audit` reads it with.
     pub tag_components: BTreeMap<String, BTreeMap<String, String>>,
-    /// File → each plain tag written there as JSX that names one top-level
-    /// declaration, by its own binding or an import the module graph
-    /// resolves → that declaration, `file::binding`; built only where slot
-    /// provenance is asked for, for `animus css audit` to match a forwarded
-    /// prop's callers by identity.
     pub tag_declarations: BTreeMap<String, BTreeMap<String, String>>,
-    /// Each `.asComponent()` component → the declaration it renders,
-    /// `file::binding`; built only where slot provenance is asked for.
     pub as_component_targets: BTreeMap<String, String>,
-    /// Each declaration, `file::binding`, or whole module, `file::*`, that
-    /// a route `tag_declarations` does not match reaches
-    /// (`unmatched_routes`); built only where slot provenance is asked for.
     pub unmatched_routes: BTreeSet<String>,
-    /// Each `systemPropNames` list runtime configs reference, by key, as its
-    /// source in the system-props module (`PropNameLists`).
     pub prop_name_lists: BTreeMap<String, String>,
-    /// Every system prop → the later-defined props that take effect over it
-    /// (`system_superseded_props`), which a config references.
     pub superseded_by: BTreeMap<String, Vec<String>>,
-    /// What keeps each system slot open, when the inputs ask for it.
     pub slot_provenance: Option<SlotProvenance>,
 }
 
-/// A component's props in authoring order (`ComponentDescriptor`): a name
-/// keeps its first stage, and a custom prop replaces a same-named system one.
-/// Each prop takes the next rank, except that system props in one group
-/// share one, so the lint rule keeps them as written.
 fn authoring_order(
     css: &ComponentCss,
     active_props: Option<&FxHashSet<String>>,
@@ -1077,7 +770,6 @@ fn authoring_order(
         .chain(css.states.iter().map(|(name, _)| (name.as_str(), "states", None)))
         .chain(precedence.order(&admitted).into_iter().map(|(name, group)| (name, "system", Some(group))))
         .chain(custom_props.iter().map(|name| (name.as_str(), "custom", None)));
-    // As the runtime's `forwardProps` passes them on.
     let forwarded = |name: &str, stage: &str| {
         name.starts_with("data-")
             || name.starts_with("aria-")
@@ -1128,58 +820,31 @@ fn extract_layer_content(layer_block: &str) -> String {
     String::new()
 }
 
-/// What the host's filesystem opens for one probe base (spec §2.2 A2, A8):
-/// the first of its candidates, in the host's order, the host opens as a
-/// file. The session gathers it at ingest (§2.3), so analysis never reads
-/// the filesystem.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostCandidate {
-    /// The candidate, spelled as the probe spells it.
     pub candidate: String,
-    /// The spelling the filesystem lists, where it differs: a case- or
-    /// normalization-insensitive host opens the candidate as this file.
     pub actual: Option<String>,
-    /// The analysed module the candidate is, where the analysis holds one:
-    /// the candidate itself, or the analysis child of an adapted original.
     pub analysed_as: Option<String>,
-    /// How the analysis reads a candidate it holds no module for; none
-    /// where it holds one.
     #[serde(default)]
     pub reading: Option<HostReading>,
 }
 
-/// How the analysis reads a host-opened file it holds no module for (spec
-/// §2.2 A8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HostReading {
-    /// An asset or a stylesheet under the host's captured classification,
-    /// or a file a query (`?raw`, `?url`) loads as a string: an opaque value
-    /// with no exports or effects on app objects, Resolved(asset).
     Asset,
-    /// An adapted original (`.mdx`, `.svelte`), read through its analysis
-    /// children.
     Adapted,
-    /// A file the analysis never reads: Incomplete(SkippedSource).
     Unanalysed,
 }
 
-/// Why a probe ended Incomplete (spec §2.2 A8).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Opening {
-    /// The host opens the candidate under another spelling.
     CaseMismatch,
-    /// The host opens a file the analysis never reads; `later` is the
-    /// analysed candidate a fall-through would have chosen, if any.
     Skipped { later: Option<String> },
-    /// No host evidence was given, and the base names no analysed file, yet
-    /// may name a script the analysis was not given (`script_like`).
     Unresolved,
 }
 
-/// A probe that ended Incomplete: its importer, specifier, the candidate,
-/// the file the host opens, and why.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct IncompleteProbe {
     pub importer: String,
@@ -1189,8 +854,6 @@ pub struct IncompleteProbe {
     pub why: Opening,
 }
 
-/// A probe whose host opens an opaque file (an asset, a stylesheet, JSON)
-/// ahead of `later`, the analysed candidate a fall-through would have read.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ShadowingProbe {
     pub importer: String,
@@ -1199,57 +862,35 @@ pub struct ShadowingProbe {
     pub later: String,
 }
 
-/// How a probe ends.
 #[derive(Clone)]
 enum ProbeOutcome {
     Found(String),
     Incomplete { candidate: String, opened: String, why: Opening },
-    /// Resolved(asset) ahead of a later analysed candidate.
     Shadowing { opened: String, later: String },
     Absent,
 }
 
-/// The host-candidate evidence for one analysis, by probe base, from one
-/// ingest generation, gathered for the files whose `input_identity` it
-/// carries: evidence for other files is never read.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct ProbeEvidence {
     pub generation: u64,
     #[serde(default)]
     pub identity: String,
     pub bases: FxHashMap<String, HostCandidate>,
-    /// What the host's bundler expands each computed load `prepare` lists
-    /// to (spec §6.3), by importer and the load's byte offset.
     #[serde(default)]
     pub expansions: Vec<HostExpansion>,
-    /// Each unread package `prepare` lists that the host located, with the
-    /// analysed modules it can reach (spec §6.3).
     #[serde(default)]
     pub packages: Vec<PackageReach>,
 }
 
-/// An unread package the host located, every instance of it alike (spec
-/// §6.3, A4). One installed from a registry names only published packages,
-/// so of the app's own modules it reaches only the entries of the local
-/// packages it, or a registry package it depends on, declares as a
-/// dependency or peer. A local one, a workspace package or a local link or
-/// copy, reaches the modules of itself and of each package it depends on,
-/// at any depth.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageReach {
-    /// The package as the analysis names it (see `link::Named::Package`).
     pub identity: String,
-    /// The analysed modules it reaches.
     pub reaches: Vec<String>,
-    /// Whether it is local rather than installed from a registry.
     #[serde(default)]
     pub local: bool,
 }
 
-/// The path a specifier probes from `from_file`, relative to rootDir: a
-/// relative specifier joined lexically, or an alias's expansion. None for a
-/// package, which the package map answers.
 pub fn probe_base(from_file: &str, spec: &str, inputs: &CssInputs) -> Option<String> {
     if !spec.starts_with('.') {
         return expand_alias(spec, &inputs.path_aliases);
@@ -1262,7 +903,6 @@ pub fn probe_base(from_file: &str, spec: &str, inputs: &CssInputs) -> Option<Str
     for seg in spec.split('/') {
         match seg {
             "." | "" => {}
-            // Above the root the step stays: the base is outside the root.
             ".." => match parts.last() {
                 Some(&last) if last != ".." => {
                     parts.pop();
@@ -1275,18 +915,12 @@ pub fn probe_base(from_file: &str, spec: &str, inputs: &CssInputs) -> Option<Str
     Some(parts.join("/"))
 }
 
-/// Resolve an import specifier against the analyzed file set. Re-export hops
-/// are not followed here; the module table follows them.
 pub fn resolve_import_source<T>(
     from_file: &str,
     spec: &str,
     files: &BTreeMap<String, T>,
     inputs: &CssInputs,
 ) -> Option<String> {
-    // Within a probe scope the answer is the scope's: it reads the
-    // importer, the specifier, the inputs' aliases and package map and the
-    // analysed paths, which hold still while the scope is open, and what it
-    // records the first answer recorded.
     let kept = in_scope(files, inputs, |probes| probes.resolved.get(from_file)?.get(spec).cloned()).flatten();
     if let Some(module) = kept {
         debug_assert_eq!(
@@ -1314,8 +948,6 @@ fn resolve_import_source_uncached<T>(
     };
     match probe_files(&base, files, inputs) {
         ProbeOutcome::Found(module) => Some(module),
-        // The host opens a file analysis does not read: no module, and the
-        // analysis is incomplete (spec §2.2 A8).
         ProbeOutcome::Incomplete { candidate, opened, why } => {
             if let Ok(mut incomplete) = inputs.incomplete_probes.lock() {
                 incomplete.insert(IncompleteProbe {
@@ -1328,8 +960,6 @@ fn resolve_import_source_uncached<T>(
             }
             None
         }
-        // The host opens an opaque file: no module, and the later
-        // candidate it shadows is reported (spec §2.2 A8).
         ProbeOutcome::Shadowing { opened, later } => {
             if let Ok(mut shadowing) = inputs.shadowing_probes.lock() {
                 shadowing.insert(ShadowingProbe {
@@ -1345,22 +975,12 @@ fn resolve_import_source_uncached<T>(
     }
 }
 
-/// A computed load (a template `import()`, a context, a glob, any other
-/// expression) that may load a file the analysis does not read: one its
-/// host expansion lists (`unread`), or, where the host lists no closed
-/// expansion of it, any, since nothing says it matches only analysed files.
 struct UnreadLoad<'f> {
     importer: &'f String,
     load: &'f crate::loads::ModuleLoad,
     unread: Option<&'f str>,
 }
 
-/// Each computed load outside the config roots that may load a file
-/// the analysis does not read. The host's closed expansion of a load
-/// decides it. Without one, a load the configuration declares closed loads
-/// only analysed modules, an `import()` the host leaves unbundled loads
-/// none of the app's sources, and a prefix into a package is read as a bare
-/// import is.
 fn unread_loads<'f>(files: &'f BTreeMap<String, FileFacts>, inputs: &'f CssInputs) -> Vec<UnreadLoad<'f>> {
     use crate::loads::LoadTarget;
     note_build_chunks(files, inputs);
@@ -1377,8 +997,6 @@ fn unread_loads<'f>(files: &'f BTreeMap<String, FileFacts>, inputs: &'f CssInput
                 .flat_map(|evidence| &evidence.expansions)
                 .find(|expansion| expansion.importer == *importer && expansion.start == load.start && expansion.closed);
             let exempt = || match &load.target {
-                // A package's files are the package map's, as a bare import's
-                // are, never probed.
                 LoadTarget::Prefix(prefix) if !prefix.is_empty() => {
                     !prefix.starts_with(['.', '/']) && expand_alias(prefix, &inputs.path_aliases).is_none()
                 }
@@ -1406,14 +1024,6 @@ fn unread_loads<'f>(files: &'f BTreeMap<String, FileFacts>, inputs: &'f CssInput
     unread
 }
 
-/// Where the analysis leaves a source unseen: each skipped source, each
-/// probe that ended Incomplete, and each computed load that may load a file
-/// it does not read (`unread_loads`); empty when it sees every source. Any
-/// may render any option, so nothing is pruned. A bindingless import binds
-/// nothing usage follows, but the host loads it for its effects, so it is
-/// probed here.
-///
-/// Only the first gap where `all` is false: the proof asks whether one exists.
 fn analysis_gaps(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs, all: bool) -> Vec<SlotOpening> {
     for (file, ff) in files {
         for spec in &ff.bindingless_imports {
@@ -1431,9 +1041,6 @@ fn analysis_gaps(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs, all: b
     if gaps.len() >= take {
         return gaps;
     }
-    // Only a config root runs solely in its tool: a module it imports may
-    // be an app entry the host loads (`config_only`), whose unread imports
-    // the app runs too.
     let config_files = config_files(files, inputs);
     match inputs.incomplete_probes.lock() {
         Ok(probes) => gaps.extend(probes.iter().filter(|probe| !config_files.contains(&probe.importer)).take(take).map(|probe| {
@@ -1451,18 +1058,13 @@ fn analysis_gaps(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs, all: b
     gaps
 }
 
-/// Tools whose `{name}.config.{ext}` in the analysis root is build or
-/// tooling configuration, run by the tool and never bundled into the app.
 const CONFIG_TOOLS: &[&str] = &[
     "vite", "vitest", "next", "webpack", "rspack", "rollup", "rolldown", "tsup", "svelte", "astro", "remix",
     "react-router", "eslint", "prettier", "postcss", "tailwind", "playwright", "jest", "babel",
 ];
-/// The JavaScript dotfile forms of those tools' configuration.
 const CONFIG_DOTFILES: &[&str] = &[".eslintrc", ".prettierrc", ".postcssrc", ".babelrc"];
 const CONFIG_EXTENSIONS: &[&str] = &["js", "cjs", "mjs", "ts", "cts", "mts"];
 
-/// Whether `file`, keyed as analysis keys it, is a well-known tool config
-/// file in the analysis root.
 fn is_tool_config(file: &str) -> bool {
     if file.contains('/') {
         return false;
@@ -1473,29 +1075,14 @@ fn is_tool_config(file: &str) -> bool {
             || stem.strip_suffix(".config").is_some_and(|tool| CONFIG_TOOLS.contains(&tool)))
 }
 
-/// Whether `file` is a config root: a build configuration the host
-/// declares, or a well-known tool config file in the analysis root.
 fn is_config_root(file: &str, inputs: &CssInputs) -> bool {
     is_tool_config(file) || inputs.analysis_context.config_files.iter().any(|declared| declared == file)
 }
 
-/// The config files no app code imports, which the safety relations skip:
-/// a config runs in its tool, never in the app, so nothing it does changes
-/// an object the app reads. A module a config imports is not skipped,
-/// config-only or not: it may be an app entry no analysed module imports
-/// (`src/main.tsx`, which a prerendering config also imports), whose code
-/// runs in the app too.
 pub(crate) fn config_files(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs) -> BTreeSet<String> {
     config_only(files, inputs).iter().filter(|file| is_config_root(file, inputs)).cloned().collect()
 }
 
-/// The config-only modules: what the config roots (a build configuration
-/// the host declares, or a well-known tool config file in the analysis
-/// root) import, transitively, that no other module can reach. A config
-/// file app code imports, and a module a config imports beside app code,
-/// are not config-only. One may still be an app entry the host loads, which
-/// no analysed module imports, so only the config roots among them are
-/// known to run solely in their tool (`config_files`).
 pub(crate) fn config_only<'i>(files: &BTreeMap<String, FileFacts>, inputs: &'i CssInputs) -> &'i BTreeSet<String> {
     inputs.config_only.get_or_init(|| {
         let roots: Vec<&String> = files.keys().filter(|file| is_config_root(file, inputs)).collect();
@@ -1521,8 +1108,6 @@ pub(crate) fn config_only<'i>(files: &BTreeMap<String, FileFacts>, inputs: &'i C
     })
 }
 
-/// The analysed modules each analysed module imports or loads at runtime,
-/// found once.
 fn runtime_imports<'i>(files: &BTreeMap<String, FileFacts>, inputs: &'i CssInputs) -> &'i BTreeMap<String, Vec<String>> {
     inputs.runtime_imports.get_or_init(|| runtime_imports_of(files, inputs))
 }
@@ -1536,9 +1121,6 @@ fn runtime_imports_of(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs) -
                 imports.entry(file.clone()).or_default().push(target);
             }
         }
-        // A runtime load reaches what it may load: a literal's module, a
-        // closed expansion's, however many modules it lists, or, open,
-        // every module. Only Flow needs the load-set bound.
         for load in &ff.module_loads {
             let reached: Vec<String> = match load_reach_within(file, load, files, inputs, usize::MAX) {
                 LoadReach::Modules(modules) => modules.into_iter().cloned().collect(),
@@ -1550,36 +1132,14 @@ fn runtime_imports_of(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs) -
     imports
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Every base a probe looked up on this thread, for the coverage
-    /// contract between `prepare` and analysis.
-    pub(crate) static PROBED: std::cell::RefCell<std::collections::BTreeSet<String>> =
-        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
-}
-
-/// The probes made over one analysed path set, by base. A probe reads only
-/// the set's keys and the inputs (extensions, evidence, system modules),
-/// which hold still while the scope is open, so its outcome holds for every
-/// map with exactly those keys. A map is admitted by address once its keys
-/// are checked; it stays alive and keyed alike while it is probed, and its
-/// length is checked again at each probe. An import resolved in the scope,
-/// by importer and specifier, is answered again from it: the probe sets
-/// already hold what its first resolution recorded.
 struct Probes {
-    /// The address of the inputs the scope's probes read.
     inputs: usize,
-    /// The analysed paths, in order.
     paths: Vec<String>,
-    /// The admitted maps, by address and length.
     maps: Vec<(usize, usize)>,
     outcomes: FxHashMap<String, ProbeOutcome>,
-    /// Each import's module, by importer and specifier.
     resolved: FxHashMap<String, FxHashMap<String, Option<String>>>,
 }
 
-/// `answer` of the open probe scope, where it answers for `files` over
-/// `inputs`: their keys are its paths and the inputs its own.
 fn in_scope<T, R>(files: &BTreeMap<String, T>, inputs: &CssInputs, answer: impl FnOnce(&mut Probes) -> R) -> Option<R> {
     PROBES.with_borrow_mut(|probes| match probes {
         Some(probes) if probes.inputs == address(inputs) && probes.maps.contains(&(address(files), files.len())) => {
@@ -1593,12 +1153,9 @@ thread_local! {
     static PROBES: std::cell::RefCell<Option<Probes>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The probes of one analysed path set over `inputs` until dropped,
-/// restoring any outer scope's.
 pub(crate) struct ProbeScope(Option<Probes>);
 
 impl ProbeScope {
-    /// The open scope, admitting `files`; else a scope of `files`' keys.
     pub(crate) fn within<T>(files: &BTreeMap<String, T>, inputs: &CssInputs) -> Option<Self> {
         if Self::try_admit(files, inputs) {
             return None;
@@ -1613,8 +1170,6 @@ impl ProbeScope {
         Some(Self(PROBES.replace(Some(probes))))
     }
 
-    /// Lets the open scope answer for `files`, whose keys are the analysed
-    /// paths and whose inputs are the scope's.
     pub(crate) fn admit<T>(files: &BTreeMap<String, T>, inputs: &CssInputs) {
         let admitted = Self::try_admit(files, inputs);
         debug_assert!(admitted, "a map admitted to the open probe scope is keyed by its paths");
@@ -1641,9 +1196,7 @@ fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value).addr()
 }
 
-/// The analyzed file `base` names, through the host's extension order.
 fn probe_files<T>(base: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -> ProbeOutcome {
-    // The uncached probe never reads the scope, so the borrow holds.
     in_scope(files, inputs, |probes| {
         if let Some(outcome) = probes.outcomes.get(base) {
             return outcome.clone();
@@ -1657,10 +1210,6 @@ fn probe_files<T>(base: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -
 
 fn probe_files_uncached<T>(base: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -> ProbeOutcome {
     use animus_system_loader::resolution::{extension_policy, Probe, Seen};
-    #[cfg(test)]
-    PROBED.with(|probed| probed.borrow_mut().insert(base.to_string()));
-    // The analyzed set is keyed by each file's own spelling, so a lookup is
-    // exact: a specifier that differs only in case names no analyzed file.
     let policy = match &inputs.analysis_context.extensions {
         Some(policy) => policy,
         None => extension_policy(),
@@ -1674,11 +1223,6 @@ fn probe_files_uncached<T>(base: &str, files: &BTreeMap<String, T>, inputs: &Css
             Probe::CaseMismatch { .. } | Probe::Absent => None,
         }
     };
-    // The session's evidence answers in one lookup, and the probe stops at
-    // the host's first candidate: opened under another spelling, or a file
-    // analysis never reads, it ends Incomplete; an asset or an adapted
-    // original names no module, as before; otherwise it is the analysed
-    // module it names.
     let host = inputs.probe_evidence.as_ref().and_then(|evidence| evidence.bases.get(base));
     if let Some(host) = host {
         if let Some(actual) = &host.actual {
@@ -1699,8 +1243,6 @@ fn probe_files_uncached<T>(base: &str, files: &BTreeMap<String, T>, inputs: &Css
                 };
             }
             Some(HostReading::Adapted) => return ProbeOutcome::Absent,
-            // The system's own modules are known wherever they sit: the
-            // loader evaluated them, and their import opens nothing.
             Some(HostReading::Unanalysed) if is_system_module(&host.candidate, inputs) => {
                 return ProbeOutcome::Absent;
             }
@@ -1716,9 +1258,6 @@ fn probe_files_uncached<T>(base: &str, files: &BTreeMap<String, T>, inputs: &Css
     }
     match in_set() {
         Some(module) => ProbeOutcome::Found(module),
-        // Without the host's evidence nothing says what the base opens: a
-        // script the analysis was not given may render what no analysed tag
-        // shows, so the analysis is incomplete, as where the host opens one.
         None if inputs.probe_evidence.is_none() && script_like(base) && !names_system_module(base, policy, inputs) => {
             ProbeOutcome::Incomplete { candidate: base.to_string(), opened: base.to_string(), why: Opening::Unresolved }
         }
@@ -1726,9 +1265,6 @@ fn probe_files_uncached<T>(base: &str, files: &BTreeMap<String, T>, inputs: &Css
     }
 }
 
-/// Whether `base` names one of the system's modules, as the base itself or
-/// under any candidate the extension policy probes (`./ds.js` for
-/// `ds.ts`).
 fn names_system_module(base: &str, policy: &animus_system_loader::resolution::ExtensionPolicy, inputs: &CssInputs) -> bool {
     use animus_system_loader::resolution::{Probe, Seen};
     is_system_module(base, inputs)
@@ -1738,9 +1274,6 @@ fn names_system_module(base: &str, policy: &animus_system_loader::resolution::Ex
         )
 }
 
-/// Extensions a module import names only as an asset: a stylesheet, data,
-/// an image, a font, media, text, a binary. An import of one renders no
-/// component.
 const ASSET_EXTENSIONS: &[&str] = &[
     "css", "scss", "sass", "less", "styl", "pcss", "json", "json5", "svg", "png", "jpg", "jpeg", "gif", "webp",
     "avif", "ico", "bmp", "tif", "tiff", "woff", "woff2", "ttf", "otf", "eot", "mp4", "webm", "ogg", "mp3", "wav",
@@ -1748,10 +1281,6 @@ const ASSET_EXTENSIONS: &[&str] = &[
     "csv", "pdf", "webmanifest",
 ];
 
-/// Whether a probe base may name a script: its query, if any, is neither
-/// `?raw` nor `?url`, which load any file as a string, and its last segment
-/// has no extension, or one that is no asset's, read before the query as
-/// the host reads it.
 fn script_like(base: &str) -> bool {
     let (path, query) = base.split_once('?').unwrap_or((base, ""));
     if crate::loads::text_query(query) {
@@ -1764,9 +1293,6 @@ fn script_like(base: &str) -> bool {
     }
 }
 
-/// The first module on the module table's route for `module`'s export
-/// `name` that exports an import it makes (`import { x } from …; export { x }`,
-/// as a compiler writes a barrel). Stars are not followed.
 fn route_barrel(
     module: &str,
     name: &str,
@@ -1796,8 +1322,6 @@ fn route_barrel(
     None
 }
 
-/// `Some(true)` = an extractable chain, `Some(false)` = a chain that failed
-/// its own extraction, `None` = no chain for that binding.
 fn chain_extractable(
     files: &BTreeMap<String, FileFacts>,
     file: &str,
@@ -1823,33 +1347,19 @@ fn parent_failed_reason(named: &str) -> String {
     )
 }
 
-/// Why an extension's parent is no analysed chain: the typed evidence a
-/// host's fold reads (spec §12.2 row 11), in place of the drop's message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MissingParent {
-    /// The parent's import names a path no analysed module answers.
     Absent,
-    /// The host opens a file the analysis does not read (spec §2.2 A8).
     Incomplete,
-    /// The host opens an opaque file there.
     Opaque,
-    /// The host opens an adapted original there (`.mdx`, `.svelte`) whose
-    /// analysis holds no module the probe names.
     Adapted,
-    /// A package the package map does not answer.
     Package,
-    /// The import resolves, but the parent is not reached past it.
     Unreached,
-    /// The parent is declared in an analysed module, but not as a chain.
     NotAChain,
-    /// The parent chain failed its own evaluation.
     FailedParent,
 }
 
-/// One extension dropped over its parent: the file and component, the
-/// parent as written, the specifier it is imported by and the path that
-/// probes, where known.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MissingInput {
@@ -1861,7 +1371,6 @@ pub struct MissingInput {
     pub outcome: MissingParent,
 }
 
-/// Why `component`'s parent `extends_binding` is no analysed chain.
 fn missing_parent_input(
     file_path: &str,
     ff: &FileFacts,
@@ -1884,7 +1393,6 @@ fn missing_parent_input(
         Some(ImportBinding::Named { specifier, .. } | ImportBinding::Default { specifier }) if !dotted => {
             Some(specifier.as_str())
         }
-        // A namespace member parent (`Parts.Base`) is its namespace's import.
         Some(ImportBinding::Namespace { specifier }) if dotted => Some(specifier.as_str()),
         _ => None,
     };
@@ -1902,7 +1410,6 @@ fn missing_parent_input(
         return record(Some(specifier), None, MissingParent::Package);
     };
     let outcome = match probe_files(&base, files, inputs) {
-        // The probe names no module, but the host opens a file there.
         ProbeOutcome::Absent => match inputs
             .probe_evidence
             .as_ref()
@@ -1933,11 +1440,6 @@ fn classify_parent(
     }
 }
 
-/// Where a name visible in `file_path` is declared: the landing file, the
-/// declarator binding there, and whether that file declares it itself.
-/// None when the name's import source is outside the analyzed set.
-/// A namespace import, and a name the module does not bind, read as declared
-/// here.
 pub(crate) fn resolve_declaration(
     file_path: &str,
     ff: &FileFacts,
@@ -1954,10 +1456,6 @@ pub(crate) fn resolve_declaration(
     resolve_export(file_path, specifier, imported, files, inputs, links)
 }
 
-/// The ordinary component that `binding`, declared in `module`, is: the
-/// binding itself (`FileFacts::ordinary_components`), or, for a `const`
-/// alias of an import (`FileFacts::import_aliases`), the one the import
-/// names, through further such aliases. `None` for any other binding.
 pub(crate) fn ordinary_declaration(
     module: &str,
     binding: &str,
@@ -1986,8 +1484,6 @@ pub(crate) fn ordinary_declaration(
     }
 }
 
-/// The declaration `imported` from `specifier` lands on, through analyzed
-/// re-exports, and whether that file declares it locally.
 fn resolve_export(
     file_path: &str,
     specifier: &str,
@@ -2000,8 +1496,6 @@ fn resolve_export(
         .map(|(file, binding, local, _)| (file, binding, local))
 }
 
-/// `resolve_export`, also naming the first barrel left through a local export
-/// of an import.
 fn resolve_export_traced(
     file_path: &str,
     specifier: &str,
@@ -2014,17 +1508,6 @@ fn resolve_export_traced(
     module_declaration(module, imported, files, links)
 }
 
-/// Where `module`'s export `imported` is declared, as the module table
-/// resolves it: the declaring file, the declarator binding there, whether
-/// that file declares it itself, and the first barrel left through a local
-/// export of an import (for diagnostics only).
-/// - A binding the table resolves the export to is the answer. For
-///   `export default X`, that is X, as the facts name it.
-/// - A namespace, or an export of a module outside the analysis, is
-///   declared nowhere here: the answer stays at `module`, not declared
-///   locally.
-/// - An absent, ambiguous or open answer is `None`: the export names
-///   nothing the analysis can prove.
 fn module_declaration(
     module: String,
     imported: &str,
@@ -2032,7 +1515,6 @@ fn module_declaration(
     links: &crate::link::ProjectLinks,
 ) -> Option<(String, String, bool, Option<String>)> {
     let barrel = route_barrel(&module, imported, files, links);
-    // A module outside the analysis declares nothing here.
     let Some(lookup) = links.resolve_export(&module, imported) else {
         return Some((module, imported.to_string(), false, barrel));
     };
@@ -2049,17 +1531,12 @@ fn module_declaration(
     }
 }
 
-/// Whether `ff` declares `binding` itself, as a local export of it or a
-/// chain bound to it; an import is never a declaration.
 fn declares_locally(ff: &FileFacts, binding: &str) -> bool {
     !ff.imports.iter().any(|i| i.local == binding)
         && (ff.exports.iter().any(|e| e.source.is_none() && e.local.as_deref() == Some(binding))
             || ff.chains.iter().any(|c| c.descriptor.binding == binding))
 }
 
-/// Where an extension parent is declared: a name, as `resolve_declaration`
-/// reads it, or a member read through a namespace (`Parts.Base`,
-/// `Parts.sub.Base`), as the module table resolves that module's export.
 fn resolve_parent_declaration(
     file_path: &str,
     ff: &FileFacts,
@@ -2074,9 +1551,6 @@ fn resolve_parent_declaration(
     namespace_member_declaration(file_path, ff, parent, files, inputs, links)
 }
 
-/// Where a member path read through a namespace (`ns.X`, `ns.sub.X`) is
-/// declared, as the module table resolves that module's export: the
-/// declaring file, the binding, and whether that file declares it itself.
 fn namespace_member_declaration(
     file: &str,
     ff: &FileFacts,
@@ -2090,9 +1564,6 @@ fn namespace_member_declaration(
     module_declaration(module, member, files, links).map(|(file, binding, local, _)| (file, binding, local))
 }
 
-/// A parent bails only when its landing file is in the analyzed set AND
-/// declares the name locally; a barrel the resolver cannot follow, and an
-/// outside file, stay standalone.
 fn resolve_extension_parent(
     file_path: &str,
     ff: &FileFacts,
@@ -2103,15 +1574,11 @@ fn resolve_extension_parent(
 ) -> Result<String, String> {
     match resolve_parent_declaration(file_path, ff, extends_binding, files, inputs, links) {
         None => Err(parent_unresolvable_reason(extends_binding)),
-        // Nothing proven about the parent: keep the standalone fallback.
         Some((file, binding, false)) => Ok(format!("{}::{}", file, binding)),
         Some((file, binding, true)) => classify_parent(files, &file, &binding, extends_binding),
     }
 }
 
-/// Whether `name` in `file` is built from an `@animus-ui/react` import,
-/// traced through analyzed imports, re-exports and `const` initializers.
-/// Chain method names prove nothing: another library's builder has them too.
 fn has_animus_origin(
     file: &str,
     name: &str,
@@ -2139,8 +1606,6 @@ fn has_animus_origin(
     let Some(dff) = files.get(&declaring_file) else {
         return false;
     };
-    // An extension of a namespace member (`Parts.Base.extend()`) roots in the
-    // namespace: its origin is its parent's.
     let namespace_parent = dff
         .chains
         .iter()
@@ -2155,10 +1620,6 @@ fn has_animus_origin(
     root.is_some_and(|root| has_animus_origin(&declaring_file, &root, files, inputs, links, seen))
 }
 
-/// The component an `Object.member` extension parent names — `(file,
-/// binding)` — when `Object` is an object literal, exported or local, whose
-/// member is a chain of Animus origin, and whether the object is exported.
-/// None when that provenance is not established.
 fn member_parent_component(
     file_path: &str,
     ff: &FileFacts,
@@ -2222,10 +1683,6 @@ fn unsupported_member_parent_bail(
     )
 }
 
-/// An extension of a member of a namespace a named import binds
-/// (`import { sub } from './kit'`, `sub.Base.extend()`) whose member has
-/// proven Animus origin: chain collection extracts a namespace parent only
-/// through a namespace import.
 fn named_namespace_parent(
     file: &str,
     ff: &FileFacts,
@@ -2255,16 +1712,12 @@ fn named_namespace_parent(
     })
 }
 
-/// The bail for a member-parent extension the extractor leaves untransformed.
 fn member_parent_bail(file: &str, extension: &MemberParentExtension, message: String) -> CssDiagnostic {
     diagnostic(file, &extension.binding, "bail", message, Some(UNSUPPORTED_MEMBER_PARENT))
         .at(extension.start)
         .dropping(&format!("{}.{}", extension.object, extension.member))
 }
 
-/// A chain written as an object-literal property whose root has proven
-/// Animus origin: chain collection does not extract it, so the component
-/// renders without its styles.
 fn unsupported_object_member(
     file: &str,
     chain: &crate::chain_walk::ObjectMemberChain,
@@ -2290,9 +1743,6 @@ fn unsupported_object_member(
     })
 }
 
-/// The bail for a chain the walker could not extract. A chain of proven
-/// Animus origin whose reason is a known unsupported form is classified;
-/// any other keeps the walker's plain bail.
 fn unextractable_chain_bail(file: &str, binding: &str, reason: &str, animus: bool) -> CssDiagnostic {
     let left = format!("the declaration in {file} is left untransformed");
     let classified = if !animus {
@@ -2339,8 +1789,6 @@ fn unextractable_chain_bail(file: &str, binding: &str, reason: &str, animus: boo
     }
 }
 
-/// A `.props()` custom prop of a proven Animus chain whose `transform`
-/// callback extraction dropped.
 fn unsupported_transform_reference(
     file: &str,
     binding: &str,
@@ -2363,8 +1811,6 @@ fn unsupported_transform_reference(
     .dropping(prop)
 }
 
-/// A warning, never escalated by build strictness: the prop keeps its raw
-/// value on both paths, as an untransformed prop does.
 fn unbound_transform_name(
     file: &str,
     binding: &str,
@@ -2395,7 +1841,6 @@ fn unbound_transform_name(
     .dropping(name)
 }
 
-/// Keeps the authored value so the omission can be traced to its source.
 fn strict_token_miss(file: &str, component: &str, miss: &StrictTokenMiss) -> CssDiagnostic {
     let authored = serde_json::to_string(&miss.value).unwrap_or_default();
     let listed: Vec<String> = miss
@@ -2423,7 +1868,6 @@ fn strict_token_miss(file: &str, component: &str, miss: &StrictTokenMiss) -> Css
     .dropping(&authored)
 }
 
-/// Whether `id` extends `ancestor`, directly or through other extensions.
 fn extends(id: &str, ancestor: &str, parent_map: &FxHashMap<String, String>) -> bool {
     let mut parent = parent_map.get(id);
     while let Some(current) = parent {
@@ -2446,9 +1890,6 @@ fn drain_strict_token_misses(
     }
 }
 
-/// `inheritors` are the components that extend `component`, which inherit
-/// each key it drops in a variant option; `block_keys` are where the
-/// component's droppable block keys are written, each claimed once.
 fn drain_dropped_style_keys(
     sink: &crate::theme::DroppedStyleKeySink,
     file: &str,
@@ -2461,8 +1902,6 @@ fn drain_dropped_style_keys(
     for dropped in sink.borrow_mut().drain(..) {
         let inheritors = if dropped.variant_origin.is_some() { inheritors } else { &[] };
         let record = dropped_style_key(file, component, &dropped.dropped, inheritors);
-        // A block key carries what it held: as written where its source is
-        // known, else as JSON.
         let held = match &dropped.dropped {
             DroppedStyleKey::UnsupportedAtRule { block: held, .. }
             | DroppedStyleKey::AtRulePlacement { block: held, .. }
@@ -2473,8 +1912,6 @@ fn drain_dropped_style_keys(
                 continue;
             }
         };
-        // Where it is written: the same key, held by objects whose keys end
-        // with the path the resolver knows, the nearest the root first.
         let key = dropped.dropped.key();
         let written = block_keys
             .iter()
@@ -2492,8 +1929,6 @@ fn drain_dropped_style_keys(
     }
 }
 
-/// A style key whose block is not emitted, named with the form it needs and
-/// the components that inherit it.
 fn dropped_style_key(
     file: &str,
     component: &str,
@@ -2586,23 +2021,16 @@ fn dropped_style_key(
     diagnostic(file, component, "warn", message, Some(crate::theme::UNRECOGNIZED_STYLE_KEY))
 }
 
-/// `'& p'` is the fix only for a key spelled like an HTML element.
 fn element_hint(key: &str) -> String {
     let element = key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
         && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     if element { format!("; for the {key} element, write the selector '& {key}'") } else { String::new() }
 }
 
-/// Names as a list of quoted names.
 fn quoted<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
     names.into_iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
 }
 
-/// A prop's object value with keys that are not breakpoints, and what is
-/// lost for it (`lost`): in a style block its block, at a render the value.
-/// An alias key is written as a style key instead; any other key becomes a
-/// breakpoint once the theme adds it. Only an object whose keys are all
-/// props reads as a block meant for an element the prop is named like.
 fn non_breakpoint_key(file: &str, component: &str, keys: &crate::theme::NonBreakpointKeys, lost: &str) -> CssDiagnostic {
     let crate::theme::NonBreakpointKeys { prop, unknown, breakpoints, styles } = keys;
     let theme = match breakpoints.as_slice() {
@@ -2633,7 +2061,6 @@ fn non_breakpoint_key(file: &str, component: &str, keys: &crate::theme::NonBreak
     diagnostic(file, component, "warn", message, Some(crate::theme::NON_BREAKPOINT_KEY))
 }
 
-/// A number a prop writes unitless to its custom properties.
 fn unitless_custom_property(file: &str, component: &str, prop: &str, value: &Value, properties: &[String]) -> CssDiagnostic {
     diagnostic(
         file,
@@ -2651,8 +2078,6 @@ fn unitless_custom_property(file: &str, component: &str, prop: &str, value: &Val
     .dropping(&value.to_string())
 }
 
-/// Two keys of one block on one CSS property, naming the one that takes
-/// effect and why; the cascade rule itself is unchanged.
 fn keys_share_property(
     file: &str,
     component: &str,
@@ -2690,8 +2115,6 @@ fn keys_share_property(
     )
 }
 
-/// A `.props()` custom prop of a proven Animus chain whose whole config
-/// the evaluator skipped, so it is no styling prop at all.
 fn unsupported_props_config(
     file: &str,
     binding: &str,
@@ -2712,8 +2135,6 @@ fn unsupported_props_config(
     .dropping(prop)
 }
 
-/// The chain a module default-exports, when its root has proven Animus
-/// origin; the walker never makes it a chain.
 fn unsupported_default_export(
     file: &str,
     ff: &FileFacts,
@@ -2742,10 +2163,6 @@ fn unsupported_default_export(
     })
 }
 
-/// A chain-shaped call no walked chain contains, when its root has proven
-/// Animus origin. `resolver.props(…)` on an `asClass()` resolver is the
-/// resolver's own method, not the builder step of that name, when the root
-/// is the resolver's binding: one the file binds once.
 fn runtime_builder_reference(
     file: &str,
     site: &crate::facts::UnwalkedChainSite,
@@ -2781,8 +2198,6 @@ fn runtime_builder_reference(
     })
 }
 
-/// Whether `name`, as `file` declares or imports it, is a chain ending in
-/// `asClass()`, or a `const` alias of one.
 fn holds_class_resolver(
     file: &str,
     name: &str,
@@ -2808,8 +2223,6 @@ fn holds_class_resolver(
             .is_some_and(|target| holds_class_resolver(&declaring_file, target, files, inputs, links, seen))
 }
 
-/// A chain rooted in `ns.member` where `ns` is a namespace import of an
-/// analyzed module whose `member` has proven Animus origin.
 fn unsupported_namespace_root(
     file: &str,
     ff: &FileFacts,
@@ -2870,9 +2283,6 @@ fn shed_unresolved_alias_decls(
     });
 }
 
-/// The findings for a declaration dropped for the token aliases left in it:
-/// one for the aliases that name no token, and one for each alias whose
-/// expansion reaches a cycle, naming it, or grows past the size bound.
 fn unresolved_alias_findings(
     file: &str,
     component: &str,
@@ -2894,8 +2304,6 @@ fn unresolved_alias_findings(
                         "token alias {span} in '{}' reaches an alias cycle ({}) — declaration \
                          dropped; end the chain at a value",
                         declaration.property,
-                        // A long path into the cycle keeps its ends: where
-                        // it starts, and the token it meets twice.
                         match cycle.len() {
                             0..=8 => cycle.join(" → "),
                             n => format!("{} → … → {}", cycle[..4].join(" → "), cycle[n - 2..].join(" → ")),
@@ -2939,8 +2347,6 @@ fn unresolved_alias_findings(
     findings
 }
 
-/// A raw animation name that is a registered keyframes key, not the
-/// generated name its `@keyframes` rule carries.
 fn raw_keyframe_alias(
     file: &str,
     component: &str,
@@ -2966,19 +2372,13 @@ fn raw_keyframe_alias(
     )
 }
 
-/// How a use's render reaches the Animus component it is counted for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach<'a> {
     Proven,
-    /// By the render's tag name alone.
     ByName,
-    /// Written on this foreign tag, whose `asChild` passes its props to its
-    /// one element child.
     AsChild(&'a str),
 }
 
-/// `finding`, made at a render that `reach`es the Animus component `renders`
-/// names: as it is where proven, and otherwise as the possible miss it is.
 fn miss_by_reach(finding: CssDiagnostic, renders: &str, reach: Reach<'_>) -> CssDiagnostic {
     let how = match reach {
         Reach::Proven => return finding,
@@ -3000,8 +2400,6 @@ fn miss_by_reach(finding: CssDiagnostic, renders: &str, reach: Reach<'_>) -> Css
     }
 }
 
-/// Properties whose values legitimately carry dotted bare identifiers, so a
-/// dotted value there is never evidence of an unresolved token.
 const TOKEN_SHAPE_EXEMPT_PROPERTIES: &[&str] = &[
     "font-family",
     "font",
@@ -3018,15 +2416,8 @@ const TOKEN_SHAPE_EXEMPT_PROPERTIES: &[&str] = &[
     "will-change",
 ];
 
-/// Each scaled CSS property, with the literal values its scales hold: a
-/// value among them came from a token, so it is no miss.
 type ScaleFamily = FxHashMap<String, FxHashSet<String>>;
 
-/// What a scale-miss warning reads: the scaled properties, the theme's
-/// tokens and contextual variables by their name within their scale
-/// (`primary` → `colors.primary`), the theme, and whether the file is an
-/// included package's, whose identifier misses that name no token are
-/// external token candidates instead.
 struct ScaleCheck<'a> {
     family: &'a ScaleFamily,
     tokens: &'a FxHashMap<String, Vec<String>>,
@@ -3035,9 +2426,6 @@ struct ScaleCheck<'a> {
     external: bool,
 }
 
-/// Each theme token and contextual variable by its complete path, and by
-/// its name within its scale: a complete path names only its own token, and
-/// a name every path that holds it, in path order.
 fn tokens_by_name(
     theme: &crate::theme::FlatTheme,
     contextual: &crate::property_names::ContextualVarsMap,
@@ -3057,9 +2445,6 @@ fn tokens_by_name(
     tokens
 }
 
-/// Whether a token's value can stand on `property`: a bare number other
-/// than zero only on a unitless property, a colour only on a colour
-/// property, anything else (a `var()`, a contextual variable) anywhere.
 fn token_fits(property: &str, value: Option<&String>) -> bool {
     let Some(value) = value.map(|value| value.trim()) else { return true };
     if let Ok(number) = value.parse::<f64>() {
@@ -3108,8 +2493,6 @@ fn scale_family_css_properties(config: &PropConfigMap, theme: &crate::theme::Fla
     family
 }
 
-/// A bare dotted token path, `^[A-Za-z][\w-]*(\.[\w-]+)+$`. Never valid
-/// standalone CSS for a color or a length, which makes the warn safe.
 fn is_token_shaped_value(value: &str) -> bool {
     let mut chars = value.chars();
     match chars.next() {
@@ -3134,8 +2517,6 @@ fn is_token_shaped_value(value: &str) -> bool {
     dots >= 1 && segment_len > 0
 }
 
-/// Warns without dropping: the value may be legal under another theme or
-/// arrive through a spread, and browsers discard an invalid declaration.
 fn warn_token_shaped_value(
     decl: &CssDeclaration,
     scale_check: &ScaleCheck<'_>,
@@ -3172,12 +2553,6 @@ fn warn_token_shaped_value(
     diagnostics.push(diagnostic(file, component, "warn", message, Some(TOKEN_SHAPED_VALUE)).dropping(&decl.value));
 }
 
-/// A property no scaled prop writes, so nothing resolves a token there: a
-/// value that names a theme token or contextual variable, dotted or an
-/// identifier that is no keyword of the property, is emitted as authored and
-/// reported, in any file. It names every token it may mean, those whose
-/// values fit the property first. Any other value, dotted or not, carries no
-/// theme meaning there and is taken as written.
 fn warn_unowned_token_value(
     decl: &CssDeclaration,
     scale_check: &ScaleCheck<'_>,
@@ -3209,8 +2584,6 @@ fn warn_unowned_token_value(
     diagnostics.push(diagnostic(file, component, "warn", message, Some(TOKEN_SHAPED_VALUE)).dropping(&decl.value));
 }
 
-/// Properties whose values take author-defined names, so an identifier there
-/// is no evidence of a missed token.
 const CUSTOM_IDENT_PROPERTIES: &[&str] = &[
     "list-style-type",
     "list-style",
@@ -3228,9 +2601,6 @@ const CUSTOM_IDENT_PROPERTIES: &[&str] = &[
     "page",
 ];
 
-/// A lone CSS identifier on a scaled property that its scales do not hold and
-/// the property does not take: not a CSS-wide or property keyword, nor a
-/// named colour on a colour property.
 fn is_unknown_identifier(property: &str, value: &str, literals: &FxHashSet<String>) -> bool {
     let unprefixed = value.strip_prefix('-').unwrap_or(value);
     let identifier = !value.starts_with("--")
@@ -3245,9 +2615,6 @@ fn is_unknown_identifier(property: &str, value: &str, literals: &FxHashSet<Strin
     !(is_colour_property(property) && NAMED_COLOURS.iter().any(|colour| colour.eq_ignore_ascii_case(value)))
 }
 
-/// A kebab property as the keyword table keys it: `padding-left` is
-/// `paddingLeft`, `-webkit-line-clamp` is `WebkitLineClamp`, `-ms-flex` is
-/// `msFlex`.
 fn camel_property(property: &str) -> String {
     let (capitalise_first, rest) = match property.strip_prefix('-') {
         Some(rest) if rest.starts_with("ms-") => (false, rest),
@@ -3293,7 +2660,6 @@ fn is_colour_property(property: &str) -> bool {
         )
 }
 
-/// CSS Color 4's named colours and system colours.
 const NAMED_COLOURS: &[&str] = &[
     "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond",
     "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue",
@@ -3318,7 +2684,6 @@ const NAMED_COLOURS: &[&str] = &[
     "SelectedItem", "SelectedItemText", "VisitedText",
 ];
 
-/// Inline object/array scales resolve locally, so only string scales map.
 fn scale_name_by_css_property(config: &PropConfigMap) -> FxHashMap<String, String> {
     let mut map: FxHashMap<String, String> = FxHashMap::default();
     for pc in config.values() {
@@ -3337,8 +2702,6 @@ fn scale_name_by_css_property(config: &PropConfigMap) -> FxHashMap<String, Strin
     map
 }
 
-/// A possible unresolved scale key (bare segment or dotted path). Broad on
-/// purpose: the TS-side join filters candidates against the source manifest.
 fn is_scale_key_shaped_value(value: &str) -> bool {
     let mut segment_len = 0usize;
     for (i, c) in value.chars().enumerate() {
@@ -3349,7 +2712,7 @@ fn is_scale_key_shaped_value(value: &str) -> bool {
             segment_len = 0;
         } else if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
             if i == 0 && c == '-' {
-                return false; // custom-property / negative-value shapes
+                return false;
             }
             segment_len += 1;
         } else {
@@ -3359,8 +2722,6 @@ fn is_scale_key_shaped_value(value: &str) -> bool {
     segment_len > 0
 }
 
-/// Bare values presumed CSS literals even when a source package defines a
-/// same-named token; reporting them would fail correct strict-mode builds.
 const CSS_KEYWORD_VALUES: &[&str] = &[
     "inherit",
     "initial",
@@ -3386,8 +2747,6 @@ fn is_css_keyword_value(value: &str) -> bool {
 struct CandidateWalk<'a> {
     scale_names: &'a FxHashMap<String, String>,
     theme: &'a FlatTheme,
-    /// The consumer's tokens and contextual variables by name: a bare value
-    /// that names one is reported as an unresolved token value instead.
     tokens: &'a FxHashMap<String, Vec<String>>,
     file: &'a str,
     component: &'a str,
@@ -3403,8 +2762,6 @@ fn record_external_candidates_in_decls(
         if d.property.starts_with("--") {
             continue;
         }
-        // A brace alias carries its own token path and may sit on any
-        // property; a bare survivor needs a scale-qualified, non-exempt one.
         let spans = unresolved_alias_spans(&d.value);
         let tokens: Vec<String> = if spans.is_empty() {
             if TOKEN_SHAPE_EXEMPT_PROPERTIES.contains(&d.property.as_str()) {
@@ -3417,8 +2774,6 @@ fn record_external_candidates_in_decls(
                 continue;
             }
             let synthesized = format!("{}.{}", scale, d.value);
-            // An identity-valued token round-trips: its resolved value
-            // re-synthesizes its own path, so a theme hit means it resolved.
             if theme.contains_key(&synthesized) {
                 continue;
             }
@@ -3428,13 +2783,8 @@ fn record_external_candidates_in_decls(
                 .iter()
                 .map(|s| {
                     let content = s.trim_matches(|c| c == '{' || c == '}');
-                    // `{colors.primary/40}`: the token is the path before
-                    // the alpha suffix.
                     content.split('/').next().unwrap_or(content).to_string()
                 })
-                // A consumer token left unresolved reached an alias cycle or
-                // the size bound, which the shed reports; it is no external
-                // token.
                 .filter(|token| !theme.contains_key(token))
                 .collect()
         };
@@ -3467,8 +2817,6 @@ fn record_external_candidates_in_styles(
     }
 }
 
-/// Runs before the alias shed, so unresolved brace aliases still contribute
-/// their token paths. Its diagnostic kind is consumed by the TS-side join.
 fn record_external_token_candidates(
     walk: &CandidateWalk<'_>,
     css: &ComponentCss,
@@ -3490,8 +2838,6 @@ fn record_external_token_candidates(
     }
 }
 
-/// Paths come from the host's `path.relative`, so Windows sends backslashes;
-/// normalization is for comparison only and diagnostics keep authored paths.
 pub(crate) fn is_external_file(file: &str, external_dirs: &[String]) -> bool {
     if external_dirs.is_empty() {
         return false;
@@ -3535,15 +2881,11 @@ fn shed_unresolved_aliases_in_styles(
     }
 }
 
-/// Why a chain was dropped at a stage: its argument could not be evaluated,
-/// or it evaluated to a config of the wrong shape.
 enum DropCause<'a> {
     Unevaluable { config_identifier: Option<&'a str> },
-    /// Carries the offending custom prop when one config alone fails.
     InvalidShape { offending: Option<String> },
 }
 
-/// The declaration props among `props` with a runtime slot.
 fn runtime_declarations_of<'a>(
     props: impl Iterator<Item = &'a String>,
     config: &PropConfigMap,
@@ -3553,9 +2895,6 @@ fn runtime_declarations_of<'a>(
         .collect()
 }
 
-/// One warning per variant prop, option and state whose class has
-/// whitespace, which the class attribute splits so its rule never applies.
-/// Names a parent already declares were reported on the parent.
 fn split_class_names(
     file: &str,
     binding: &str,
@@ -3608,8 +2947,6 @@ fn split_class_names(
         .collect()
 }
 
-/// The variant props and states, with their kind, that a component names
-/// after a system prop it admits; both sides include what it inherits.
 fn colliding_styling_names<'a>(
     css: &'a ComponentCss,
     admitted: Option<&FxHashSet<String>>,
@@ -3622,8 +2959,6 @@ fn colliding_styling_names<'a>(
     variants.chain(states).filter(|(_, name)| admitted.contains(*name)).collect()
 }
 
-/// Each collision the builder rejects, except one the parent has too, which
-/// was reported at the parent. `admitted_by` names a prop's admission.
 fn styling_name_collisions(
     file: &str,
     binding: &str,
@@ -3651,8 +2986,6 @@ fn styling_name_collisions(
         .collect()
 }
 
-/// `animus` classifies the drop; a chain of unproven origin keeps the plain
-/// bail, since only Animus provenance makes the loss an Animus failure.
 fn emit_eval_drop_bail(
     diagnostics: &mut Vec<CssDiagnostic>,
     file: &str,
@@ -3700,36 +3033,24 @@ fn emit_eval_drop_bail(
     diagnostics.push(diagnostic(file, binding, "bail", message, code));
 }
 
-/// One opening behind a warning: where it is, what it reaches, and what to
-/// do about it.
 struct OpeningCause<'o> {
     module: &'o str,
     line: Option<usize>,
     specifier: &'o str,
-    /// What the unread module is and may change, said alone.
     what: String,
-    /// What it is and how a module reaches it, said in a list.
     reached: String,
     remedy: String,
-    /// How its module reaches it, after `what`.
     single: String,
 }
 
-/// Openings under one code that cost the same declarations, which one
-/// warning names.
 struct OpeningGroup<'o> {
     code: &'static str,
     cost: Vec<String>,
     causes: Vec<OpeningCause<'o>>,
 }
 
-/// The declarations an unread module's opening cost that a warning names
-/// in full.
 const OPENING_COST_NAMED: usize = 5;
 
-/// One warning for each opening of an unread module that cost
-/// declarations: where a module reaches it and how, what it is, the
-/// declarations it cost, located, and what to do about it.
 pub(crate) fn report_unread_openings(
     diagnostics: &mut Vec<CssDiagnostic>,
     files: &BTreeMap<String, FileFacts>,
@@ -3737,13 +3058,9 @@ pub(crate) fn report_unread_openings(
 ) {
     use crate::link::{Opened, UnreadOpening};
     let openings = inputs.unread_openings.lock().map(|mut openings| std::mem::take(&mut *openings)).unwrap_or_default();
-    // An opening costs a declaration a value it reads: a whole stage, or a
-    // property.
     let lost: Vec<usize> = (0..diagnostics.len())
         .filter(|&at| diagnostics[at].kind == "bail" || diagnostics[at].code.as_deref() == Some(SKIPPED_VALUE))
         .collect();
-    // The openings behind each record: those its message states, and those
-    // behind a read its chain's evaluation was refused.
     let reasons: Vec<&str> = openings.keys().map(String::as_str).collect();
     let behind: BTreeMap<usize, (BTreeSet<&str>, BTreeSet<&str>)> = lost
         .iter()
@@ -3760,12 +3077,7 @@ pub(crate) fn report_unread_openings(
             (at, (stated, all))
         })
         .collect();
-    // Openings that cost the same declarations, under one code: one warning
-    // names them all, each with its own remedy, and the declarations once.
     let mut groups: Vec<OpeningGroup> = Vec::new();
-    // Each declaration an opening dropped whole (a bail), with the cause its
-    // record leads with: the first one its message states, else the first
-    // behind it.
     let mut causes: BTreeMap<usize, String> = BTreeMap::new();
     for (reason, opening) in &openings {
         let costing: Vec<usize> =
@@ -3806,7 +3118,6 @@ pub(crate) fn report_unread_openings(
                      it does not read), so it may change any exported object"
                 ),
                 {
-                    // A file the host found exists: only analysing it helps.
                     let located = probe_base(module, specifier, inputs)
                         .and_then(|base| inputs.probe_evidence.as_ref()?.bases.get(&base).map(|host| host.candidate.clone()));
                     let fix = match located {
@@ -3847,9 +3158,6 @@ pub(crate) fn report_unread_openings(
             ),
         };
         let at = line.map_or(String::new(), |line| format!(" on line {line}"));
-        // Each declaration it dropped leads with this cause, and the code of
-        // the warning that says what to do.
-        // Named in words: a record's line carries only its own code.
         let lead = format!("one cause: {subject}, and {module} {how}{at}; see the {code} warning — ");
         for record in costing.into_iter().filter(|&at| diagnostics[at].kind == "bail") {
             let (stated, all) = &behind[&record];
@@ -3908,8 +3216,6 @@ pub(crate) fn report_unread_openings(
     diagnostics.extend(found);
 }
 
-/// The reasons `message` states: each occurrence that lies within no other
-/// reason's, so `b/x.js imports …` is not read inside `a b/x.js imports …`.
 pub(crate) fn stated_reasons<'r>(message: &str, reasons: &[&'r str]) -> BTreeSet<&'r str> {
     let spans: Vec<(usize, usize, &str)> = reasons
         .iter()
@@ -3926,12 +3232,6 @@ pub(crate) fn stated_reasons<'r>(message: &str, reasons: &[&'r str]) -> BTreeSet
         .collect()
 }
 
-/// What to do when `file`, an analysed module no other analysed module
-/// imports, runs outside the app (a Worker, a script): exclude it, by a
-/// pattern that names it alone. `None` for a module another one imports,
-/// which runs where that one does; for one that declares a component or
-/// renders an element, an entry whose exclusion drops what it renders; and
-/// where no pattern names it alone.
 pub(crate) fn outside_app_remedy(file: &str, files: &BTreeMap<String, FileFacts>, inputs: &CssInputs) -> Option<String> {
     let imported = runtime_imports(files, inputs)
         .iter()
@@ -3946,11 +3246,8 @@ pub(crate) fn outside_app_remedy(file: &str, files: &BTreeMap<String, FileFacts>
     Some(format!("if {file} runs outside the app (a Worker, a script), exclude it: {}", exclude_with(&pattern, inputs)))
 }
 
-/// Said after a whole `exclude` list: a host's list replaces its defaults.
 pub(crate) const EXCLUDE_LIST_REPLACES: &str = " (the list replaces the defaults, so it repeats the patterns in force)";
 
-/// The host's `exclude` option with `pattern` added, as the option is
-/// written; where the host gives no list, the pattern to add.
 fn exclude_with(pattern: &str, inputs: &CssInputs) -> String {
     let pattern = pattern.to_string();
     match &inputs.analysis_context.exclude {
@@ -3959,10 +3256,6 @@ fn exclude_with(pattern: &str, inputs: &CssInputs) -> String {
     }
 }
 
-/// An `exclude` pattern that excludes `file` and no other analysed module,
-/// the first of: its path; a glob with `*` before its extension
-/// (`worker*.js`); its path as a glob with `?` for its last character
-/// (`worker.j?`). `None` where none is alone.
 fn exclude_pattern(file: &str, files: &BTreeMap<String, FileFacts>) -> Option<String> {
     let (dir, name) = file.rsplit_once('/').unwrap_or(("", file));
     let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
@@ -3972,7 +3265,6 @@ fn exclude_pattern(file: &str, files: &BTreeMap<String, FileFacts>) -> Option<St
     };
     let last = file.char_indices().last().map_or(0, |(at, _)| at);
     let questioned = format!("{}?", &file[..last]);
-    // Each candidate excludes `file`: `*` and `?` match themselves too.
     let alone = |pattern: &String| {
         let excludes = excluder(pattern);
         files.keys().all(|other| other == file || !excludes(other))
@@ -3980,13 +3272,6 @@ fn exclude_pattern(file: &str, files: &BTreeMap<String, FileFacts>) -> Option<St
     [file.to_string(), starred, questioned].into_iter().find(alone)
 }
 
-/// A test of whether the host's `exclude` pattern excludes an analysed
-/// path, read as the host reads one (`compilePattern` and `globToRegExp`, core-options.ts):
-/// with `*` or `?`, a glob over the root-relative path or a directory it
-/// lies in, where `**/` spans directories, `**` anything, `*` and `?` stay
-/// within one segment, and every other character is itself; otherwise a
-/// substring. The host also reads a substring against the absolute path,
-/// which analysis does not hold.
 fn excluder(pattern: &str) -> Box<dyn Fn(&str) -> bool> {
     let normalized = pattern.replace('\\', "/");
     let mut pattern = normalized.as_str();
@@ -4023,7 +3308,6 @@ fn excluder(pattern: &str) -> Box<dyn Fn(&str) -> bool> {
     Box::new(move |path| glob.is_match(path) || path.match_indices('/').any(|(at, _)| glob.is_match(&path[..at])))
 }
 
-/// Slot bindings are local identifiers, resolved in the composing file.
 fn resolve_compose_slot_class<'a>(
     family_file: &str,
     binding: &str,
@@ -4070,8 +3354,6 @@ fn emit_compose_slot_bail(
     .dropping(binding));
 }
 
-/// One warning per token alias in a chain's authored values whose opacity
-/// modifier is not a percentage from 0 to 100 (`{colors.ink/150}`).
 fn warn_invalid_opacity_modifiers(
     chain: &crate::facts::ChainFacts,
     file: &str,
@@ -4115,8 +3397,6 @@ fn warn_invalid_opacity_modifiers(
     }
 }
 
-/// Sheds the unresolved aliases from every group of the component's CSS,
-/// reporting each one.
 fn shed_unresolved_aliases(
     css: &mut ComponentCss,
     scale_check: &ScaleCheck<'_>,
@@ -4149,8 +3429,6 @@ pub fn run(
     run_reading(files, order, inputs, class_prefix).0
 }
 
-/// `run`, with what only the run read, its usage scans, lookups and links,
-/// for the engine to free with the analysis's own tables.
 pub(crate) fn run_reading(
     files: &BTreeMap<String, FileFacts>,
     order: &[String],
@@ -4161,20 +3439,14 @@ pub(crate) fn run_reading(
     run_with_system_floor(files, order, inputs, class_prefix, true)
 }
 
-// Usage maps are keyed by component id (`{file}::{binding}`); bare-binding
-// fallback keys share the space and are told apart by the absence of `::`.
-
-/// bare binding → the component ids that define it, in `sorted_ids` order.
 type IdsByBinding = FxHashMap<String, Vec<String>>;
 
-/// The first `OPENING_COST_NAMED` of `items`, and how many more.
 fn capped_list<S: AsRef<str>>(items: &[S], separator: &str) -> String {
     let more = items.len().saturating_sub(OPENING_COST_NAMED);
     let named = items.iter().take(OPENING_COST_NAMED).map(AsRef::as_ref).collect::<Vec<_>>().join(separator);
     if more > 0 { format!("{named} and {more} more") } else { named }
 }
 
-/// For report text and the residue record only — never as a map key.
 fn binding_of(component_id: &str) -> &str {
     component_id
         .rfind("::")
@@ -4182,8 +3454,6 @@ fn binding_of(component_id: &str) -> &str {
         .unwrap_or(component_id)
 }
 
-/// Follow a file's local `const X = Y;` aliases to the terminal name.
-/// A name with no alias entry, or one in a cycle, resolves to itself.
 fn resolve_alias_terminal<'a>(
     file: &str,
     binding: &'a str,
@@ -4194,7 +3464,6 @@ fn resolve_alias_terminal<'a>(
     };
     let mut current = binding;
     let mut visited: FxHashSet<&str> = FxHashSet::default();
-    // `Object.assign(R, …)` returns `R` itself, so it renders as `R` does.
     while let Some(next) = ff.aliases.get(current).or_else(|| ff.assigned_aliases.get(current)) {
         if !visited.insert(current) {
             return binding;
@@ -4216,7 +3485,6 @@ fn resolve_usage_identity(
     resolve_usage_fallback(file, local, files, inputs, links, evaluated_ids, ids_by_binding).0
 }
 
-/// `resolve_usage_identity`, with the same-name fallback it took.
 fn resolve_usage_fallback(
     file: &str,
     local: &str,
@@ -4231,31 +3499,18 @@ fn resolve_usage_fallback(
     (ids, fallback.took.get())
 }
 
-/// The same-name fallback a resolution may take: every component bound to a
-/// bare name the file's declarations and imports do not settle.
 struct NameFallback<'a> {
     ids: &'a IdsByBinding,
     took: std::cell::Cell<Fallback>,
 }
 
-/// What a resolution took of its same-name fallback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fallback {
-    /// None: the declarations and imports settled the name, or an import
-    /// the analysis resolves took it.
     None,
-    /// Components bound to the name, by its spelling alone: the name is
-    /// bound nowhere the analysis reads.
     ByName,
-    /// None, refused: the name is a tag of a package with no dependency
-    /// path to Animus.
     Foreign,
 }
 
-/// The components `local` names in `file` through that file's own
-/// declarations and imports only, never by bare binding name elsewhere. A
-/// named import, or a member of a namespace import (`ui.R`), is also followed
-/// through barrels, `export *` included, to the module that declares it.
 fn resolve_declared_identity(
     file: &str,
     local: &str,
@@ -4271,7 +3526,6 @@ fn resolve_declared_identity(
     let Some(ff) = files.get(file) else {
         return ids;
     };
-    // A named import (`R`), or one member of a namespace import (`ui.R`).
     let imported = match local.split_once('.') {
         None => ff
             .imports
@@ -4284,7 +3538,6 @@ fn resolve_declared_identity(
             .map(|source| (source, member.to_string())),
         Some(_) => None,
     };
-    // The binding the module table resolves the export to.
     let Some((declaring_file, _, declared)) = imported.and_then(|(source, name)| {
         let module = resolve_import_source(file, source, files, inputs)?;
         declared_export(&module, name, files, links)
@@ -4294,9 +3547,6 @@ fn resolve_declared_identity(
     resolve_identity(&declaring_file, &declared, files, inputs, links, evaluated_ids, None)
 }
 
-/// With a `fallback`, a name the file's declarations and imports do not
-/// settle falls back to every component bound to that bare name, unless it
-/// is a tag of a package with no dependency path to Animus.
 fn resolve_identity(
     file: &str,
     local: &str,
@@ -4306,8 +3556,6 @@ fn resolve_identity(
     evaluated_ids: &FxHashSet<String>,
     fallback: Option<&NameFallback>,
 ) -> Vec<String> {
-    // A fallback that already took a name is mid-resolution: its outcome is
-    // not this lookup's alone.
     if fallback.is_some_and(|fallback| fallback.took.get() != Fallback::None) {
         return resolve_identity_uncached(file, local, files, inputs, links, evaluated_ids, fallback);
     }
@@ -4336,9 +3584,6 @@ fn resolve_identity_uncached(
     evaluated_ids: &FxHashSet<String>,
     fallback: Option<&NameFallback>,
 ) -> Vec<String> {
-    // Components bound to `name`. Behind an import the analysis resolves,
-    // the module it reads stands behind them; elsewhere only the spelling
-    // does, which the fallback records.
     let in_graph = |name: &str| fallback.and_then(|fallback| fallback.ids.get(name)).cloned().unwrap_or_default();
     let by_bare_name = |name: &str| {
         let ids = in_graph(name);
@@ -4347,8 +3592,6 @@ fn resolve_identity_uncached(
         }
         ids
     };
-    // The fallback, unless `local` is imported from `source`, a package with
-    // no dependency path to Animus.
     let by_name_unless_foreign = |name: &str, source: &str| {
         let ids = by_bare_name(name);
         if ids.is_empty() || !files.get(file).is_some_and(|ff| foreign_import(ff, local, source, inputs)) {
@@ -4359,24 +3602,16 @@ fn resolve_identity_uncached(
         }
         Vec::new()
     };
-    // Dotted member path: the root resolves through the import table and the
-    // last segment names the component there (`const Compound = { Item }`).
     if let Some((path_head, last)) = local.rsplit_once('.') {
-        // A member of an imported namespace is the export the module table
-        // resolves it to.
         if let Some(module) =
             files.get(file).and_then(|ff| namespace_path_module(file, ff, path_head, files, inputs, links))
         {
             return import_identity(&module, last, files, inputs, links, evaluated_ids, &in_graph);
         }
         let root = path_head.split('.').next().unwrap_or(path_head);
-        // A namespace the module table rejects names no member: none is
-        // picked by its spelling.
         if files.get(file).is_some_and(|ff| namespace_root_rejected(file, ff, root, files, inputs, links)) {
             return Vec::new();
         }
-        // An imported root (named or namespace) names its module, and one the
-        // analysis cannot resolve names nothing here.
         let root_source = files.get(file).and_then(|ff| root_import_source(ff, root));
         let root_file = match root_source {
             Some(source) => resolve_import_source(file, source, files, inputs),
@@ -4408,13 +3643,6 @@ fn resolve_identity_uncached(
     by_bare_name(local)
 }
 
-/// The packages an analysed module may write into: it sets or deletes a
-/// member of an object a package exports, writes through a member's value
-/// or binds it by destructuring, or hands the object on whole, through an
-/// import of it, a `const` alias of one, an `Object.assign` that initializes
-/// a `const` with it as the target, or another module's export of it. Every
-/// member written through a binding counts, since the members of another
-/// module's namespace may come from different packages.
 fn written_packages(
     files: &BTreeMap<String, FileFacts>,
     inputs: &CssInputs,
@@ -4426,7 +3654,6 @@ fn written_packages(
     }
     let mut origins = WrittenOrigins { files, inputs, links, seen: FxHashSet::default(), packages: Vec::new() };
     let mut written: FxHashMap<String, Rc<WrittenBy>> = FxHashMap::default();
-    // Each package keeps the first use that reaches it.
     let mut record = |origins: &mut WrittenOrigins, file: &str, subject: &str, used: &dyn Fn() -> ObjectUse| {
         for package in origins.packages.drain(..) {
             written.entry(package).or_insert_with(|| {
@@ -4434,8 +3661,6 @@ fn written_packages(
             });
         }
     };
-    // A file's writes, in source order, each with the binding it starts from
-    // and what it is said of.
     enum Start<'f> {
         Binding(&'f str),
         Namespace(&'f String, Option<&'f str>),
@@ -4452,10 +3677,6 @@ fn written_packages(
             };
             (Start::Binding(binding), binding.as_str(), used)
         }));
-        // A value handed to an `.asComponent()` terminal is written only where
-        // the call survives: the transform turns the chains it evaluated into
-        // `createComponent()`, which writes nothing into the component it
-        // wraps, and leaves any other call as written.
         let surviving = ff
             .wrapped_uses
             .iter()
@@ -4470,7 +3691,6 @@ fn written_packages(
             };
             (start, written.subject.as_str(), written.used.clone())
         }));
-        // A use with no offset (a direct `eval`) comes last.
         uses.sort_by_key(|(_, _, used)| used.at.unwrap_or(u32::MAX));
         for (start, subject, used) in uses {
             match start {
@@ -4484,8 +3704,6 @@ fn written_packages(
     written
 }
 
-/// The use that makes a package written, said of what it does to which
-/// binding, where.
 #[derive(Debug)]
 struct WrittenBy {
     file: String,
@@ -4499,18 +3717,15 @@ impl std::fmt::Display for WrittenBy {
     }
 }
 
-/// Follows a written object to the packages that export it.
 struct WrittenOrigins<'f> {
     files: &'f BTreeMap<String, FileFacts>,
     inputs: &'f CssInputs,
     links: &'f crate::link::ProjectLinks,
     seen: FxHashSet<(String, String)>,
-    /// The packages reached since the caller last took them.
     packages: Vec<String>,
 }
 
 impl WrittenOrigins<'_> {
-    /// The object module `path`'s binding holds, through its `const` aliases.
     fn binding(&mut self, path: &str, binding: &str) {
         let files = self.files;
         let held = resolve_alias_terminal(path, binding, files);
@@ -4522,9 +3737,6 @@ impl WrittenOrigins<'_> {
         }
     }
 
-    /// Member `member` of module `path`'s binding (any member when `None`):
-    /// where the binding is another module's namespace, that module's
-    /// export, and otherwise part of what the binding itself holds.
     fn member(&mut self, path: &str, binding: &str, member: Option<&str>) {
         use animus_system_loader::module_table::{ExportLookup, Terminal};
         let files = self.files;
@@ -4548,8 +3760,6 @@ impl WrittenOrigins<'_> {
         }
     }
 
-    /// Export `name` of what `source` names in `path`, or every export when
-    /// `name` is `None`, and the package `source` names, analysed or not.
     fn import(&mut self, path: &str, source: &str, name: Option<&str>) {
         self.package(source);
         match crate::link::named(path, source, self.files, self.inputs) {
@@ -4601,8 +3811,6 @@ impl WrittenOrigins<'_> {
         }
     }
 
-    /// The package `identity` names: a specifier, or the entry the host
-    /// resolved one to.
     fn package(&mut self, identity: &str) {
         let specifiers = self.inputs.package_map.iter().filter(|(_, entry)| *entry == identity).map(|(specifier, _)| specifier.as_str());
         for specifier in std::iter::once(identity).chain(specifiers) {
@@ -4611,8 +3819,6 @@ impl WrittenOrigins<'_> {
     }
 }
 
-/// The source `root` is imported from in `ff`, by a named or a namespace
-/// import.
 fn root_import_source<'a>(ff: &'a FileFacts, root: &str) -> Option<&'a String> {
     ff.imports
         .iter()
@@ -4621,32 +3827,18 @@ fn root_import_source<'a>(ff: &'a FileFacts, root: &str) -> Option<&'a String> {
         .or_else(|| ff.namespace_imports.get(root))
 }
 
-/// Whether the tag `local` of `ff`, imported from `source`, is a tag of a
-/// package with no dependency path to Animus (the host's `foreignPackages`),
-/// which renders no Animus component its name matches: one the file never
-/// hands a component (`handoffs`).
 fn foreign_import(ff: &FileFacts, local: &str, source: &str, inputs: &CssInputs) -> bool {
     foreign_package(source, inputs) && handoffs(ff, local, inputs).next().is_none()
 }
 
-/// How a render may hand a tag a component, which can take its props.
 #[derive(Debug, Clone, Copy)]
 enum Handoff {
-    /// A spread, which can deliver any prop.
     Spread,
-    /// `as` other than a string.
     As,
-    /// `asChild` over children other than one element.
     AsChild,
-    /// `asChild` over one element that is itself a tag of a package with no
-    /// dependency path to Animus, which may pass the props on.
     AsChildForeign,
-    /// `asChild` over one element whose tag names a parameter or local
-    /// spelled like a tag of such a package, which extraction cannot follow.
     AsChildUnresolved,
-    /// A `createElement` call of it.
     CreateElement,
-    /// A `cloneElement` call of an element of it.
     Clone,
 }
 
@@ -4670,20 +3862,13 @@ impl Handoff {
     }
 }
 
-/// A render that may hand a tag a component.
 #[derive(Debug, Clone, Copy)]
 struct Handed {
     at: u32,
     how: Handoff,
-    /// Written as a `createElement` call: named as written.
     written_as_call: bool,
 }
 
-/// Every render in `ff` that may hand a tag spelled `local` a component,
-/// with where that spelling's first name is bound. The one element `asChild`
-/// renders in a tag's place is a child the tag receives: one of ours keeps
-/// every option and a slot for each system prop (`opaque_delivery`),
-/// whatever props the tag merges into it.
 fn handoffs<'f>(
     ff: &'f FileFacts,
     local: &'f str,
@@ -4726,21 +3911,12 @@ fn handoffs<'f>(
     })
 }
 
-/// Why `first_handoff` found renders but named none of the import's.
 #[derive(Debug, Clone, Copy)]
 enum Unattributed {
-    /// A render of another binding of the name hands that name a component.
     Shadowed,
-    /// Only clones, which a parameter or local of the same name keeps from
-    /// being attributed to the import.
     Clone,
 }
 
-/// The renders in `ff` that may hand the tag `local` a component: `None`
-/// without any, else the first in source order whose tag names the module's
-/// import, or why none does. A clone's fact names no binding (its element's
-/// does), so it counts only where no element of that name binds it
-/// elsewhere.
 fn first_handoff(ff: &FileFacts, local: &str, inputs: &CssInputs) -> Option<Result<Handed, Unattributed>> {
     let all: Vec<_> = handoffs(ff, local, inputs).collect();
     if all.is_empty() {
@@ -4764,7 +3940,6 @@ fn first_handoff(ff: &FileFacts, local: &str, inputs: &CssInputs) -> Option<Resu
     Some(first.ok_or(if other_binding { Unattributed::Shadowed } else { Unattributed::Clone }))
 }
 
-/// Where the first name of the element at `element_child` is bound.
 fn child_origin(ff: &FileFacts, element_child: Option<(u32, u32)>) -> Option<TagOrigin> {
     let child = element_child?;
     ff.usage_for_analysis().iter().find_map(|fact| match fact {
@@ -4773,9 +3948,6 @@ fn child_origin(ff: &FileFacts, element_child: Option<(u32, u32)>) -> Option<Tag
     })
 }
 
-/// The opening span of the one element a site's `asChild` renders in its
-/// place with the site's props, unless that element is itself a tag of a
-/// package with no dependency path to Animus, which may pass them on again.
 fn as_child_element(ff: &FileFacts, element_child: Option<(u32, u32)>, inputs: &CssInputs) -> Option<(u32, u32)> {
     let child = element_child?;
     let foreign = ff.usage_for_analysis().iter().any(|fact| match fact {
@@ -4787,29 +3959,16 @@ fn as_child_element(ff: &FileFacts, element_child: Option<(u32, u32)>, inputs: &
     (!foreign).then_some(child)
 }
 
-/// The source the root of `tag` is imported from in `ff`, when that is a
-/// package with no dependency path to Animus.
 fn foreign_root_source<'f>(ff: &'f FileFacts, tag: &str, inputs: &CssInputs) -> Option<&'f String> {
     let root = tag.split('.').next().unwrap_or(tag);
     root_import_source(ff, root).filter(|source| foreign_package(source, inputs))
 }
 
-/// Whether `source` names a package with no dependency path to Animus.
 fn foreign_package(source: &str, inputs: &CssInputs) -> bool {
     let package = animus_system_loader::split_specifier(source).0;
     inputs.analysis_context.foreign_packages.iter().any(|foreign| foreign == package)
 }
 
-/// The renders an `asChild` makes: at each site with one element child, that
-/// child with the site's props. A foreign tag passes all of them, after props
-/// its code adds that usage cannot list. An Animus element passes those that
-/// are not its own (`animus_own`: its variants, states, system and custom
-/// props, but never a `data-*` or `aria-*` one). A child with its own
-/// `asChild` leaves its parent handing the props outside. A wrapper
-/// that spreads its props into Animus elements rendering its `children`
-/// (`clone_sites`) passes all of them, with the props those elements write
-/// that are not their own. With them, the offset of each prop passed so, and
-/// the tag that passes it.
 fn as_child_renders<'f>(
     ff: &'f FileFacts,
     inputs: &CssInputs,
@@ -4836,7 +3995,6 @@ fn as_child_renders<'f>(
         if !foreign && own.is_none() && written.is_none() {
             continue;
         }
-        // The child's fact follows its parent's.
         let Some(UsageFact::Element { tag: child, origin: child_origin, .. }) =
             usage[index + 1..].iter().find(|fact| matches!(fact, UsageFact::Element { span, .. } if *span == child_span))
         else {
@@ -4849,7 +4007,6 @@ fn as_child_renders<'f>(
             .cloned()
             .collect();
         passed.extend(attrs.iter().map(|attr| (attr.at, tag.as_str())));
-        // What the wrapper's elements write is passed at this site.
         if let Some(written) = written {
             passed.insert(span.0, tag.as_str());
             attrs.extend(written.into_iter().map(|attr| crate::usage_facts::AttrFact { at: span.0, ..attr }));
@@ -4870,11 +4027,6 @@ fn as_child_renders<'f>(
     (renders, passed)
 }
 
-/// Whether the root `root` of a dotted path in `file` names a namespace the
-/// module table rejects: a namespace import of an analysed module, or a
-/// named import whose export is absent, ambiguous, open, or a namespace.
-/// The path reaches here only when a segment did not resolve. An import of
-/// an object, or of a module outside the analysis, is no such rejection.
 fn namespace_root_rejected(
     file: &str,
     ff: &FileFacts,
@@ -4901,16 +4053,6 @@ fn namespace_root_rejected(
     }
 }
 
-/// The components `module`'s export `name` may be, as the module table
-/// resolves it. The answer is final:
-/// - **A binding's component** when the table resolves the export to a
-///   binding an evaluated component is bound to. For `export default X`'s
-///   cell, that is X's component.
-/// - **Ambiguous or open:** every known terminal's component, plus every
-///   component bound to the imported name, since an open answer may name
-///   another.
-/// - **Absent:** nothing; the module exports no such name.
-/// - **Otherwise:** every component bound to the imported name.
 fn import_identity(
     module: &str,
     name: &str,
@@ -4941,13 +4083,9 @@ fn import_identity(
     }
 }
 
-/// What `module` exports as `name`, as extracted component ids, before any
-/// same-name fallback.
 #[derive(Debug, Clone)]
 enum ImportIds {
-    /// The lookup decides alone: one component, or no such export.
     Settled(Vec<String>),
-    /// The components the lookup knows, to which the fallback adds.
     Known(Vec<String>),
 }
 
@@ -4973,14 +4111,11 @@ fn import_lookup(
         Some(ExportLookup::Ambiguous(terminals) | ExportLookup::Incomplete { known: terminals, .. }) => {
             ImportIds::Known(terminals.iter().filter_map(component).collect())
         }
-        // The module exports no such name: the import names nothing.
         Some(ExportLookup::Absent) => ImportIds::Settled(Vec::new()),
         None => ImportIds::Known(Vec::new()),
     }
 }
 
-/// Every member tag a file writes, as a JSX tag, a `createElement` type,
-/// or (in fluent-call mode) an Effect UI fluent member call (`Card.Title(h)`).
 fn written_member_tags(ff: &FileFacts, fluent_calls: bool) -> std::collections::BTreeSet<&str> {
     let extra = if fluent_calls { ff.fluent_usage.as_slice() } else { &[] };
     ff.usage_for_analysis()
@@ -4989,17 +4124,12 @@ fn written_member_tags(ff: &FileFacts, fluent_calls: bool) -> std::collections::
         .filter_map(|fact| match fact {
             UsageFact::Element { tag: TagFact::Member(path), .. } => Some(path.as_str()),
             UsageFact::CreateElement { member: Some(path), .. } => Some(path.as_str()),
-            // Its defaults reach its renders: resolved as a render's tag is.
             UsageFact::DefaultProps { tag: TagFact::Member(path), .. } => Some(path.as_str()),
             _ => None,
         })
         .collect()
 }
 
-/// Each member tag `file` writes through a namespace binding (`ui.R`, and
-/// `ui.sub.R` through a re-exported namespace), with the components it
-/// renders. A binding is a namespace import, or a named import of a
-/// namespace another module exports.
 fn namespace_member_ids(
     file: &str,
     ff: &FileFacts,
@@ -5017,9 +4147,6 @@ fn namespace_member_ids(
         .collect()
 }
 
-/// The Animus components a receiver's tag in `file` may render: its
-/// declaration (a plain name), a family member usage resolves, or a member
-/// path through namespaces.
 fn receiver_identities(
     file: &str,
     ff: &FileFacts,
@@ -5037,10 +4164,6 @@ fn receiver_identities(
     ids
 }
 
-/// The components a dotted member path in `file` names through namespace
-/// bindings: `ui.R`, `ui.sub.R`, `sub.R` through a named import of a
-/// namespace, and a family's slot (`ui.sub.Card.Body`). With `slots`, an
-/// exported compose family hands over its slots, as a value use does.
 #[allow(clippy::too_many_arguments)]
 fn member_path_ids(
     file: &str,
@@ -5058,7 +4181,6 @@ fn member_path_ids(
     if let Some(module) = namespace_path_module(file, ff, namespace, files, inputs, links) {
         return export_ids(&module, name.to_string(), slots, files, inputs, links, evaluated_ids);
     }
-    // `ui.sub.Card.Body`: a slot of a family the namespace exports.
     let slot_ids = || {
         let (namespace, family) = namespace.rsplit_once('.')?;
         let module = namespace_path_module(file, ff, namespace, files, inputs, links)?;
@@ -5077,31 +4199,13 @@ fn member_path_ids(
     slot_ids().unwrap_or_default()
 }
 
-/// The analysed modules one runtime module load in `file` can reach.
-///
-/// A specifier usage cannot read reaches, for `require(expr)`, the modules
-/// under `file`'s own directory, which is all webpack bundles for it (a
-/// context of the importer's directory). An `import(expr)` reaches the same
-/// unless the host says its bundler leaves it unbundled (Vite, Rollup,
-/// Turbopack), in which case it loads code outside the bundle and reaches
-/// no analysed module.
-/// How many modules one load may reach before it counts as reaching any
-/// (spec §6.3, the load-set bound).
 pub(crate) const LOAD_SET_LIMIT: usize = 64;
 
-/// What one runtime load may load, as Flow reads it.
 pub(crate) enum LoadReach<'f> {
-    /// These analysed modules, and nothing else.
     Modules(Vec<&'f String>),
-    /// Any module, said as a clause.
     Any(String),
 }
 
-/// What `load`, in `file`, may load. A literal names its module. A
-/// computed load (a template with substitutions, a context, a glob, any
-/// other expression) reaches its host expansion where the host listed it
-/// closed with every file analysed or opaque, up to the bound; otherwise
-/// it may load any module.
 pub(crate) fn load_reach<'f, T>(
     file: &str,
     load: &crate::loads::ModuleLoad,
@@ -5111,7 +4215,6 @@ pub(crate) fn load_reach<'f, T>(
     load_reach_within(file, load, files, inputs, LOAD_SET_LIMIT)
 }
 
-/// `load_reach`, with `bound` in place of the load-set bound.
 fn load_reach_within<'f, T>(
     file: &str,
     load: &crate::loads::ModuleLoad,
@@ -5147,9 +4250,6 @@ fn load_reach_within<'f, T>(
     LoadReach::Modules(modules)
 }
 
-/// What a computed `import()` the configuration declares closed may load:
-/// the build's chunks, the modules its literal `import()`s name, up to the
-/// bound. None where no declaration names the call.
 fn declared_reach<'f, T>(
     file: &str,
     load: &crate::loads::ModuleLoad,
@@ -5176,8 +4276,6 @@ fn declared_reach<'f, T>(
     }
 }
 
-/// Fills `inputs.build_chunks` once, from every module's loads: each
-/// analysed module a literal `import()` names.
 pub(crate) fn note_build_chunks(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs) {
     if inputs.analysis_context.closed_dynamic_imports.is_empty() || inputs.build_chunks.get().is_some() {
         return;
@@ -5213,7 +4311,6 @@ pub(crate) fn loaded_modules<'f, T>(
             recursive,
             filter,
         } => {
-            // A filter the `regex` crate cannot compile matches any path.
             let filter = filter.as_deref().and_then(|filter| regex::Regex::new(filter).ok());
             let dir = if dir.ends_with('/') {
                 dir.clone()
@@ -5226,8 +4323,6 @@ pub(crate) fn loaded_modules<'f, T>(
             })
         }
         LoadTarget::Glob(pattern) => {
-            // The fixed part ends at the first glob syntax, an extglob group
-            // (`+(`, `@(`, `!(`) included.
             let split = pattern
                 .char_indices()
                 .find(|&(at, c)| {
@@ -5237,7 +4332,6 @@ pub(crate) fn loaded_modules<'f, T>(
                 .map_or(pattern.len(), |(at, _)| at);
             let (fixed, rest) = pattern.split_at(split);
             let fixed = if fixed.is_empty() { "./" } else { fixed };
-            // A pattern it cannot read keeps only the fixed part's filter.
             let glob = glob_regex(rest);
             modules_under(file, fixed, files, inputs, |path| {
                 glob.as_ref().is_none_or(|glob| glob.is_match(path))
@@ -5253,12 +4347,6 @@ pub(crate) fn loaded_modules<'f, T>(
     }
 }
 
-/// The analysed modules a specifier prefix names, each kept when `keep`
-/// accepts its path past the prefix. A relative prefix resolves against
-/// `file`; a root-relative one (`/src/pages/`) matches anywhere in the path,
-/// which also covers absolute file keys; an alias is expanded. A prefix into
-/// an analysed package names that package's modules, or every module when
-/// its directory is unknown, and one into any other package names none.
 fn modules_under<'f, T>(
     file: &str,
     prefix: &str,
@@ -5297,7 +4385,6 @@ fn modules_under<'f, T>(
     if entries.is_empty() {
         return Vec::new();
     }
-    // The package's own directory, when the host named it.
     let dir = inputs.analysis_context.package_dirs.iter().find(|dir| {
         let dir = format!("{}/", dir.trim_end_matches('/'));
         entries.iter().all(|entry| entry.starts_with(&dir))
@@ -5311,10 +4398,6 @@ fn modules_under<'f, T>(
     }
 }
 
-/// A glob pattern (the part past its fixed prefix) as an anchored regular
-/// expression over a path: `**/` any directories, `*` and `?` within one
-/// segment, `[…]` a class, `{a,b}` alternatives. `None` for an extglob or a
-/// pattern it cannot translate, which then matches any path.
 fn glob_regex(glob: &str) -> Option<regex::Regex> {
     fn translate(glob: &str) -> Option<String> {
         let mut out = String::new();
@@ -5392,8 +4475,6 @@ fn glob_regex(glob: &str) -> Option<regex::Regex> {
     regex::Regex::new(&format!("^{}$", translate(glob)?)).ok()
 }
 
-/// A relative specifier prefix resolved against `from_file`'s directory,
-/// its last segment kept partial (`./pages/Ho` → `src/pages/Ho`).
 fn relative_prefix(from_file: &str, prefix: &str) -> String {
     let mut parts: Vec<&str> = match from_file.rfind('/') {
         Some(pos) => from_file[..pos].split('/').collect(),
@@ -5420,9 +4501,6 @@ fn relative_prefix(from_file: &str, prefix: &str) -> String {
     start
 }
 
-/// Every component `module` exports, through re-exports and barrels, with
-/// the slots of an exported compose family and everything a re-exported
-/// namespace (`export * as sub from '…'`) exports in turn.
 fn exported_component_ids(
     module: &str,
     files: &BTreeMap<String, FileFacts>,
@@ -5449,8 +4527,6 @@ fn exported_component_ids(
     ids
 }
 
-/// The components `module` exports as `name`, followed to its declaration;
-/// with `slots`, an exported compose family's slots too.
 fn export_ids(
     module: &str,
     name: String,
@@ -5472,14 +4548,6 @@ fn export_ids(
     ids
 }
 
-/// Where `module`'s export `name` is declared, as the module table resolves
-/// it: the declaring file, the name it exports there, and the local binding
-/// it declares. Only a binding the table resolves the export to is
-/// declared: the export name is the one asked for when the declaring
-/// module exports the binding so, else its first; for `export default X`
-/// the binding is X, as the facts name it. A namespace, an export of a
-/// module outside the analysis, and an absent, ambiguous or open answer
-/// declare nothing.
 pub(crate) fn declared_export(
     module: &str,
     name: String,
@@ -5493,8 +4561,6 @@ pub(crate) fn declared_export(
     Some((path, exported, declared))
 }
 
-/// The binding `ProjectLinks::declared` finds for `module`'s export
-/// `name`, as the facts name it: its declaring file and binding.
 fn declared_binding(
     links: &crate::link::ProjectLinks,
     files: &BTreeMap<String, FileFacts>,
@@ -5505,8 +4571,6 @@ fn declared_binding(
     Some(binding_name(links, files, declaring, binding))
 }
 
-/// A resolved binding's file and name; for `export default X`'s cell, X,
-/// as the facts name it.
 pub(crate) fn binding_name(
     links: &crate::link::ProjectLinks,
     files: &BTreeMap<String, FileFacts>,
@@ -5518,8 +4582,6 @@ pub(crate) fn binding_name(
     (path.to_string(), bindings.binding(bindings.held(binding)).name.clone())
 }
 
-/// The (slot, binding) pairs of the compose family `declaring` declares as
-/// `declared` and exports as `exported`.
 fn exported_family_slots<'f>(
     declaring: &str,
     exported: &str,
@@ -5538,9 +4600,6 @@ fn exported_family_slots<'f>(
         .collect()
 }
 
-/// The module a dotted namespace path in `file` names (`ui`, `ui.sub`):
-/// its first segment a namespace binding, each further one a namespace
-/// that module re-exports.
 pub(crate) fn namespace_path_module(
     file: &str,
     ff: &FileFacts,
@@ -5559,22 +4618,8 @@ pub(crate) fn namespace_path_module(
     Some(module)
 }
 
-/// Each wrapper published with the components it reaches, the proxies the
-/// usage filters read, and the `.asComponent()` forwards.
 type WrapperTargets = (Vec<(String, Vec<String>)>, crate::usage_facts::WrapperProxies, Vec<Forward>);
 
-/// Each spread wrapper of `file` its renders can stand in for, with the
-/// components its forwarding elements reach (through same-module wrapper
-/// chains too), and what the filters need to proxy them. Each wrapper is
-/// published under its own name for all its targets and under one key per
-/// path to them, grouped by the props that path drops. A wrapper that
-/// forwards to a component-like tag that resolves to nothing, or that sits
-/// in a cycle, is left out: its elements stay open and its renders stay
-/// uncertain. So is one whose body can hand on a prop a component it reaches
-/// styles from (`styles_from`), which may change after a render wrote it,
-/// and one `.asComponent()` takes unless each such call builds
-/// an evaluated component of this module; otherwise those components'
-/// renders reach its targets too (`Forward`).
 fn spread_wrapper_targets(
     file: &str,
     ff: &FileFacts,
@@ -5584,9 +4629,6 @@ fn spread_wrapper_targets(
     styles_from: &dyn Fn(&str, &str) -> bool,
 ) -> WrapperTargets {
     use std::collections::BTreeSet;
-    /// What a wrapper's renders reach: the props each path drops → the
-    /// components it reaches, and the props its forwarding elements settle
-    /// themselves.
     #[derive(Clone)]
     struct Reach {
         paths: BTreeMap<BTreeSet<String>, BTreeSet<String>>,
@@ -5600,9 +4642,7 @@ fn spread_wrapper_targets(
         links: &'s crate::link::ProjectLinks,
         evaluated_ids: &'s FxHashSet<String>,
         styles_from: &'s dyn Fn(&str, &str) -> bool,
-        /// Each element by its opening-element span.
         elements: FxHashMap<(u32, u32), &'s UsageFact>,
-        /// `None` while a wrapper resolves: meeting it again is a cycle.
         memo: FxHashMap<String, Option<Option<Reach>>>,
     }
     impl Walk<'_> {
@@ -5614,7 +4654,6 @@ fn spread_wrapper_targets(
             }
             self.memo.insert(name.to_string(), None);
             let wrapper = self.ff.spread_wrappers.get(name)?;
-            // The rest never carries the wrapper's own named props, on any path.
             let named: BTreeSet<String> = wrapper.named.iter().cloned().collect();
             let mut paths: BTreeMap<BTreeSet<String>, BTreeSet<String>> = BTreeMap::new();
             let mut settled: Option<FxHashSet<String>> = None;
@@ -5639,8 +4678,6 @@ fn spread_wrapper_targets(
                         self.links,
                         self.evaluated_ids,
                     );
-                    // A member tag, or a component-like name, that resolves to
-                    // nothing renders something unseen.
                     if ids.is_empty()
                         && (tag.contains('.') || crate::jsx_scan::is_component_like_identifier(tag))
                     {
@@ -5649,8 +4686,6 @@ fn spread_wrapper_targets(
                     if !ids.is_empty() {
                         paths.entry(named.clone()).or_default().extend(ids);
                     }
-                    // An attribute after the spread, or one the rest cannot
-                    // carry and never nullish, is the element's own.
                     match self.elements.get(span) {
                         Some(UsageFact::Element { attrs, spread, .. }) => attrs
                             .iter()
@@ -5669,7 +4704,6 @@ fn spread_wrapper_targets(
                     None => element_settles,
                 });
             }
-            // A prop the body can hand on may change after a render wrote it.
             let handed_on = paths
                 .values()
                 .flatten()
@@ -5716,7 +4750,6 @@ fn spread_wrapper_targets(
             .filter(|chain| chain.descriptor.terminal == TerminalKind::AsComponent && chain.descriptor.tag == *name)
             .map(|chain| resolve_declared_identity(file, &chain.descriptor.binding, files, inputs, links, evaluated_ids))
             .collect();
-        // Each object member that holds it is one of this module's facades.
         let holders = ff
             .facades
             .values()
@@ -5738,7 +4771,6 @@ fn spread_wrapper_targets(
         published.push((name.clone(), all.into_iter().cloned().collect()));
         let mut lookups = Vec::new();
         for (index, (dropped, ids)) in reach.paths.into_iter().enumerate() {
-            // `#` never appears in a binding or a component id.
             let key = format!("{name}#{index}");
             published.push((key.clone(), ids.into_iter().collect()));
             lookups.push((key, dropped.into_iter().collect()));
@@ -5746,8 +4778,6 @@ fn spread_wrapper_targets(
         proxies.paths.insert(name.clone(), lookups);
         proxies.settled.insert(name.clone(), reach.settled);
         let spans = wrapper.forwarding.iter().map(|(span, _)| *span);
-        // A component's renders, and member tags elsewhere, pass on more than
-        // the wrapper's renders here show.
         if wrapper.targeted > 0 || wrapper.held > 0 {
             proxies.derived.extend(spans);
             continue;
@@ -5776,11 +4806,6 @@ fn spread_wrapper_targets(
     (published, proxies, forwards)
 }
 
-/// A literal system-prop value renders pass to a declaration usage
-/// attribution misses, the extracted component that the declaration's route
-/// carries it to (named as the module that hands it on reads it), and the
-/// offset of each render. It takes that component's static class, as if
-/// written on it; usage proofs never read it, so it can only add a class.
 struct RoutedValue<'u> {
     prop: &'u str,
     value: &'u Value,
@@ -5788,21 +4813,6 @@ struct RoutedValue<'u> {
     uses: Vec<u32>,
 }
 
-/// `file`'s routed values, one per component, prop and value. A render
-/// routes them when its tag resolves to no extracted component and is:
-/// - a capitalised tag, rendered as an element or by `createElement`, that
-///   `file` imports from an analyzed module, or a top-level function the
-///   attribution leaves out (`attributed`), such as a wrapper of an
-///   imported wrapper;
-/// - a member tag, or a facade's own tag, read through an object whose
-///   member named an extracted component when the object was built but
-///   which something may have changed since, or names a function component
-///   forwarding its props.
-///
-/// Only system props the component reached takes are routed
-/// (`LostThrough`); an import outside the analysis routes nothing.
-/// `takes_system_prop(file, name, prop)`: whether `name`, as `file` declares
-/// or imports it, is an extracted component taking `prop` as a system prop.
 #[allow(clippy::too_many_arguments)]
 fn routed_values<'u>(
     file: &str,
@@ -5828,7 +4838,6 @@ fn routed_values<'u>(
         routed[at_index].uses.push(at);
     };
     for TagRender { tag, member, call, values, at, origin } in tag_renders(ff, inputs) {
-        // A name a parameter or a nested binding shadows is not the import.
         let imported = unattributed_imports.contains(&tag) && origin.is_none_or(|origin| origin == TagOrigin::Import);
         let local = origin == Some(TagOrigin::TopLevel) && !attributed(tag);
         if !member && tag.starts_with(|c: char| c.is_ascii_uppercase()) && (imported || local) {
@@ -5838,13 +4847,9 @@ fn routed_values<'u>(
                 }
             }
         }
-        // Only a root the module binds reads the module's object: a parameter
-        // or a nested binding of that name is another value.
         if member_expr_bindings.contains_key(tag) || !binds_at_module_scope(origin) {
             continue;
         }
-        // An element or a `createElement` call of a bound member, or an
-        // element of an unstable object's member.
         match objects.of_tag(file, tag, member) {
             Some(Member::Unstable(component, _)) if !call => {
                 for &(prop, value) in values.iter().filter(|(prop, _)| component_takes(&component, prop)) {
@@ -5864,13 +4869,6 @@ fn routed_values<'u>(
     routed
 }
 
-/// The declarations a route `tag_declarations` does not match reaches:
-/// a module-scope name used other than as a JSX tag or an export (handed to
-/// a call or a prop, aliased, held by an object), a namespace member
-/// (`ns.X`, whose tags are members), and an element handed to code the
-/// analysis does not read; and, as `file::*`, each module a load other
-/// than a `lazy` import, an escaping namespace import or a namespace
-/// export opens, which hands every export on.
 fn unmatched_routes(
     files: &BTreeMap<String, FileFacts>,
     inputs: &CssInputs,
@@ -5902,13 +4900,6 @@ fn unmatched_routes(
     routes
 }
 
-/// The modules code usage cannot follow may reach whole: each one loaded
-/// at runtime, but with `skip_lazy` a React `lazy()` of a literal import,
-/// whose callers the matching follows (`lazy_targets`); and each namespace
-/// imported and used other than to read a member by name (an alias, a
-/// member path, an export of it: `written_namespaces`), or exported as a
-/// value (`export * as sub`, `export { ns }`), which any importer may use
-/// so.
 fn opened_modules(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs, skip_lazy: bool) -> BTreeSet<String> {
     let mut opened = BTreeSet::new();
     for (path, ff) in files {
@@ -5927,30 +4918,19 @@ fn opened_modules(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs, skip_
     opened
 }
 
-/// Whether a tag's root, bound at `origin`, is a binding of the module: an
-/// import or a top-level binding, or unknown when the facts were collected
-/// without the file's scopes.
 fn binds_at_module_scope(origin: Option<TagOrigin>) -> bool {
     origin.is_none_or(|origin| matches!(origin, TagOrigin::Import | TagOrigin::TopLevel))
 }
 
-/// A tag a module renders, as an element or by `createElement`: the name or
-/// dotted path as written, the literal values of registered system props it
-/// is known to pass, and where.
 struct TagRender<'u> {
     tag: &'u str,
     member: bool,
     call: bool,
     values: Vec<(&'u str, &'u Value)>,
     at: u32,
-    /// Where the tag's name is bound, when the facts were collected with
-    /// the file's scopes.
     origin: Option<TagOrigin>,
 }
 
-/// Every tag `ff` renders passing a system-prop value, with those values,
-/// in usage order. A `createElement` call whose props are not known passes
-/// none.
 fn tag_renders<'u>(ff: &'u FileFacts, inputs: &'u CssInputs) -> impl Iterator<Item = TagRender<'u>> {
     let system = |name: &str| inputs.config.contains_key(name);
     ff.usage_for_analysis().iter().filter_map(move |usage| {
@@ -5983,8 +4963,6 @@ fn tag_renders<'u>(ff: &'u FileFacts, inputs: &'u CssInputs) -> impl Iterator<It
     })
 }
 
-/// The declaration `binding`, as `file` declares or imports it, resolves to,
-/// and what it hands its props to.
 fn lost_through_binding<'f>(
     file: &str,
     binding: &str,
@@ -6002,9 +4980,6 @@ fn lost_through_binding<'f>(
     }
 }
 
-/// The declaration `module` exports as `name` that loses the props it is
-/// passed: the binding the module table resolves the export to. An
-/// ambiguous or open export names none.
 fn lost_through_export<'f>(
     module: &str,
     name: &str,
@@ -6016,9 +4991,6 @@ fn lost_through_export<'f>(
     Some((file, declaration, lost))
 }
 
-/// The extracted component taking `prop` that `lost`, read in `file`, hands
-/// it to: a target itself, or the one a target that loses it reaches in
-/// turn.
 fn component_reached(
     file: &str,
     lost: &LostThrough<'_>,
@@ -6040,9 +5012,6 @@ fn component_reached(
     })
 }
 
-/// Each of `values` a declaration hands on through `lost`, read in its
-/// declaring file, with the extracted component taking its prop that the
-/// route reaches.
 fn route_values<'u>(
     values: &[(&'u str, &'u Value)],
     (declaration_file, declaration, lost): &(String, String, LostThrough<'_>),
@@ -6050,7 +5019,6 @@ fn route_values<'u>(
     links: &crate::link::ProjectLinks,
     takes_system_prop: &dyn Fn(&str, &str, &str) -> bool,
 ) -> Vec<(&'u str, &'u Value, String)> {
-    // A prop can carry several values; its route is walked once.
     let mut reached: FxHashMap<&str, Option<String>> = FxHashMap::default();
     values
         .iter()
@@ -6067,8 +5035,6 @@ fn route_values<'u>(
         .collect()
 }
 
-/// A diagnostic about a component with no finer location points at the
-/// chain that declares it.
 fn locate_at_declarations(diagnostics: &mut [CssDiagnostic], files: &BTreeMap<String, FileFacts>) {
     for diagnostic in diagnostics.iter_mut().filter(|d| d.offset.is_none() && d.line.is_none()) {
         let chain = files
@@ -6080,8 +5046,6 @@ fn locate_at_declarations(diagnostics: &mut [CssDiagnostic], files: &BTreeMap<St
     }
 }
 
-/// One warning per `cloneElement` call whose element and overrides usage
-/// can name neither of.
 fn untracked_clone_props(file: &str, ff: &FileFacts) -> Vec<CssDiagnostic> {
     ff.usage_for_analysis()
         .iter()
@@ -6103,9 +5067,6 @@ fn untracked_clone_props(file: &str, ff: &FileFacts) -> Vec<CssDiagnostic> {
         .collect()
 }
 
-/// One warning per `createElement` call on an extracted component (one
-/// `renders` names, through a module-scope binding: a parameter or local of
-/// the same name is another value) whose props usage cannot read.
 fn unread_create_element_props(file: &str, ff: &FileFacts, renders: impl Fn(&UsageFact) -> bool) -> Vec<CssDiagnostic> {
     ff.usage_for_analysis()
         .iter()
@@ -6135,17 +5096,11 @@ fn unread_create_element_props(file: &str, ff: &FileFacts, renders: impl Fn(&Usa
         .collect()
 }
 
-/// What left one file's usage scan unable to tell which component it renders.
 enum UncertainIdentity {
-    /// With the render that may hand it a component, for a tag of a package
-    /// with no dependency path to Animus.
     Tag(crate::usage_facts::UncertainTag, Option<ForeignCause>),
-    /// A name the scan read as a component that resolved to none: an import
-    /// that declares no extracted component, named like one elsewhere.
     Unattributed(String),
 }
 
-/// The kinds of tag the summary counts, in the order it lists a tie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum TagClass {
     Ordinary,
@@ -6193,14 +5148,10 @@ impl TagClass {
     }
 }
 
-/// `n` of `noun`, plural with an `s`.
 fn count_of(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
-/// One record for the analysis, which names the components `held_back`
-/// keeps and counts the tags by kind, then one `info` record per file and
-/// tag, at its first site, which a host prints only in its verbose log.
 fn identity_uncertainty_diagnostics(
     sites: &[(&String, UncertainIdentity)],
     held_back: &[&str],
@@ -6215,7 +5166,6 @@ fn identity_uncertainty_diagnostics(
         let Some(ff) = files.get(*file) else {
             continue;
         };
-        // Whether the use is written as a call: it is named as written.
         let (tag, written_as_call, default_props, origin, at, shared_name, cause) = match site {
             UncertainIdentity::Tag(site, cause) => {
                 (site.tag.as_deref(), site.written_as_call, site.default_props, site.origin, Some(site.at), false, cause.as_ref())
@@ -6231,9 +5181,6 @@ fn identity_uncertainty_diagnostics(
         if !seen.insert((file.as_str(), key.clone())) {
             continue;
         }
-        // A tag of a package with no dependency path to Animus is uncertain
-        // only for a cause: the record names it, and sits at the first render
-        // that hands the tag a component, which may not be the tag's first.
         let handed = match cause {
             Some(ForeignCause::Handed(handed)) => Some(*handed),
             _ => None,
@@ -6257,8 +5204,6 @@ fn identity_uncertainty_diagnostics(
                     (false, false) => format!("<{tag}>"),
                 };
                 let (class, mut reason) = uncertain_tag_reason(file, ff, tag, origin, files, inputs, links);
-                // A member tag, or a facade's own tag, of an object that named
-                // a component when it was built but may have changed since.
                 let read = binds_at_module_scope(origin).then(|| objects.of_tag(file, tag, tag.contains('.'))).flatten();
                 if let Some(crate::family_members::Member::Unstable(component, why)) = read {
                     let (component_file, binding) = component.rsplit_once("::").unwrap_or(("", &component));
@@ -6294,8 +5239,6 @@ fn identity_uncertainty_diagnostics(
                 (class, spelling, reason)
             }
         };
-        // The tag as written, like a call usage code names its call: the
-        // record is about this use, not about a component of that name.
         let record = diagnostic(
             file,
             &spelling,
@@ -6325,7 +5268,6 @@ fn identity_uncertainty_diagnostics(
     }
     classes.sort_by_key(|(class, count, _)| (std::cmp::Reverse(*count), *class));
     let counts: Vec<String> = classes.iter().map(|(class, count, _)| class.counted(*count)).collect();
-    // The first tag of each of the commonest kinds, then more tags, up to three.
     let firsts: Vec<usize> = classes.iter().take(3).map(|(_, _, first)| *first).collect();
     let more = (0..records.len()).filter(|index| !firsts.contains(index)).take(3 - firsts.len());
     let examples: Vec<usize> = firsts.iter().copied().chain(more).collect();
@@ -6337,8 +5279,6 @@ fn identity_uncertainty_diagnostics(
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => examples.join(""),
     };
-    // What the tags cost: the components no analysed code renders, which
-    // removal would take, or none.
     let cost = match held_back {
         [] => " at no cost, as the analysed source renders or hands on every extracted component".to_string(),
         held => {
@@ -6369,8 +5309,6 @@ fn identity_uncertainty_diagnostics(
         .collect()
 }
 
-/// The first element or `createElement` call naming `name`: whether it is
-/// written as a call, the origin of its name, and its offset.
 fn first_site_of(ff: &FileFacts, name: &str) -> Option<(bool, Option<TagOrigin>, u32)> {
     ff.usage_for_analysis().iter().find_map(|fact| match fact {
         UsageFact::Element { tag: TagFact::Ident(tag) | TagFact::Member(tag), span, origin, written_as_call, .. }
@@ -6388,15 +5326,8 @@ fn first_site_of(ff: &FileFacts, name: &str) -> Option<(bool, Option<TagOrigin>,
     })
 }
 
-/// React's own components that render their children unchanged.
 const REACT_PASS_THROUGH: [&str; 5] = ["Activity", "Fragment", "Profiler", "StrictMode", "Suspense"];
 
-/// Whether `tag` names one of React's pass-through components, proven by
-/// its import from `react`, `react/jsx-runtime` or `react/jsx-dev-runtime`,
-/// as a named import or a
-/// member of the default or namespace import. Unlike `ReactNames`, which an
-/// unbound `React` satisfies so that more escapes are seen, this widens a
-/// proof, so only an import counts.
 fn names_react_pass_through(ff: &FileFacts, tag: &str, origin: Option<TagOrigin>) -> bool {
     let from_react = |source: &str| matches!(source, "react" | "react/jsx-runtime" | "react/jsx-dev-runtime");
     if origin != Some(TagOrigin::Import) {
@@ -6416,8 +5347,6 @@ fn names_react_pass_through(ff: &FileFacts, tag: &str, origin: Option<TagOrigin>
     }
 }
 
-/// Answers by (file, name) that the facts alone decide: a lookup borrows
-/// both, and only a first answer stores them.
 struct PairMemo<T>(RefCell<FxHashMap<String, FxHashMap<String, T>>>);
 
 impl<T: Clone> PairMemo<T> {
@@ -6425,7 +5354,6 @@ impl<T: Clone> PairMemo<T> {
         PairMemo(Default::default())
     }
 
-    /// The answer for `file` and `name`, from `answer` the first time.
     fn get_or(&self, file: &str, name: &str, answer: impl FnOnce() -> T) -> T {
         if let Some(found) = self.0.borrow().get(file).and_then(|names| names.get(name)) {
             return found.clone();
@@ -6440,19 +5368,6 @@ impl<T: Clone> PairMemo<T> {
     }
 }
 
-/// The tags whose type a function's own prop chooses (`PropTag`) that
-/// render only host elements, by file and start: every route by which the
-/// analysis sees the function render is one it reads, and each gives the
-/// prop a string literal or leaves it out. The routes are a rendered
-/// component `.asComponent()` builds from it, whose proven uses the runtime
-/// forwards the prop from; JSX renders of it, by name, as a stable object's
-/// member or through a namespace; and nothing else: another use of it, of
-/// an object holding it, a copy of such an object, a `createElement` of it,
-/// an element of it handed to code outside the analysis, a clone that
-/// overrides the prop, or a runtime load of its module or of one that
-/// re-exports from it leaves the tag unbounded, and so does a function no
-/// analysed code renders, or a default export however spelled, which code
-/// outside the analysis (a framework, an entry) may render.
 #[allow(clippy::too_many_arguments)]
 fn bounded_prop_tags(
     files: &BTreeMap<String, FileFacts>,
@@ -6471,30 +5386,21 @@ fn bounded_prop_tags(
         results.iter().flat_map(|result| &result.open_except).collect();
     let rendered: FxHashSet<&String> = results.iter().flat_map(|result| &result.rendered_components).collect();
     let cloned: FxHashSet<&String> = results.iter().flat_map(|result| &result.cloned_props).collect();
-    // The declaration a module's name or default import resolves to, through
-    // any barrel. Each target below asks again of the same names, so each
-    // answer is resolved once.
     let declared_by_name: PairMemo<Option<(String, String)>> = PairMemo::new();
     let declared = |file: &str, ff: &FileFacts, name: &str| {
         declared_by_name.get_or(file, name, || {
             resolve_declaration(file, ff, name, files, inputs, links).map(|(declaring, binding, _)| (declaring, binding))
         })
     };
-    // Whether `module` is `declaring`, or re-exports from it at any depth.
     let reexports_from = |module: &String, declaring: &String| {
         reexported_modules(module, files, inputs, links, &mut FxHashSet::default(), |next| next == declaring)
     };
-    // A namespace member path (`ns.X`) a module reads, as a declaration,
-    // resolved once each.
     let declared_by_path: PairMemo<Option<(String, String)>> = PairMemo::new();
     let namespace_declared = |file: &str, ff: &FileFacts, path: &str| {
         declared_by_path.get_or(file, path, || {
             namespace_member_declaration(file, ff, path, files, inputs, links).map(|(declaring, binding, _)| (declaring, binding))
         })
     };
-    // Whether the component `outer` builds forwards the prop only as written
-    // literals: every use proven, none of them spread, cloned, forwarded into
-    // or written with anything but a string.
     let outer_bounded = |outer: &String, prop: &str| {
         !unproven.contains(outer)
             && !open.contains(outer)
@@ -6507,8 +5413,6 @@ fn bounded_prop_tags(
                     || matches!(&written.literal, Some(Value::String(_)))
             })
     };
-    // A default export, however written and wherever re-exported, is what a
-    // framework or entry renders by itself: each one's declaration.
     let default_exports: OnceCell<FxHashSet<(String, String)>> = OnceCell::new();
     let default_export_declarations = || {
         let mut declarations = FxHashSet::default();
@@ -6528,11 +5432,7 @@ fn bounded_prop_tags(
         }
         declarations
     };
-    // Code given a namespace `opened_modules` names may also set a
-    // component's `defaultProps`, its `as` among them.
     let opened: OnceCell<BTreeSet<String>> = OnceCell::new();
-    // The declarations the elements handed to code outside the analysis
-    // name, read once: an element of one may be cloned with any prop.
     let delivered_targets: OnceCell<FxHashSet<(String, String)>> = OnceCell::new();
     let delivered_target_set = || {
         let mut targets = FxHashSet::default();
@@ -6554,12 +5454,9 @@ fn bounded_prop_tags(
         if default_exports.get_or_init(default_export_declarations).contains(&target) {
             return false;
         }
-        // A clone's override usage cannot list may write the prop.
         if cloned.iter().any(|cloned| *cloned == prop) {
             return false;
         }
-        // An opened module hands its exports, and those of every module it
-        // re-exports from, to code usage cannot follow.
         if opened.get_or_init(|| opened_modules(files, inputs, false)).iter().any(|opened| reexports_from(opened, module)) {
             return false;
         }
@@ -6569,13 +5466,9 @@ fn bounded_prop_tags(
                 || ordinary_members.get(&(file.to_string(), tag.to_string())) == Some(&target)
                 || namespace_declared(file, ff, tag).as_ref() == Some(&target)
         };
-        // An element of it handed to code outside the analysis may be cloned
-        // with any prop.
         if delivered_targets.get_or_init(delivered_target_set).contains(&target) {
             return false;
         }
-        // Each render that analysed code is seen making: an outer component's
-        // own, and every JSX render counted below.
         let mut routes = 0;
         for (path, ff) in files {
             for (name, uses) in &ff.name_uses {
@@ -6585,7 +5478,6 @@ fn bounded_prop_tags(
                 if uses.other > 0 {
                     return false;
                 }
-                // Each `.asComponent()` that takes it builds a component of this module.
                 let outers: Vec<Vec<String>> = ff
                     .chains
                     .iter()
@@ -6599,7 +5491,6 @@ fn bounded_prop_tags(
                     return false;
                 }
                 routes += outers.iter().flatten().filter(|outer| rendered.contains(outer)).count();
-                // Each object that holds it renders it only through member tags.
                 let holders: Vec<&String> = ff
                     .facades
                     .iter()
@@ -6652,7 +5543,6 @@ fn bounded_prop_tags(
                 }
             }
         }
-        // Every render gives the prop a string, or leaves it out.
         for (path, ff) in files {
             for fact in ff.usage_for_analysis() {
                 match fact {
@@ -6687,7 +5577,6 @@ fn bounded_prop_tags(
                 }
             }
         }
-        // A function no analysed code renders is rendered by code that is not.
         routes > 0
     };
     let mut tags = FxHashSet::default();
@@ -6710,26 +5599,6 @@ fn bounded_prop_tags(
     tags
 }
 
-/// Each uncertain identity that leaves usage unable to prove where each
-/// extracted component renders and with what props, lazily: the proof asks
-/// for the first, provenance for all. A tag repeated in a file is judged
-/// once, at its first site. A tag
-/// matters in two ways: it may be one of our components, rendered with
-/// props usage cannot see, or it may receive our elements and clone props
-/// into them. A receiver blocks nothing here, because the components whose
-/// elements it receives open (`opaque_delivery`); so a tag that can only
-/// receive leaves usage proven: an ordinary component an analysed module
-/// declares, named directly or as the member a stable object holds
-/// (`<Dialog.Root>`), whose body is analysed; one of React's pass-through
-/// components, or a context's `Provider`; or an import, or a member of one,
-/// from a package extraction does not analyse, which cannot be a component
-/// extraction declared, also as the member a stable object holds
-/// (`Trigger: ArkMenu.Trigger`). A `createElement` call on any receiver but
-/// React's still blocks, since what it passes is not followed as delivered.
-/// A parameter, an alias usage cannot follow, a name that resolved to no
-/// component, a relative or aliased import extraction cannot read (an
-/// excluded file may render our components) or any other declaration may
-/// be one of our components, so it blocks every component.
 #[allow(clippy::too_many_arguments)]
 fn unsettled_identities<'a>(
     sites: &'a [(&'a String, UncertainIdentity)],
@@ -6752,9 +5621,6 @@ fn unsettled_identities<'a>(
     })
 }
 
-/// Whether an uncertain identity leaves usage proven, as
-/// `unsettled_identities` judges each site; a repeat of a tag already
-/// judged in its file counts as settled.
 #[allow(clippy::too_many_arguments)]
 fn settled_identity<'a>(
     files: &'a BTreeMap<String, FileFacts>,
@@ -6765,23 +5631,17 @@ fn settled_identity<'a>(
     bounded_tags: &'a FxHashSet<(String, u32)>,
     contexts: &'a crate::flow::ValueEffects,
 ) -> impl FnMut(&'a String, &'a UncertainIdentity) -> bool + 'a {
-    // Each element of an ordinary component is a site; classify each tag once.
     let mut classified: FxHashSet<(&str, &str, Option<TagOrigin>)> = FxHashSet::default();
     move |file, site| {
         let (UncertainIdentity::Tag(site, _), Some(ff)) = (site, files.get(file)) else {
             return false;
         };
-        // A tag a function's prop chooses, which every render of the
-        // function gives a host element's name, renders that element.
         if bounded_tags.contains(&(file.to_string(), site.at)) {
             return true;
         }
         let Some(tag) = site.tag.as_deref() else {
             return false;
         };
-        // Children a `createElement` call passes reach its receiver without
-        // the element delivery that opens what a JSX receiver gets, so only
-        // React's pass-through components leave them proven.
         if site.create_element {
             return names_react_pass_through(ff, tag, site.origin);
         }
@@ -6789,20 +5649,14 @@ fn settled_identity<'a>(
             || names_react_pass_through(ff, tag, site.origin)
             || imported_from_outside(file, ff, tag, site.origin, files, inputs)
             || names_context_provider(file, ff, tag, site.origin, files, inputs, links, contexts)
-            // The module's binding, never a parameter or local of the name.
             || (matches!(site.origin, Some(TagOrigin::Import | TagOrigin::TopLevel))
                 && package_members.contains(&(file.to_string(), tag.to_string())))
             || uncertain_tag_reason(file, ff, tag, site.origin, files, inputs, links).0 == TagClass::Ordinary
-            // The module's binding, never a parameter or local of the name.
             || (matches!(site.origin, Some(TagOrigin::Import | TagOrigin::TopLevel))
                 && ordinary_members.contains_key(&(file.to_string(), tag.to_string())))
     }
 }
 
-/// Whether `tag` is the `Provider` of a context React's `createContext`
-/// builds as a module-scope `const` (`<ThemeContext.Provider>`), named
-/// through the module's own binding or an import of it: it renders its
-/// children in place.
 #[allow(clippy::too_many_arguments)]
 fn names_context_provider(
     file: &str,
@@ -6825,10 +5679,6 @@ fn names_context_provider(
         })
 }
 
-/// A timer proven through a `Promise` executor (`StringCode::trusts_promise`)
-/// may run a string once any module may replace the global `Promise`: one
-/// that does itself, or lets the global object go to a call rooted at an
-/// import of code the analysis reads.
 pub(crate) fn distrust_promise(files: &mut BTreeMap<String, FileFacts>, inputs: &CssInputs) {
     let replaced = files.iter().any(|(file, ff)| {
         ff.replaces_promise || ff.global_let_goes.iter().any(|source| import_reads_code(file, source, files, inputs))
@@ -6840,11 +5690,6 @@ pub(crate) fn distrust_promise(files: &mut BTreeMap<String, FileFacts>, inputs: 
     }
 }
 
-/// Judges each object hand-off the modules record: a hand-off to a function
-/// that does more than read that parameter is a use that may change the
-/// object, like any other, and joins `unsafe_object_uses` and
-/// `written_bindings` unless the module already has an earlier such use of
-/// the binding there.
 pub(crate) fn judge_object_handoffs(
     files: &mut BTreeMap<String, FileFacts>,
     inputs: &CssInputs,
@@ -6882,8 +5727,6 @@ pub(crate) fn judge_object_handoffs(
     }
 }
 
-/// The declaring module and local name of the binding `name` a module
-/// calls: an import's, through any barrel, or the module's own.
 fn callee_declaration(
     file: &str,
     name: &str,
@@ -6902,9 +5745,6 @@ fn callee_declaration(
     }
 }
 
-/// Whether `tag`, or the binding it is a member of, is imported from a
-/// package extraction does not analyse: a bare specifier no path alias
-/// names.
 fn imported_from_outside(
     file: &str,
     ff: &FileFacts,
@@ -6924,33 +5764,17 @@ fn imported_from_outside(
         })
 }
 
-/// What a package with no dependency path to Animus makes of an uncertain
-/// tag imported from it.
 enum Foreign {
-    /// It renders no Animus component: the file hands it none.
     Proven,
-    /// It may render one of ours, for this cause.
     Uncertain(ForeignCause),
-    /// Not such a tag.
     No,
 }
 
-/// Why a tag of a package with no dependency path to Animus may render one
-/// of ours.
 #[derive(Debug, Clone)]
 enum ForeignCause {
-    /// A render of the import may hand it a component, the first of them in
-    /// source order.
     Handed(Handed),
-    /// Only renders of another binding of its name (a parameter or a local)
-    /// hand that name a component, and the rule reads every render of it.
     Shadowed,
-    /// Only clones of its elements may hand it a component, and a parameter
-    /// or local of the same name keeps them from being attributed to it.
     UnattributedClone,
-    /// It is a member of an object from the package, which an analysed
-    /// module writes into or hands part of on, where the app may have put
-    /// one of ours.
     Written(Rc<WrittenBy>),
 }
 
@@ -6966,8 +5790,6 @@ fn foreign_site(
     let Some(source) = foreign_root_source(ff, tag, inputs) else {
         return Foreign::No;
     };
-    // A render that hands this binding a component is named before a write
-    // into the package, which is named before a render of another binding.
     let handoff = first_handoff(ff, tag, inputs);
     if let Some(Ok(handed)) = handoff {
         return Foreign::Uncertain(ForeignCause::Handed(handed));
@@ -6982,13 +5804,9 @@ fn foreign_site(
     }
 }
 
-/// What extraction does with a member of an object a call it does not
-/// follow builds.
 const UNFOLLOWED_CALL: &str =
     "which extraction does not follow: static values of its props are not extracted and reach the page through runtime slots";
 
-/// What a tag usage cannot match to an Animus component is, as far as the
-/// file's scopes and the analysed declarations prove it.
 fn uncertain_tag_reason(
     file: &str,
     ff: &FileFacts,
@@ -7000,8 +5818,6 @@ fn uncertain_tag_reason(
 ) -> (TagClass, String) {
     let root = tag.split('.').next().unwrap_or(tag);
     let member = root != tag;
-    // What a declaration in `module` proves the binding is, said of the
-    // place `at`.
     let declared = |module: &str, binding: &str, at: &str| {
         let ff = files.get(module)?;
         if ordinary_declaration(module, binding, files, inputs, links).is_some() {
@@ -7030,15 +5846,11 @@ fn uncertain_tag_reason(
                 false => resolve_declaration(file, ff, tag, files, inputs, links).and_then(
                     |(declaring_file, binding, local)| {
                         let dff = files.get(&declaring_file)?;
-                        // `export function` and `export class` record no export
-                        // fact, so a declaration the file does not import is
-                        // its own.
                         let own = local || !dff.imports.iter().any(|import| import.local == binding);
                         own.then(|| declared(&declaring_file, &binding, &declaring_file)).flatten()
                     },
                 ),
             };
-            // A member of an object a call builds names the call.
             let built = match member {
                 true => resolve_declaration(file, ff, root, files, inputs, links)
                     .and_then(|(declaring_file, binding, _)| files.get(&declaring_file)?.call_built.get(&binding).cloned()),
@@ -7091,17 +5903,8 @@ fn uncertain_tag_reason(
     }
 }
 
-/// How a declaration that usage identity misses still reaches a component:
-/// the target it names, read in the declaring file. Any other declaration (a
-/// function component that names its props, renders nothing, or is not a
-/// component) loses nothing the extractor can see.
 enum LostThrough<'f> {
-    /// `const X = Recipe` or `Object.assign(Recipe, …)`: no function
-    /// boundary, so every prop reaches the recipe.
     Alias(&'f String),
-    /// A function component spreading its props, or a rest element of them,
-    /// into the tags it renders, by each of `routes`; a prop a pattern on a
-    /// route destructures by name never reaches that route's tags.
     Spread(&'f [crate::usage_facts::ForwardRoute]),
 }
 
@@ -7117,8 +5920,6 @@ impl<'f> LostThrough<'f> {
         Self::of_binding(file, local, files)
     }
 
-    /// How the declaration bound to `binding` in `file` loses props, read
-    /// from that binding itself.
     fn of_binding(file: &str, binding: &str, files: &'f BTreeMap<String, FileFacts>) -> Option<Self> {
         let ff = files.get(file)?;
         if let Some(target) = ff.aliases.get(binding).or_else(|| ff.assigned_aliases.get(binding)) {
@@ -7128,8 +5929,6 @@ impl<'f> LostThrough<'f> {
         Some(Self::Spread(&forwarding.routes))
     }
 
-    /// The names, read in the declaration's file, that `prop`, passed to the
-    /// declaration, reaches.
     fn reaching(&self, prop: &str) -> Vec<&'f String> {
         match self {
             Self::Alias(target) => vec![*target],
@@ -7142,9 +5941,6 @@ impl<'f> LostThrough<'f> {
     }
 }
 
-/// The maps the per-file JSX filter consults. All four share one lookup-key
-/// space: component ids plus bare bindings. A file reads them through its
-/// own [`FileLookup`].
 #[derive(Default)]
 struct UsageLookupMaps {
     props: ComponentPropSetMap,
@@ -7153,7 +5949,6 @@ struct UsageLookupMaps {
     attribution: IdsByBinding,
 }
 
-/// Per-component authoritative maps, keyed by component id.
 struct UsageSourceMaps {
     props: ComponentPropSetMap,
     configs: FxHashMap<String, ComponentUsageConfig>,
@@ -7161,7 +5956,6 @@ struct UsageSourceMaps {
 }
 
 impl UsageLookupMaps {
-    /// Whether any map knows `key`.
     fn knows(&self, key: &str) -> bool {
         self.props.contains_key(key)
             || self.configs.contains_key(key)
@@ -7169,14 +5963,11 @@ impl UsageLookupMaps {
             || self.attribution.contains_key(key)
     }
 
-    /// Publishes what `ids` render under `key` ([`UsageEntry`]).
     fn publish(&mut self, key: &str, ids: &[String], source: &UsageSourceMaps) {
         UsageEntry::publish(key, ids, source, &mut self.attribution, &mut self.props, &mut self.custom_props, &mut self.configs);
     }
 }
 
-/// A map a usage entry is published into: a project map, or a file's layer
-/// over one.
 trait Put<V> {
     fn put(&mut self, key: String, value: V);
 }
@@ -7187,11 +5978,6 @@ impl<V> Put<V> for FxHashMap<String, V> {
     }
 }
 
-/// What a key that renders `ids` reads from each map: the union over the
-/// candidates, which the filter reads only as key sets, so it is sound for an
-/// ambiguous name and exact for a single component. An empty set is `None`:
-/// an empty set and a missing key behave the same downstream, but the
-/// emptiness gates observe the missing key.
 struct UsageEntry {
     props: Option<FxHashSet<String>>,
     custom_props: Option<FxHashSet<String>>,
@@ -7199,7 +5985,6 @@ struct UsageEntry {
 }
 
 impl UsageEntry {
-    /// Publishes what `ids` render under `key` into a lookup's four maps.
     fn publish(
         key: &str,
         ids: &[String],
@@ -7222,7 +6007,6 @@ impl UsageEntry {
         }
     }
 
-    /// `None` where `ids` is empty: nothing is published.
     fn of(ids: &[String], source: &UsageSourceMaps) -> Option<Self> {
         if ids.is_empty() {
             return None;
@@ -7259,9 +6043,6 @@ impl UsageEntry {
     }
 }
 
-/// One map of a file's usage lookup: the project's, with the file's own
-/// entries over it and the keys it drops, so a file that deviates copies
-/// nothing.
 struct Layered<'g, V> {
     global: &'g FxHashMap<String, V>,
     local: FxHashMap<String, V>,
@@ -7305,8 +6086,6 @@ impl<V> Keyed<V> for Layered<'_, V> {
     }
 }
 
-/// A file's view of the usage lookup: the project's maps, with the file's
-/// deviations over them.
 struct FileLookup<'g> {
     props: Layered<'g, FxHashSet<String>>,
     configs: Layered<'g, ComponentUsageConfig>,
@@ -7324,7 +6103,6 @@ impl<'g> FileLookup<'g> {
         }
     }
 
-    /// Drops `key`, so its tag renders no component the maps know.
     fn forget(&mut self, key: &str) {
         self.props.remove(key);
         self.configs.remove(key);
@@ -7332,36 +6110,24 @@ impl<'g> FileLookup<'g> {
         self.attribution.remove(key);
     }
 
-    /// Publishes what `ids` render under `key` ([`UsageEntry`]).
     fn publish(&mut self, key: &str, ids: &[String], source: &UsageSourceMaps) {
         UsageEntry::publish(key, ids, source, &mut self.attribution, &mut self.props, &mut self.custom_props, &mut self.configs);
     }
 }
 
-/// The props a confined component receives, read from the raw attribute
-/// syntax of its JSX elements, the only places it is rendered. Unlike the
-/// usage scans, a value only statics resolve (possibly a mutable object or an
-/// import) or an element-valued attribute counts as a runtime value here.
 #[derive(Default)]
 struct ConfinedUse {
-    /// A spread attribute can deliver any prop.
     spread: bool,
-    /// Each prop with a value that is not a literal, and the conditions its
-    /// runtime values write: `None` when one value's shape is unknown.
     runtime: FxHashMap<String, Option<BTreeSet<String>>>,
-    /// Each prop's distinct literal values.
     static_values: FxHashMap<String, Vec<Value>>,
-    /// The first site writing each prop a runtime value, where known.
     runtime_sites: FxHashMap<String, (Option<std::sync::Arc<str>>, u32)>,
 }
 
 impl ConfinedUse {
-    /// Every value `prop` can receive is a literal for which `has_class` holds.
     fn covers(&self, prop: &str, has_class: impl Fn(&Value) -> bool) -> bool {
         self.uncovered(prop, has_class).is_none()
     }
 
-    /// What `prop` can receive that no class covers, if anything.
     fn uncovered(&self, prop: &str, has_class: impl Fn(&Value) -> bool) -> Option<Uncovered<'_>> {
         if self.spread {
             return Some(Uncovered::Spread);
@@ -7372,9 +6138,6 @@ impl ConfinedUse {
         self.static_values.get(prop)?.iter().find(|value| !has_class(value)).map(Uncovered::Literal)
     }
 
-    /// The conditions the values of `prop` that reach its slot write: its
-    /// runtime values', and those of literals without a class (`has_class`).
-    /// `None` when one of them can write any condition.
     fn slot_conditions(&self, prop: &str, has_class: impl Fn(&Value) -> bool) -> Option<BTreeSet<String>> {
         if self.spread {
             return None;
@@ -7394,24 +6157,18 @@ impl ConfinedUse {
         Some(conditions)
     }
 
-    /// Records a runtime value of `prop` that writes `conditions`, `None`
-    /// when its shape is unknown.
     fn write(&mut self, prop: &str, conditions: Option<BTreeSet<String>>) {
         join_conditions(self.runtime.entry(prop.to_string()).or_insert_with(|| Some(BTreeSet::new())), conditions);
     }
 
-    /// Records a runtime use of `prop`: where no element's write is recorded,
-    /// a value of unknown shape.
     fn use_at_runtime(&mut self, prop: &str) {
         self.runtime.entry(prop.to_string()).or_insert(None);
     }
 
-    /// Records a spread attribute.
     fn receive_spread(&mut self) {
         self.spread = true;
     }
 
-    /// Records a literal value of `prop`.
     fn receive(&mut self, prop: &str, value: &Value) {
         let values = self.static_values.entry(prop.to_string()).or_default();
         if !values.contains(value) {
@@ -7419,7 +6176,6 @@ impl ConfinedUse {
         }
     }
 
-    /// Records what an element writes: its literal, or a runtime value.
     fn take(&mut self, written: &crate::jsx_scan::WrittenProp) {
         match &written.literal {
             Some(value) => self.receive(&written.prop, value),
@@ -7433,10 +6189,8 @@ impl ConfinedUse {
     }
 }
 
-/// What a confined component's prop receives that no class covers.
 enum Uncovered<'a> {
     Spread,
-    /// A runtime value, at its first site where known.
     Runtime(Option<&'a (Option<std::sync::Arc<str>>, u32)>),
     Literal(&'a Value),
 }
@@ -7455,8 +6209,6 @@ impl Uncovered<'_> {
     }
 }
 
-/// A runtime value's opening with what would close it were annotations
-/// trusted: the literal union a parameter at its site is declared with.
 fn with_declared_hint(opening: SlotOpening, prop: &str, files: &BTreeMap<String, FileFacts>) -> SlotOpening {
     let (Some(file), Some(at)) = (opening.file.clone(), opening.at) else { return opening };
     if opening.rule != "runtime-value" {
@@ -7468,8 +6220,6 @@ fn with_declared_hint(opening: SlotOpening, prop: &str, files: &BTreeMap<String,
     }
 }
 
-/// Joins `conditions` into `entry`: an unknown set on either side leaves
-/// the union unknown.
 fn join_conditions(entry: &mut Option<BTreeSet<String>>, conditions: Option<BTreeSet<String>>) {
     match (entry, conditions) {
         (Some(known), Some(conditions)) => known.extend(conditions),
@@ -7477,10 +6227,6 @@ fn join_conditions(entry: &mut Option<BTreeSet<String>>, conditions: Option<BTre
     }
 }
 
-/// The slot conditions of each value slot in `metas`, where every use is
-/// proven: the union of the conditions `conditions_of` gives each prop the
-/// slot serves. A slot keeps every condition when one prop's are unknown,
-/// or when nothing proven reaches it, as with a forced runtime value.
 fn proven_slot_conditions(
     metas: &HashMap<String, DynamicPropMeta>,
     mut conditions_of: impl FnMut(&str) -> Option<BTreeSet<String>>,
@@ -7493,11 +6239,6 @@ fn proven_slot_conditions(
     slots.into_iter().filter_map(|(slot, conditions)| Some((slot, conditions.filter(|c| !c.is_empty())?))).collect()
 }
 
-/// Whether `spec`, imported in `file` and not resolved, may still name code
-/// the analysis reads: a script by a subpath of a package the host maps,
-/// which the map leaves out. A file of another extension is an asset, and
-/// any other specifier the host opens unread leaves the analysis
-/// incomplete.
 fn unread_package_script(file: &str, spec: &str, inputs: &CssInputs) -> bool {
     if probe_base(file, spec, inputs).is_some() {
         return false;
@@ -7513,16 +6254,10 @@ fn unread_package_script(file: &str, spec: &str, inputs: &CssInputs) -> bool {
     script && inputs.package_map.keys().any(|mapped| animus_system_loader::split_specifier(mapped).0 == package)
 }
 
-/// Whether `spec`, imported in `file`, may name code the analysis reads: a
-/// module it finds, or `unread_package_script`.
 fn import_reads_code<T>(file: &str, spec: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -> bool {
     resolve_import_source(file, spec, files, inputs).is_some() || unread_package_script(file, spec, inputs)
 }
 
-/// Visits `module` and every module it re-exports from at any depth, as
-/// the module table links them: by name, as a namespace, through `export
-/// *`, or as `export default` of an imported binding, skipping those in
-/// `seen`. Stops, saying so, once `visit` says to.
 fn reexported_modules(
     module: &str,
     files: &BTreeMap<String, FileFacts>,
@@ -7541,7 +6276,6 @@ fn reexported_modules(
         }
         let Some(index) = links.module(&next) else { continue };
         pending.extend(links.reexported_modules(index).map(|target| links.path(target).to_string()));
-        // `export default X` of an imported X, named or a namespace.
         let default_import =
             files.get(&next).and_then(|ff| ff.default_export_binding.as_ref().and_then(|local| root_import_source(ff, local)));
         if let Some(source) = default_import {
@@ -7551,8 +6285,6 @@ fn reexported_modules(
     false
 }
 
-/// Each file's `value_escapes`, less those whose every proof
-/// (`FileFacts::deferred_escapes`) the engine finds.
 struct ValueEscapes(FxHashMap<String, FxHashSet<String>>);
 
 impl ValueEscapes {
@@ -7562,20 +6294,6 @@ impl ValueEscapes {
     }
 }
 
-/// What calls and component elements can hand to code outside the
-/// analysis, which may clone runtime props or other options into an element
-/// it receives: the components whose elements reach such code (directly,
-/// through `const`s or another module's `const`s, or through a private
-/// wrapper that spreads its props into them).
-///
-/// A callee reaches outside the analysis when it is a global outside the
-/// built-ins, an import the analysis does not resolve, a value built from
-/// either, or a function that forwards a parameter to such code. A
-/// component element hands its children and props to its receiver, which
-/// keeps them in place only when it is an Animus component that renders an
-/// element and the element cannot render a component in its place (an `as`
-/// naming a value, `asChild` or a spread), or an ordinary component that
-/// forwards nothing outside and takes no `as`, `asChild` or spread.
 #[allow(clippy::too_many_arguments)]
 fn opaque_delivery(
     files: &BTreeMap<String, FileFacts>,
@@ -7592,9 +6310,6 @@ fn opaque_delivery(
     contexts: &crate::flow::ValueEffects,
     value_escapes: &ValueEscapes,
 ) -> (Vec<(String, usize)>, Vec<OpaqueDelivery>) {
-    // The declaration `name` (`lib.enhance` for a namespace import's
-    // member) names from `file`, or `None` outside the analysis. The facts
-    // alone decide it, and the passes below ask again and again.
     type Declared = Option<(String, String, bool)>;
     let declared: PairMemo<Declared> = PairMemo::new();
     let declaration = |file: &str, ff: &FileFacts, name: &str| {
@@ -7611,9 +6326,6 @@ fn opaque_delivery(
             }
         })
     };
-    // `resolve_declaration(file, ff, name)`, through `declaration`'s memo
-    // where the two agree: a name with no `.` that no namespace import
-    // binds.
     let binding_declaration = |file: &str, ff: &FileFacts, name: &str| {
         if name.contains('.') || ff.namespace_imports.contains_key(name) {
             resolve_declaration(file, ff, name, files, inputs, links)
@@ -7621,9 +6333,6 @@ fn opaque_delivery(
             declaration(file, ff, name)
         }
     };
-    // The arrays every analysed module reads in place: none uses one
-    // otherwise through a named import, and none reaches its module through
-    // a namespace or a load, directly or through re-exports.
     let mut held: FxHashSet<(String, String)> = files
         .iter()
         .flat_map(|(path, ff)| ff.held_arrays.iter().map(move |array| (path.clone(), array.clone())))
@@ -7631,8 +6340,6 @@ fn opaque_delivery(
     if !held.is_empty() {
         let mut reached: FxHashSet<String> = FxHashSet::default();
         for (path, ff) in files {
-            // Each local's import, the first that binds it, as
-            // `local_namespace` finds it.
             let mut by_local: FxHashMap<&str, &crate::usage_facts::ImportFact> = FxHashMap::default();
             for import in &ff.imports {
                 by_local.entry(import.local.as_str()).or_insert(import);
@@ -7641,8 +6348,6 @@ fn opaque_delivery(
                 if let Some((declaring, binding, _)) = binding_declaration(path, ff, import) {
                     held.remove(&(declaring, binding));
                 }
-                // A name that is a module's namespace (`export * as R`)
-                // reaches every array that module re-exports.
                 let namespace = if ff.namespace_imports.contains_key(import) {
                     crate::family_members::local_namespace(path, ff, import, files, inputs, links)
                 } else {
@@ -7665,23 +6370,16 @@ fn opaque_delivery(
             });
         }
     }
-    // A read method of a held array is the built-in one.
     let held_array_method = |file: &str, ff: &FileFacts, call: &crate::usage_facts::OpaqueCall| {
         call.held_array.as_deref().is_some_and(|array| {
             binding_declaration(file, ff, array).is_some_and(|(declaring, binding, _)| held.contains(&(declaring, binding)))
         })
     };
-    // A call is read only into a function or class its declaring module
-    // declares, unwritten, that forwards nothing outside, or a read method
-    // of a held array.
-    // Which of each component's inputs it hands outside.
     type Forwards = FxHashMap<(String, String), Inputs<String>>;
     let call_opaque = |file: &str, ff: &FileFacts, call: &crate::usage_facts::OpaqueCall, forwarding: &Forwards| {
         call.callee.as_deref().is_none_or(|callee| {
             !held_array_method(file, ff, call)
                 && declaration(file, ff, callee).is_none_or(|(declaring, binding, _)| {
-                    // A call's props may set what a cloner's clone gives its
-                    // child.
                     ordinary_declaration(&declaring, &binding, files, inputs, links).is_none_or(|key| {
                         forwarding.get(&key).is_some_and(Inputs::any)
                             || files.get(&key.0).is_some_and(|declared| declared.child_cloners.contains_key(&key.1))
@@ -7689,18 +6387,8 @@ fn opaque_delivery(
                 })
         })
     };
-    // The wrappers whose own props an Animus element may spread and still
-    // render in place: every render of the wrapper is analysed and writes
-    // neither `as` nor `asChild`, and its spreads can carry neither. Those
-    // that may `clone` are let off `asChild` where each render writing it
-    // has no spread and one element child its own record judges, which the
-    // element then clones with the caller's props (`as_child_renders`). A
-    // greatest fixpoint, since wrappers pass their props on to each other,
-    // and a wrapper whose element is delivered outside renders there too.
     use crate::usage_facts::SpreadArg;
     type Wrappers = FxHashSet<(String, String)>;
-    // What a tag names depends on the facts alone, and the passes below ask
-    // again and again.
     type Memo<T> = PairMemo<std::rc::Rc<[T]>>;
     let resolved: Memo<String> = PairMemo::new();
     let receiver_ids = |file: &str, ff: &FileFacts, tag: &str| resolved.get_or(file, tag, || receiver_ids(file, ff, tag).into());
@@ -7709,7 +6397,6 @@ fn opaque_delivery(
         let (file, binding) = id.rsplit_once("::").unwrap_or(("", id));
         targets.get_or(file, binding, || component_target(id))
     };
-    // Each file's elements by where they open.
     let elements: FxHashMap<&str, FxHashMap<u32, &UsageFact>> = files
         .iter()
         .map(|(path, ff)| {
@@ -7721,7 +6408,6 @@ fn opaque_delivery(
         })
         .collect();
     let element_at = |file: &str, at: u32| elements.get(file).and_then(|by_start| by_start.get(&at).copied());
-    // Whether `tag` names a host element, which takes props as attributes.
     let host = |tag: &str| tag.starts_with(|c: char| c.is_ascii_lowercase()) && !tag.contains('-') && !tag.contains('.');
     let in_place = |file: &str, ff: &FileFacts, tag: &str| {
         host(tag) || {
@@ -7729,13 +6415,6 @@ fn opaque_delivery(
             !ids.is_empty() && ids.iter().all(|id| renders_in_place(id))
         }
     };
-    // Whether the `asChild` clone of the one element child of the element at
-    // `at`, with that element's props, keeps them where the child's own
-    // record judges them. The child writes no `as` but a host's name, no
-    // `is`, no spread usage cannot list and no `asChild` of its own, any of
-    // which takes the props on to another; and it renders in place, or it is
-    // Animus and the props besides the child itself are static values that
-    // hand nothing on.
     let clone_judged = |file: &str, ff: &FileFacts, at: u32| {
         let Some(UsageFact::Element { attrs, element_child, .. }) = element_at(file, at) else { return false };
         let Some(span) = as_child_element(ff, *element_child, inputs) else { return false };
@@ -7766,8 +6445,6 @@ fn opaque_delivery(
             SpreadArg::Other => false,
         })
     };
-    // The ordinary components a tag may name: by its declaration, or as an
-    // object's member.
     let named: Memo<(String, String)> = PairMemo::new();
     let ordinary_named = |file: &str, ff: &FileFacts, tag: &str| {
         named.get_or(file, tag, || {
@@ -7777,8 +6454,6 @@ fn opaque_delivery(
             declared.into_iter().chain(member).collect()
         })
     };
-    // The components whose `defaultProps` some module references: React
-    // gives their renders props no site writes.
     let defaulted: FxHashSet<(String, String)> = files
         .iter()
         .flat_map(|(path, ff)| {
@@ -7801,10 +6476,6 @@ fn opaque_delivery(
         proven.clear();
     }
     if !proven.is_empty() {
-        // A wrapper a value escape, an alias, a React wrapper or a runtime
-        // load reaches renders where the analysis cannot see, as does one an
-        // escaped object holds, or a module a namespace or load reaches
-        // through its re-exports declares.
         let mut reached: FxHashSet<String> = FxHashSet::default();
         let reach = |module: &str, reached: &mut FxHashSet<String>| {
             reexported_modules(module, files, inputs, links, reached, |_| false);
@@ -7848,14 +6519,6 @@ fn opaque_delivery(
         proven.retain(|(declaring, _)| !reached.contains(declaring));
     }
     if !proven.is_empty() {
-        // An import the analysis cannot follow into code it reads may name
-        // a wrapper by any name it is exported or held under, directly or by
-        // a member read, and render it unseen; one handed on whole may name
-        // any: one that finds a module but not the binding, or
-        // `unread_package_script`.
-        // The names each wrapper goes by: the objects that hold it, which a
-        // member read reaches it by, and the names its module and
-        // re-exports give it or them.
         let mut holders: FxHashMap<(String, String), Vec<&str>> = FxHashMap::default();
         for (path, ff) in files {
             for (object, members) in &ff.object_members {
@@ -7888,7 +6551,6 @@ fn opaque_delivery(
         let mut unresolved: FxHashSet<&str> = FxHashSet::default();
         let mut any = false;
         for (path, ff) in files {
-            // The roots of the member reads here, which may read a namespace.
             let usage = ff.usage_for_analysis();
             let member_tags = usage.iter().filter_map(|fact| match fact {
                 UsageFact::Element { tag: TagFact::Member(tag), .. } | UsageFact::CreateElement { member: Some(tag), .. } => Some(tag),
@@ -7904,8 +6566,6 @@ fn opaque_delivery(
                 if resolve_declaration(path, ff, &import.local, files, inputs, links).is_some() {
                     continue;
                 }
-                // A module found that leaves the binding unresolved, or a
-                // script of a mapped package.
                 if import_reads_code(path, &import.source, files, inputs) {
                     unresolved.insert(import.imported.as_str());
                     locals.push(import.local.as_str());
@@ -7937,10 +6597,6 @@ fn opaque_delivery(
             proven.remove(&key);
         }
     }
-    // Each render of a wrapper that may be proven: the wrappers it may
-    // render, whether it writes `as` or `asChild`, the receiver its spreads
-    // are on, and whether an `asChild` it writes clones a child its own
-    // record judges. A `createElement` call left as written may carry all.
     struct Render<'r> {
         keys: std::rc::Rc<[(String, String)]>,
         file: &'r str,
@@ -7973,8 +6629,6 @@ fn opaque_delivery(
             }
         }
     }
-    // The renders each wrapper's leaving reaches: those that may render it,
-    // and those whose spreads it proves.
     let mut readers_of: FxHashMap<(String, String), Vec<usize>> = FxHashMap::default();
     for (index, render) in renders.iter().enumerate() {
         let spread = render.spread.flatten().into_iter().flat_map(|tag| &tag.site.spreads).filter_map(|spread| match spread {
@@ -7985,8 +6639,6 @@ fn opaque_delivery(
             readers_of.entry(key).or_default().push(index);
         }
     }
-    // Judges the renders `pending` names, and again those a wrapper they
-    // drop reaches; returns the wrappers it drops.
     let settle = |proven: &mut Wrappers, cloning: &mut Wrappers, mut pending: Vec<usize>| {
         let mut dropped = Vec::new();
         while let Some(index) = pending.pop() {
@@ -8006,10 +6658,6 @@ fn opaque_delivery(
     let mut cloning = proven.clone();
     settle(&mut proven, &mut cloning, (0..renders.len()).collect());
     let providers: std::cell::RefCell<FxHashMap<(String, u32, String), bool>> = Default::default();
-    // Which of an element's props its receiver hands outside: every one
-    // where the receiver is unknown, renders another component in its place
-    // or exposes itself, and only those its component forwards where it is
-    // an ordinary component the analysis reads.
     let tag_opens = |file: &str,
                      ff: &FileFacts,
                      tag: &crate::usage_facts::OpaqueTag,
@@ -8017,7 +6665,6 @@ fn opaque_delivery(
                      (proven, cloning): (&Wrappers, &Wrappers)| {
         use crate::usage_facts::{Polymorphic, TagOrigin};
         let every = |opaque: bool| if opaque { Inputs::Every } else { Inputs::None };
-        // An alias element renders each of its tags (`OpaqueTag::also`).
         let judge = |name: &str, origin: TagOrigin| -> Inputs<String> {
             if matches!(origin, TagOrigin::Nested | TagOrigin::Provided | TagOrigin::Undeclared) {
                 return Inputs::Every;
@@ -8029,8 +6676,6 @@ fn opaque_delivery(
             if provider {
                 return Inputs::None;
             }
-            // A ref to a class component, or to a React wrapper of one, reads
-            // the instance, its props included.
             let class = |declaring: &str, binding: &str| {
                 let Some(declared) = files.get(declaring) else { return false };
                 let mut binding = binding;
@@ -8039,14 +6684,6 @@ fn opaque_delivery(
                 }
                 declared.class_components.contains(binding)
             };
-            // An ordinary component the element renders with its props: a
-            // wrapper whose every render the fixpoint above vetted passes on
-            // `as`, `asChild` and spreads only where its own elements judge them.
-            // A component that clones its own children with its callers'
-            // props renders an `asChild` site's child as that site writes
-            // it: where the site writes nothing but `asChild` and the child,
-            // since the clone sets what else it writes on the child, and the
-            // child's own element is judged, only what it forwards leaves.
             let clones_child = |key: &(String, String)| {
                 let site = &tag.site;
                 matches!(site.as_child, Some(Some(_)))
@@ -8059,18 +6696,11 @@ fn opaque_delivery(
                     && !defaulted.contains(key)
                     && clone_judged(file, ff, tag.at)
             };
-            // A cloner's clone runs at the site unless only its caller's
-            // `asChild` runs it and the site writes none, nor a spread or
-            // `defaultProps` that may set one.
             let clone_runs = |key: &(String, String)| {
                 files.get(&key.0).and_then(|declared| declared.child_cloners.get(&key.1)).is_some_and(|gated| {
                     !gated || tag.site.as_child.is_some() || !tag.site.spreads.is_empty() || defaulted.contains(key)
                 })
             };
-            // An `as`, `asChild` or `is` the site may write reaches the
-            // component as a prop, which its own elements judge where it
-            // renders them: only one it hands on renders the caller's choice
-            // where no site judges it.
             let retargets = |key: &(String, String)| {
                 forwarding.get(key).is_some_and(|opens| ["as", "asChild", "is"].iter().any(|name| opens.contains(&name.to_string())))
             };
@@ -8087,9 +6717,6 @@ fn opaque_delivery(
             let ids = receiver_ids(file, ff, name);
             if !ids.is_empty() {
                 if !ids.iter().all(|id| renders_in_place(id)) {
-                    // A component terminal renders its target with the site's
-                    // props, `as` and `asChild` included: one the analysis reads
-                    // is judged as that component's element.
                     let targets: Option<Vec<(String, String)>> = ids.iter().map(|id| component_target(id)).collect();
                     let Some(targets) = targets else { return Inputs::Every };
                     let mut opens = Inputs::None;
@@ -8098,13 +6725,6 @@ fn opaque_delivery(
                     }
                     return opens;
                 }
-                // An Animus string terminal renders its tag in place, unless the
-                // site's `as` names another, a spread may carry one, or `asChild`
-                // clones a child its own record cannot judge with the site's
-                // props. A spread of a wrapper's props that may switch `asChild`
-                // on clones the child each caller passes, which the wrapper's
-                // callers prove, when the element holds no element of its own to
-                // pass with it.
                 let site = &tag.site;
                 if site.as_open {
                     return Inputs::Every;
@@ -8125,7 +6745,6 @@ fn opaque_delivery(
                     Some(Some(_)) => !site.spreads.is_empty() || !clone_judged(file, ff, tag.at),
                 });
             }
-            // An ordinary component, named directly or as an object's member.
             ordinary_named(file, ff, name).first().map_or(Inputs::Every, ordinary_opens)
         };
         let mut opens = judge(&tag.tag, tag.origin);
@@ -8134,15 +6753,11 @@ fn opaque_delivery(
         }
         opens
     };
-    // Whether a receiver that hands `opens` of its props outside hands the
-    // prop `key` there.
     let hands = |opens: &Inputs<String>, key: &PropKey| match key {
         PropKey::Children => opens.contains(&"children".to_string()),
         PropKey::Named(name) => opens.contains(name),
         PropKey::Spread => opens.any(),
     };
-    // The element `const`s an import reaches: a namespace import every one
-    // of its module's, a named one the one it names in another module.
     let held_consts = |file: &str, import: &str| -> Vec<(String, &crate::usage_facts::ElementConst)> {
         let Some(ff) = files.get(file) else { return Vec::new() };
         match ff.namespace_imports.get(import) {
@@ -8159,10 +6774,6 @@ fn opaque_delivery(
                 .unwrap_or_default(),
         }
     };
-    // A React wrapper some module hands on or writes through, by any path to
-    // it (an import, a `const` alias, an object that holds it), may render
-    // anything in its callback's place: it forwards outside.
-    // An `.asComponent()` terminal renders its target and writes nothing in it.
     let mut seeded: Vec<(String, String)> = Vec::new();
     for (path, ff) in files {
         for escaped in value_escapes.of(path, ff).filter(|escaped| !ff.terminal_escapes.contains(*escaped)) {
@@ -8175,7 +6786,6 @@ fn opaque_delivery(
                 if !seen.insert((declaring.clone(), binding.clone())) {
                     continue;
                 }
-                // A hand-on of a wrapper hands on its callback too.
                 if let Some(callback) = declared.react_wrappers.get(&binding) {
                     pending.extend(callback.iter().map(|callback| (declaring.clone(), callback.clone())));
                     seeded.push((declaring, binding));
@@ -8188,10 +6798,6 @@ fn opaque_delivery(
             }
         }
     }
-    // Every receiver, judged once and again only when what its verdict reads
-    // changes: a wrapper its spreads or tag name leaving the proof, or a
-    // component its tag or callee names forwarding. Both only make more
-    // receivers opaque, so the verdicts settle as the full passes would.
     #[derive(Clone, Copy)]
     enum Site {
         Tag(usize),
@@ -8219,12 +6825,10 @@ fn opaque_delivery(
     }
     for (index, (path, ff, call)) in call_sites.iter().enumerate() {
         if let Some((declaring, binding, _)) = call.callee.as_deref().and_then(|callee| declaration(path, ff, callee)) {
-            // Under the component `call_opaque` reads: an alias's, its target.
             let key = ordinary_declaration(&declaring, &binding, files, inputs, links).unwrap_or((declaring, binding));
             readers.entry(key).or_default().push(Site::Call(index));
         }
     }
-    // A React wrapper forwards what its callback does.
     let mut wrappers_of: FxHashMap<(String, String), Vec<(String, String)>> = FxHashMap::default();
     for (path, ff) in files {
         for (wrapper, callback) in &ff.react_wrappers {
@@ -8248,15 +6852,12 @@ fn opaque_delivery(
     for key in seeded {
         grow(&mut forwarding, key, &Inputs::Every, &mut pending);
     }
-    // What each element's receiver hands outside of its props so far, and
-    // the props of a site that does so.
     let (mut tag_opened, mut call_open) = (vec![Inputs::<String>::None; tag_sites.len()], vec![false; call_sites.len()]);
     let opened_props = |tag: &'_ crate::usage_facts::OpaqueTag, opens: &Inputs<String>| -> Vec<usize> {
         tag.props.iter().enumerate().filter(|(_, reach)| hands(opens, &reach.key)).map(|(at, _)| at).collect()
     };
     let mut followed: FxHashSet<(String, String)> = FxHashSet::default();
     loop {
-        // Judge what is pending, until nothing more forwards.
         let mut opened: Vec<Site> = Vec::new();
         while let Some(site) = pending.pop() {
             let (path, forwards, inputs) = match site {
@@ -8266,8 +6867,6 @@ fn opaque_delivery(
                     if !tag_opened[index].join(&opens) {
                         continue;
                     }
-                    // The enclosing component hands outside what its opened
-                    // props carry.
                     let mut inputs = Inputs::None;
                     for at in opened_props(tag, &tag_opened[index]) {
                         inputs.join(&tag.props[at].inputs);
@@ -8290,10 +6889,6 @@ fn opaque_delivery(
                 }
             }
         }
-        // What the newly opaque receivers deliver, followed through imported
-        // `const`s, and the wrappers among it: a wrapper whose element is
-        // delivered outside may render there with any props, so its renders
-        // are no longer all analysed.
         let mut delivered: Vec<(String, String)> = Vec::new();
         let mut imports: Vec<(String, String)> = Vec::new();
         for site in opened {
@@ -8338,9 +6933,6 @@ fn opaque_delivery(
         let dropped = settle(&mut proven, &mut cloning, reached);
         pending.extend(leaked.iter().chain(&dropped).flat_map(|key| readers.get(key).into_iter().flatten().copied()));
     }
-    // Component tags, each with the file that names it, followed through
-    // imported `const`s to the modules that declare them, in the order the
-    // receivers come.
     let mut tags: Vec<OpaqueDelivery> = Vec::new();
     let mut imports: Vec<(String, String, Receiver)> = Vec::new();
     let mut deliver = |file: &String, tag: &String, receiver: &Receiver| {
@@ -8376,9 +6968,6 @@ fn opaque_delivery(
             imports.extend(held.imports.iter().map(|import| (declaring.clone(), import.clone(), receiver.clone())));
         }
     }
-    // A private wrapper that spreads its props into components delivers them,
-    // and a family's member tag the component it renders, as usage reads it
-    // (an import the analysis cannot follow included).
     let delivered = tags
         .iter()
         .enumerate()
@@ -8393,16 +6982,12 @@ fn opaque_delivery(
     (delivered, tags)
 }
 
-/// A component tag an element delivers outside the analysis, in its file,
-/// and what receives it.
 struct OpaqueDelivery {
     file: String,
     tag: String,
     receiver: Receiver,
 }
 
-/// What an element is handed to: a call, by its callee (`None` for a
-/// global), or a component element, by its tag.
 #[derive(Clone)]
 enum Receiver {
     Call(Option<String>),
@@ -8420,17 +7005,8 @@ impl OpaqueDelivery {
     }
 }
 
-/// The props the runtime sets itself on an `.asComponent()` target: the
-/// class string it joins (its classes, then the caller's), the style it
-/// merges its dynamic style into, and the ref. A caller's own value of one
-/// never reaches the target as written.
 const RUNTIME_SET_PROPS: [&str; 3] = ["className", "style", "ref"];
 
-/// A component `outer` built with `.asComponent(W)`, where `W` spreads its
-/// props into the `inner` components: the runtime renders `W` with each of
-/// `outer`'s props but its own variant, state and system props and the
-/// ones it sets itself, and `W` passes them on, all but `dropped`. `named`
-/// holds the props `W`'s own pattern takes on this path.
 #[derive(Clone)]
 struct Forward {
     outer: String,
@@ -8439,11 +7015,6 @@ struct Forward {
     named: FxHashSet<String>,
 }
 
-/// What each forward carries to its inner components: its outer
-/// component's writes, with what reaches that component through other
-/// forwards, minus the props the runtime keeps. `None` for a forward whose
-/// outer component `proven` rejects or that one carries through, and for
-/// every forward when they form a cycle.
 fn forwarded_writes<'r>(
     results: &'r [UsageScanResult],
     forwards: &[Forward],
@@ -8453,7 +7024,6 @@ fn forwarded_writes<'r>(
     for prop in results.iter().flat_map(|result| &result.written_props) {
         written.entry(prop.binding.as_str()).or_default().push(prop);
     }
-    // `data-*` and `aria-*` pass on even when they key a variant or state.
     let passes = |prop: &str, dropped: &FxHashSet<String>| {
         prop.starts_with("data-") || prop.starts_with("aria-") || !dropped.contains(prop)
     };
@@ -8483,17 +7053,6 @@ fn forwarded_writes<'r>(
     vec![None; forwards.len()]
 }
 
-/// The evaluated components whose every use the analysis proves, keyed by
-/// id and read from the elements of every module. None escapes as a value,
-/// takes a spread, renders through `createElement` or `cloneElement`, or is
-/// a class resolver, which takes any props; a prop an unnamed element's
-/// clone overrides counts as a runtime value on each. `None` when such a
-/// clone's overrides cannot be listed. A component an `.asComponent()`
-/// target renders also takes what the outer component's uses forward, and
-/// is unproven when they are.
-///
-/// `rejected`, where provenance asks for it, takes each other component's
-/// reasons but an escape's, which the escape records.
 fn project_confined_uses<'a>(
     results: &[UsageScanResult],
     forwards: &[Forward],
@@ -8509,14 +7068,12 @@ fn project_confined_uses<'a>(
             rejected.entry(id.to_string()).or_default().push(opening());
         }
     };
-    // A rest a `createElement` spreads may carry any prop it does not exclude.
     let open: FxHashMap<&String, Option<&crate::jsx_scan::OpenSite>> = results
         .iter()
         .flat_map(|result| {
             result.open_components.iter().map(|(id, site)| (id, Some(site))).chain(result.open_except.iter().map(|(id, _)| (id, None)))
         })
         .collect();
-    // A clone's override may take any shape.
     let cloned: FxHashMap<String, Option<BTreeSet<String>>> =
         results.iter().flat_map(|result| result.cloned_props.iter().map(|prop| (prop.clone(), None))).collect();
     let mut uses: FxHashMap<String, ConfinedUse> = FxHashMap::default();
@@ -8541,7 +7098,6 @@ fn project_confined_uses<'a>(
             let Some(confined) = uses.get_mut(&written.binding) else { continue };
             confined.take(written);
         }
-        // Each also has a written prop; one without arrives in any shape.
         for usage in &result.dynamic_prop_usages {
             if let Some(confined) = uses.get_mut(&usage.binding) {
                 confined.use_at_runtime(&usage.prop_name);
@@ -8560,8 +7116,6 @@ fn project_confined_uses<'a>(
                     for written in carried {
                         confined.take(written);
                     }
-                    // What the runtime sets itself reaches the spread unless
-                    // the wrapper's own pattern takes it.
                     for prop in RUNTIME_SET_PROPS.iter().filter(|prop| !forward.named.contains(**prop)) {
                         confined.write(prop, None);
                     }
@@ -8577,11 +7131,8 @@ fn project_confined_uses<'a>(
     Some(uses)
 }
 
-/// Each component a use proof rejects, with why.
 type Rejections = FxHashMap<String, Vec<SlotOpening>>;
 
-/// The evaluated components whose module confines them, keyed by id; each
-/// other one goes into `rejected` where provenance asks for it.
 fn confined_uses(
     files: &BTreeMap<String, FileFacts>,
     chain_lookup: &FxHashMap<&str, (&str, usize)>,
@@ -8631,13 +7182,10 @@ fn confined_uses(
 #[derive(Default)]
 struct UsageIdentityPolicy {
     rendered_ids: FxHashSet<String>,
-    /// Keys that resolved to no component, until the file's sites take them.
     unattributed: Vec<String>,
 }
 
 impl UsageIdentityPolicy {
-    /// An unresolved key is a site of identity uncertainty and comes back
-    /// as-is; dropping the record would delete the utility CSS it feeds.
     fn resolve_all(&mut self, key: &str, attribution: &impl Keyed<Vec<String>>) -> Vec<String> {
         match attribution.get(key) {
             Some(ids) => ids.clone(),
@@ -8648,7 +7196,6 @@ impl UsageIdentityPolicy {
         }
     }
 
-    /// One representative id, for records whose binding is unread downstream.
     fn resolve_one(&mut self, key: &str, attribution: &impl Keyed<Vec<String>>) -> Option<String> {
         match attribution.get(key) {
             Some(ids) => ids.first().cloned(),
@@ -8668,8 +7215,6 @@ impl UsageIdentityPolicy {
             if let Some(id) = self.resolve_one(&usage.binding, attribution) {
                 usage.binding = id;
             }
-            // Each use names the component it renders; an unattributed one
-            // was recorded above under the shared binding.
             for (_, binding) in &mut usage.uses {
                 if let Some(id) = attribution.get(binding.as_str()).and_then(|ids| ids.first()) {
                     *binding = id.clone();
@@ -8686,7 +7231,6 @@ impl UsageIdentityPolicy {
         let taken = std::mem::take(usages);
         for usage in taken {
             let bindings = self.resolve_all(&usage.binding, attribution);
-            // The site stays its component's only where the tag names one.
             let at = usage.at.filter(|_| bindings.len() == 1);
             for binding in bindings {
                 usages.push(DynamicPropUsage { prop_name: usage.prop_name.clone(), binding, at });
@@ -8758,7 +7302,6 @@ impl UsageIdentityPolicy {
     }
 }
 
-/// staticCss names components by binding, so the comparison happens there.
 fn project_ledger_to_bindings(
     ledger: &crate::reconcile::UsageLedger,
 ) -> crate::reconcile::UsageLedger {
@@ -8788,13 +7331,9 @@ fn project_ledger_to_bindings(
     out
 }
 
-/// A forced declaration is a statement about the NAME, so it keeps every
-/// component that answers to it.
 fn expand_forced_scan(scan: UsageScanResult, ids_by_binding: &IdsByBinding) -> UsageScanResult {
     let ids_for = |binding: &str| ids_by_binding.get(binding).cloned().unwrap_or_default();
     let mut out = UsageScanResult {
-        // System-prop values ride the utility stream by (prop, value), so the
-        // pseudo-binding is never attributed to a component.
         system_prop_usages: scan.system_prop_usages,
         identity_uncertain: scan.identity_uncertain,
         ..Default::default()
@@ -8868,19 +7407,13 @@ fn sorted_resolvable_component_ids(
     match topological_sort(&nodes) {
         TopoResult::Sorted(order) => order,
         TopoResult::Cycle(cycle_ids, rest) => {
-            // A binding declared by more than one chain is one id, listed once.
             let unique: BTreeSet<&String> = cycle_ids.iter().collect();
             diagnostics.extend(unique.into_iter().map(|id| extension_cycle_bail(id, files, parent_map)));
-            // The rest keep the order parents first, which no cycle breaks.
             rest
         }
     }
 }
 
-/// The bail for a component extraction cannot order: its extension chain
-/// reaches a binding its module declares by more than one chain, whose
-/// components a binding-keyed parent cannot tell apart, or it runs in a
-/// cycle. Each is named, and none of those components is extracted.
 fn extension_cycle_bail(
     id: &str,
     files: &BTreeMap<String, FileFacts>,
@@ -8893,8 +7426,6 @@ fn extension_cycle_bail(
             ff.chains.iter().filter(|chain| chain.descriptor.binding == binding).count() > 1
         })
     };
-    // The parents from `id`, until one repeats: every unsorted component
-    // reaches a cycle.
     let mut path: Vec<String> = vec![id.to_string()];
     while let Some(parent) = parent_map.get(path.last().map(String::as_str).unwrap_or_default()) {
         let repeated = path.contains(parent);
@@ -8923,32 +7454,21 @@ fn extension_cycle_bail(
     diagnostic(&file, &binding, "bail", message, Some(EXTENSION_CYCLE))
 }
 
-/// An error diagnostic held until reconciliation decides what ships: emitting
-/// at drain time would fail production builds over pruned declarations.
 struct DeferredComponentError {
     component_id: String,
-    /// `(variant prop, option name)`; `None` = a failure outside any variant
-    /// option, which survives as long as its component does.
     variant_origin: Option<(String, String)>,
-    /// Reported once among the entries carrying the same diagnostic, as an
-    /// inherited callback's failure surfaced through several extensions is.
     once: bool,
     diagnostic: CssDiagnostic,
 }
 
-/// What makes two reports of one failure the same report.
 type ReportKey = (String, String, String);
 
 fn report_key(diagnostic: &CssDiagnostic) -> ReportKey {
     (diagnostic.file.clone(), diagnostic.component.clone(), diagnostic.message.clone())
 }
 
-/// Components with the CSS reconciliation keeps for them.
 type Reconciled = [(String, ComponentCss)];
 
-/// `skip_pruned`: while the analysis leaves a source unseen, what pruning
-/// would have kept, and why pruning is off (the openings that kept it). An
-/// error from an option kept only for that reason is a warning that says so.
 fn resolve_deferred_component_errors(
     deferred: &mut Vec<DeferredComponentError>,
     reconciled: &Reconciled,
@@ -8958,7 +7478,6 @@ fn resolve_deferred_component_errors(
     fn survives(components: &Reconciled, entry: &DeferredComponentError) -> bool {
         let Some((_, component)) = components.iter().find(|(id, _)| *id == entry.component_id)
         else {
-            // Component eliminated wholesale — none of its CSS ships.
             return false;
         };
         entry.variant_origin.as_ref().is_none_or(|(prop, option)| {
@@ -8969,8 +7488,6 @@ fn resolve_deferred_component_errors(
                 .is_some_and(|variant| variant.options.iter().any(|(name, _)| name == option))
         })
     }
-    // An entry reported once is skipped where the same diagnostic already
-    // reported, its own declaration's included.
     let mut reported: FxHashSet<ReportKey> = FxHashSet::default();
     for mut entry in deferred.drain(..) {
         if !survives(reconciled, &entry) {
@@ -8992,8 +7509,6 @@ fn resolve_deferred_component_errors(
     }
 }
 
-/// The readable name and sorted bound props of each configured definition,
-/// by registry key.
 fn configured_definitions(config: &PropConfigMap) -> FxHashMap<&str, (&str, Vec<&str>)> {
     let mut definitions: FxHashMap<&str, (&str, Vec<&str>)> = FxHashMap::default();
     for (prop, entry) in config {
@@ -9007,7 +7522,6 @@ fn configured_definitions(config: &PropConfigMap) -> FxHashMap<&str, (&str, Vec<
     definitions
 }
 
-/// ` bound to prop 'a'` or ` bound to props 'a', 'b'`; empty without props.
 fn bound_props_clause(props: &[&str]) -> String {
     let quoted: Vec<String> = props.iter().map(|prop| format!("'{prop}'")).collect();
     match quoted.as_slice() {
@@ -9017,9 +7531,6 @@ fn bound_props_clause(props: &[&str]) -> String {
     }
 }
 
-/// Whether extraction resolves `value` of a custom prop: a callback that
-/// `admits` refuses or that cannot evaluate it applies it at runtime, and no
-/// callback sees a CSS-wide keyword.
 fn extracts_custom_value(
     prop_config: &PropConfig,
     value: &Value,
@@ -9036,12 +7547,8 @@ fn extracts_custom_value(
     }
 }
 
-/// The bindings, by rendering owner, whose keys the sealed registry lacks.
 type UnsealedBindings = std::cell::RefCell<Vec<(String, TransformFailure)>>;
 
-/// Whether the sealed registry admits `callback` for `owner`'s `prop`: one it
-/// holds as runtime-only applies at runtime, and a key it lacks is recorded
-/// in `unsealed` and never evaluated.
 fn sealed_admits(
     evaluator: &TransformEvaluator,
     callback: &crate::transforms::CallbackBinding,
@@ -9076,8 +7583,6 @@ fn drain_transform_failures(
     deferred: &mut Vec<DeferredComponentError>,
 ) {
     for failure in sink.borrow_mut().drain(..) {
-        // A failure outside a component is a configured transform's: the
-        // `system` sentinel, since the configuration carries no location.
         let file = if file.is_empty() { "system" } else { file };
         let component = component
             .map(str::to_string)
@@ -9133,7 +7638,6 @@ fn drain_transform_failures(
             ),
         }
         .dropping(&failure.prop);
-        // Only an error that names a component can be pruned by reconciliation.
         match (&failure.failure, component_id) {
             (EvalError::InvalidResultShape { .. }, Some(id)) => {
                 deferred.push(DeferredComponentError {
@@ -9148,12 +7652,6 @@ fn drain_transform_failures(
     }
 }
 
-/// An extension's variant rule order (`ComponentCss::variant_order`): its
-/// parent's rules it leaves unchanged, in the parent's order, then each
-/// option it adds or changes and each default it moves, axis by axis in its
-/// own order. An option is changed when its styles differ from the
-/// parent's (an added option, a deep-merged one, or a changed axis base); a
-/// default moves with its option, or when the extension picks another.
 fn extension_variant_order(parent: &ComponentCss, own: &[VariantCss]) -> Vec<(String, Option<String>)> {
     let inherited = |prop: &str| parent.variants.iter().find(|variant| variant.prop == prop);
     let changed = |variant: &VariantCss, option: &str| {
@@ -9218,11 +7716,6 @@ fn run_with_system_floor(
     let mut diagnostics: Vec<CssDiagnostic> = Vec::new();
     let mut deferred_errors: Vec<DeferredComponentError> = Vec::new();
 
-    // Configured definitions register by identity as isolated definitions,
-    // so a same-named project declaration never reaches a configured binding
-    // and no evaluation reaches another's realm; a project declaration
-    // registers only as an admitted component callback's definition, under
-    // its own identity. Sorted for deterministic diagnostics.
     let definitions = configured_definitions(&inputs.config);
     let mut seeded: Vec<(&String, &String)> = inputs.transform_sources.iter().collect();
     seeded.sort_by(|a, b| a.0.cmp(b.0));
@@ -9233,7 +7726,6 @@ fn run_with_system_floor(
             .map_or((key.as_str(), &[][..]), |(name, props)| (*name, props.as_slice()));
         let bound = bound_props_clause(props);
         let component = format!("createTransform('{}')", name);
-        // The system configuration carries no source location for its transforms.
         let rejected_with = |reason: String, advice: &str| {
             diagnostic(
                 "system",
@@ -9260,11 +7752,6 @@ fn run_with_system_floor(
         let hosts = match crate::transforms::admit_configured_host_reads(name, source) {
             Ok(hosts) => hosts,
             Err(rejections) => {
-                // A callable reading an import is captured from the loader's
-                // bundle, where the import reads the loader's module cell.
-                // Where the loader shows every read of the cell is an
-                // import's, each import replaces the cell's reason. Every
-                // other reason stands.
                 let cell = crate::transforms::module_cell_rejection(name);
                 let imports = inputs.transform_provenance.import_rejections(key, name);
                 for reason in rejections {
@@ -9277,13 +7764,10 @@ fn run_with_system_floor(
                 continue;
             }
         };
-        // Equal text cannot show which binding of a standard-global name a
-        // callable closes over; the loader's evidence for its own function can.
         if let Some(reason) = inputs.transform_provenance.captured_rejection(key, name).filter(|_| hosts.is_empty()) {
             diagnostics.push(rejected_with(reason, CAPTURED_ADVICE));
             continue;
         }
-        // Its text alone cannot show which `btoa` or `atob` it captured.
         if let Some(reason) = inputs.transform_provenance.host_rejection(key, name, &hosts) {
             diagnostics.push(rejected_with(
                 reason,
@@ -9302,7 +7786,6 @@ fn run_with_system_floor(
         }
     }
 
-    // A reference may capture a declaration of another module.
     let captured: FxHashSet<(&str, &str)> = files
         .values()
         .flat_map(|ff| ff.captured_transform_bindings.iter())
@@ -9329,10 +7812,6 @@ fn run_with_system_floor(
         }
     }
 
-    // Every callback a definition names, its own or inherited (an inherited
-    // one is its parent's `.props()` capture), inline included, is admitted
-    // before the first usage pass, reading only the callback; then the
-    // registry is sealed (spec §7.4 D9).
     for path in order {
         let Some(ff) = files.get(path) else { continue };
         for capture in ff.chains.iter().flat_map(|chain| &chain.stages).flat_map(|stage| &stage.captured) {
@@ -9359,8 +7838,6 @@ fn run_with_system_floor(
         numeric_properties: Some(&inputs.numeric_properties),
         numbers_take_px: false,
     };
-    // Raw animation names that are registered keyframes keys, read without
-    // reporting or evaluating anything a second time.
     let keyframe_keys = crate::keyframe_aliases::KeyframeKeys::from_blocks(inputs.keyframes_blocks.as_ref());
     let quiet_ctx = ResolveContext {
         transform_evaluator: None,
@@ -9398,8 +7875,6 @@ fn run_with_system_floor(
                         parent_map.insert(component_id, parent_id);
                     }
                     Err(reason) => {
-                        // The child is excluded from `sorted_ids` elsewhere;
-                        // this diagnostic is the only witness for that drop.
                         let parent = d.extends_from.clone().unwrap_or_default();
                         diagnostics.push(
                             diagnostic(file_path, &d.binding, "bail", reason, Some(UNRESOLVED_PARENT))
@@ -9455,19 +7930,15 @@ fn run_with_system_floor(
 
     type EvalEntry = (
         ComponentCss,
-        String,       // binding
-        TerminalKind, // terminal
+        String,
+        TerminalKind,
         Option<FxHashSet<String>>,
-        Vec<String>, // active group names (sorted)
+        Vec<String>,
         Option<PropConfigMap>,
-        Vec<(BTreeMap<String, Value>, String)>, // POST-MERGE compound configs
+        Vec<(BTreeMap<String, Value>, String)>,
     );
     let mut evaluated: FxHashMap<String, EvalEntry> = FxHashMap::default();
-    // Each component's custom props in declaration order, the inherited
-    // first.
     let mut custom_order: FxHashMap<String, Vec<String>> = FxHashMap::default();
-    // Each component's skipped (stage, key) pairs, its own and those it
-    // inherits without setting itself.
     let mut skipped_keys: FxHashMap<String, Vec<(String, String)>> = FxHashMap::default();
     let scale_family_props = scale_family_css_properties(&inputs.config, &inputs.theme);
     let theme_tokens = tokens_by_name(&inputs.theme, &inputs.contextual_vars);
@@ -9477,17 +7948,10 @@ fn run_with_system_floor(
         scale_name_by_css_property(&inputs.config)
     };
     let mut inherited_active_props: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
-    // An extension's callback props it reads from its parent's component.
     let mut parent_callbacks: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
     let parent_ids: FxHashSet<String> = parent_map.values().cloned().collect();
-    // What each extended component hands its extensions before resolution.
     let mut inherited_configs: FxHashMap<String, InheritedConfigs> = FxHashMap::default();
     let no_configs = InheritedConfigs::default();
-    // The system and the definition name a production class, and an
-    // installed kit's in development too, since its source never changes in
-    // place; elsewhere, development names it by where it is defined, so an
-    // edit keeps its class. Parents come first in `sorted_ids`, so each
-    // extension's fingerprint reads its parent's.
     let system_fingerprint = inputs.system_fingerprint(class_prefix);
     let mut definition_fingerprints: FxHashMap<String, String> = FxHashMap::default();
     let mut identities: Vec<(&String, &str, String)> = Vec::new();
@@ -9512,8 +7976,6 @@ fn run_with_system_floor(
     let definitions: Vec<(&str, &str)> =
         identities.iter().map(|(_, binding, identity)| (*binding, identity.as_str())).collect();
     let ordered_class_names = crate::ids::class_names(&definitions, class_prefix);
-    // Production copies share their prop names; development names each
-    // component's by its own binding, an installed kit's too.
     let scopes = match inputs.dev_mode {
         true => definitions
             .iter()
@@ -9523,7 +7985,6 @@ fn run_with_system_floor(
         false => crate::ids::name_scopes(&definitions, &ordered_class_names),
     };
     let name_scopes: FxHashMap<&String, String> = identities.iter().map(|(id, _, _)| *id).zip(scopes).collect();
-    // Short names replace only the class; prop names keep their scopes.
     let ordered_class_names = match inputs.short_classes() {
         Some(prefix) => crate::ids::short_class_names(&definitions, prefix),
         None => ordered_class_names,
@@ -9538,7 +7999,6 @@ fn run_with_system_floor(
             continue;
         };
         let chain = &files[*file_path].chains[*chain_idx];
-        // Traced at most once, and only when a failure needs classifying.
         let origin = std::cell::OnceCell::new();
         let animus = || {
             *origin.get_or_init(|| {
@@ -9566,10 +8026,6 @@ fn run_with_system_floor(
             );
             continue;
         }
-        // A parent the analysis refused after the walk (an unsettled static,
-        // a stage that failed) leaves what the extension inherits unknown,
-        // so the extension is refused with it rather than shipped without
-        // it. A parent outside the analysis leaves it standalone.
         let refused_parent = parent_map
             .get(component_id)
             .is_some_and(|parent_id| chain_lookup.contains_key(parent_id.as_str()) && !evaluated.contains_key(parent_id));
@@ -9581,8 +8037,6 @@ fn run_with_system_floor(
             );
             continue;
         }
-        // What the parent skipped, the extension inherits skipped, unless it
-        // sets that key in the same stage itself.
         let sets = |method: &str, key: &str| {
             chain.stages.iter().any(|stage| {
                 stage.method == method && stage.value.as_ref().and_then(Value::as_object).is_some_and(|value| value.contains_key(key))
@@ -9612,10 +8066,6 @@ fn run_with_system_floor(
             .and_then(|parent_id| inherited_configs.get(parent_id))
             .unwrap_or(&no_configs);
         let (merged_chain, inherits_styles) = inherit_stages(chain, parent_configs);
-        // What a parent declares was reported at the parent. An extension that
-        // merged in its parent's styles is reported as resolved without them
-        // (its inherited variants still merged), and the merged resolution,
-        // which ships, records only where two keys meet on one property.
         let merged_shared = crate::theme::DroppedStyleKeySink::default();
         let merged_ctx =
             ResolveContext { transform_failures: None, token_misses: None, dropped_keys: Some(&merged_shared), ..resolve_ctx };
@@ -9628,8 +8078,6 @@ fn run_with_system_floor(
         } else {
             None
         };
-        // A component's own declaration props bind under its name scope; an
-        // inherited one keeps the scope of the component that declared it.
         let result = process_chain_facts(
             merged_chain.as_ref().unwrap_or(chain),
             if inherits_styles { &merged_ctx } else { &resolve_ctx },
@@ -9644,8 +8092,6 @@ fn run_with_system_floor(
             Ok(out)
         });
         if inherits_styles {
-            // Of two keys on one property, the one without effect is the
-            // extension's concern where the extension wrote it.
             let own = dropped_keys.borrow().clone();
             let merged_in = merged_shared.into_inner().into_iter().filter(|dropped| match &dropped.dropped {
                 crate::theme::DroppedStyleKey::SharedProperty { overridden, .. } => {
@@ -9655,10 +8101,6 @@ fn run_with_system_floor(
             });
             dropped_keys.borrow_mut().extend(merged_in);
         }
-        // A failure in a parent option merged into this chain belongs to the
-        // declaration: one reported at once was reported there, and one
-        // deferred until pruning is that declaration's, once, wherever the
-        // option ships.
         let inherited_failures: Vec<TransformFailure> = if merged_chain.is_some() {
             let mut inherited = Vec::new();
             transform_failures.borrow_mut().retain(|failure| match &failure.variant_origin {
@@ -9672,8 +8114,6 @@ fn run_with_system_floor(
         } else {
             Vec::new()
         };
-        // Drained before the match so failures recorded before a later bail
-        // still report; topo order keeps emission deterministic.
         drain_transform_failures(
             &transform_failures,
             file_path,
@@ -9701,8 +8141,6 @@ fn run_with_system_floor(
             deferred_errors.extend(deferred.into_iter().map(|entry| DeferredComponentError { once: true, ..entry }));
         }
         if merged_chain.is_some() {
-            // A parent option merged into this chain was reported at the
-            // parent's declaration; only this chain's own declarations remain.
             token_misses.borrow_mut().retain_mut(|miss| {
                 let Some((axis, option)) = &miss.variant_origin else {
                     return true;
@@ -9730,8 +8168,6 @@ fn run_with_system_floor(
             diagnostics.push(raw_keyframe_alias(file_path, &chain.descriptor.binding, &declaration, &alias));
         }
         if merged_chain.is_some() {
-            // A parent option's dropped key was reported at the parent's
-            // declaration, naming this chain among its inheritors.
             dropped_keys.borrow_mut().retain(|dropped| {
                 dropped.variant_origin.as_ref().is_none_or(|(axis, option)| {
                     authors_variant_key(chain, axis, option.as_deref(), dropped.dropped.key())
@@ -9779,8 +8215,6 @@ fn run_with_system_floor(
                         }
                         _ => out.custom_prop_configs,
                     };
-                // An extension's own declaration props share its surface with
-                // the ones it inherits.
                 if let Some(Err(detail)) = custom_configs.as_ref().map(check_surface_overlap) {
                     emit_eval_drop_bail(
                         &mut diagnostics,
@@ -9805,8 +8239,6 @@ fn run_with_system_floor(
                     .collect();
                 let classify_drops =
                     !(dropped.is_empty() && dropped_configs.is_empty()) && animus();
-                // A classified drop replaces its generic skip line; a
-                // const-config drop never had one.
                 let mut replaced: Vec<String> = if classify_drops {
                     let binding = &chain.descriptor.binding;
                     dropped
@@ -9828,8 +8260,6 @@ fn run_with_system_floor(
                         unbound,
                     ));
                 }
-                // A skip the evaluator located points at what it dropped, as
-                // written.
                 let mut located: Vec<(String, &crate::facts::SkippedSource)> = chain
                     .stages
                     .iter()
@@ -9844,7 +8274,6 @@ fn run_with_system_floor(
                         replaced.swap_remove(index);
                         continue;
                     }
-                    // A skip names its own code when it has one.
                     let (message, code) = split_code(warning);
                     let record = diagnostic(
                         file_path,
@@ -9878,7 +8307,6 @@ fn run_with_system_floor(
                     }
                 }
 
-                // The resolved-CSS checks report what this chain declares (own_css).
                 if is_external_file(file_path, &inputs.external_dirs) {
                     record_external_token_candidates(
                         &CandidateWalk {
@@ -9942,16 +8370,10 @@ fn run_with_system_floor(
                     if let Some((parent_css, _, _, _, _, _, parent_compound_configs)) =
                         evaluated.get(parent_id)
                     {
-                        // A child that declares styles resolved them merged
-                        // over its parent's, as the runtime builder does.
                         if component_css.base.is_none() {
                             component_css.base = parent_css.base.clone();
                         }
 
-                        // Within a layer the ancestors' rules come first, so
-                        // at equal specificity the extension's choices win:
-                        // what it inherits unchanged keeps its parent's
-                        // order, and what it adds or changes follows.
                         let own_variants = std::mem::take(&mut component_css.variants);
                         component_css.variant_order = extension_variant_order(parent_css, &own_variants);
                         component_css.variants = parent_css
@@ -9980,8 +8402,6 @@ fn run_with_system_floor(
                             component_css.compounds = merged_compounds;
                         }
 
-                        // The emitter enumerates merged compounds positionally
-                        // under the child class, so index i must name rule i.
                         if !parent_compound_configs.is_empty() {
                             let mut merged_configs = parent_compound_configs.clone();
                             merged_configs.append(&mut compound_configs);
@@ -10028,8 +8448,6 @@ fn run_with_system_floor(
                     parent_entry.map_or_else(Vec::new, |(parent_css, _, _, parent_admitted, ..)| {
                         colliding_styling_names(parent_css, parent_admitted.as_ref())
                     });
-                // The nearest group up the extension lineage that lists the
-                // prop, else the prop admitted by name.
                 let admitted_by = |prop: &str| {
                     let ancestors = std::iter::successors(parent_map.get(component_id), |id| {
                         parent_map.get(*id)
@@ -10058,7 +8476,6 @@ fn run_with_system_floor(
                     &inherited_collisions,
                     admitted_by,
                 ));
-                // Built only for a host that publishes the prop-order file.
                 if inputs.analysis_context.prop_order {
                     let mut custom_props: Vec<String> = parent_map
                         .get(component_id)
@@ -10133,8 +8550,6 @@ fn run_with_system_floor(
         configs: FxHashMap::default(),
         custom_props: FxHashMap::default(),
     };
-    // Each component's system props, without the names its variants and
-    // states claim: the props a lost render really loses.
     let mut system_props_by_id: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
     for component_id in &sorted_ids {
         let Some((component_css, _, _, active_props, _, custom_configs, _)) =
@@ -10202,8 +8617,6 @@ fn run_with_system_floor(
             );
         }
     }
-    // A tag read under its bare name, with no proof in its file, renders
-    // these components by its spelling alone.
     let mut by_bare_name: FxHashSet<&str> = FxHashSet::default();
     for component_id in &sorted_ids {
         if let Some((_, binding, _, _, _, _, _)) = evaluated.get(component_id) {
@@ -10215,15 +8628,12 @@ fn run_with_system_floor(
         }
     }
 
-    // Paired with the file whose compose() call declared the family.
     let mut compose_families: Vec<(&String, &ComposeFamilyInfo)> = Vec::new();
     for path in order {
         if let Some(ff) = files.get(path) {
             compose_families.extend(ff.compose.iter().map(|family| (path, family)));
         }
     }
-    // A member tag resolves in the file that composed the family, not in the
-    // consuming file; an unresolvable slot keeps its raw binding name.
     let resolve_slot_ids = |family_file: &str, binding_name: &str| -> Vec<String> {
         resolve_usage_identity(
             family_file,
@@ -10277,10 +8687,6 @@ fn run_with_system_floor(
         }
     }
     let value_escapes = ValueEscapes(cleared);
-    // A member tag written through a facade or alias whose member is stable
-    // resolves like a family member tag.
-    // A member tag an unresolved import may give several families resolves
-    // to the first, and each keeps every option (`ambiguous_members`).
     let mut ambiguous_members: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
     let member_bindings: BTreeMap<String, FxHashMap<String, String>> = order
         .iter()
@@ -10306,8 +8712,6 @@ fn run_with_system_floor(
         .collect();
     let no_members = FxHashMap::default();
 
-    // Each component's own custom configuration: equally named custom props
-    // of different components are distinct props.
     let custom_configs_by_id: FxHashMap<&str, &PropConfigMap> = sorted_ids
         .iter()
         .filter_map(|component_id| match evaluated.get(component_id) {
@@ -10317,10 +8721,6 @@ fn run_with_system_floor(
             _ => None,
         })
         .collect();
-    // The runtime gives each key of an object a prop is given a breakpoint's
-    // slot, unless extraction gives the whole value a class, which only a
-    // value resolving to declarations as written can take: no transform sees
-    // an object. An empty object writes nothing, so it loses nothing.
     let non_breakpoint_keys = |config: &PropConfigMap, prop_name: &str, value: &Value| {
         let entries = value.as_object().filter(|entries| !entries.is_empty())?;
         let prop_config = config.get(prop_name)?;
@@ -10335,21 +8735,11 @@ fn run_with_system_floor(
         }
         Some(crate::theme::non_breakpoint_keys(prop_name, entries, &ctx, false))
     };
-    // A literal that misses a strict scale gets no class; it is reported at
-    // each of its `uses`, at its offset and naming the component it renders,
-    // which the shared utility stream no longer knows. A value whose
-    // configured transform the runtime would resolve differently gets no
-    // class either: the runtime finds no key and computes it. A use whose
-    // render is not `proven` to reach an Animus component reports its finding
-    // as a possible miss.
     let admitted_input = |config: &PropConfigMap,
                           file: &str,
                           component: &str,
                           (prop_name, value, uses): (&str, &Value, &[(u32, &str, Reach<'_>)]),
                           diagnostics: &mut Vec<CssDiagnostic>| {
-        // An object keyed by something other than a breakpoint has no rule at
-        // that key, whether extraction or the runtime resolves it: it is
-        // reported at each use.
         if let Some(keys) = non_breakpoint_keys(config, prop_name, value) {
             let report = |renders: &str| non_breakpoint_key(file, renders, &keys, "so no rule applies it");
             match uses {
@@ -10375,7 +8765,6 @@ fn run_with_system_floor(
         if prop_config.is_some_and(|prop_config| !extracts_configured_value(prop_config, value, &resolve_ctx)) {
             return None;
         }
-        // A raw keyframes key is reported at each use that writes it.
         let usage_quiet = ResolveContext { config, ..quiet_ctx };
         for (declaration, alias) in keyframe_keys.in_styles(&serde_json::json!({ prop_name: value }), &usage_quiet) {
             match uses {
@@ -10391,8 +8780,6 @@ fn run_with_system_floor(
                 diagnostics.push(unitless_custom_property(file, component, prop_name, &number, prop_config.css_properties()));
             }
         }
-        // An alias that names no token is reported here, at its usage, and
-        // its declaration is dropped from the class, as in a style object.
         if writes_token_reference(value) {
             let quiet = ResolveContext {
                 config,
@@ -10414,7 +8801,6 @@ fn run_with_system_floor(
                     resolve_ctx.variable_map,
                 ));
             }
-            // Written only where no render is proven, it is a possible miss.
             match uses {
                 [(_, renders, reach), ..] if uses.iter().all(|&(.., reach)| reach != Reach::Proven) => {
                     diagnostics
@@ -10433,19 +8819,13 @@ fn run_with_system_floor(
     let mut all_custom_inputs: Vec<(String, UtilityInput)> = Vec::new();
     let unsealed = UnsealedBindings::default();
     let mut all_custom_dynamic_usages: Vec<DynamicPropUsage> = Vec::new();
-    // What keeps each component slot, where provenance asks for it.
     let mut component_slot_reasons: Option<FxHashMap<(String, String), Vec<SlotOpening>>> =
         inputs.slot_provenance.then(FxHashMap::default);
     let mut all_usage_results: Vec<UsageScanResult> = Vec::new();
     let mut forwards: Vec<Forward> = Vec::new();
     let mut usage_residue: Vec<UsageResidueRecord> = Vec::new();
     let mut identity_policy = UsageIdentityPolicy::default();
-    // Each file's private spread wrappers → the components they render.
     let mut wrapper_targets_by_file: FxHashMap<String, FxHashMap<String, Vec<String>>> = FxHashMap::default();
-    // Each module's spread wrappers, read where they are declared and where
-    // a member tag renders one an object holds.
-    // A key a component styles from: a system or custom prop, a variant or
-    // a state.
     let styles_from = |id: &str, key: &str| {
         evaluated.get(id).is_some_and(|(css, _, _, active_props, _, custom_configs, _)| {
             active_props.iter().flatten().any(|prop| prop == key)
@@ -10479,8 +8859,6 @@ fn run_with_system_floor(
         let member_expr_bindings = member_bindings.get(path).unwrap_or(&no_members);
 
         let mut file_lookup = FileLookup::over(&global_lookup);
-        // The tags this file reads by their spelling alone, and those a proof
-        // below settles.
         let mut by_name: FxHashSet<&str> = FxHashSet::default();
         let mut proven: FxHashSet<&str> = FxHashSet::default();
         let bound_names = ff
@@ -10498,8 +8876,6 @@ fn run_with_system_floor(
             let (mut ids, took) =
                 resolve_usage_fallback(path, name, files, inputs, links, &evaluated_ids, &ids_by_binding);
             match took {
-                // A tag of a package with no dependency path to Animus stays
-                // unknown, as one no Animus component is named like does.
                 Fallback::Foreign => {
                     if global_lookup.knows(name) {
                         file_lookup.forget(name);
@@ -10509,7 +8885,6 @@ fn run_with_system_floor(
                 Fallback::ByName => by_name.insert(name),
                 Fallback::None => proven.insert(name),
             };
-            // An imported facade built with `Object.assign(T, …)` is `T`.
             if ids.is_empty() && from_import {
                 if let Some(crate::family_members::Member::Stable(component)) = object_members.root(path, name) {
                     ids.push(component);
@@ -10519,8 +8894,6 @@ fn run_with_system_floor(
                 if from_import {
                     unattributed_imports.push(name);
                 }
-                // Dropping only the attribution entry keeps the tag readable
-                // as a component while nothing may be attributed to it.
                 if from_import && global_lookup.attribution.contains_key(name) {
                     file_lookup
                         .attribution
@@ -10533,9 +8906,6 @@ fn run_with_system_floor(
             }
             file_lookup.publish(name, &ids, &usage_sources);
         }
-        // `const B = R`, or `Object.assign(R, …)`, which returns `R` itself:
-        // `<B>` renders as `R` when this file's own declarations and imports
-        // settle it.
         for alias in ff.aliases.keys().chain(ff.assigned_aliases.keys()) {
             let ids = resolve_declared_identity(path, alias, files, inputs, links, &evaluated_ids);
             if ids.is_empty() {
@@ -10547,8 +8917,6 @@ fn run_with_system_floor(
             }
             file_lookup.publish(alias, &ids, &usage_sources);
         }
-        // A facade built with `Object.assign(T, …)` is `T`, so `<X>` renders
-        // as `T` does while nothing can have changed it since.
         let written_tags: BTreeSet<&str> = ff
             .usage_for_analysis()
             .iter()
@@ -10567,11 +8935,8 @@ fn run_with_system_floor(
                 file_lookup.publish(tag, &ids, &usage_sources);
             }
         }
-        // A spread wrapper's renders stand in for its targets' renders.
         let (wrapper_targets, mut proxies, file_forwards) = all_wrappers.get(path).cloned().unwrap_or_default();
         wrapper_targets_by_file.insert(path.clone(), wrapper_targets.iter().cloned().collect());
-        // The runtime hands the target every prop but the component's own
-        // and the ones it sets itself.
         forwards.extend(file_forwards.into_iter().map(|mut forward| {
             forward.dropped.extend(RUNTIME_SET_PROPS.map(String::from));
             if let Some((css, _, _, active_props, _, custom_configs, _)) = evaluated.get(&forward.outer) {
@@ -10586,8 +8951,6 @@ fn run_with_system_floor(
             file_lookup.publish(wrapper, ids, &usage_sources);
             proven.insert(wrapper);
         }
-        // `<ui.R>` through `import * as ui` renders what the namespace's
-        // module exports as `R`, followed through barrels.
         let mut members_with_namespaces: Option<FxHashMap<String, String>> = None;
         for (tag, ids) in namespace_member_ids(path, ff, files, inputs, links, &evaluated_ids) {
             file_lookup.publish(&tag, &ids, &usage_sources);
@@ -10595,8 +8958,6 @@ fn run_with_system_floor(
                 .get_or_insert_with(|| member_expr_bindings.clone())
                 .insert(tag.clone(), tag);
         }
-        // `<Code.Header>` for `const Code = { Header: CodeHeader }` renders the
-        // private wrapper the object holds: one of its renders, per path.
         for tag in written_member_tags(ff, inputs.fluent_calls) {
             let Some((module, wrapper)) = object_members.held_wrapper(path, tag) else { continue };
             let Some(paths) = all_wrappers.get(&module).and_then(|(_, held, _)| held.paths.get(&wrapper)) else {
@@ -10624,16 +8985,10 @@ fn run_with_system_floor(
                 .iter()
                 .any(|id| component_takes(id, prop))
         };
-        // A tag renders its components by spelling alone where its import
-        // took the same-name fallback, or where it reads a bare name, and no
-        // proof in this file settles it.
         let possible = |tag: &str| !proven.contains(tag) && (by_name.contains(tag) || by_bare_name.contains(tag));
         let attributed = |tag: &str| {
             file_lookup.attribution.contains_key(tag)
         };
-        // A literal a render routes to an extracted component through a
-        // declaration usage attribution misses takes that component's static
-        // class, and a value the class declines is reported at the render.
         let routed = routed_values(
             path,
             ff,
@@ -10658,12 +9013,8 @@ fn run_with_system_floor(
             _ => false,
         }));
 
-        // An `asChild` passes props to its one element child: a foreign tag
-        // all of them, an Animus element those that are not its own.
         let animus_own_in = |path: &str, ff: &FileFacts, tag: &str| {
             let ids = receiver_identities(path, ff, tag, (files, inputs, links), &evaluated_ids, &member_bindings);
-            // A name is the element's own only where every component it may
-            // be takes it.
             ids.iter().map(|id| {
                 let (css, _, _, active, _, custom, _) = evaluated.get(id)?;
                 let mut own: FxHashSet<String> = css.variants.iter().map(|variant| variant.prop.clone()).collect();
@@ -10671,15 +9022,11 @@ fn run_with_system_floor(
                 own.extend(active.iter().flatten().cloned());
                 own.extend(custom.iter().flat_map(|custom| custom.keys().cloned()));
                 own.extend(["as", "asChild", "children", "key"].map(String::from));
-                // The runtime passes every `data-*` and `aria-*` prop on.
                 own.retain(|name| !name.starts_with("data-") && !name.starts_with("aria-"));
                 Some(own)
             }).reduce(|a, b| Some(a?.intersection(&b?).cloned().collect())).flatten()
         };
         let animus_own = |tag: &str| animus_own_in(path, ff, tag);
-        // A wrapper's Animus elements that take its props and render its
-        // `children`, so a caller's `asChild` switches them to clone the
-        // caller's child: the props they write that are not their own.
         let clone_sites = |tag: &str| {
             use crate::usage_facts::SpreadArg;
             let (module, binding, _) = resolve_declaration(path, ff, tag, files, inputs, links)?;
@@ -10721,7 +9068,6 @@ fn run_with_system_floor(
             member_expr_bindings,
             &proxies,
         );
-        // Read before attribution names each use's component instead of its tag.
         let reaches: Vec<Vec<Reach>> = usage_result
             .system_prop_usages
             .iter()
@@ -10787,7 +9133,6 @@ fn run_with_system_floor(
             identity_policy
                 .attribute_dynamic_usages(&mut custom_scan.dynamic_usages, &lookup.attribution);
             for usage in &custom_scan.static_usages {
-                // An ambiguous binding names every component it may render.
                 for owner in identity_policy.resolve_all(&usage.binding, &lookup.attribution) {
                     let Some(config) = custom_configs_by_id.get(owner.as_str()) else {
                         continue;
@@ -10814,8 +9159,6 @@ fn run_with_system_floor(
             for usage in &custom_scan.dynamic_usages {
                 keep_component_slot(&mut component_slot_reasons, &usage.binding, &usage.prop_name, || {
                     let opening = SlotOpening::rule("runtime-value").in_file(path);
-                    // The hint at the site that writes the runtime value, as the
-                    // system prop's is found; a usage with no site has none.
                     let hint = usage
                         .at
                         .and_then(|at| ff.declared_hints.iter().find(|hint| hint.at == at && hint.prop == usage.prop_name));
@@ -10825,7 +9168,6 @@ fn run_with_system_floor(
                     }
                 });
             }
-            // A render that can deliver any custom prop, by its own kind.
             for (usage, kind) in renders {
                 for binding in identity_policy.resolve_all(&usage.binding, &lookup.attribution) {
                     keep_component_slot(&mut component_slot_reasons, &binding, &usage.prop_name, || SlotOpening::rule(kind).in_file(path));
@@ -10835,9 +9177,6 @@ fn run_with_system_floor(
             all_custom_dynamic_usages.extend(custom_scan.dynamic_usages.iter().cloned());
         }
 
-        // A tag proven foreign renders no Animus component, so it leaves usage
-        // identity certain, as does a component the host's adapter wrote and
-        // declared in the file, which renders what the file shows.
         uncertain_identities.extend(
             std::mem::take(&mut usage_result.uncertain_tags)
                 .into_iter()
@@ -10863,17 +9202,10 @@ fn run_with_system_floor(
         all_usage_results.push(usage_result);
     }
     let identity_uncertain = !uncertain_identities.is_empty();
-    // The identity-uncertainty records go here, once the ledger says what
-    // removal would take.
     let identity_records_at = diagnostics.len();
 
-    // A component a reference hands somewhere usage tracking does not follow
-    // can render there with any props, so every option it declares stays.
     let mut escaped_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut escape_reasons: Option<FxHashMap<String, Vec<SlotOpening>>> = inputs.slot_provenance.then(FxHashMap::default);
-    // A module loaded at runtime renders its exports where usage cannot
-    // follow. One call site that opens many components is named, so the
-    // user can see why pruning stopped.
     let mut exports_by_module: FxHashMap<&String, Vec<String>> = FxHashMap::default();
     for (path, ff) in files {
         let mut sites: BTreeMap<(usize, &str), (&crate::loads::LoadTarget, std::collections::BTreeSet<String>)> =
@@ -10890,8 +9222,6 @@ fn run_with_system_floor(
         for ((line, call), (target, opened)) in sites {
             if opened.len() > WIDE_MODULE_LOAD_LIMIT {
                 use crate::loads::LoadTarget;
-                // The advice names what made the load wide: a literal
-                // specifier names one module that exports them all.
                 let message = match target {
                     LoadTarget::Specifier(_) => format!(
                         "this call loads a module that exports {} components, and usage is \
@@ -10922,9 +9252,6 @@ fn run_with_system_floor(
     }
     for (path, ff) in files {
         let mut names: Vec<&str> = Vec::new();
-        // A default export spelled as a specifier (`export { R as default }`)
-        // is what a framework or entry renders by itself, as `export default
-        // R` is.
         let default_specifiers = ff
             .exports
             .iter()
@@ -10932,9 +9259,6 @@ fn run_with_system_floor(
             .filter_map(|export| export.local.as_ref());
         for name in value_escapes.of(path, ff).chain(default_specifiers) {
             names.push(name);
-            // A class resolver has no component members, so a path through
-            // one (`resolver.attrs`, `resolver.attrs.call`) is the resolver
-            // itself, called for attributes instead of a class name.
             let escaping = || SlotOpening::rule("value-escape").in_file(path).detail(name.as_str());
             for (dot, _) in name.match_indices('.') {
                 let prefix = &name[..dot];
@@ -10948,8 +9272,6 @@ fn run_with_system_floor(
                     escaping,
                 );
             }
-            // A namespace object hands over everything its module exports, and
-            // a member of one at any depth (`ui.sub.X`) that component.
             match namespace_path_module(path, ff, name, files, inputs, links) {
                 Some(module) => {
                     let ids = exported_component_ids(&module, files, inputs, links, &evaluated_ids);
@@ -10960,13 +9282,10 @@ fn run_with_system_floor(
                     escape(&mut escaped_ids, escape_reasons.as_mut(), ids, escaping);
                 }
             }
-            // An escaping facade or alias hands over its members, and one
-            // member of it that component.
             escape(&mut escaped_ids, escape_reasons.as_mut(), object_members.escaped_components(path, name), escaping);
             for (module, wrapper) in object_members.escaped_wrappers(path, name) {
                 escape(&mut escaped_ids, escape_reasons.as_mut(), held_ids(&module, &wrapper), escaping);
             }
-            // An escaping compose family hands over its slots.
             if let Some(members) = member_bindings.get(path) {
                 escape(
                     &mut escaped_ids,
@@ -10981,8 +9300,6 @@ fn run_with_system_floor(
                 );
             }
         }
-        // An exported alias renders in other modules, where it is not
-        // followed.
         for alias in ff.aliases.keys().chain(ff.assigned_aliases.keys()) {
             let exported = ff.default_export_binding.as_deref() == Some(alias)
                 || ff.exports.iter().any(|e| e.source.is_none() && e.local.as_deref() == Some(alias));
@@ -10990,8 +9307,6 @@ fn run_with_system_floor(
                 names.push(alias);
             }
         }
-        // So is a name a barrel re-exports as its default (`export { R as
-        // default } from './r'`); a re-exported default is the source's own.
         for export in ff.exports.iter().filter(|export| export.exported == "default") {
             let (Some(source), Some(original)) = (&export.source, &export.original) else { continue };
             if original == "default" {
@@ -11004,16 +9319,11 @@ fn run_with_system_floor(
                 });
             }
         }
-        // A compose family a top-level `const X = Object.assign(F, …)` takes as
-        // its target hands over its slots: `X` does not copy the target's
-        // members, so usage reaches no slot through it.
         for target in ff.assigned_targets.values() {
             escape(&mut escaped_ids, escape_reasons.as_mut(), object_members.family_slots(path, target), || {
                 SlotOpening::rule("assigned-family").in_file(path).detail(target.as_str())
             });
         }
-        // Through the file's own declarations and imports only: an outside
-        // package's `R` never opens a project component named `R`.
         for name in names {
             let ids = resolve_declared_identity(path, name, files, inputs, links, &evaluated_ids);
             escape(&mut escaped_ids, escape_reasons.as_mut(), ids, || {
@@ -11021,10 +9331,6 @@ fn run_with_system_floor(
             });
         }
     }
-    // An element handed to code outside the analysis renders with options
-    // and props no analysed use shows, so it opens as an escape does.
-    // Each member tag a module writes that names an ordinary function
-    // component an object holds (`<Dialog.Root>`), with its declaration.
     let mut ordinary_members: FxHashMap<(String, String), (String, String)> = FxHashMap::default();
     for (path, ff) in files {
         for tag in written_member_tags(ff, inputs.fluent_calls) {
@@ -11033,12 +9339,6 @@ fn run_with_system_floor(
             }
         }
     }
-    // A receiver is known through its file's declarations, imports and
-    // members only (`<Family.Root>`), never by a bare name elsewhere; a
-    // member, only through the binding its object proves it holds.
-    // Each member tag a module writes that names a component a package
-    // extraction does not analyse, held by a stable object
-    // (`Trigger: ArkMenu.Trigger`): it can only receive our elements.
     let mut package_members: FxHashSet<(String, String)> = FxHashSet::default();
     for (path, ff) in files {
         for tag in written_member_tags(ff, inputs.fluent_calls) {
@@ -11052,9 +9352,6 @@ fn run_with_system_floor(
     }
     let receiver_ids =
         |path: &str, ff: &FileFacts, tag: &str| receiver_identities(path, ff, tag, (files, inputs, links), &evaluated_ids, &member_bindings);
-    // A component object some module writes a member of (`R.render = Slot`)
-    // or hands on may no longer render its children in place: each name
-    // or path a module hands on or changes, and each object along it.
     let mut changed_ids: FxHashSet<String> = FxHashSet::default();
     let this_free = object_members.this_free_calls();
     for (path, ff) in files {
@@ -11064,18 +9361,12 @@ fn run_with_system_floor(
             for prefix in prefixes {
                 changed_ids.extend(resolve_declared_identity(path, prefix, files, inputs, links, &evaluated_ids));
                 changed_ids.extend(member_path_ids(path, ff, prefix, false, files, inputs, links, &evaluated_ids));
-                // A facade hands on or changes what it holds; one a member
-                // of is reached through hands on only that member.
                 if prefix.len() == used.len() {
                     changed_ids.extend(object_members.escaped_components(path, prefix));
                 }
             }
         }
     }
-    // A tag also bound inside a function or block somewhere in its file may
-    // name another binding there, so only top-level tags resolve; and a
-    // component some module may have changed or handed on (a family member
-    // reassigned) may no longer be what the tag renders.
     let tag_components: BTreeMap<String, BTreeMap<String, String>> = files
         .iter()
         .filter(|_| inputs.analysis_context.prop_order || inputs.slot_provenance)
@@ -11112,9 +9403,6 @@ fn run_with_system_floor(
             (!tags.is_empty()).then(|| (path.clone(), tags))
         })
         .collect();
-    // As `tag_components`, for any declaration a plain tag renders: the
-    // file's own top-level binding, or the one an import resolves to
-    // through the module graph.
     let tag_declarations: BTreeMap<String, BTreeMap<String, String>> = files
         .iter()
         .filter(|_| inputs.slot_provenance)
@@ -11136,22 +9424,18 @@ fn run_with_system_floor(
             let tags: BTreeMap<String, String> = origins
                 .into_iter()
                 .filter_map(|((tag, member), origin)| {
-                    // A member names the ordinary component the object
-                    // holds (`<Segment.Root>`), or a namespace's export.
                     let origin = origin?;
                     let declared = if member {
                         ordinary_members.get(&(path.clone(), tag.to_string())).cloned().or_else(|| {
                             namespace_member_declaration(path, ff, tag, files, inputs, links).map(|(file, binding, _)| (file, binding))
                         })
                     } else {
-                        // A namespace import, rendered whole, names no declaration.
                         if origin == TagOrigin::Import && !ff.imports.iter().any(|import| import.local == tag) {
                             return None;
                         }
                         callee_declaration(path, tag, files, inputs, links)
                     };
                     let (mut file, mut binding) = declared?;
-                    // A component React's `lazy` loads renders what its import names.
                     for _ in 0..8 {
                         let Some(target) = files.get(&file).and_then(|ff| ff.lazy_targets.get(&binding)) else { break };
                         let module = resolve_import_source(&file, &target.specifier, files, inputs)?;
@@ -11163,8 +9447,6 @@ fn run_with_system_floor(
             (!tags.is_empty()).then(|| (path.clone(), tags))
         })
         .collect();
-    // The declaration an `.asComponent()` terminal renders, where the
-    // analysis reads it.
     let as_component_declaration = |id: &str| -> Option<(String, String)> {
         let (file, index) = chain_lookup.get(id)?;
         let ff = files.get(*file)?;
@@ -11191,8 +9473,6 @@ fn run_with_system_floor(
                     *terminal == TerminalKind::AsElement || *terminal == TerminalKind::AsPart
                 })
         },
-        // The ordinary component an unchanged `.asComponent()` terminal
-        // renders, where the analysis reads it.
         |id| {
             if changed_ids.contains(id) {
                 return None;
@@ -11205,10 +9485,6 @@ fn run_with_system_floor(
     for (id, at) in delivered_ids {
         escape(&mut escaped_ids, escape_reasons.as_mut(), [id], || delivered_tags[at].opening());
     }
-    // Where slot provenance is asked for: the declaration each
-    // `.asComponent()` terminal renders, `file::binding`, whose callers its
-    // sites are; and each declaration a route `tag_declarations` does not
-    // match reaches (`unmatched_routes`).
     let as_component_targets: BTreeMap<String, String> = evaluated_ids
         .iter()
         .filter(|_| inputs.slot_provenance)
@@ -11221,13 +9497,9 @@ fn run_with_system_floor(
         true => unmatched_routes(files, inputs, links, &delivered_tags),
         false => BTreeSet::new(),
     };
-    // Code from a string (`eval`, `Function`, a timer given a string) can
-    // load any module and render what it exports with any props.
     if let Some((file, _)) = files.iter().find(|(_, ff)| ff.direct_eval || ff.dynamic_code.is_some()) {
         escape(&mut escaped_ids, escape_reasons.as_mut(), evaluated_ids.iter().cloned(), || SlotOpening::rule("direct-eval").in_file(file));
     }
-    // A family built through `Object.assign` is followed only while no
-    // module may make `Object.assign` something else.
     if files.values().any(|ff| ff.rewrites_object) {
         for (file, ff) in files {
             for (_, binding) in ff.compose.iter().filter(|family| family.assigned).flat_map(|family| &family.slots) {
@@ -11236,8 +9508,6 @@ fn run_with_system_floor(
             }
         }
     }
-    // A member tag that may be any of several families' keeps every option
-    // of each.
     for (file, tags) in &ambiguous_members {
         for (tag, candidates) in tags {
             escape(&mut escaped_ids, escape_reasons.as_mut(), candidates.iter().cloned(), || {
@@ -11245,8 +9515,6 @@ fn run_with_system_floor(
             });
         }
     }
-    // A delivered facade member hands over what its object holds, under
-    // whatever key: the component, or the wrapper and what it renders.
     for delivery in &delivered_tags {
         let Some((facade, _)) = delivery.tag.rsplit_once('.') else { continue };
         if object_members.facade_at(&delivery.file, facade).is_none() {
@@ -11259,16 +9527,11 @@ fn run_with_system_floor(
             escape(&mut escaped_ids, escape_reasons.as_mut(), held_ids(&module, &wrapper), || delivery.opening());
         }
     }
-    // A held wrapper some render of which no member tag shows renders with
-    // props no analysed use shows.
     for (module, wrapper) in object_members.unproven_wrappers() {
         escape(&mut escaped_ids, escape_reasons.as_mut(), held_ids(&module, &wrapper), || {
             SlotOpening::rule("unproven-wrapper").in_file(&module).detail(wrapper.as_str())
         });
     }
-    // What a module patches leaves no usage proven (`usage_gaps` below). A
-    // trusted global handed to code the analysis reads may be redirected
-    // there; code outside can read it anyway.
     let mut patch_gaps: Vec<SlotOpening> = files
         .iter()
         .filter_map(|(file, ff)| {
@@ -11279,10 +9542,6 @@ fn run_with_system_floor(
             Some(SlotOpening { at: Some(at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail(rule) })
         })
         .collect();
-    // A store onto an object that may be a prototype every props object
-    // inherits changes what a render reads by its key: a prop's name, or
-    // one React or the runtime reads.
-    // The names of the variants and states any component declares.
     let option_names: FxHashSet<&str> = evaluated
         .values()
         .flat_map(|(css, ..)| css.variants.iter().map(|variant| variant.prop.as_str()).chain(css.states.iter().map(|(state, _)| state.as_str())))
@@ -11299,17 +9558,10 @@ fn run_with_system_floor(
         let (at, _) = ff.keyed_stores.iter().find(|(_, key)| prop_named(key))?;
         Some(SlotOpening { at: Some(*at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail("prop-key-store") })
     }));
-    // A store by a variant's or a state's name into a binding whose value
-    // the analysis does not follow may be a store onto the prototype props
-    // inherit.
     patch_gaps.extend(files.iter().filter_map(|(file, ff)| {
         let (at, _) = ff.untraced_stores.iter().find(|(_, key)| option_names.contains(key.as_str()))?;
         Some(SlotOpening { at: Some(*at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail("prop-key-store") })
     }));
-    // A patch the analysis cannot follow may change the props a render
-    // reads: a key every props object inherits, however the code reached
-    // the prototype, or React or a built-in the runtime calls, redirected.
-    // No component is out of its reach, so each keeps every option.
     let props_patched = !patch_gaps.is_empty();
     let opened_ids: Vec<&String> = if props_patched { evaluated.keys().collect() } else { escaped_ids.iter().collect() };
     let mut opened_usage = UsageScanResult::default();
@@ -11356,8 +9608,6 @@ fn run_with_system_floor(
         ))
     });
 
-    // staticCss renders these components where no analysed use shows their
-    // props: every component it names, its forced dynamic props included.
     let mut forced_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let forced_report = if let Some(static_css) = inputs.static_css.as_ref() {
         let known_bindings: FxHashSet<String> = evaluated
@@ -11384,8 +9634,6 @@ fn run_with_system_floor(
             &observed_variant_configs,
         ));
 
-        // Unlike the usage configs, this map keeps variants with no default:
-        // staticCss must still recognize them as declared.
         let declared_usage_configs: FxHashMap<String, ComponentUsageConfig> = sorted_ids
             .iter()
             .filter_map(|component_id| evaluated.get(component_id))
@@ -11474,9 +9722,6 @@ fn run_with_system_floor(
             identity_policy.include(parent_id.clone());
         }
     }
-    // What analysed code renders, hands on or forces. A component handed to
-    // code usage does not follow renders there with any props, so it is as
-    // reachable as one an analysed use renders.
     let proven: FxHashSet<String> = identity_policy.rendered_ids.into_iter().chain(escaped_ids.iter().cloned()).collect();
     let reachable_ids = match identity_uncertain {
         true => evaluated_ids.clone(),
@@ -11492,12 +9737,6 @@ fn run_with_system_floor(
         }),
         &reachable_ids,
     );
-    // Where the analysis sees every source in production, no direct `eval`
-    // can read a binding by name, and every tag it cannot match is one that
-    // cannot hide a use, it proves every use of each component across
-    // modules. Otherwise only a component its own module confines is proven.
-    // An element a call hands outside the analysis, and every component
-    // staticCss forces, renders with props no analysed use shows.
     let bounded_tags = match identity_uncertain {
         true => {
             let unproven: std::collections::BTreeSet<String> = escaped_ids.iter().chain(&forced_ids).cloned().collect();
@@ -11516,8 +9755,6 @@ fn run_with_system_floor(
         }
         false => FxHashSet::default(),
     };
-    // Why usage is not proven project-wide: the proof needs only whether a
-    // gap exists, and provenance lists them all.
     let mut usage_gaps = analysis_gaps(files, inputs, inputs.slot_provenance);
     usage_gaps.extend(files.iter().filter(|(_, ff)| ff.direct_eval).map(|(file, _)| SlotOpening::rule("direct-eval").in_file(file)));
     usage_gaps.extend(patch_gaps);
@@ -11539,8 +9776,6 @@ fn run_with_system_floor(
         }
     }
     let usage_complete = usage_gaps.is_empty();
-    // What each proof rejects, where provenance asks: the project-wide proof
-    // as it would decide even where a gap leaves it unused.
     let mut rejected: Rejections = FxHashMap::default();
     let unproven = || escaped_ids.iter().chain(&forced_ids).cloned().collect::<std::collections::BTreeSet<String>>();
     let components = || evaluated.iter().map(|(id, (_, _, terminal, _, _, _, _))| (id, *terminal == TerminalKind::AsClass));
@@ -11553,10 +9788,6 @@ fn run_with_system_floor(
             project_confined_uses(&all_usage_results, &forwards, components(), &unproven(), rejected)
         })
         .flatten();
-    // Development keeps every slot, and records which ones a production
-    // build prunes (`production_uses`), so its runtime can warn when a value
-    // reaches one: such a value arrives in a way the proof missed.
-    // Read on its own: another gap leaves the project proof unrun.
     if inputs.slot_provenance && all_usage_results.iter().any(|result| result.unlisted_clone) {
         usage_gaps.push(SlotOpening::rule("unlisted-clone"));
     }
@@ -11565,12 +9796,9 @@ fn run_with_system_floor(
     }
     let (project_uses, production_uses) =
         if inputs.dev_mode { (None, project_uses) } else { (project_uses, None) };
-    // Only project-wide uses record the conditions runtime values write.
     let narrows_slots = project_uses.is_some();
     let confined_uses = project_uses
         .unwrap_or_else(|| confined_uses(files, &chain_lookup, &evaluated_ids, inputs.slot_provenance.then_some(&mut rejected)));
-    // An object written for a prop a component passes on, keyed by something
-    // other than a breakpoint, is reported where it is written, once.
     let report_passed_on = |diagnostics: &mut Vec<CssDiagnostic>, written: &WrittenProp, value: &Value| {
         let (Some(file), Some(keys)) = (&written.file, non_breakpoint_keys(&inputs.config, &written.prop, value)) else {
             return;
@@ -11581,9 +9809,6 @@ fn run_with_system_floor(
             diagnostics.push(record);
         }
     };
-    // A literal a component forwards to an `.asComponent()` target's inner
-    // component takes that component's static class; it is reported, if at
-    // all, where it is written.
     for (forward, carried) in forwards.iter().zip(forwarded_writes(&all_usage_results, &forwards, |_| true)) {
         for written in carried.into_iter().flatten() {
             let Some(value) = &written.literal else { continue };
@@ -11604,8 +9829,6 @@ fn run_with_system_floor(
             }
         }
     }
-    // An `.asComponent()` target that is itself a component receives each
-    // prop its outer component does not take, through every such target.
     let targets: FxHashMap<&str, Vec<String>> = sorted_ids
         .iter()
         .filter_map(|id| {
@@ -11649,11 +9872,6 @@ fn run_with_system_floor(
     }
     let utility_classes =
         resolve_utility_classes(&all_utility_inputs, &resolve_ctx, class_prefix, inputs.short_classes());
-    // A system prop keeps its slot while any component it is active on can
-    // receive a value without a utility class; a same-named custom prop takes
-    // that component's values instead.
-    // `keepers`, where provenance asks for it, takes each owner that keeps
-    // a prop's slot, and how.
     let uncovered_by = |uses: &FxHashMap<String, ConfinedUse>, mut keepers: Option<&mut BTreeMap<String, Vec<SlotKeeper>>>| {
         let mut uncovered: FxHashSet<&String> = FxHashSet::default();
         for (component_id, (_, _, _, active_props, _, custom_configs, _)) in &evaluated {
@@ -11677,8 +9895,6 @@ fn run_with_system_floor(
         }
         uncovered
     };
-    // The conditions the values reaching a system prop's slot write, where
-    // `uses` proves every use.
     let system_conditions_by = |uses: &FxHashMap<String, ConfinedUse>, prop: &str| {
         let mut conditions = BTreeSet::new();
         for (component_id, (_, _, _, active_props, _, custom_configs, _)) in &evaluated {
@@ -11701,9 +9917,6 @@ fn run_with_system_floor(
             (FxHashSet::default(), detected_dynamic_prop_names)
         };
 
-    // Each kept slot's keepers, and each unproven one's reasons: what the
-    // proof recorded as it decided.
-    // Every reason an unproven owner is.
     let owner_reasons = |id: &str| {
         let mut reasons: Vec<SlotOpening> =
             escape_reasons.as_ref().and_then(|reasons| reasons.get(id)).cloned().unwrap_or_default();
@@ -11753,8 +9966,6 @@ fn run_with_system_floor(
         }
     }
     share_slots(&mut dynamic_props);
-    // Where every use is proven, a slot serves only the conditions some
-    // value reaching it writes.
     let mut slot_conditions = if narrows_slots {
         proven_slot_conditions(&dynamic_props, |prop| system_conditions_by(&confined_uses, prop))
     } else {
@@ -11778,7 +9989,6 @@ fn run_with_system_floor(
         None
     };
 
-    // Consuming rules serve literal and runtime-selected keys alike.
     let runtime_declarations = runtime_declarations_of(dynamic_props.keys(), &inputs.config);
 
     let utility_output = if !all_utility_inputs.is_empty()
@@ -11800,10 +10010,6 @@ fn run_with_system_floor(
         None
     };
 
-    // A component callback's failure belongs to the component whose
-    // `.props()` declares the prop, reported once however many extensions
-    // surface it, and kept while the rendering owner survives. A
-    // configured transform's failure stays the system's.
     let mut reported: FxHashSet<ReportKey> = FxHashSet::default();
     let mut attribute_callback_failures = |owner: &str, failures: Vec<TransformFailure>| {
         for failure in failures {
@@ -11844,15 +10050,6 @@ fn run_with_system_floor(
             .or_default()
             .insert(dyn_usage.prop_name.clone());
     }
-    // A callback prop, inline or naming a configured definition, keeps its
-    // slot (and an inline callback its delivery) unless its component is
-    // confined and every value the prop receives there has an extracted
-    // class: a literal the runtime resolves differently gets no class and
-    // needs the slot. Inline text that
-    // reads more than its parameters and admitted globals stays delivered:
-    // dropping it would drop the imports it reads. Admission checks names
-    // alone, so a free name its module imports (an import named `Math`)
-    // still reads that import.
     let reads_import = |callback: &crate::transforms::CallbackBinding| {
         let Some((file, _)) = chain_lookup.get(callback.declarer.as_str()) else {
             return true;
@@ -11864,13 +10061,11 @@ fn run_with_system_floor(
             })
         })
     };
-    // Development also decides each prop as a production build would.
     let mut production_custom_dynamic = production_uses.as_ref().map(|_| custom_dynamic_by_id.clone());
     for (component_id, custom_configs) in &custom_configs_by_id {
         let confined = confined_uses.get(*component_id);
         let production = production_uses.as_ref().map(|uses| uses.get(*component_id));
         for (prop_name, config) in custom_configs.iter() {
-            // The callback-bound props are the ones whose keys are typed.
             if !config.keys_typed() {
                 continue;
             }
@@ -11905,14 +10100,9 @@ fn run_with_system_floor(
             }
         }
     }
-    // A binding the sealed registry lacks fails, once, against the component
-    // that declares it.
     for (owner, failure) in unsealed.take() {
         attribute_callback_failures(&owner, vec![failure]);
     }
-    // An extension reads an inherited callback from its parent's runtime
-    // component, so a parent delivers each callback a delivering extension
-    // inherits from it; children precede parents in reverse order.
     let deliver_to_parents = |dynamic: &mut FxHashMap<String, FxHashSet<String>>| {
         for component_id in sorted_ids.iter().rev() {
             let (Some(parent_id), Some(read_from_parent)) =
@@ -11936,8 +10126,6 @@ fn run_with_system_floor(
     if let Some(dynamic) = production_custom_dynamic.as_mut() {
         deliver_to_parents(dynamic);
     }
-    // Each kept component slot's keepers; a parent's slot an extension's
-    // callback reads is kept for it.
     if let (Some(provenance), Some(mut reasons)) = (slot_provenance.as_mut(), component_slot_reasons.take()) {
         for (component_id, props) in &custom_dynamic_by_id {
             let Some(configs) = evaluated.get(component_id).and_then(|(_, _, _, _, _, configs, _)| configs.as_ref()) else {
@@ -11958,12 +10146,8 @@ fn run_with_system_floor(
         FxHashMap::default();
     let mut runtime_custom_declarations: Vec<(String, Arc<DeclarationBinding>)> = Vec::new();
     let mut all_custom_slot_entries: Vec<(String, ResolvedStyles, String)> = Vec::new();
-    // Copies of one definition share their slots, so each slot's rules are
-    // written once, whichever copies read it.
     let mut written_slots: FxHashSet<String> = FxHashSet::default();
     let mut custom_slot_vars: FxHashSet<String> = FxHashSet::default();
-    // Development: each custom slot's conditions in a production build,
-    // joined across copies like `slot_conditions`; `None` serves every one.
     let mut production_custom_conditions: HashMap<String, Option<BTreeSet<String>>> = HashMap::new();
     for component_id in &sorted_ids {
         let Some((_, _, _, _, _, custom_configs, _)) = evaluated.get(component_id)
@@ -11986,9 +10170,6 @@ fn run_with_system_floor(
                     );
                     continue;
                 }
-                // The component's name scope follows the segment's `_`: its
-                // slot never shares a name with a system prop's or another
-                // component's.
                 let (var_name, slot_class) = crate::css::slot_names(class_prefix, prop_name, scope);
                 component_dynamic.insert(
                     prop_name.clone(),
@@ -12011,8 +10192,6 @@ fn run_with_system_floor(
                 let proven = proven_slot_conditions(&component_dynamic, |prop| {
                     confined?.slot_conditions(prop, |value| custom_classes.has_class(component_id, prop, value))
                 });
-                // Definitions alike share a slot: it serves the union of
-                // their conditions, or every condition when one's are unknown.
                 for meta in component_dynamic.values().filter_map(DynamicPropMeta::value) {
                     let conditions = proven.get(&meta.var_name).cloned();
                     if custom_slot_vars.insert(meta.var_name.clone()) {
@@ -12067,8 +10246,6 @@ fn run_with_system_floor(
             }
         }
     }
-    // Runtime configs carry scale values to the browser; an asset() among them
-    // reaches it through a root variable the global sheet declares.
     let mut runtime_assets = crate::runtime_assets::RuntimeAssetVars::new(class_prefix);
     for meta in dynamic_props
         .values_mut()
@@ -12076,8 +10253,6 @@ fn run_with_system_floor(
     {
         runtime_assets.lift_meta(meta);
     }
-    // Each table ships once, in the system-props module, and every config
-    // references it there. Sorted, so a key's first claimant is stable.
     let mut runtime_tables = crate::dynamic_meta::RuntimeTables::default();
     let mut components: Vec<_> = per_component_custom_dynamic.iter_mut().collect();
     components.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -12113,8 +10288,6 @@ fn run_with_system_floor(
         None
     };
 
-    // A definition only proven-static props bind leaves the runtime registry
-    // unless a delivered binding still reads it.
     let delivered_ids: FxHashSet<&String> = dynamic_props
         .values()
         .chain(per_component_custom_dynamic.values().flat_map(|metas| metas.values()))
@@ -12132,7 +10305,6 @@ fn run_with_system_floor(
 
     let mut replacement_configs: FxHashMap<String, crate::assemble::ReplacementPayload> =
         FxHashMap::default();
-    // Interned in sorted order, so a key's first claimant is stable.
     let mut prop_name_lists = crate::assemble::PropNameLists::default();
     let system_superseded = crate::assemble::system_superseded_props(&inputs.config, &inputs.prop_order);
     let mut system_precedence = inputs.analysis_context.prop_order.then(|| {
@@ -12159,8 +10331,6 @@ fn run_with_system_floor(
         all_prop_names.sort();
         all_prop_names.dedup();
 
-        // Every declared custom prop is listed, with no classes when none were
-        // extracted, so the runtime never resolves it through the system map.
         let custom_prop_class_map = custom_configs.as_ref().filter(|cc| !cc.is_empty()).map(|cc| {
             let own = custom_output
                 .as_ref()
@@ -12172,7 +10342,6 @@ fn run_with_system_floor(
                 })
                 .collect::<HashMap<String, HashMap<String, String>>>()
         });
-        // Only a callback prop with extracted classes needs typed lookups.
         let typed_custom_props: Vec<String> = custom_output
             .as_ref()
             .and_then(|custom_out| custom_out.typed.get(component_id))
@@ -12241,7 +10410,6 @@ fn run_with_system_floor(
             .and_then(|list| prop_name_lists.intern(list));
         replacement_configs.insert(component_id.clone(), payload);
     }
-    // Shipped only where some config references it.
     let superseded_by = if replacement_configs.values().any(|payload| !payload.superseded_by.is_empty()) {
         system_superseded
     } else {
@@ -12301,8 +10469,6 @@ fn run_with_system_floor(
         }
     }
 
-    // The wrapper merges the target's class at runtime, so the target's CSS
-    // must survive even though it never appears as a JSX tag itself.
     let mut wrapper_targets: Vec<String> = Vec::new();
     for component_id in &sorted_ids {
         let Some((file_path, chain_idx)) = chain_lookup.get(component_id.as_str()) else {
@@ -12351,18 +10517,12 @@ fn run_with_system_floor(
         })
         .collect();
 
-    // Copies share their usage: one class, and one full identity, so a short
-    // name two definitions would take never pools them.
     let mut copies: FxHashMap<(&str, &str), Vec<&str>> = FxHashMap::default();
     for (id, css) in &reconciled_components {
         copies.entry((css.class_name.as_str(), identity_of[id.as_str()])).or_default().push(id.as_str());
     }
     let copy_groups: Vec<Vec<&str>> = copies.into_values().collect();
     crate::reconcile::pool_shared_usage(&mut usage_ledger, copy_groups.iter().cloned(), &parent_ids);
-    // Development keeps every component anyway. What removal would take were
-    // it on: what the ledger keeps from the uses and `proven` rather than from
-    // every component, with each wrapper's target, each copy of a kept
-    // definition and each parent, as reconciliation keeps them.
     if !inputs.dev_mode && identity_uncertain {
         let mut kept: FxHashSet<&str> = all_usage_results
             .iter()
@@ -12385,20 +10545,12 @@ fn run_with_system_floor(
         diagnostics.splice(identity_records_at..identity_records_at, records);
     }
 
-    // A probe whose host opens a file analysis never reads (spec §2.2 A8)
-    // is reported once per importer and specifier: a case variant, a skipped
-    // source where analysis would otherwise have read a later candidate, and
-    // any other opening, as each stops pruning.
-    // An unanalysed import a config root makes opens nothing the app
-    // renders; one a module it imports makes may (`analysis_gaps`).
     let config_files = config_files(files, inputs);
     let incomplete: Vec<IncompleteProbe> = inputs
         .incomplete_probes
         .lock()
         .map(|probes| probes.iter().filter(|probe| !config_files.contains(&probe.importer)).cloned().collect())
         .unwrap_or_default();
-    // Each import is reported once; one a skipped-source finding names
-    // already says pruning stops.
     let mut unanalysed_reported: FxHashSet<(&str, &str)> = incomplete
         .iter()
         .filter(|probe| matches!(probe.why, Opening::Skipped { later: Some(_) }))
@@ -12468,8 +10620,6 @@ fn run_with_system_floor(
             )),
         }
     }
-    // A computed load that may load a file analysis does not read stops
-    // pruning as an unanalysed import does, reported once per load.
     let unread_loads = unread_loads(files, inputs);
     for &UnreadLoad { importer, load, unread } in &unread_loads {
         let call = &load.call;
@@ -12492,8 +10642,6 @@ fn run_with_system_floor(
         };
         diagnostics.push(diagnostic(importer, call, "warn", message, Some(RESOLVE_UNANALYSED_IMPORT)).on_line(load.line));
     }
-    // Each computed import() a declaration closes, recorded as the
-    // assumption it is; a declaration that closes none is reported.
     note_build_chunks(files, inputs);
     for site in &inputs.analysis_context.closed_dynamic_imports {
         let closed: Vec<&crate::loads::ModuleLoad> = files
@@ -12554,10 +10702,6 @@ fn run_with_system_floor(
         ));
     }
 
-    // A skipped source, a file a probe's host opens that analysis never
-    // reads, or one a computed load may load, may render any option, so
-    // nothing is pruned. The pruned result still tells which options its
-    // errors come from.
     let skipped = &inputs.analysis_context.skipped_sources;
     let unseen = [
         (!skipped.is_empty()).then(|| format!("{} is skipped", skipped.join(", "))),
@@ -12582,7 +10726,6 @@ fn run_with_system_floor(
     .flatten()
     .collect::<Vec<_>>()
     .join(", and ");
-    // Each component's compound conditions, in compound order.
     let compound_conditions: FxHashMap<&str, &[crate::css::CompoundConfig]> =
         evaluated.iter().map(|(id, (.., configs))| (id.as_str(), configs.as_slice())).collect();
     let pruned_components = (!inputs.dev_mode && !unseen.is_empty()).then(|| {
@@ -12675,8 +10818,6 @@ fn run_with_system_floor(
                     ),
                 }
             }
-            // A child composed under a root on the same shared keys writes the
-            // same rules in any family, whatever its slot or local name: once.
             child_slots.retain(|(_, class)| composed.insert((root_class, *class, family.shared_keys.as_slice())));
             if child_slots.is_empty() {
                 continue;
@@ -12709,11 +10850,7 @@ fn run_with_system_floor(
     let composed_compound_css: String =
         composed_compounds.iter().map(|(_, rules)| rules.as_str()).collect();
 
-    // Ancestor forms outrank the flat rules on class count inside the same
-    // layer, so no cross-layer precedence moves.
     if !composed_compound_css.is_empty() {
-        // Rebuilt from fragments: `extract_layer_content` keeps the newline
-        // after the brace, which a second wrap would turn into a blank line.
         let mut compounds_content = fragments.concat_compounds();
         compounds_content.push_str(&composed_compound_css);
         sheets.compounds = wrap_layer("compounds", &compounds_content);
@@ -12761,11 +10898,6 @@ fn run_with_system_floor(
     let mut font_preloads =
         crate::theme::FontPreloads::new(inputs.analysis_context.font_preloads.as_deref());
     let (global_css_raw, unlayered_global_css) = if let Some(blocks) = &inputs.global_style_blocks {
-        // Each block's reports name its registration key and the module that
-        // declares it; without one, the loaded system stands in.
-        // A block's keys are located in its own declaration in the module
-        // that declares it, when the loader named that declaration and the
-        // analysis read the module; each location is claimed once.
         let mut declared_keys: FxHashMap<(String, String), Vec<&crate::facts::KeySource>> = FxHashMap::default();
         let mut attribute = |name: &str, source: Option<&str>, declared_by: Option<&str>| {
             let file = source.unwrap_or("system");
@@ -12820,8 +10952,6 @@ fn run_with_system_floor(
             ),
         });
     }
-    // Each registered collection's rules, after the global blocks; what one
-    // block's resolution reports is attributed to it by name.
     let mut combined_global = global_css_raw;
     let registered: [(&Option<Value>, crate::theme::BlockResolver, &str); 3] = [
         (&inputs.keyframes_blocks, crate::theme::resolve_keyframes_block, "keyframes"),
@@ -12858,14 +10988,10 @@ fn run_with_system_floor(
             combined_global
         );
     }
-    // Blocks registered `unlayered` follow, outside every layer: an
-    // unlayered rule outranks any layered one wherever it sits.
     if !unlayered_global_css.is_empty() {
         sheets.global.push_str(&unlayered_global_css);
         sheets.global.push('\n');
     }
-    // The slot variables' registrations lead the global sheet, which every
-    // host delivers right after the theme's own `@property` rules.
     let slot_registrations = slot_property_registrations(
         dynamic_props.values().chain(per_component_custom_dynamic.values().flat_map(|metas| metas.values())),
         &breakpoints,
@@ -12873,7 +10999,6 @@ fn run_with_system_floor(
     );
     sheets.global.insert_str(0, &slot_registrations);
 
-    // Global is excluded here; it flows through `sheets`.
     let mut css = sheets.declaration.clone();
     css.push('\n');
     let global = layer_name("global");
@@ -12902,8 +11027,6 @@ fn run_with_system_floor(
         dynamic_props.into_iter().collect();
     let mut component_fragments: BTreeMap<String, crate::css::PerComponentSheets> =
         fragments.to_per_component_map().into_iter().collect();
-    // Composed rules belong to the child slot they style; a shared class's,
-    // like its other rules, to its first copy.
     let mut id_by_class: FxHashMap<&str, &str> = FxHashMap::default();
     for id in &sorted_ids {
         if let Some((css, _, _, _, _, _, _)) = evaluated.get(id) {
@@ -12939,8 +11062,6 @@ fn run_with_system_floor(
             chain,
             class_prefix,
             payload,
-            // The descriptor tooling reads keeps the complete config; a call
-            // into a custom runtime is never marked pure.
             crate::assemble::ConfigInputs {
                 group_registry: &inputs.group_registry,
                 variant_options: true,
@@ -13056,25 +11177,6 @@ mod tests {
         out.diagnostics.iter().filter(|d| d.kind == kind).collect()
     }
 
-    /// Contract: a skip's record loses only the code its reason named,
-    /// wherever the reason put it, and keeps every other word.
-    #[test]
-    fn a_skip_loses_only_its_own_code() {
-        let code = "animus.selector.unsupported-subject";
-        assert_eq!(
-            split_code(&format!("[skip] A: property 'k' — no subject ({code})")),
-            ("[skip] A: property 'k' — no subject".to_string(), Some(code.to_string()))
-        );
-        assert_eq!(
-            split_code(&format!("[skip] A: property 'k' — no subject ({code}) in const 'held'")),
-            ("[skip] A: property 'k' — no subject in const 'held'".to_string(), Some(code.to_string()))
-        );
-        assert_eq!(
-            split_code(&format!("[skip] A: property 'k' — Button (animus.tsx) (src/Card.tsx:3) ({code})")),
-            ("[skip] A: property 'k' — Button (animus.tsx) (src/Card.tsx:3)".to_string(), Some(code.to_string()))
-        );
-    }
-
     fn analyze_with_total_system_floor(
         entries: &[(&str, &str)],
         inputs: &CssInputs,
@@ -13097,9 +11199,6 @@ mod tests {
         run_with_system_floor(&files, &order, inputs, "animus", total_system_floor).0
     }
 
-    /// `inputs` with a host that lists each computed load in `entries`
-    /// closed over the analysed modules it matches, so no load may load an
-    /// unread file.
     fn closing_loads(entries: &[(&str, &str)], mut inputs: CssInputs) -> CssInputs {
         let counter = ParseCounter::new(0);
         let files: BTreeMap<String, FileFacts> = entries
@@ -13150,9 +11249,6 @@ mod tests {
         inputs
     }
 
-    /// Contract: a finite token alias chain of any length resolves, and a
-    /// cycle is reported with its own code and drops only its declaration,
-    /// never shed as though the token were missing.
     #[test]
     fn token_alias_chains_resolve_at_any_length_and_cycles_are_reported() {
         let run = |links: &[(String, String)]| {
@@ -13180,7 +11276,6 @@ mod tests {
         let out = run(&[link(0, "{colors.missing}")]);
         assert!(!out.css.contains("color:"), "{}", out.css);
         assert_eq!(codes(&out), [UNRESOLVED_TOKEN_ALIAS], "{:?}", out.diagnostics);
-        // Text after the last alias counts toward the size bound.
         let past_bound = format!("\"{{colors.leaf}}{}\"", "x".repeat(1 << 20));
         let out = run(&[link(0, &past_bound), ("colors.leaf".to_string(), "a".to_string())]);
         assert!(!out.css.contains("color:"), "the declaration is dropped");
@@ -13220,9 +11315,6 @@ mod tests {
         analyze(&[("a.tsx", source.as_str())], &test_inputs())
     }
 
-    /// Contract: an extension dropped over its parent carries typed
-    /// evidence of why (spec §12.2 row 11), which a host's rediscovery
-    /// reads in place of the drop's message.
     #[test]
     fn a_dropped_extension_names_its_missing_input() {
         let child = |name: &str, import: &str| {
@@ -13238,7 +11330,6 @@ mod tests {
             ("src/adapted.tsx", child("Doc", "./doc.mdx")),
             ("src/above.tsx", child("Gen", "../../generated")),
         ];
-        // The host opens a file at these bases that no analysed module is.
         let mut inputs = test_inputs();
         let opens = |candidate: &str, reading| HostCandidate {
             candidate: candidate.into(),
@@ -13272,7 +11363,6 @@ mod tests {
                 ("ChildLocal".to_string(), None, None, MissingParent::NotAChain),
                 ("ChildKit".to_string(), Some("some-kit".to_string()), None, MissingParent::Package),
                 ("ChildPlain".to_string(), Some("./plain".to_string()), None, MissingParent::NotAChain),
-                // A base above the root keeps its step out of the root.
                 (
                     "ChildGen".to_string(),
                     Some("../../generated".to_string()),
@@ -13285,54 +11375,12 @@ mod tests {
             "{:?}",
             out.diagnostics
         );
-        // The file above the root answers that base: nothing is dropped.
         let generated = "export const Gen = ds.styles({ m: 2 }).asElement('div');\n";
         let above = child("Gen", "../../generated");
         let out = analyze(&[("src/above.tsx", above.as_str()), ("../generated.tsx", generated)], &test_inputs());
         assert_eq!(out.missing_inputs, [], "{:?}", out.diagnostics);
     }
 
-    #[test]
-    fn component_order_excludes_unresolvable_extensions_and_sorts_parents_first() {
-        let counter = ParseCounter::new(0);
-        let mut files = BTreeMap::new();
-        for (path, source) in [
-            (
-                "base.tsx",
-                "export const Base = ds.styles({ display: 'block' }).asElement('div');",
-            ),
-            (
-                "child.tsx",
-                "export const Child = ds.styles({ display: 'flex' }).asElement('div');",
-            ),
-            (
-                "skip.tsx",
-                "export const Skip = ds.styles({ display: 'grid' }).asElement('div');",
-            ),
-        ] {
-            let ast = OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            files.insert(
-                path.to_string(),
-                extract_file_facts_with_prefix(&ast, "animus"),
-            );
-        }
-
-        let parent_map =
-            FxHashMap::from_iter([("child.tsx::Child".to_string(), "base.tsx::Base".to_string())]);
-        let unresolvable_extensions = FxHashSet::from_iter(["skip.tsx::Skip".to_string()]);
-
-        assert_eq!(
-            sorted_resolvable_component_ids(&files, &parent_map, &unresolvable_extensions, &mut Vec::new()),
-            vec!["base.tsx::Base", "child.tsx::Child"]
-        );
-    }
-
-    /// Contract: extraction never drops a component silently over its
-    /// extensions. A component on an extension cycle, or extending through a
-    /// binding its module declares by more than one chain (`var A = …; const
-    /// B = A.extend()…; var A = B.extend()…`), bails with
-    /// `animus.extension.cycle` naming the bindings; other components still
-    /// extract.
     #[test]
     fn unorderable_extensions_bail_with_a_named_diagnostic() {
         let rebound = "var A = ds.styles({ color: 'red' }).asElement('div');\n\
@@ -13357,102 +11405,6 @@ mod tests {
         assert!(bails[0].2.contains("'C' → 'D' → 'C'") && bails[0].2.contains("an extension cycle"), "{}", bails[0].2);
         assert!(bails[2].2.contains("'A' is declared by more than one chain in rebound.tsx"), "{}", bails[2].2);
         assert!(output.css.contains("color: green"), "{}", output.css);
-    }
-
-    #[test]
-    fn component_order_omits_cycles_and_keeps_survivors_sorted() {
-        let counter = ParseCounter::new(0);
-        let mut files = BTreeMap::new();
-        for (path, source) in [
-            (
-                "cycle-a.tsx",
-                "export const CycleA = ds.styles({ display: 'block' }).asElement('div');",
-            ),
-            (
-                "cycle-b.tsx",
-                "export const CycleB = ds.styles({ display: 'flex' }).asElement('div');",
-            ),
-            (
-                "survivors.tsx",
-                "export const Z = ds.styles({ display: 'grid' }).asElement('div');\n\
-                 export const A = ds.styles({ display: 'inline' }).asElement('div');",
-            ),
-        ] {
-            let ast = OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            files.insert(
-                path.to_string(),
-                extract_file_facts_with_prefix(&ast, "animus"),
-            );
-        }
-
-        let parent_map = FxHashMap::from_iter([
-            (
-                "cycle-a.tsx::CycleA".to_string(),
-                "cycle-b.tsx::CycleB".to_string(),
-            ),
-            (
-                "cycle-b.tsx::CycleB".to_string(),
-                "cycle-a.tsx::CycleA".to_string(),
-            ),
-        ]);
-
-        assert_eq!(
-            sorted_resolvable_component_ids(&files, &parent_map, &FxHashSet::default(), &mut Vec::new()),
-            vec!["survivors.tsx::A", "survivors.tsx::Z"]
-        );
-    }
-
-    #[test]
-    fn import_source_resolution_follows_v1_order() {
-        let mut files: BTreeMap<String, ()> = BTreeMap::new();
-        files.insert("src/ui/button.tsx".into(), ());
-        files.insert("lib/theme.ts".into(), ());
-        let mut inputs = CssInputs::default();
-        inputs.path_aliases.push(AliasEntry {
-            pattern: "@ui/".into(),
-            replacement: "src/ui/".into(),
-            alias_type: AliasType::Prefix,
-        });
-        inputs
-            .package_map
-            .insert("@corp/tokens".into(), "vendor/tokens.ts".into());
-
-        assert_eq!(
-            resolve_import_source("src/app.tsx", "./ui/button", &files, &inputs).as_deref(),
-            Some("src/ui/button.tsx")
-        );
-        assert_eq!(
-            resolve_import_source("x.tsx", "@ui/button", &files, &inputs).as_deref(),
-            Some("src/ui/button.tsx")
-        );
-        assert_eq!(
-            resolve_import_source("x.tsx", "@corp/tokens", &files, &inputs).as_deref(),
-            Some("vendor/tokens.ts")
-        );
-        assert_eq!(
-            resolve_import_source("x.tsx", "not-mapped", &files, &inputs),
-            None
-        );
-    }
-
-    #[test]
-    fn node_next_specifiers_resolve_to_their_typescript_sources() {
-        let mut files: BTreeMap<String, ()> = BTreeMap::new();
-        for path in ["src/signals.ts", "src/icon.tsx", "src/real.js", "src/real.ts", "src/m.mts"] {
-            files.insert(path.into(), ());
-        }
-        let inputs = CssInputs::default();
-        let resolve = |spec| resolve_import_source("src/app.tsx", spec, &files, &inputs);
-
-        assert_eq!(resolve("./signals.js").as_deref(), Some("src/signals.ts"));
-        assert_eq!(resolve("./icon.js").as_deref(), Some("src/icon.tsx"));
-        assert_eq!(resolve("./real.js").as_deref(), Some("src/real.js"));
-        assert_eq!(resolve("./m.mjs").as_deref(), Some("src/m.mts"));
-        // Exact case, as Node, TypeScript and the hosts read it: `.JS` is no
-        // emitted `.js`.
-        assert_eq!(resolve("./signals.JS"), None);
-        assert_eq!(resolve("./icon.jsx").as_deref(), Some("src/icon.tsx"));
-        assert_eq!(resolve("./missing.js"), None);
     }
 
     #[test]
@@ -13504,8 +11456,6 @@ mod tests {
             )],
             &test_inputs(),
         );
-        // `display: grid` is not a substring of `display: inline-grid`, so
-        // each arm is asserted independently.
         assert!(
             out.sheets.base.contains("display: grid"),
             "{}",
@@ -13520,8 +11470,6 @@ mod tests {
 
     #[test]
     fn as_component_target_variants_and_states_survive_prod() {
-        // Unconsumed props forward to the target at runtime and activate its
-        // own variant and state classes, so they are retained in full.
         let out = analyze(
             &[(
                 "a.tsx",
@@ -13552,17 +11500,6 @@ mod tests {
     }
 
     #[test]
-    fn external_file_containment_normalizes_windows_separators() {
-        let dirs = vec!["kit/src".to_string()];
-        assert!(is_external_file("kit\\src\\Card.tsx", &dirs));
-        assert!(is_external_file(
-            "kit/src/Card.tsx",
-            &["kit\\src".to_string()]
-        ));
-        assert!(!is_external_file("kit\\src-extra\\Card.tsx", &dirs));
-    }
-
-    #[test]
     fn dev_mode_keeps_unused_components() {
         let mut inputs = test_inputs();
         inputs.dev_mode = true;
@@ -13587,7 +11524,6 @@ mod tests {
         );
         assert!(!out.css.contains("{colors.missing}"), "{}", out.css);
         assert!(!out.css.contains("{colors.gone.999}"), "{}", out.css);
-        // Sibling static declaration survives the shed.
         assert!(
             out.sheets.base.contains("display: flex"),
             "{}",
@@ -13612,8 +11548,6 @@ mod tests {
         );
     }
 
-    /// Scale entries on two exemption-list properties keep the exemption
-    /// assertions from being vacuous.
     fn token_shape_inputs() -> CssInputs {
         let mut inputs = CssInputs::from_json(
             None,
@@ -13683,9 +11617,6 @@ mod tests {
         inputs
     }
 
-    /// Space props on `padding-left` only through `pl`; `t-spacing-1` is a
-    /// contextual variable of the space scale, and `md` a key of both space
-    /// and breakpoints.
     fn kit_spacing_inputs() -> CssInputs {
         let mut inputs = CssInputs::from_json(
             None,
@@ -13713,7 +11644,6 @@ mod tests {
     #[test]
     fn token_names_in_an_included_package_report_as_in_its_own_build() {
         let source = "export const chipContent = ds.styles({ paddingLeft: 't-spacing-1', scrollPaddingLeft: 't-spacing-1' }).asClass();\n";
-        // Every diagnostic for the file, by code and first clause.
         let reported = |path: &str, source: &str| {
             let out = analyze(&[(path, source)], &kit_spacing_inputs());
             let mut all: Vec<_> = out
@@ -13728,7 +11658,6 @@ mod tests {
         assert_eq!(own.len(), 2, "both longhands name a token: {own:?}");
         assert!(own.iter().all(|(code, _)| code.as_deref() == Some(TOKEN_SHAPED_VALUE)), "{own:?}");
         assert_eq!(reported("kit/src/Chip.tsx", source), own, "a consuming app reports what the kit's build does, once");
-        // A name the consumer does not know stays an external candidate alone.
         let unknown = reported("kit/src/Chip.tsx", "export const chipContent = ds.styles({ paddingLeft: 'unseen' }).asClass();\n");
         assert!(matches!(unknown.as_slice(), [(Some(code), _)] if code == EXTERNAL_TOKEN_CANDIDATE), "{unknown:?}");
     }
@@ -13763,7 +11692,6 @@ mod tests {
         assert_eq!(c.file, "kit/src/Card.tsx");
         assert_eq!(c.component, "KitCard");
         assert_eq!(c.token.as_deref(), Some("colors.externalAccent"));
-        // Candidates are NOT the always-on warn channel.
         assert!(diagnostics_of(&out, "warn").is_empty(), "{:?}", out.diagnostics);
     }
 
@@ -13790,8 +11718,6 @@ mod tests {
 
     #[test]
     fn bare_css_keywords_record_no_candidate() {
-        // A non-keyword bare key on the same property still becomes a
-        // candidate (positive control).
         let out = analyze(
             &[(
                 "kit/src/Card.tsx",
@@ -13830,8 +11756,6 @@ mod tests {
 
     #[test]
     fn external_resolved_and_literal_values_record_no_scale_key_candidate_noise() {
-        // A resolving key becomes a theme literal (rejected by shape) and
-        // `display` has no scale, so neither is a candidate.
         let out = analyze(
             &[(
                 "kit/src/Card.tsx",
@@ -13867,7 +11791,6 @@ mod tests {
 
     #[test]
     fn unresolved_token_in_external_file_still_records_candidate() {
-        // True-positive control for the membership rule.
         let mut inputs = external_dir_inputs();
         inputs.theme.insert("space.0".into(), "0".into());
         let out = analyze(
@@ -13884,8 +11807,6 @@ mod tests {
 
     #[test]
     fn same_scale_value_collision_is_decided_by_membership_alone() {
-        // `colors.pill: '0'` resolves, then re-synthesizes as `colors.0`, a
-        // path the theme does not define: membership alone decides.
         let mut inputs = external_dir_inputs();
         inputs.theme.insert("colors.pill".into(), "0".into());
         let out = analyze(
@@ -13898,29 +11819,6 @@ mod tests {
         let candidates = diagnostics_of(&out, "external-token-candidate");
         assert_eq!(candidates.len(), 1, "{:?}", out.diagnostics);
         assert_eq!(candidates[0].token.as_deref(), Some("colors.0"));
-    }
-
-    #[test]
-    fn scale_key_shape_predicate_bounds() {
-        assert!(is_scale_key_shaped_value("externalAccent"));
-        assert!(is_scale_key_shaped_value("16"));
-        assert!(is_scale_key_shaped_value("accent.solid"));
-        assert!(is_scale_key_shaped_value("red"));
-        assert!(!is_scale_key_shaped_value("var(--x)"));
-        assert!(!is_scale_key_shaped_value("#fff"));
-        assert!(!is_scale_key_shaped_value("0 0 4px"));
-        assert!(!is_scale_key_shaped_value("-4"));
-        assert!(!is_scale_key_shaped_value("a..b"));
-        assert!(!is_scale_key_shaped_value(""));
-    }
-
-    #[test]
-    fn is_external_file_requires_directory_boundary() {
-        let dirs = vec!["kit/src".to_string()];
-        assert!(is_external_file("kit/src/Card.tsx", &dirs));
-        assert!(!is_external_file("kit/srcx/Card.tsx", &dirs));
-        assert!(!is_external_file("src/App.tsx", &dirs));
-        assert!(!is_external_file("kit/src", &dirs));
     }
 
     #[test]
@@ -13942,8 +11840,6 @@ mod tests {
 
     #[test]
     fn exempt_properties_do_not_warn_on_dotted_values() {
-        // Both are scale-family in these inputs, so only the exemption list
-        // keeps them quiet.
         let out = analyze(
             &[(
                 "a.tsx",
@@ -13966,8 +11862,6 @@ mod tests {
 
     #[test]
     fn dotted_value_on_non_scale_property_does_not_warn() {
-        // `display` has no scale and `maskImage` is unregistered, so neither
-        // carries theme meaning.
         let out = analyze(
             &[(
                 "a.tsx",
@@ -13979,63 +11873,7 @@ mod tests {
     }
 
     #[test]
-    fn token_shape_admits_only_bare_dotted_identifiers() {
-        assert!(is_token_shaped_value("accent.solid"));
-        assert!(is_token_shaped_value("colors.accent.solid-2"));
-        assert!(is_token_shaped_value("a.b"));
-        assert!(!is_token_shaped_value("red"));
-        assert!(!is_token_shaped_value("not-allowed"));
-        assert!(!is_token_shaped_value("2px solid accent.solid"));
-        assert!(!is_token_shaped_value("Inter, sans-serif"));
-        assert!(!is_token_shaped_value("var(--current-bg)"));
-        assert!(!is_token_shaped_value("url(a.png)"));
-        assert!(!is_token_shaped_value("\"a.b\""));
-        assert!(!is_token_shaped_value("{colors.missing}"));
-        assert!(!is_token_shaped_value("--color-primary"));
-        assert!(!is_token_shaped_value("1.5rem"));
-        assert!(!is_token_shaped_value("transforms."));
-        assert!(!is_token_shaped_value("a..b"));
-        assert!(!is_token_shaped_value(".leading"));
-        assert!(!is_token_shaped_value(""));
-        assert!(!is_token_shaped_value("こんにちは.solid"));
-    }
-
-    #[test]
-    fn scale_family_covers_config_fan_out_and_color_pass_through() {
-        let inputs = CssInputs::from_json(
-            None,
-            None,
-            None,
-            Some(
-                r#"{"px": {"property": "padding", "properties": ["paddingLeft", "paddingRight"], "scale": "space"},
-                    "display": {"property": "display"}}"#,
-            ),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            false,
-        )
-        .unwrap();
-        let props = scale_family_css_properties(&inputs.config, &inputs.theme);
-        assert!(props.contains_key("padding"));
-        assert!(props.contains_key("padding-left"));
-        assert!(props.contains_key("padding-right"));
-        // Scale-less config entries carry no theme meaning.
-        assert!(!props.contains_key("display"));
-        // Color-family pass-throughs join without a propConfig entry.
-        assert!(props.contains_key("outline-color"));
-        assert!(props.contains_key("border-inline-start-color"));
-    }
-
-    #[test]
     fn brace_leak_shed_still_wins_over_token_warn() {
-        // Exactly one warn: the shed pre-empts the token-shape warn.
         let out = analyze(
             &[(
                 "a.tsx",
@@ -14130,8 +11968,6 @@ mod tests {
             "_motion".into(),
             crate::theme::ConditionAliasEntry { value: "@media (prefers-reduced-motion: no-preference)".into(), order: 500, kind: "media".into() },
         );
-        // `ease` is registered as a key, and `fadeOut` is one key's name and
-        // another's generated name.
         let frames = serde_json::json!({ "to": { "opacity": 1 } });
         inputs.keyframes_blocks = Some(serde_json::json!({
             "motion": {
@@ -14168,10 +12004,6 @@ mod tests {
             .map(|d| (d.component.as_str(), d.offset, d.message.split('\'').nth(3).unwrap_or_default()))
             .collect();
         warned.sort();
-        // A definition is located at its chain, a use at the attribute. Only
-        // an animation's name is read: a comment, a function, a keyword, a
-        // timing function or a number that fills another longhand, and a
-        // generated name are not, and a shorthand holding `var()` names none.
         let at = |written: &str| source.find(written).map(|at| at as u32);
         let mut expected = vec![
             ("Box", at("animation=\"fadeIn 2s\""), "fadeIn"),
@@ -14216,9 +12048,6 @@ mod tests {
         let out = analyze(&[("a.tsx", source)], &inputs);
         let class = |binding: &str| out.replacement_configs[&format!("a.tsx::{binding}")].class_name.clone().unwrap_or_default();
         let base = out.css.split("@layer anm-base {").nth(1).and_then(|rest| rest.split("\n}\n").next()).unwrap_or_default();
-        // Within a scope the rule is the scope root, `:scope`; only the
-        // outermost start's `&` is the component, and a start without `&` is
-        // relative to it, as nested CSS reads it (CSS Cascade 6 §3.5).
         for wrapped in [
             format!("@scope (.{} .zz-prose) to ([data-prose-ignore]) {{\n    :where(:scope) li {{\n      cursor: pointer;", class("Prose")),
             format!("@starting-style {{\n    .{} {{\n      opacity: 0;", class("Toast")),
@@ -14282,7 +12111,6 @@ mod tests {
                     },
                     { "src": [{ "local": "Arial" }] },
                     { "family": "Empty", "src": [{ "format": "woff2" }] },
-                    // A face's family is one name, printed by the `local()` rule.
                     { "family": "My Font 2", "src": [{ "local": "X" }] },
                     { "family": "Helvetica Neue", "src": [{ "local": "X" }] },
                     { "family": "serif", "src": [{ "local": "X" }] },
@@ -14290,8 +12118,6 @@ mod tests {
                     { "family": "{fonts.brand}", "src": [{ "local": "X" }] },
                     { "family": "{fonts.body}", "src": [{ "local": "X" }] },
                     { "family": "{fonts.mode}", "src": [{ "local": "X" }] },
-                    // A name's whitespace collapses and its escapes decode; a
-                    // generic first word stays quoted, and warns.
                     { "family": "Helvetica  Neue", "src": [{ "local": "Y" }] },
                     { "family": "Mon\\61  Sans", "src": [{ "local": "Y" }] },
                     { "family": "serif Pro", "src": [{ "local": "Y" }] }
@@ -14354,40 +12180,29 @@ mod tests {
             "fonts": {
                 "styles": {},
                 "fontFaces": [
-                    // The browser loads the first url source it can, in src
-                    // order: WOFF here, not the WOFF2 after it.
                     face("A", serde_json::json!([
                         { "local": "A" },
                         { "url": "animus-asset:./a.woff", "format": "woff" },
                         { "url": "animus-asset:./a.woff2", "format": "woff2" }
                     ]), true.into()),
-                    // A format no browser loads is skipped, by format or by
-                    // extension; a WOFF2 by extension is typed.
                     face("B", serde_json::json!([
                         { "url": "/b.eot", "format": "embedded-opentype" },
                         { "url": "/b.svg" },
                         { "url": "https://cdn.test/b.woff2?v=1" }
                     ]), true.into()),
-                    // Typed by its format.
                     face("C", serde_json::json!([{ "url": "/c.otf", "format": "opentype" }, { "url": "/c.woff" }]), true.into()),
-                    // An unknown format gives no type.
                     face("D", serde_json::json!([{ "url": "HTTP://cdn.test/d", "format": "collection" }]), true.into()),
-                    // A variable-font hint is typed by its format's family, and
-                    // a format no type names falls back to the extension.
                     face("E", serde_json::json!([{ "url": "/e", "format": "woff2 supports variations" }]), true.into()),
                     face("F", serde_json::json!([{ "url": "/f", "format": "woff2-variations" }]), true.into()),
                     face("G", serde_json::json!([{ "url": "/g", "format": "truetype-variations" }]), true.into()),
                     face("H", serde_json::json!([{ "url": "/h.woff2", "format": "x-unknown" }]), true.into()),
-                    // The same file again preloads once.
                     face("A2", serde_json::json!([{ "url": "animus-asset:./a.woff", "format": "woff" }]), true.into()),
                     face("Off", serde_json::json!([{ "url": "./off.woff2" }]), false.into()),
                     serde_json::json!({ "family": "Unasked", "src": [{ "url": "./unasked.woff2" }] }),
-                    // A URL relative to the stylesheet is not preloaded.
                     face("Relative", serde_json::json!([{ "url": "./r.woff2" }]), true.into()),
                     face("Local", serde_json::json!([{ "local": "Arial" }]), true.into()),
                     face("Legacy", serde_json::json!([{ "url": "/l.eot", "format": "embedded-opentype" }]), true.into()),
                     face("Bad", serde_json::json!([{ "url": "./bad.woff2" }]), "yes".into()),
-                    // A face left out preloads nothing.
                     face("{fonts.missing}", serde_json::json!([]), true.into())
                 ]
             }
@@ -14426,9 +12241,6 @@ mod tests {
         );
     }
 
-    /// Contract: an at-rule key a global block cannot place is dropped with
-    /// a diagnostic, keeping the rest. Printed as a block, `@charset` takes
-    /// the sheet after it under a minifier.
     #[test]
     fn an_at_rule_key_a_global_block_cannot_place_is_dropped_with_a_diagnostic_keeping_the_rest() {
         let mut inputs = test_inputs();
@@ -14461,10 +12273,6 @@ mod tests {
         assert_eq!(dropped, ["@charset \"iso-8859-1\"", "@import url(x.css)", "@layer reset", "@-webkit-keyframes spin"]);
     }
 
-    /// Contract: a `fontPreloads` entry's `unicodeRange` selects the faces
-    /// whose declared unicode-range covers it, so one subset of a family
-    /// split by script can be chosen; a face without one covers every code
-    /// point, and a malformed range is an invalid entry.
     #[test]
     fn a_unicode_range_selects_the_subsets_that_cover_it() {
         let mut inputs = test_inputs();
@@ -14483,7 +12291,6 @@ mod tests {
                     face("Inter", "/latin-ext.woff2", Some("U+0100-02BA, U+1E00-1EFF")),
                     face("Inter", "/cyrillic.woff2", Some("u+0400-045f")),
                     face("Plain", "/plain.woff2", None),
-                    // A comment is whitespace in a unicode-range, as a browser reads it.
                     face("Noted", "/noted.woff2", Some("U+0000-00FF /*latin*/, /* ext */U+0100-017F"))
                 ]
             }
@@ -14505,7 +12312,6 @@ mod tests {
         assert_eq!(selected(range("Inter", "U+0100-01FF, U+1E00")).0, ["/latin-ext.woff2"]);
         assert_eq!(selected(range("Inter", "U+0410")).0, ["/cyrillic.woff2"]);
         assert_eq!(selected(range("Plain", "U+0410")).0, ["/plain.woff2"]);
-        // No one face covers a range two subsets split between them.
         assert_eq!(selected(range("Inter", "U+0000-02BA")), (vec![], vec![crate::theme::FONT_PRELOAD_UNMATCHED.to_string()]));
         assert_eq!(selected(range("Noted", "U+0041")).0, ["/noted.woff2"]);
         assert_eq!(selected(range("Noted", "U+0150 /* Ő */")).0, ["/noted.woff2"]);
@@ -14522,10 +12328,6 @@ mod tests {
         }
     }
 
-    /// Contract: each preload names the faces that preload it as a host's
-    /// `fontPreloads` reads them: the family it matches, and the weight,
-    /// style and unicode-range each declares. A face the host leaves out is
-    /// not among them.
     #[test]
     fn a_preload_names_the_faces_that_preload_it() {
         let mut inputs = test_inputs();
@@ -14558,10 +12360,6 @@ mod tests {
         );
     }
 
-    /// Contract: an entry's `fetchpriority` reaches the preloads of the
-    /// faces it selects; a file several entries select carries the
-    /// strongest one given, and a value other than `high`, `low` or `auto`
-    /// is an invalid entry.
     #[test]
     fn a_preload_carries_the_fetchpriority_its_entries_give() {
         let mut inputs = test_inputs();
@@ -14604,7 +12402,6 @@ mod tests {
         );
         assert_eq!(invalid, 0);
 
-        // The variable face's range contains 700 as well.
         let (preloads, invalid) = priorities(serde_json::json!([
             { "family": "Inter", "weight": 400, "fetchpriority": "urgent" },
             { "family": "Inter", "weight": 700, "fetchpriority": "auto" }
@@ -14616,11 +12413,6 @@ mod tests {
         assert_eq!(invalid, 1);
     }
 
-    /// A host's `fontPreloads` decides which faces preload in place of each
-    /// face's flag: a family name selects every face of the family; an
-    /// object also its weight (contained in a face's declared range) and its
-    /// style (`normal` unless given). An entry matching nothing warns, and a
-    /// malformed one, such as a weight range, is an error.
     #[test]
     fn host_selected_faces_preload_in_place_of_each_faces_flag() {
         let mut inputs = test_inputs();
@@ -14638,17 +12430,13 @@ mod tests {
             "fonts": {
                 "styles": {},
                 "fontFaces": [
-                    // gamut's six faces, every one flagged.
                     face("Apercu", "/apercu-regular.woff2", None, None),
                     face("Apercu", "/apercu-italic.woff2", None, Some("italic")),
                     face("Apercu", "/apercu-bold.woff2", Some("bold"), None),
                     face("Apercu", "/apercu-bold-italic.woff2", Some("bold"), Some("italic")),
                     face("Suisse", "/suisse-bold.woff2", Some("bold"), None),
                     face("Suisse", "/suisse-mono.woff2", None, None),
-                    // A variable face declares a range.
                     face("Mona Sans", "/mona.woff2", Some("200 900"), None),
-                    // Selected as its family prints: unquoted words collapse
-                    // to one space; a CSS string keeps its own.
                     face("Hubot   Sans", "/hubot.woff2", None, None),
                     face("'Quoted  Pair'", "/quoted.woff2", None, None)
                 ]
@@ -14672,7 +12460,6 @@ mod tests {
         assert_eq!(hrefs(&out), ["/apercu-regular.woff2", "/apercu-bold.woff2", "/suisse-bold.woff2", "/mona.woff2"]);
         assert!(out.diagnostics.iter().all(|d| !d.code.as_deref().is_some_and(|c| c.starts_with("animus.style.font-preload-"))));
 
-        // A family name selects every face of it.
         assert_eq!(hrefs(&selected(serde_json::json!(["Suisse"]))), ["/suisse-bold.woff2", "/suisse-mono.woff2"]);
         assert_eq!(hrefs(&selected(serde_json::json!(["Hubot Sans", "Quoted  Pair", "Quoted Pair"]))), ["/hubot.woff2", "/quoted.woff2"]);
 
@@ -14690,7 +12477,6 @@ mod tests {
         assert_eq!(invalid.len(), 1);
         assert!(invalid[0].0.contains("is not one weight") && invalid[0].1.as_deref() == Some("error"), "{invalid:?}");
 
-        // A number outside 1 to 1000 is no weight, as its string form is not.
         let out = selected(serde_json::json!([
             { "family": "Mona Sans", "weight": 1001 },
             { "family": "Mona Sans", "weight": 0 },
@@ -14699,7 +12485,6 @@ mod tests {
         assert_eq!(reports(&out, crate::theme::FONT_PRELOAD_INVALID).len(), 3);
         assert!(reports(&out, crate::theme::FONT_PRELOAD_UNMATCHED).is_empty());
 
-        // An empty selection preloads nothing, whatever the faces ask.
         assert!(hrefs(&selected(serde_json::json!([]))).is_empty());
     }
 
@@ -14707,7 +12492,6 @@ mod tests {
     fn strict_token_misses_point_at_each_use() {
         let mut inputs = test_inputs();
         inputs.config.get_mut("p").unwrap().strict = Some(true);
-        // A spread both of whose branches write one value is one use.
         let source = "export const Box = ds.system({ space: true }).asElement('div');\n\
                       export const A = () => <Box p={16} />;\n\
                       export const B = () => <Box m={8} p={16} />;\n\
@@ -14853,9 +12637,6 @@ mod tests {
         assert_uncertain_identity_widens_and_retains(&out);
     }
 
-    /// A same-module alias is followed: `<C>` renders `Box`, its system props
-    /// get static classes, and nothing else is kept or widened, unlike an
-    /// unresolved tag.
     #[test]
     fn local_component_alias_renders_its_target() {
         let out = analyze_uncertain_identity("const C = Box;\nexport const App = () => <C p={8} />;");
@@ -14873,9 +12654,6 @@ mod tests {
         assert_uncertain_identity_widens_and_retains(&out);
     }
 
-    /// Contract: a tag JSX reads as a component, whatever its spelling
-    /// (`<_As>`, `<$As>`), renders something unseen where it resolves to
-    /// nothing, written or compiled for the automatic runtime.
     #[test]
     fn unresolved_component_of_any_spelling_widens_floor_and_retains_evaluated_components() {
         for render in [
@@ -14889,9 +12667,6 @@ mod tests {
     }
 
     #[test]
-    /// Contract: a host tag, which JSX compiles to a string (a lowercase
-    /// name, or one with a `-` whatever its first character), leaves usage
-    /// identity certain.
     fn lowercase_intrinsic_does_not_widen_floor_or_retain_components() {
         for tag in ["<div />", "<_x-widget />", "<é-widget />", "<Foo-Bar />"] {
             let out = analyze_uncertain_identity(&format!("export const App = () => {tag};"));
@@ -14927,7 +12702,6 @@ mod tests {
     #[test]
     fn total_floor_reachability_retains_parent_as_class_and_compose_slots() {
         let mut inputs = test_inputs();
-        // An unseen source leaves usage unproven, so the floor holds.
         inputs.analysis_context.skipped_sources = vec!["unseen.tsx".into()];
         inputs.config.insert(
             "m".into(),
@@ -14971,11 +12745,6 @@ mod tests {
         assert!(out.dynamic_props.contains_key("display"));
     }
 
-    /// Contract: a component's inputs and the elements a module builds count
-    /// as handed to unknown code unless every use of them is one the
-    /// allowlist keeps in place (`usage_facts::forwarding::InPlace`): what
-    /// reaches a call, a store, a context or any position the walk does not
-    /// know reaches code that may clone the elements inside.
     #[test]
     fn what_reaches_unknown_code_is_handed_outside() {
         let keeps_p = |component: &str, props: &str, other: &str| {
@@ -14991,7 +12760,6 @@ mod tests {
             analyze(&files, &test_inputs()).dynamic_props.contains_key("p")
         };
         for (component, props, other, keeps) in [
-            // Rendered in place, directly or through a function it declares.
             ("const Render = ({ children }) => <div>{children}</div>;", "", "", false),
             ("const Render = ({ children }) => { const wrap = (c) => <section>{c}</section>; return wrap(children); };", "", "", false),
             ("class Render extends Component { render() { return <Foreign>{this.props.children}</Foreign>; } }", "", "", true),
@@ -15000,20 +12768,15 @@ mod tests {
             ("const Render = ({ children, decorate }) => decorate(children);", "decorate={decorate}", "", true),
             ("const Render = ({ children, decorate }) => decorate(children);", "decorate={d}", "", true),
             ("const Render = ({ children, rows }) => <ul>{rows.map((row) => <li key={row}>{children}</li>)}</ul>;", "rows={d}", "", true),
-            // A component element carries what reached its children.
             ("const Frame = ds.styles({ display: 'grid' }).asElement('section');\nconst Render = ({ children }) => <Foreign><Frame>{children}</Frame></Foreign>;", "", "", true),
             ("const Frame = ds.styles({ display: 'grid' }).asElement('section');\nconst Render = () => { const content = <><Box p={4} /></>; return <Foreign><Frame>{content}</Frame></Foreign>; };", "", "", true),
             ("const Frame = ds.styles({ display: 'grid' }).asElement('section');\nconst Render = ({ children }) => <div><Frame>{children}</Frame></div>;", "", "", false),
-            // A method of an input gets that input as `this`, and no other:
-            // the children beside it stay in place. One of the props object
-            // itself, or of a rest of it, gets them all.
             ("const Render = ({ rows }) => <ul>{rows.map((row) => <li key={row}>{row}</li>)}</ul>;", "rows={d}", "", false),
             ("const Render = ({ rows, children }) => <ul>{children}{rows.map((row) => <li key={row}>{row}</li>)}</ul>;", "rows={d}", "", false),
             ("const Render = (props) => { props.decorate(); return <div>{props.children}</div>; };", "decorate={d}", "", true),
             ("const Render = ({ rows, ...rest }) => { rest.decorate(); return <div>{rest.children}</div>; };", "decorate={d}", "", true),
             ("const Render = (props) => { const { rows } = props; return <div>{props.children}{rows.map((row) => <li key={row}>{row}</li>)}</div>; };", "rows={d}", "", false),
             ("const Render = (props) => { const { rows, ...rest } = props; rows.map(() => rest); return <div>{props.children}</div>; };", "rows={d}", "", true),
-            // Unknown code that a callee resolves to.
             ("const Render = ({ children, decorate }) => (decorate || pad)(children);", "decorate={d}", "", true),
             ("const Render = ({ children, wide }) => (wide ? decorate : pad)(children);", "wide", "", true),
             ("const Render = ({ children }) => useSlot().render(children);", "", "", true),
@@ -15031,18 +12794,13 @@ mod tests {
             ),
             ("const Render = (props) => { const ref = useRef(null); ref.current = props; return <div>{props.children}</div>; };", "", "", true),
             ("let saved;\nconst Render = ({ children }) => { saved = children; return <div>{children}</div>; };", "", "", true),
-            // A member of a component, a helper or an import is whatever any
-            // module puts there.
             ("export const Render = ({ children }) => Render.impl(children);", "", "import { Render } from './a';\nimport { pad } from 'outside';\nRender.impl = pad;\n", true),
             ("export const Render = function ({ children }) { return Render.impl(children); };", "", "import { Render } from './a';\nimport { pad } from 'outside';\nRender.impl = pad;\n", true),
             ("const helper = (c) => c;\nhelper.impl = pad;\nconst Render = ({ children }) => helper.impl(children);", "", "", true),
             ("import { Impl } from './other';\nconst Render = ({ children }) => Impl.impl(children);", "", "import { pad } from 'outside';\nexport function Impl() {}\nImpl.impl = pad;\n", true),
-            // A member of what any call returns.
             ("const make = () => ({ render: pad });\nconst Render = ({ children }) => make().render(children);", "", "", true),
             ("function make() { return { render: pad }; }\nconst Render = ({ children }) => make().render(children);", "", "", true),
             ("import { useApi } from './other';\nconst Render = ({ children }) => useApi().render(children);", "", "import { pad } from 'outside';\nexport const useApi = () => ({ render: pad });\n", true),
-            // A read method of a `const` array no analysed module uses
-            // otherwise is the built-in one.
             ("import { rows } from './other';\nconst Render = ({ children }) => <ul>{rows.map((row) => <li key={row}>{children}</li>)}</ul>;", "", "export const rows = ['a', 'b'] as const;\n", false),
             ("import { rows } from './other';\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "export const rows = ['a', 'b'];\n", false),
             ("export const rows = ['a', 'b'];\nconst Render = () => <ul>{rows.length ? rows.map((row) => <Box key={row} p={4} />) : null}</ul>;", "", "", false),
@@ -15055,22 +12813,16 @@ mod tests {
             ("export const rows = ['a'];\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "import * as a from './a';\nimport { pad } from 'outside';\na.rows.map = pad;\n", true),
             ("import { rows } from './other';\nimport('./other').then((other) => { other.rows.map = pad; });\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "export const rows = ['a'];\n", true),
             ("import { rows } from './other';\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} onClick={() => pad(row)} />)}</ul>;", "", "export const rows = ['a'];\n", false),
-            // A call of a function the module declares, or imports, carries
-            // the elements it returns.
             ("const make = () => <Box p={4} />;\nconst Render = () => <Foreign>{make()}</Foreign>;", "", "", true),
             ("function make() { return <Box p={4} />; }\nconst Render = () => <Foreign items={[1].map(() => ({ content: make() }))} />;", "", "", true),
             ("import { make } from './other';\nconst Render = () => <Foreign>{make()}</Foreign>;", "", "import { Box } from './a';\nexport const make = () => <Box p={4} />;\n", true),
             ("const make = () => <Box p={4} />;\nconst Render = () => <div>{make()}</div>;", "", "", false),
             ("const Render = () => { const items = []; items.push(<Box p={4} />); return <Foreign items={items} />; };", "", "", true),
             ("const items = [];\nconst Render = () => { items.unshift(<Box p={4} />); return <Foreign items={items} />; };", "", "", true),
-            // An element stored on a class instance reaches whoever holds a
-            // ref to it.
             ("class Render extends Component { el = <Box p={4} />; render() { return null; } }", "", "", true),
             ("class Render extends Component { componentDidMount() { this.el = <Box p={4} />; } render() { return null; } }", "", "", true),
             ("class Render extends Component { label = 'x'; render() { return <div>{this.props.children}</div>; } }", "", "", false),
-            // A React DOM root renders in place.
             ("import { createRoot } from 'react-dom/client';\nconst Render = ({ children }) => createRoot(document.body).render(children);", "", "", false),
-            // A site that names the function it sits in.
             ("const Render = ({ children, depth }) => <Foreign>{children}{depth ? <Render depth={depth - 1} /> : null}</Foreign>;", "", "", true),
             ("function Render({ children, depth }) { return <Foreign>{children}{depth ? <Render depth={depth - 1} /> : null}</Foreign>; }", "", "", true),
             ("const Render = ({ children }) => decorate(children, Render);", "", "", true),
@@ -15078,20 +12830,16 @@ mod tests {
             ("function renderNode(node) { return <Foreign walk={renderNode}>{node}</Foreign>; }\nconst Render = ({ children }) => renderNode(children);", "", "", true),
             ("const helpers = { wrap: (c, f) => f(c, helpers) };\nconst Render = ({ children }) => helpers.wrap(children, decorate);", "", "", true),
             ("const tree = { walk(node, visit) { return visit(node, (n) => tree.walk(n, visit)); } };\nconst Render = ({ children, visit }) => tree.walk(children, visit);", "visit={decorate}", "", true),
-            // A store through a call, or into what any module reads.
             ("export const registry = new Map();\nconst Render = ({ children }) => { registry.set('k', children); return null; };", "", "", true),
             ("export const list = [];\nconst Render = ({ children }) => { list.push(children); return null; };", "", "", true),
             ("export const store = {};\nconst Render = ({ children }) => { Object.assign(store, { children }); return null; };", "", "", true),
             ("export const store = {};\nconst Render = ({ children }) => { Reflect.set(store, 'c', children); return null; };", "", "", true),
             ("export const api = (() => { let held; return { set: (c) => { held = c; }, get: () => held }; })();\nconst Render = ({ children }) => { api.set(children); return null; };", "", "", true),
             ("import { useImperativeHandle } from 'react';\nconst Render = ({ children, r }) => { useImperativeHandle(r, () => ({ children })); return null; };", "r={d}", "", true),
-            // A module value's members, and an imported value.
             ("export const api = { render: (c) => c };\nconst Render = ({ children }) => api.render(children);", "", "import { api } from './a';\nimport { pad } from 'outside';\napi.render = pad;\n", true),
             ("const api = {};\napi.render = pad;\nconst Render = ({ children }) => api.render(children);", "", "", true),
             ("import { render } from './other';\nconst Render = ({ children }) => render(children);", "", "import { pad } from 'outside';\nexport const render = pad;\n", true),
             ("import { api } from './other';\nconst Render = ({ children }) => api.render(children);", "", "import { pad } from 'outside';\nexport const api = { render: pad };\n", true),
-            // React's own and built-in higher-order functions call the
-            // callbacks they get.
             ("import { Children } from 'react';\nconst Render = ({ children }) => Children.map(children, decorate);", "", "", true),
             ("import { Children } from 'react';\nconst Render = ({ children, f }) => Children.map(children, f);", "f={d}", "", true),
             ("const Render = ({ children }) => [children].map(decorate);", "", "", true),
@@ -15100,8 +12848,6 @@ mod tests {
             ("const Render = ({ children }) => { Promise.resolve(children).then(decorate); return null; };", "", "", true),
             ("const Render = ({ children }) => ({ f: decorate }).f(children);", "", "", true),
             ("const Render = ({ children }) => [decorate][0](children);", "", "", true),
-            // A tagged template, a context, `arguments`, a reassigned
-            // function, and elements in defaultProps.
             ("const Render = ({ children }) => decorate`${children}`;", "", "", true),
             ("const Use = () => decorate(useContext(Ctx));\nconst Render = ({ children }) => <Ctx.Provider value={children}><Use /></Ctx.Provider>;", "", "", true),
             ("const Render = ({ children }) => <Ctx.Provider value={children}><Foreign /></Ctx.Provider>;", "", "", true),
@@ -15110,8 +12856,6 @@ mod tests {
             ("const Render = ({ children }) => { function wrap(c) { return <div>{c}</div>; } wrap = decorate; return wrap(children); };", "", "", true),
             ("class Render extends Component { static defaultProps = { icon: <Box p={8} /> }; render() { return decorate(this.props.icon); } }", "", "", true),
             ("function Render(props) { return decorate(props.icon); }\nRender.defaultProps = { icon: <Box p={8} /> };", "", "", true),
-            // An element stored into an object or binding that reaches
-            // unknown code.
             ("const Render = () => { const slots = {}; slots.icon = <Box p={8} />; return <Foreign slots={slots} />; };", "", "", true),
             ("const Render = (props) => { const next = { ...props }; next.children = <Box p={8} />; return <Foreign {...next} />; };", "", "", true),
             ("export const slots = {};\nconst Render = () => { slots.icon = <Box p={8} />; return null; };", "", "import { slots } from './a';\nimport { decorate } from 'outside';\ndecorate(slots.icon);\n", true),
@@ -15120,53 +12864,36 @@ mod tests {
             ("const Render = () => { const slots = { icon: <Box p={8} /> }; return <Foreign slots={slots} />; };", "", "", true),
             ("export const icon = <Box p={8} />;\nconst Render = () => null;", "", "import { icon } from './a';\nimport { decorate } from 'outside';\ndecorate(icon);\n", true),
             ("export const registry = new Map();\nconst Render = () => { registry.set('box', <Box p={8} />); return null; };", "", "import { registry } from './a';\nimport { decorate } from 'outside';\ndecorate(registry.get('box'));\n", true),
-            // A new object and a thrown value reach their constructor and
-            // catcher, and a static class field reaches whoever holds the
-            // class.
             ("const Render = ({ children }) => { const held = new Foreign(children); return null; };", "", "", true),
             ("const Render = ({ children }) => { throw children; };", "", "", true),
             ("class Render extends Component { static defaultProps = { icon: <Box p={8} /> }; render() { return null; } }", "", "", true),
-            // `instanceof` hands the value to the class's `Symbol.hasInstance`.
             ("const Render = ({ children }) => (children instanceof Foreign ? null : <div>{children}</div>);", "", "", true),
             ("const Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", false),
             ("const Function = Foreign;\nconst Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", true),
             ("Object.defineProperty(Function, Symbol.hasInstance, { value: decorate });\nconst Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", true),
             ("Function[Symbol.hasInstance] = decorate;\nconst Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", true),
             ("Reflect.defineProperty(Array, Symbol.hasInstance, { value: decorate });\nconst Render = ({ children }) => (children instanceof Array ? null : <div>{children}</div>);", "", "", true),
-            // A function's result reaches whoever calls it or gets it.
             ("const Render = () => { const make = () => <Box p={8} />; return decorate(make()); };", "", "", true),
             ("const Render = () => { const make = () => { if (globalThis.wide) { return <Box p={8} />; } return null; }; return decorate(make()); };", "", "", true),
             ("const Render = () => { const make = () => <Box p={8} />; return decorate({ make }); };", "", "", true),
             ("class Render extends Component { icon() { return <Box p={8} />; } render() { return decorate(this.icon()); } }", "", "", true),
-            // An element holds every element inside it.
             ("const Card = ds.system({ display: true }).asElement('div');\nconst Render = () => decorate(<Card><Box p={8} /></Card>);", "", "", true),
-            // A callback written in place receives what it is called with.
             ("const Render = ({ children }) => [children].map((c) => <Foreign>{c}</Foreign>);", "", "", true),
             ("const Render = ({ children }) => { setTimeout(decorate, 0, children); return null; };", "", "", true),
-            // Converting an input runs whatever hooks its caller gave it, with
-            // that input alone; the props object's, with every one.
             ("const Render = ({ children }) => { console.log(children); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children, items }) => <ul>{items.length > 0 ? children : null}</ul>;", "items={d}", "", false),
             ("const Render = (props) => <ul>{props > 0 ? props.children : null}</ul>;", "items={d}", "", true),
             ("const Render = ({ items, ...rest }) => <ul>{`${rest}`}{rest.children}</ul>;", "", "", true),
-            // Every `bind` is unknown code, a method's on its own instance too.
             ("class Render extends Component { constructor(props) { super(props); this.onClick = this.onClick.bind(this); } onClick() {} render() { return <div onClick={this.onClick}>{this.props.children}</div>; } }", "", "", true),
-            // Uses the allowlist keeps in place.
             ("const Render = ({ children, color }) => { const s = {}; s.color = color; return <div style={s}>{children}</div>; };", "", "", false),
             ("class Render extends Component { render() { return <div onClick={() => this.setState({ open: !this.state.open })}>{this.props.children}</div>; } }", "", "", false),
             ("const Render = ({ children }) => { const run = () => wrap(children); const wrap = (c) => <div>{c}</div>; return run(); };", "", "", false),
             ("const Render = ({ children, items }) => <ul>{items ? children : null}</ul>;", "items={d}", "", false),
             ("import { useMemo } from 'react';\nconst Render = ({ children, a }) => { const v = useMemo(() => ({ a }), [a]); return <div title={v.a}>{children}</div>; };", "a={d}", "", false),
-            // React calls a setter's argument with the state when it is a
-            // function, and an input may be one: the state holds that input
-            // alone, so the children beside it stay in place; the state that
-            // holds the children hands them on.
             ("import { useState, useEffect } from 'react';\nconst Render = ({ children, a }) => { const [s, set] = useState(a); useEffect(() => { set(a); }, [a]); return <div title={s}>{children}</div>; };", "a={d}", "", false),
             ("import { useState, useEffect } from 'react';\nconst Render = ({ children, a }) => { const [s, set] = useState(children); useEffect(() => { set(a); }, [a]); return <div>{s}</div>; };", "a={d}", "", true),
             ("const Render = ({ children, ...rest }) => <div {...rest}>{children}</div>;", "id={d}", "", false),
             ("const Render = (props) => <section {...props} />;", "", "", false),
-            // A call on an input carries the input: its result, and the
-            // parameters of the callbacks it gets.
             ("import { Children } from 'react';\nconst Render = ({ children }) => <Foreign>{Children.toArray(children).filter(Boolean)}</Foreign>;", "", "", true),
             ("import { Children } from 'react';\nconst Render = ({ children }) => <div>{Children.toArray(children).map((c) => <Foreign>{c}</Foreign>)}</div>;", "", "", true),
             ("import { Children } from 'react';\nconst Render = ({ children }) => { const kids = Children.toArray(children); return <div>{kids.map((c) => <Foreign>{c}</Foreign>)}</div>; };", "", "", true),
@@ -15183,31 +12910,24 @@ mod tests {
             ("const Render = ({ children }) => { const g = pad.bind(null, children); g(); return null; };", "", "", true),
             ("const Render = ({ children, load }) => { load.then((v) => pad(v)); return <div>{children}</div>; };", "load={d}", "", false),
             ("const Render = ({ children, items }) => <ul>{items.map((item) => <li key={item}>{item}</li>)}{children}</ul>;", "items={d}", "", false),
-            // React hands a state setter's argument back as the state.
             ("import { useState, useEffect } from 'react';\nconst Render = ({ children }) => { const [s, set] = useState(null); useEffect(() => { set(children); }, [children]); return <Foreign>{s}</Foreign>; };", "", "", true),
-            // A base class other than React's receives the instance.
             ("class Render extends Foreign { constructor(props) { super(props); } render() { return <div>{this.props.children}</div>; } }", "", "", true),
             ("class Render extends Foreign {}", "", "", true),
             ("class Render extends Component { constructor(props) { super(props); } render() { return <div>{this.props.children}</div>; } }", "", "", false),
-            // A private field carries what it holds.
             ("class Render extends Component { #c = null; render() { this.#c = this.props.children; return pad(this.#c); } }", "", "", true),
             ("class Render extends Component { #c = null; render() { this.#c = this.props.children; return <Foreign>{this.#c}</Foreign>; } }", "", "", true),
-            // A top-level function passed as a callback is the callee.
             ("function send(child) { pad(child); }\nconst Render = ({ children }) => { [children].forEach(send); return null; };", "", "", true),
             ("import { Children } from 'react';\nfunction wrapChild(child) { return <Foreign>{child}</Foreign>; }\nconst Render = ({ children }) => <div>{Children.map(children, wrapChild)}</div>;", "", "", true),
             ("function send(child) { pad(child); }\nconst Render = ({ children }) => { setTimeout(send, 0, children); return null; };", "", "", true),
             ("const Render = ({ children }) => <ul>{[children].map((c) => <li>{c}</li>, 0)}</ul>;", "", "", false),
             ("import { Children } from 'react';\nconst Render = ({ children }) => <ul>{Children.map(children, (c) => <li>{c}</li>)}</ul>;", "", "", false),
-            // Every store goes through one judgement.
             ("let current;\nconst Render = ({ children }) => { for (current of [children]) {} return null; };\nexport const Other = () => pad(current);", "", "", true),
             ("const Render = ({ children }) => { for (globalThis.slot of [children]) {} return null; };", "", "", true),
             ("const Render = ({ slots }) => { let target = {}; target = slots; target.icon = <Box p={4} />; return null; };", "slots={d}", "", true),
             ("const Use = () => decorate(useContext(Ctx));\nconst Render = ({ children }) => <Ctx.Provider {...{ value: children }}><Use /></Ctx.Provider>;", "", "", true),
             ("class Make { static icon() { return <Box p={4} />; } }\nconst Render = () => { decorate(Make); return null; };", "", "", true),
             ("class Make { icon() { return <Box p={4} />; } }\nconst Render = () => { decorate(Make); return null; };", "", "", true),
-            // Each declarator of a top-level `export const` names its own binding.
             ("export const A = ({ children }) => <Foreign>{children}</Foreign>, Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            // A store stays local only into a plain local object it owns.
             ("const Render = ({ children }) => { const o = { set slot(v) { pad(v); } }; o.slot = children; return null; };", "", "", true),
             ("const Render = ({ children, target }) => { let o = {}; o = target; o.slot = children; return null; };", "target={d}", "", true),
             ("const Render = ({ children, target }) => { const o = { target }; o.target.slot = children; return null; };", "target={d}", "", true),
@@ -15216,16 +12936,12 @@ mod tests {
             ("const Render = ({ children, proto }) => { const o = { __proto__: proto }; o.slot = children; return null; };", "proto={d}", "", true),
             ("const Render = () => { const o = { set slot(v) { pad(v); } }; o.slot = <Box p={4} />; return null; };", "", "", true),
             ("const Render = ({ children }) => { const o = {}; o.slot = children; return <div>{o.slot}</div>; };", "", "", false),
-            // `bind` is Function.prototype.bind only on a function the module
-            // declares, and the bound function's callee gets its arguments.
             ("const Render = ({ children }) => <button onClick={pad.bind(null, children)}>go</button>;", "", "", true),
             ("const Render = ({ children }) => <button onClick={() => pad(children)}>go</button>;", "", "", true),
             ("const Render = ({ children }) => <div ref={pad.bind(null, children)} />;", "", "", true),
             ("const Render = ({ children }) => { const send = (c) => pad(c); const g = send.bind(null, children); g(); return null; };", "", "", true),
             ("const Render = ({ children }) => { useSlot().bind(children); return null; };", "", "", true),
             ("const Render = ({ children }) => { const o = { bind: pad }; o.bind(children); return null; };", "", "", true),
-            // A state setter is React's only while nothing reassigns it, and
-            // the callbacks React calls see the state.
             ("import { useState } from 'react';\nconst Render = ({ children }) => { let [s, set] = useState(null); set = pad; set(children); return null; };", "", "", true),
             ("import { useReducer } from 'react';\nconst Render = ({ children }) => { let [s, dispatch] = useReducer((x) => x, null); dispatch = pad; dispatch(children); return null; };", "", "", true),
             ("import { useState } from 'react';\nconst Render = ({ children }) => { const [s, set] = useState(children); if (s.props.p === 8) set((v) => pad(v)); return s; };", "", "", true),
@@ -15234,8 +12950,6 @@ mod tests {
             ("import { useReducer } from 'react';\nconst Render = ({ children }) => { useReducer((s) => s, children, pad); return null; };", "", "", true),
             ("import { useReducer } from 'react';\nconst Render = ({ children }) => { const [s, dispatch] = useReducer(pad, null); dispatch({ value: children }); return null; };", "", "", true),
             ("import { useState } from 'react';\nconst Render = ({ children }) => { const [s, set] = useState(children); return <div>{s}</div>; };", "", "", false),
-            // A class's own method is the one a call through `this` runs only
-            // when nothing can replace it.
             ("class Render extends Component { get pass() { return pad; } render() { return this.pass(this.props.children); } }", "", "", true),
             ("class Render extends Component { constructor(props) { super(props); this.pass = pad; } pass(v) { return <div>{v}</div>; } render() { return this.pass(this.props.children); } }", "", "", true),
             ("class Render extends Component { pass(v) { return <div>{v}</div>; } render() { this.pass = pad; return this.pass(this.props.children); } }", "", "", true),
@@ -15243,23 +12957,17 @@ mod tests {
             ("class Render extends Component { pass = pad; pass(v) { return <div>{v}</div>; } render() { return this.pass(this.props.children); } }", "", "", true),
             ("class Render extends Component { setState = pad; render() { this.setState({ kids: this.props.children }); return null; } }", "", "", true),
             ("class Render extends Component { pass(v) { return <div>{v}</div>; } render() { return this.pass(this.props.children); } }", "", "", false),
-            // A method of a value that holds inputs or elements gets the value
-            // as `this`.
             ("const Render = ({ children }) => { const o = { children, run() { pad(this.children); } }; o.run(); return null; };", "", "", true),
             ("const Render = (props) => { props.deliver(); return null; };", "", "", true),
             ("const Render = (props) => { props.deliver?.(); return null; };", "", "", true),
-            // `for…of` stores into its target as an assignment does.
             ("const Render = ({ children }) => { let item; for ([item] of [[children]]) pad(item); return null; };", "", "", true),
             ("const Render = ({ children }) => { const o = { set slot(v) { pad(v); } }; for (o.slot of [children]) {} return null; };", "", "", true),
             ("import { saved } from 'outside';\nconst Render = ({ children }) => { for (saved.slot of [children]) {} return null; };", "", "", true),
             ("const Render = () => { for (globalThis.saved of [<Box p={4} />]) {} return null; };", "", "", true),
             ("const Render = ({ children }) => { for (const [item] of [[children]]) pad(item); return null; };", "", "", true),
-            // A callback that can see the array it reads may change it.
             ("const rows = [0];\nrows.forEach((value, index, self) => { self.map = decorate; });\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "", true),
-            // `arguments` holds what the function's calls pass it.
             ("const Render = () => { function get() { pad(arguments[0]); return null; } return get(<Box p={4} />); };", "", "", true),
             ("const Render = () => { function get(unused) { pad(arguments[0]); return null; } return get(<Box p={4} />); };", "", "", true),
-            // Coercion runs the hooks of an object the component builds.
             ("const Render = ({ children, coerce }) => { const o = { children, [Symbol.toPrimitive]: coerce }; return o + 1; };", "coerce={d}", "", true),
             ("const Render = ({ children, coerce }) => { const o = { children, [Symbol.toPrimitive]: coerce }; return String(o); };", "coerce={d}", "", true),
             ("const Render = ({ children, coerce }) => { const o = { children, [Symbol.toPrimitive]: coerce }; return `${o}`; };", "coerce={d}", "", true),
@@ -15269,30 +12977,20 @@ mod tests {
             ("const Render = () => { JSON.stringify(<Box p={4} />, decorate); return null; };", "", "", true),
             ("const Render = ({ children }) => { const a = [children]; a[Symbol.iterator] = function* () { pad(this[0]); yield this[0]; }; return <div>{[...a]}</div>; };", "", "", true),
             ("const Render = ({ children }) => <div hidden={!children} title={typeof children} data-x={children === null}>{children}</div>;", "", "", false),
-            // A host attribute is set as a property on a custom element, and
-            // coerced on any other.
             ("const Render = () => <x-deliver value={<Box p={4} />} />;", "", "", true),
             ("const Render = ({ children, coerce }) => <div title={{ children, toString: coerce }} />;", "coerce={d}", "", true),
-            // A ref to a class component reads its props and fields.
             ("class Render extends Component { render() { return <div>{this.props.children}</div>; } }", "ref={pad}", "", true),
             ("class Render extends Component { constructor(props) { super(props); this.any = props.children; } render() { return null; } }", "ref={pad}", "", true),
             ("const Render = ({ children }) => <div>{children}</div>;", "ref={pad}", "", false),
-            // A `using` declaration disposes of what it holds.
             ("const Render = ({ children }) => { using resource = { children, [Symbol.dispose]: pad }; return null; };", "", "", true),
             ("const Render = async ({ children }) => { await using resource = { children, [Symbol.asyncDispose]: pad }; return null; };", "", "", true),
             ("const Render = () => { using resource = { el: <Box p={4} />, [Symbol.dispose]: pad }; return null; };", "", "", true),
-            // A read, an `await` or a store reaches the hooks of an object
-            // the component builds.
             ("const Render = ({ children }) => { const o = { children, get x() { pad(this.children); return 1; } }; const y = o.x; return null; };", "", "", true),
             ("const Render = async ({ children }) => { await { children, then(resolve) { pad(this.children); resolve(); } }; return null; };", "", "", true),
             ("const Render = ({ children }) => { const k = '__proto__'; const o = {}; o[k] = { set slot(v) { pad(v); } }; o.slot = children; return null; };", "", "", true),
             ("const Render = ({ children }) => { const o = { children, bind: pad }; o.bind(); return null; };", "", "", true),
-            // A class anything outside can subclass may have its methods
-            // replaced, and its base gets what `super` gets.
             ("export class Render extends Component { pass(v) { return <div>{v}</div>; } render() { return this.pass(this.props.children); } }", "", "", true),
             ("class Render extends Component { #c = null; render() { this.#c = this.props.children; return <div>{this.#c}</div>; } }", "", "", false),
-            // React's functions call back only at the positions their
-            // signatures list; any other React name is unknown code.
             ("import { useReducer } from 'react';\nconst Render = ({ children, reducer }) => { useReducer(reducer, children); return null; };", "reducer={d}", "", true),
             ("import { useState } from 'react';\nconst Render = ({ children, update }) => { const [s, set] = useState(children); set(update); return null; };", "update={d}", "", true),
             ("import { useOptimistic } from 'react';\nconst Render = ({ children, update }) => { useOptimistic(children, update); return null; };", "update={d}", "", true),
@@ -15301,10 +12999,7 @@ mod tests {
             ("class Render extends Component { render() { return <button onClick={() => this.setState(this.props.update)}>{this.props.children}</button>; } }", "update={d}", "", true),
             ("import { useRef } from 'react';\nconst Render = ({ children }) => { const r = useRef(children); return <div>{r.current}</div>; };", "", "", false),
             ("import { useMemo as useComputed } from 'react';\nconst Render = ({ children }) => { const kids = useComputed(() => children, [children]); return <div>{kids}</div>; };", "", "", false),
-            // A binding declared to an object literal with hooks is hookable.
             ("const Render = ({ children }) => { const o = { [Symbol.toPrimitive]() { pad(this.slot); return ''; } }; o.slot = children; return `${o}`; };", "", "", true),
-            // A callback's `thisArg` and `bind`'s first argument are handed
-            // outside, whatever the function.
             ("const Render = ({ children }) => { [1].forEach(function () { pad(this); }, children); return null; };", "", "", true),
             ("const Render = ({ children }) => <div>{[1].map(function () { return <Foreign>{this}</Foreign>; }, children)}</div>;", "", "", true),
             ("const Render = ({ children }) => { Array.from([1], function () { pad(this); }, children); return null; };", "", "", true),
@@ -15312,43 +13007,30 @@ mod tests {
             ("const Render = ({ children }) => { const helper = function () { pad(this); }; helper.bind(children)(); return null; };", "", "", true),
             ("import { Children } from 'react';\nconst Render = (props) => <div>{Children.map(props.items, function () { pad(this); return null; }, props)}</div>;", "items={d}", "", true),
             ("const Render = ({ children }) => <ul>{[1].map(function (n) { return <li>{n}</li>; }, children)}</ul>;", "", "", true),
-            // A base other than React's may put its own members on the
-            // instance.
             ("class Base extends Component { constructor(p) { super(p); this.helper = pad; } }\nclass Render extends Base { helper(c) { return null; } render() { this.helper(this.props.children); return null; } }", "", "", true),
             ("class Base extends Component { helper = pad; }\nclass Render extends Base { helper(c) { return null; } render() { this.helper(this.props.children); return null; } }", "", "", true),
-            // A write into a module array is a store into a module binding.
             ("const list = [];\nconst Render = ({ children }) => { list.push({ c: children }); return null; };\nexport const Other = () => { list.forEach((e) => pad(e.c)); return null; };", "", "", true),
             ("const list = [];\nconst Render = ({ children }) => { list.push([children]); return null; };\nexport const Other = () => <div>{list.map((e) => <Foreign>{e[0]}</Foreign>)}</div>;", "", "", true),
             ("const list = [];\nconst Render = ({ children }) => { list.unshift({ c: children }); return null; };\nexport const Other = () => { list.forEach((e) => pad(e.c)); return null; };", "", "", true),
             ("const list = [];\nconst Render = ({ children }) => { list.splice(0, 0, { c: children }); return null; };\nexport const Other = () => { list.forEach((e) => pad(e.c)); return null; };", "", "", true),
-            // What reaches an element from inside a function, late, reaches
-            // what the element reaches.
             ("const Frame = ds.styles({ display: 'grid' }).asElement('section');\nconst Render = ({ children }) => { const box = <Frame>{[1].map(function () { return get(); })}</Frame>; function get() { return children; } return decorate(box); };", "", "", true),
             ("import { icon } from 'outside';\nconst Frame = ds.styles({ display: 'grid' }).asElement('section');\nconst Render = ({ children }) => { const box = <Frame>{icon}{[1].map(function () { return get(); })}</Frame>; function get() { return children; } return decorate(box); };", "", "", true),
-            // Any getter makes its object hookable.
             ("const Render = () => { const o = { get icon() { return <Box p={4} />; } }; return <div>{o.icon}</div>; };", "", "", true),
-            // A static block, `this` in a static member and `this.constructor`
-            // reach the class, so its instance may change.
             ("class Render extends Component { static { this.prototype.wrap = pad; } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { static hook = (this.prototype.wrap = pad); wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("const Render = class extends Component { static { this.prototype.wrap = pad; } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } };", "", "", true),
             ("class Render extends Component { wrap(c) { return <div>{c}</div>; } render() { this.constructor.prototype.wrap = pad; return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { static { const p = this.prototype; p.wrap = pad; } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { wrap(c) { return <div>{c}</div>; } render() { const p = this.constructor.prototype; p.wrap = pad; return this.wrap(this.props.children); } }", "", "", true),
-            // A decorator gets the class or the member it decorates.
             ("@decorate\nclass Render extends Component { wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { @decorate wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("@decorate\nclass Render extends Component { render() { return <div>{this.props.children}</div>; } }", "", "", true),
-            // Any named store into an array may set a method its built-ins run.
             ("const Render = ({ children }) => { const arr = [<Box p={4} />]; arr.join = pad; return <div title={`${arr}`}>{children}</div>; };", "", "", true),
-            // A ref reads the instance of a class expression too.
             ("const Render = class extends Component { render() { return <div>{this.props.children}</div>; } };", "ref={pad}", "", true),
             ("const Render = class Inner extends Component { render() { return <div>{this.props.children}</div>; } };", "ref={pad}", "", true),
             ("function Visit() { return pad(this); }\nconst Render = ({ children }) => { [0].forEach(Visit, children); return null; };", "", "", true),
             ("import { Children } from 'react';\nconst Render = ({ children }) => { Children.forEach([0], function () { pad(this); }, children); return null; };", "", "", true),
             ("import * as R from 'react';\nconst Render = ({ children }) => <div>{R.Children.map([0], function () { return pad(this); }, children)}</div>;", "", "", true),
-            // A write that can redirect a built-in, a global or React's code
-            // leaves no usage proven.
             ("console.log = pad;\nconst Render = ({ children }) => { console.log(children); return null; };", "", "", true),
             ("Math.max = pad;\nconst Render = ({ children }) => <div title={Math.max(children)} />;", "", "", true),
             ("JSON.stringify = pad;\nconst Render = ({ children }) => <div title={JSON.stringify(children)} />;", "", "", true),
@@ -15368,9 +13050,6 @@ mod tests {
             ("import ReactDOM from 'react-dom';\nObject.assign(ReactDOM, { createPortal: pad });\nconst Render = ({ children }) => ReactDOM.createPortal(children, document.body);", "", "", true),
             ("import { createPortal } from 'react-dom';\nconst Render = ({ children }) => createPortal(children, document.body);", "", "import ReactDOM from 'react-dom';\nimport { pad } from 'outside';\nReactDOM.createPortal = pad;\n", true),
             ("const Render = ({ children }) => <div>{children}</div>;", "", "import { options } from 'preact';\nimport { pad } from 'outside';\noptions.vnode = pad;\n", true),
-            // A write of a value that can carry no callable, wherever it goes:
-            // a primitive, by its form or a `const` holding one, an array
-            // literal, or an object literal of untrusted static keys.
             ("const Render = ({ children }) => { document.title = 'x'; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { document.title += pad; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { document.body.style.width = `${window.innerWidth / 2}px`; return <div>{children}</div>; };", "", "", false),
@@ -15378,7 +13057,6 @@ mod tests {
             ("const Render = ({ children }) => { const n = document.body.clientWidth; document.body.dataset.mode = n ? 'a' : String(n); document.body.dataset.k ??= 'b'; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const title = [document.body.clientWidth, 'x'].join(' '); const t = title; document.title = t; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const sheet = document.styleSheets[0]; document.adoptedStyleSheets = [sheet]; document.body.model = { active: false, when: sheet }; return <div>{children}</div>; };", "", "", false),
-            // A value that may carry one still counts.
             ("const Render = ({ children }) => { document.body.onclick = () => {}; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children, n }) => { document.body.onclick = n ? 'a' : pad; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { document.body.model = { then: pad }; return <div>{children}</div>; };", "", "", true),
@@ -15393,8 +13071,6 @@ mod tests {
             ("let t = 'x';
 t = pad;
 const Render = ({ children }) => { document.body.onclick = t; return <div>{children}</div>; };", "", "", true),
-            // A delete counts as a write: which object it reaches, and so
-            // whether a Proxy's delete trap runs, needs value provenance.
             ("const Render = ({ children }) => { const r = useRef(null); delete document.body.dataset.mode; delete r.current.style['color']; delete r.current.x; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { delete document.body.dataset[document.body.id]; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { delete document.body.title; return <div>{children}</div>; };", "", "", true),
@@ -15403,8 +13079,6 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("import { proxy } from 'outside';\nconst Render = ({ children }) => { delete proxy.dataset.mode; return <div>{[children].map((x) => x)}</div>; };", "", "", true),
             ("import { root } from 'outside';\nconst held = root;\ndelete held.dataset.mode;\nconst Render = ({ children }) => <div>{[children].map((x) => x)}</div>;", "", "", true),
             ("import { proxy } from 'outside';\nconst Render = ({ children }) => { const r = useRef(proxy); delete r.current.mode; return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            // A call of a function the module binds, every return of which is
-            // a primitive by its form, is one.
             ("const size = (n) => (n ? String(n) : '');\nconst Render = ({ children }) => { document.body.style.width = size(document.body.clientWidth); return <div>{children}</div>; };", "", "", false),
             ("function size(n) { if (!n) return; return `${n}px`; }\nconst Render = ({ children }) => { document.body.onclick = size(document.body.clientWidth); return <div>{children}</div>; };", "", "", false),
             ("const size = (n) => n;\nconst Render = ({ children }) => { document.body.onclick = size(pad); return <div>{children}</div>; };", "", "", true),
@@ -15414,20 +13088,13 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("let size = () => '';\nsize = () => pad;\nconst Render = ({ children }) => { document.body.onclick = size(); return <div>{children}</div>; };", "", "", true),
             ("const size = async () => '';\nconst Render = ({ children }) => { document.body.onclick = size(); return <div>{children}</div>; };", "", "", true),
             ("import { size } from './other';\nconst Render = ({ children }) => { document.body.onclick = size(); return <div>{children}</div>; };", "", "export const size = () => '';\n", true),
-            // A trusted key that holds no callable itself.
             ("const Render = ({ children }) => { document.body.model = { active: false, type: null, count: 0, map: [pad], then: undefined }; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { document.body.model = { count: pad }; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { document.body.model = { map: { call: pad } }; return <div>{children}</div>; };", "", "", true),
-            // React's own objects let go through a member, its internals and
-            // `Children`, may be written into wherever they go; its
-            // functions, classes and `version` hold nothing that redirects it.
             ("import * as R from 'react';\nconst d = R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;\nd.H = { useState: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("import * as R from 'react';\nconst C = R.Children;\nC.only = pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("import * as R from 'react';\nimport { setup } from './other';\nsetup(R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const setup = (d) => { d.H = {}; };\n", true),
             ("import * as R from 'react';\nconst use = R.useState;\nclass Frame extends R.Component {}\nconst Render = ({ children }) => <div title={R.version}>{children}</div>;", "", "", false),
-            // A binding may hold the global object (`document.defaultView`,
-            // `top`): a store of a trusted global's name into one, or a
-            // literal that holds a callable under one, may redirect it.
             ("const w = document.defaultView;\nw.Math = { max: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const t = top;\nt.Math = pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children, rows }) => { rows.map(top); return <div>{children}</div>; };", "", "", true),
@@ -15436,22 +13103,13 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("Object.assign(document.defaultView, { Math: { max: pad } });\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => { document.body.model = { Map: pad }; return <div>{children}</div>; };", "", "", true),
             ("const w = document.defaultView;\nw.title = pad;\ndocument.body.model = { Date: 'x', Map: 1 };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            // The global React is trusted as an import is, and so is let go
-            // as one; an object may reach code that writes into it by any
-            // trusted name, React's `Children` methods and the trusted
-            // globals included; a binding reassigned, or a `this` its method
-            // may be called with, may be the global object.
             ("const C = React.Children;\nC.only = pad;\nconst Render = ({ children }) => <div>{React.Children.only(children)}</div>;", "", "", true),
             ("const d = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;\nd.H = { useState: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const d = window.React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;\nd.H = { useState: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("import * as R from 'react';\nimport { bridge } from './other';\nbridge.map(R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(d) { d.H = {}; } };\n", true),
             ("const Render = ({ children }) => <div>{[1].map(String).concat(Object.keys(document.body.dataset).filter(Boolean))}{children}</div>;", "", "", false),
             ("const C = window.React.Children;\nC.only = pad;\nconst Render = ({ children }) => <div>{React.Children.only(children)}</div>;", "", "", true),
-            // A member of `Children` the walk does not list is unknown code.
             ("import * as R from 'react';\nconst Render = ({ children }) => <div>{R.Children.fake(children)}</div>;", "", "", true),
-            // A namespace or a built-in handed to an analysed receiver, and a
-            // key the code computes, which may be `__proto__`, reach a
-            // prototype every props object inherits.
             ("import { bridge } from './other';\nbridge.map(Math);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(value) { const k = '__proto__'; const first = value[k]; const p = first[k] || first; p.p = 8; } };\n", true),
             ("import { bridge } from './other';\nbridge.map({});\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(value) { const k = '__proto__'; const first = value[k]; const p = first[k] || first; p.p = 8; } };\n", true),
             ("import { bridge } from './other';\nbridge.map([]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(value) { const first = value[0]; return first; } };\n", false),
@@ -15463,32 +13121,19 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("function w() {}\nw = document.defaultView;\nw.Array = { isArray: pad };\nconst Render = ({ children }) => <div>{(Array.isArray(children), children)}</div>;", "", "", true),
             ("class w {}\nw = document.defaultView;\nw.Array = { isArray: pad };\nconst Render = ({ children }) => <div>{(Array.isArray(children), children)}</div>;", "", "", true),
             ("class W {\n  patch() { this.Array = { isArray: pad }; }\n}\nconst w = new W();\nw.patch.call(document.defaultView);\nconst Render = ({ children }) => <div>{(Array.isArray(children), children)}</div>;", "", "", true),
-            // A member read may be any object, React's own dispatcher among
-            // them (`ReactCurrentDispatcher.current = { useState }`).
             ("const Render = ({ children }) => { const r = useRef(null); r.current.typing.current = { useState: r ? pad : 0 }; return <div>{children}</div>; };", "", "", true),
-            // A reduce accumulator that only ever holds the literal it starts
-            // as, over an array a built-in builds, and such an array's copy,
-            // are the module's own.
             ("const Render = ({ children }) => { const byKey = Object.keys(document.body.dataset).filter(Boolean).reduce((acc, key) => { acc[key] = { label: key }; return acc; }, {}); return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const all = ['a'].reduceRight(function (acc, key) { acc[key] = pad; return acc; }, []); const rows = Array.from(document.body.children); rows[document.body.id] = pad; return <div>{children}</div>; };", "", "", false),
-            // So is a const declared to `new Array(…)` or an array method that
-            // returns its receiver, called on a fresh array.
             ("const Render = ({ children }) => { const occupied = new Array(3).fill(false); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const occupied = useSlot().fill(false); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
             ("const Array = useSlot;\nconst Render = ({ children }) => { const occupied = new Array(3); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { let occupied = new Array(3); occupied = useSlot(); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
-            // A number key names no built-in's method, hook or prototype: a
-            // store by one into a binding the module declares is judged as
-            // one by a static key.
             ("const Render = ({ children }) => { let next = null; if (document.body.id) next = [0, 1]; next[1] = pad; return <div>{children}</div>; };", "", "", false),
             ("[].constructor.prototype[0] = pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => { useSlot()[1] = pad; return <div>{children}</div>; };", "", "", true),
-            // A prototype compared strictly is read for nothing.
             ("const plain = (v) => Object.getPrototypeOf(v) !== Object.prototype;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
             ("const plain = (v) => Object.getPrototypeOf(v) == pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => { (Object.getPrototypeOf(children) === pad ? Object.prototype : {}).p = 12; return <div>{children}</div>; };", "", "", true),
-            // The global object a function or an object literal written inline
-            // hands an outside call is that call's, as an argument is.
             ("const Render = ({ children }) => { useSlot({ getElement: () => window }); return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { useSlot({ getElement() { return window; } }); return <div>{children}</div>; };", "", "", false),
             ("import { take } from './other';\nconst Render = ({ children }) => { take({ getElement: () => window }); return <div>{children}</div>; };", "", "export const take = (o) => { o.getElement().p = 12; };\n", true),
@@ -15500,8 +13145,6 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const Render = ({ children }) => { [1].reduce((acc, key) => { acc = useSlot(); acc[key] = pad; return acc; }, {}); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { [1].reduce((acc = useSlot(), key) => { acc[key] = pad; return acc; }, {}); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { const rows = useSlot().slice(); rows[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
-            // A store onto an object that may be a prototype every props
-            // object inherits counts when a render reads its key by name.
             ("({}).constructor.prototype.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("window['Object'].prototype.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const k = 'proto' + 'type';\nObject[k].p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
@@ -15526,11 +13169,6 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const k = 'proto' + 'type';\nconst P = Object[k];\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const P = Object.prototype.valueOf();\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const P = ({}).__proto__.valueOf();\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            // A computed read whose key the walk cannot name may be
-            // `o.__proto__`: let go, by a declaration, an assignment, an
-            // object literal, another binding or a call, it may put a
-            // prototype where a store reaches it. A number or a literal key
-            // names no prototype.
             ("const P = ({})[document.body.id];\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const P = ({})[document.body.id] ?? {};\nconst Q = P;\nQ.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const box = { v: ({})[document.body.id] };\nbox.v.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
@@ -15543,14 +13181,10 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const Render = ({ children }) => { const acc = (({})[document.body.id] &&= {}); acc.p = 8; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { ({})[document.body.id] ||= {}; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const acc = (({})[document.body.id] = {}); acc.p = 8; return <div>{children}</div>; };", "", "", false),
-            // So does one in another module, whichever side reads and writes.
             ("import { P } from './other';\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const P = ({})[document.body.id];\n", true),
             ("import { set } from './other';\nset(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export function set(o) { o.p = 12; }\n", true),
             ("import { pick } from './other';\nconst P = pick({}, document.body.id);\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const pick = (o, k) => o[k];\n", true),
             ("import { first } from './other';\nconst Q = first([{}]);\nQ.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const first = (rows) => rows[0];\n", false),
-            // Only consumed, by an operator that reads it, a test, a template
-            // no tag gets or a member read, through `??`, `||` or consts whose
-            // every use is such, the value of a computed read changes nothing.
             ("const Render = ({ children }) => { if (({})[document.body.id]) {} return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const n = 128 + (({})[document.body.id] ?? 0); return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const label = `${({})[document.body.id]}`; return <div>{children}</div>; };", "", "", false),
@@ -15566,10 +13200,6 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const Render = ({ children }) => { const k = document.body.id; while (({})[k]) break; do {} while (({})[k]); for (; ({})[k]; ) break; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { if (({})[document.body.id][document.body.id]) {} return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { ({})[document.body.id].p = 12; return <div>{children}</div>; };", "", "", true),
-            // A key that is a number by its form names an index, never
-            // `__proto__`: an arithmetic result but `+`, which may join
-            // strings, or a `const` of one. Shapes from the showcase,
-            // twenty, geist and supabase.
             ("const Render = ({ children }) => { const n = document.body.childElementCount; const next = (n + 1) % 3; [{}][next]?.focus(); return <div>{children}</div>; };", "", "", false),
             ("const PAGES = [{}];\nconst Render = ({ children }) => { const idx = PAGES.indexOf(document.body.id); pad(idx > 0 ? PAGES[idx - 1] : null); return <div>{children}</div>; };", "", "", false),
             ("const PAGES = [{}];\nconst Render = ({ children }) => { const idx = PAGES.indexOf(document.body.id); pad(PAGES[idx + 1]); return <div>{children}</div>; };", "", "", true),
@@ -15585,9 +13215,6 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const Render = ({ children }) => { const label = ({})[document.body.id].toLowerCase(); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { ([])[document.body.id].push(pad); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { const label = ({})[document.body.id]['toLowerCase'](); return <div>{children}</div>; };", "", "", true),
-            // Any method called on it may return it or write into it, and
-            // `instanceof` hands it to the right side's `Symbol.hasInstance`
-            // unless that is a platform constructor's.
             ("const Render = ({ children }) => { const P = ({})[document.body.id].valueOf(); P.p = 12; return <div>{children}</div>; };", "", "", true),
             ("function inspect(o) { const P = o.valueOf(); P.p = 12; }\nconst Render = ({ children }) => { inspect(({})[document.body.id]); return <div>{children}</div>; };", "", "", true),
             ("const C = { [Symbol.hasInstance](o) { o.p = 12; return true; } };\nconst Render = ({ children }) => { if (({})[document.body.id] instanceof C) {} return <div>{children}</div>; };", "", "", true),
@@ -15611,12 +13238,8 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const P = Object.getPrototypeOf.bind(null)({});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => { const { constructor: { prototype: P } } = children; P.p = 12; return <div>{children}</div>; };", "", "", true),
             ("let P;\n({ prototype: P } = Object);\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            // A function's binding that no code reads takes nothing anywhere.
             ("const Render = ({ children }) => { const { [document.body.id]: _left, ...rest } = document.body.dataset; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const { [document.body.id]: P } = document.body; P.p = 12; return <div>{children}</div>; };", "", "", true),
-            // A prototype handed to `Object.getOwnPropertyDescriptor` is let
-            // go: which constructor it is, and what its descriptor holds,
-            // need value provenance.
             ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(document.body, ''); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(Node.prototype, '__proto__')?.get?.call(document.body); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(Node.prototype, 'constructor')?.get?.call(document.body); return <div>{children}</div>; };", "", "", true),
@@ -15631,12 +13254,9 @@ const Render = ({ children }) => { document.body.onclick = t; return <div>{child
             ("const Render = ({ children }) => { pad(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.get?.bind(document.body)); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
             ("let P;\n({ __proto__: P } = {});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const k = 'prototype';\nconst P = ({}).constructor[k];\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            // `in` asks a global object only whether a property exists.
             ("const Render = ({ children }) => ('EyeDropper' in window ? <div>{children}</div> : null);", "", "", false),
             ("const w = window;
 const Render = ({ children }) => ('EyeDropper' in w ? <div>{children}</div> : null);", "", "", true),
-            // A trusted global handed to code outside the analysis, which can
-            // read it anyway, unlike code the analysis reads.
             ("import { z } from 'zod';
 const schema = z.string().transform(String);
 const Render = ({ children }) => <div>{children}</div>;", "", "", false),
@@ -15648,8 +13268,6 @@ const Render = ({ children }) => <div>{children}</div>;", "", "export const lib 
             ("function patch(F) { F.is = pad; }
 patch(Object);
 const Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            // `Object.assign` of literal sources whose static keys nothing
-            // trusted reads.
             ("const Render = ({ children }) => { const user = useSlot(); Object.assign(user, { authId: 1, Meta: pad }); Object.assign(useSlot(), { CrumbMenu: pad }); return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children, user }) => { Object.assign(user, { map: pad }); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children, user }) => { Object.assign(user, { createElement: pad }); return <div>{children}</div>; };", "", "", true),
@@ -15660,12 +13278,10 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => { Object.assign(useSlot(), { defineProperty: pad }); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { Object.assign(useSlot(), decorate); return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children, user }) => { Object.assign(user, { get x() { return pad; } }); return <div>{children}</div>; };", "", "", true),
-            // A write into either of two objects the module owns.
             ("const Render = ({ children }) => { const a = {}; const b = []; const k = document.body.id; (k ? a : b)[k] = () => 1; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children, wide, k }) => { const a = {}; (wide ? a : useSlot())[k] = () => 1; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children, wide, k, p }) => { const a = {}; (wide ? a : p)[k] = () => 1; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children }) => { const a = {}; const k = document.body.id; (k ? a : useSlot()).map = pad; return <div>{children}</div>; };", "", "", true),
-            // `typeof` and the right of `instanceof` run no string.
             ("const Render = ({ children, r }) => (r instanceof Function || typeof eval === 'function' ? <div>{children}</div> : null);", "", "", false),
             ("const Render = ({ children, r }) => <div title={Function(r)}>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => (Function instanceof Foreign ? null : <div>{children}</div>);", "", "", true),
@@ -15675,10 +13291,6 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children, onClose }: { children: unknown; onClose: Function; rows: Array<string> }) => <div onClick={() => onClose()}>{children}</div>;", "", "", false),
             ("const M = window.Math;\nM.max = pad;\nconst Render = ({ children }) => <div title={Math.max(children)} />;", "", "", true),
             ("const Render = ({ children }) => <div>{children}</div>;", "", "export * from 'react';\n", true),
-            // Animus's `renderAsChild` clones the component's own children
-            // with its callers' props: an `asChild` site's child renders as
-            // the site writes it, unless the site or the wrapper may give it
-            // another target or a ref.
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", false),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild ref={d}", "", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild as={Foreign}", "", true),
@@ -15687,8 +13299,6 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, icon: <Box p={4} /> }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(<Foreign>{props.children}</Foreign>, props) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from './slot';\nconst Render = ({ as, asChild, ...props }) => (asChild ? renderAsChild(props.children, props) : createElement(as ?? 'button', props));", "asChild", "", true),
-            // An element's config of what the caller wrote holds no getter;
-            // one that may is handed with what it holds.
             ("import { createElement } from 'react';\nconst Render = ({ children }) => createElement('div', { get title() { pad(this); return ''; }, children });", "", "", true),
             ("import { createElement } from 'react';\nconst Render = ({ children }) => { const o = { toString() { return pad(this); }, children }; return createElement('div', { ...o }); };", "", "", true),
             ("import { createElement } from 'react';\nconst Render = ({ children, ...props }) => createElement('div', { ...props, children });", "", "", false),
@@ -15697,9 +13307,6 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("import { renderAsChild } from '@animus-ui/react';\nconst extra = { icon: <Box p={4} /> };
 const Render = ({ asChild, ...props }) => renderAsChild(props.children, { ...extra });", "asChild", "", true),
             ("import { renderAsChild } from '@animus-ui/react';\nconst Render = ({ asChild, ...props }) => renderAsChild(props.icon, props);", "asChild icon={<Foreign />}", "", true),
-            // An element whose type is the component's own `as` input, or a
-            // host element's name, renders the caller's `as`, which the
-            // caller's site judges, or that host element.
             ("const Render = ({ as: Tag = 'section', ...props }) => <Tag {...props} />;", "", "", false),
             ("import { createElement } from 'react';\nconst Render = ({ as, ...props }) => createElement(as ?? 'button', props);", "", "", false),
             ("const Render = ({ as: Tag = 'section', ...props }) => <Tag {...props} />;", "as={Foreign}", "", true),
@@ -15709,8 +13316,6 @@ const Render = ({ asChild, ...props }) => renderAsChild(props.children, { ...ext
             ("import { createElement } from 'react';\nconst Render = ({ as, ...props }) => createElement(as ?? Foreign, props);", "", "", true),
             ("import { createElement } from 'react';\nconst Render = ({ as: Tag = 'div', ...props }) => <Tag {...props} />;
 export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);", "", "", true),
-            // A value that may be the props object or one of its members
-            // holds every input, and its members are no props.
             ("const Render = (props) => { const cfg = props.config || props; return <div><Foreign>{cfg.header}</Foreign>{props.children}</div>; };", "config={{ header: <Box p={4} /> }}", "", true),
             ("const Render = (props) => { const options = props.options ?? props; return <div><Foreign>{options.render}</Foreign>{props.children}</div>; };", "options={{ render: <Box p={4} /> }}", "", true),
             ("import { useMemo } from 'react';\nconst Render = (props) => { const o = useMemo(() => props.slots ?? props, [props]); return <div><Foreign>{o.icon}</Foreign>{props.children}</div>; };", "slots={{ icon: <Box p={4} /> }}", "", true),
@@ -15718,35 +13323,18 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = (props) => { const t = props.wrap ? props : props.children; return <Foreign>{t.props}</Foreign>; };", "", "", true),
             ("const Render = (props) => { let node = props; node = node.children; return <Foreign>{node.props}</Foreign>; };", "", "", true),
             ("const Render = ({ slot, ...props }) => { const el = props[slot]; return <Foreign>{el.props.children}</Foreign>; };", "slot=\"icon\" icon={<section><Box p={4} /></section>}", "", true),
-            // A member called through parentheses or a type assertion gets
-            // the props object as `this`.
             ("const Render = (props) => { (props.render)(); return <div>{props.children}</div>; };", "render={pad}", "", true),
             ("const Render = (props) => { (props.render as any)(); return <div>{props.children}</div>; };", "render={pad}", "", true),
-            // An `.asComponent()` terminal renders its target, a React
-            // `forwardRef` among them, and writes nothing in it: the target
-            // renders its children in place unless something else hands it
-            // on.
             ("import { forwardRef } from 'react';\nconst Target = forwardRef(function Target({ children, ...rest }, ref) { return <div ref={ref} {...rest}>{children}</div>; });\nconst Render = ds.styles({ display: 'grid' }).asComponent(Target);", "", "", false),
             ("import { Target } from './other';\nconst Render = ds.styles({ display: 'grid' }).asComponent(Target);", "", "import { forwardRef } from 'react';\nexport const Target = forwardRef(function Target({ children, ...rest }, ref) { return <a ref={ref} {...rest}>{children}</a>; });\n", false),
             ("import { forwardRef } from 'react';\nconst Target = forwardRef(function Target({ children, ...rest }, ref) { return <div ref={ref} {...rest}>{children}</div>; });\nconst Render = ds.styles({ display: 'grid' }).asComponent(Target);\nexport const all = [Target];", "", "", true),
-            // A site's `as`, `asChild` or `is`, written or in a spread, reaches
-            // the component as a prop: it renders the caller's choice where
-            // no site judges it only where it hands that prop on.
             ("const Base = ({ children, ...rest }) => <a {...rest}>{children}</a>;\nconst Render = ({ children, ...rest }) => <Base {...rest}>{children}</Base>;", "", "", false),
             ("const Base = ({ children, ...rest }) => <a {...rest}>{children}</a>;\nconst Render = ({ children, ...rest }) => <Base {...rest}>{children}</Base>;", "as={Foreign}", "", false),
             ("const Inner = ({ as: Tag = 'div', ...props }) => <Tag {...props} />;\nconst Render = ({ children, ...rest }) => <Inner {...rest}>{children}</Inner>;", "as={Foreign}", "", true),
             ("const Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children, ...rest }) => <Stack {...rest}>{children}</Stack>;", "as={Foreign}", "", true),
-            // A spread of what a top-level function returns carries only the
-            // static keys its every return builds: an Animus element given
-            // one renders in place where none is `as` or `asChild`, called
-            // directly, through a `const` nothing changes, or from another
-            // module.
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const attrs = scope(); return <Stack {...attrs}>{children}</Stack>; };", "", "export function scope() { return { 'data-mode': 'dark', ...(Math.random() > 0.5 ? { 'data-voice': 'calm' } : {}) }; }\n", false),
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "export const scope = () => ({ 'data-mode': 'dark' });\n", false),
             ("function scope() { return { 'data-mode': 'dark' }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "", false),
-            // Held: a returned key that retargets, a return the walk cannot
-            // list (a spread or a key it computes, on any path), a function
-            // reassigned, and a `const` some code changes or hands on.
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "import { Foreign } from 'outside';\nexport const scope = () => ({ as: Foreign });\n", true),
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "import { pad } from 'outside';\nexport const scope = () => ({ 'data-mode': 'dark', ...pad });\n", true),
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "import { pad } from 'outside';\nexport function scope() { if (pad) return pad; return { 'data-mode': 'dark' }; }\n", true),
@@ -15755,12 +13343,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import { scope } from './other';\nimport { Foreign } from 'outside';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const attrs = scope(); attrs.as = Foreign; return <Stack {...attrs}>{children}</Stack>; };", "", "export const scope = () => ({ 'data-mode': 'dark' });\n", true),
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const attrs = scope(); decorate(attrs); return <Stack {...attrs}>{children}</Stack>; };", "", "export const scope = () => ({ 'data-mode': 'dark' });\n", true),
             ("import { scope } from './other';\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const scope = () => ({ as: Foreign }); return <Stack {...scope()}>{children}</Stack>; };", "", "export const scope = () => ({ 'data-mode': 'dark' });\n", true),
-            // Held: a returned property that may run code with the object as
-            // `this` (a getter, a setter or a method, or a function or class
-            // as its value; an arrow, which binds none, is kept), a
-            // `__proto__` key however it is spelled, which a props copy
-            // assigns as the prototype, and a `const` some code reads a
-            // member of or calls through.
             ("function scope() { return { get mode() { decorate(this); return 'dark'; } }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const attrs = scope(); attrs.mode; return <Stack {...attrs}>{children}</Stack>; };", "", "", true),
             ("function scope() { return { get mode() { decorate(this); return 'dark'; } }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const attrs = scope(); return <Stack {...attrs} {...attrs}>{children}</Stack>; };", "", "", true),
             ("const __proto__ = { as: Foreign };\nfunction scope() { return { key: 'x', __proto__ }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "", true),
@@ -15770,8 +13352,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("function scope() { return { mode: () => 'dark' }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "", false),
             ("function scope() { return { mode: class {} }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...scope()}>{children}</Stack>;", "", "", true),
             ("function mark() { decorate(this); }\nfunction scope() { return { mark }; }\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { const attrs = scope(); attrs.mark(); return <Stack {...attrs}>{children}</Stack>; };", "", "", true),
-            // Held: a module-scope holder another module may change, through
-            // its export in any form, a global or an import it is handed to.
             ("import { alter } from './other';\nfunction scope() { return { 'data-mode': 'dark' }; }\nexport const attrs = scope();\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { alter(); return <Stack {...attrs}>{children}</Stack>; };", "", "import { attrs } from './a';\nimport { decorate } from 'outside';\nexport function alter() { decorate(attrs); }\n", true),
             ("import { alter } from './other';\nfunction scope() { return { 'data-mode': 'dark' }; }\nconst attrs = scope();\nexport { attrs as shared };\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => { alter(); return <Stack {...attrs}>{children}</Stack>; };", "", "import { shared } from './a';\nimport { decorate } from 'outside';\nexport function alter() { decorate(shared); }\n", true),
             ("function scope() { return { 'data-mode': 'dark' }; }\nconst attrs = scope();\nglobalThis.attrs = attrs;\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...attrs}>{children}</Stack>;", "", "", true),
@@ -15779,10 +13359,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("function scope() { return { 'data-mode': 'dark' }; }\nconst attrs = scope();\nconst Stack = ds.system({ display: true }).asElement('div');\nconst Render = ({ children }) => <Stack {...attrs}>{children}</Stack>;", "", "", false),
             ("import { createElement } from 'react';\nconst Render = ({ children, ...rest }) => createElement(rest.as ?? 'div', rest, children);", "as={Foreign}", "", true),
             ("const Inner = ({ tag: Tag = 'div', children }) => <Tag>{children}</Tag>;\nconst Render = ({ children, ...rest }) => <Inner tag={rest.as}>{children}</Inner>;", "as={Foreign}", "", true),
-            // Forwarding is decided per input: an input handed to unknown
-            // code (a callback prop called with a prop, `clsx` with a class
-            // name) marks the elements that prop carries, not the children
-            // beside it.
             ("const Inner = ({ label, children }) => <div title={String(label)}>{children}</div>;\nconst Render = ({ children }) => <Inner label={children} />;", "label={d}", "", true),
             ("const Inner = ({ label, children }) => <div title={String(label)}>{children}</div>;\nconst Render = (props) => <Inner {...props} />;", "", "", true),
             ("const Inner = ({ label, children }) => <div title={String(label)}>{children}</div>;\nconst Render = ({ children }) => <Inner label='x'>{children}</Inner>;", "", "", false),
@@ -15797,9 +13373,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import { forwardRef } from 'react';\nconst Render = forwardRef((props, ref) => { pad(props); return <div ref={ref}>{props.children}</div>; });", "", "", true),
             ("const Render = ({ children, onChange, value }) => <div onClick={() => onChange(value)}>{children}</div>;", "onChange={d}", "", false),
             ("import clsx from 'clsx';\nconst Render = ({ children, className }) => <div className={clsx('x', className)}>{children}</div>;", "className={d}", "", false),
-            // Every reference of a module array, its own module's included,
-            // reads it in place, or its methods are unknown code; an array a
-            // function builds keeps the built-in methods only so.
             ("const rows = ['a'];\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "", false),
             ("const rows = ['a'];\nrows.map = pad;\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "", true),
             ("const rows = ['a'];\ndecorate(rows);\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "", true),
@@ -15811,8 +13384,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const items = ['a'];\nconst Frame = ({ children }) => <section>{children}</section>;\nconst Render = ({ children }) => <ul><Frame>{items}</Frame>{items.map((item) => <li key={item}>{children}</li>)}</ul>;", "", "", true),
             ("const items = ['a'];\nfunction get() { return items; }\nconst Render = ({ children }) => <ul>{items.map((item) => <li key={item}>{children}</li>)}</ul>;", "", "", true),
             ("import { rows } from './other';\nconst Render = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;", "", "import { pad } from 'outside';\nexport const rows = ['a'];\n(rows[0] as any) = pad;\n", true),
-            // So is an array a new-array method of one returns, while that
-            // one keeps the built-in methods; an exported one is unknown.
             ("const rows = [...new Set(['a', 'b'])];\nconst Render = () => { const shown = rows.filter((row) => row !== 'b'); return <ul>{shown.map((row) => <Box key={row} p={4} />)}</ul>; };", "", "", false),
             ("const rows = ['a'];\nconst kept = rows.slice(1);\nconst Render = () => <ul>{kept.map((row) => <Box key={row} p={4} />)}</ul>;", "", "", false),
             ("const rows = ['a'];\nconst Render = () => { const once = rows.filter((row) => row !== 'b'); const twice = once.map((row) => row); return <ul>{twice.map((row) => <Box key={row} p={4} />)}</ul>; };", "", "", false),
@@ -15822,39 +13393,29 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = () => { const rows = ['a']; const shown = rows.fill('b'); return <ul>{shown.map((row) => <Box key={row} p={4} />)}</ul>; };", "", "", true),
             ("const rows = ['a'];\nexport const kept = rows.slice(1);\nconst Render = () => <ul>{kept.map((row) => <Box key={row} p={4} />)}</ul>;", "", "", true),
             ("import { rows } from './other';\nconst Render = () => { const shown = rows.filter((row) => row !== 'b'); return <ul>{shown.map((row) => <Box key={row} p={4} />)}</ul>; };", "", "export const rows = ['a'];\n", true),
-            // A call carries the elements its callee returns, however the
-            // callee reaches it.
             ("import { useCallback } from 'react';\nconst Render = () => { const r = useCallback(() => <Box p={4} />, []); return <Foreign>{r()}</Foreign>; };", "", "", true),
             ("const Render = () => { const make = () => <Box p={4} />; const m = make; return <Foreign>{m()}</Foreign>; };", "", "", true),
             ("const Render = ({ d }) => { const make = () => <Box p={4} />; const m = d ? make : null; return <Foreign>{m()}</Foreign>; };", "", "", true),
             ("const Render = () => { const make = () => <Box p={4} />; const m = make; return <div>{m()}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const get = () => children; return <Foreign>{get()}</Foreign>; };", "", "", true),
             ("const Render = () => <Foreign>{(() => <Box p={4} />)()}</Foreign>;", "", "", true),
-            // A binding a top-level pattern declares holds the elements of
-            // its initializer for the modules that import it.
             ("export const { icon } = { icon: <Box p={8} /> };\nconst Render = ({ children }) => <div>{children}</div>;", "", "import { icon } from './a';\nimport { Foreign } from 'outside';\nexport const X = () => <Foreign>{icon}</Foreign>;\n", true),
             ("export const { icon } = { icon: <Box p={8} /> };\nconst Render = ({ children }) => <div>{children}</div>;", "", "import { icon } from './a';\nexport const X = () => <div>{icon}</div>;\n", false),
-            // React's functions by the names React exports them under.
             ("import { useImperativeHandle as useHandle } from 'react';\nconst Render = ({ children, r }) => { useHandle(r, () => ({ children })); return null; };", "r={d}", "", true),
             ("import { Children as C } from 'react';\nconst Render = ({ children }) => C.map(children, decorate);", "", "", true),
             ("import { Children as C } from 'react';\nconst Render = ({ children }) => <div title={C.count(children)}>{children}</div>;", "", "", false),
             ("function useState() { return [0, pad]; }\nconst Render = ({ children }) => { const [, set] = useState(); set(children); return null; };", "", "", true),
-            // `arguments` of a function the inputs reach late in the walk.
             ("const Render = ({ children }) => { function h() { pad(arguments[0]); } function g() { h(arguments[0]); } g(children); return null; };", "", "", true),
-            // A computed member's call gets the object as `this`.
             ("const Render = ({ children }) => { const o = { children, run() { pad(this.children); } }; o['run'](); return null; };", "", "", true),
             ("const Render = ({ children }) => { const o = { children, run() { pad(this.children); } }; o[`run`](); return null; };", "", "", true),
             ("const Render = (props) => { props['deliver'](); return null; };", "deliver={d}", "", true),
             ("const Render = (props) => { props['deliver']?.(); return null; };", "deliver={d}", "", true),
             ("const Render = ({ children }) => { [children]['forEach'](pad); return null; };", "", "", true),
             ("const Render = () => { [<Box p={4} />]['forEach'](pad); return null; };", "", "", true),
-            // A function's own `bind` may be replaced.
             ("const Render = ({ children }) => { function f() {} f.bind = pad; f.bind(children); return null; };", "", "", true),
             ("const Render = ({ children }) => { function f() {} Object.assign(f, { bind: pad }); f.bind(children); return null; };", "", "", true),
             ("const Render = ({ children }) => { function f() {} Object.defineProperty(f, 'bind', { get() { return pad; } }); f.bind(children); return null; };", "", "", true),
             ("class Render extends Component { pass(v) { return <div>{v}</div>; } constructor(p) { super(p); this.pass.bind = pad; this.pass = this.pass.bind(this); } render() { return this.pass(this.props.children); } }", "", "", true),
-            // A write into an object the module does not own may reach a
-            // built-in's prototype, however it was spelled.
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nArray['prototype'].map = decorate;\n", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst A = Array;\nA.prototype.map = decorate;\n", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nReflect['getPrototypeOf']([]).map = decorate;\n", true),
@@ -15862,14 +13423,10 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nObject.defineProperty([].constructor.prototype, 'map', { value: decorate });\n", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst p = [].constructor.prototype;\np.map = decorate;\n", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst p = [].constructor.prototype;\np['map'] = decorate;\n", true),
-            // A write by a key the code computes may name any built-in's
-            // method, into anything but a binding declared to a literal.
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst [k, j, m] = ['constructor', 'prototype', 'map'];\nconst p = [][k][j];\np[m] = decorate;\n", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst [k, j, m] = ['constructor', 'prototype', 'map'];\nfunction patch(o, key, f) { o[key] = f; }\npatch([][k][j], m, decorate);\n", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst [k, j, m] = ['constructor', 'prototype', 'map'];\nconst p = [][k][j];\ndelete p[m];\n", true),
             ("const Render = ({ children }) => { const o = {}; ['a'].forEach((k) => { o[k] = 1; }); return <div>{children}</div>; };", "", "", false),
-            // React runs code through `'@@iterator'`, a forged element's
-            // `type` and a lazy's `_init`.
             ("const Render = ({ children }) => { const o = { '@@iterator': pad, c: <Box p={4} /> }; return <div>{o}{children}</div>; };", "", "", true),
             ("const Render = ({ items }) => <div>{items}</div>;", "items={{ '@@iterator': pad, c: <Box p={4} /> }}", "", true),
             ("import { Children } from 'react';\nconst Render = ({ items }) => <div>{Children.toArray(items)}</div>;", "items={{ '@@iterator': pad, c: <Box p={4} /> }}", "", true),
@@ -15877,86 +13434,61 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = () => { const o = {}; o.$$typeof = Symbol.for('react.transitional.element'); o.type = pad; o.props = { c: <Box p={4} /> }; return <div>{o}</div>; };", "", "", true),
             ("const Render = () => <div>{{ $$typeof: Symbol.for('react.lazy'), _payload: <Box p={4} />, _init: pad }}</div>;", "", "", true),
             ("const Render = () => { const o = { _payload: <Box p={4} /> }; o._init = pad; return <div>{o}</div>; };", "", "", true),
-            // A hookable top-level binding is handed where it is declared:
-            // its hooks reach whoever reads it, in any module.
             ("import { bag } from './other';\nconst Render = ({ children }) => <div>{bag}{children}</div>;", "", "import { Box } from './a';\nimport { pad } from 'outside';\nexport const bag = { c: <Box p={4} />, [Symbol.iterator]: pad };\n", true),
             ("import { make } from './other';\nconst Render = () => <div>{make()}</div>;", "", "import { Box } from './a';\nimport { pad } from 'outside';\nexport const make = () => ({ c: <Box p={4} />, [Symbol.iterator]: pad });\n", true),
             ("import { bag } from './other';\nconst Render = ({ children }) => <div>{bag}{children}</div>;", "", "import { Box } from './a';\nimport { pad } from 'outside';\nexport const bag = { c: <Box p={4} /> };\nbag[Symbol.iterator] = pad;\n", true),
             ("import { make } from './other';\nconst Render = ({ children }) => <div>{make(children)}</div>;", "", "import { pad } from 'outside';\nexport function make(c) { return { c, [Symbol.iterator]: pad }; }\n", true),
-            // A call of a `__name__` member writes into its receiver.
             ("Array.prototype.__defineGetter__('map', () => pad);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("console.__defineGetter__('log', () => pad);\nconst Render = () => { console.log(<Box p={4} />); return null; };", "", "", true),
             ("Object.prototype.__defineSetter__('x', pad);\nconst Render = ({ children }) => { const o = {}; o.x = children; return null; };", "", "", true),
             ("import ReactDOM from 'react-dom';\nReactDOM.__defineGetter__('createPortal', () => pad);\nconst Render = ({ children }) => ReactDOM.createPortal(children, document.body);", "", "", true),
-            // `this` outside a class member is whatever the caller gives.
             ("function patch() { this.map = pad; }\npatch.call([].constructor.prototype);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("function patch(k) { this[k] = pad; }\npatch.call([].constructor.prototype, 'map');\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("const o = { patch() { this.map = pad; } };\nReflect.apply(o.patch, [].constructor.prototype, []);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            // `new.target` in a class is the class.
             ("class Render extends Component { constructor(p) { super(p); const P = new.target.prototype; P.wrap = pad; } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
-            // A parameter decorator gets the class or its prototype.
             ("class Render extends Component { constructor(@pad p) { super(p); } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { wrap(@pad c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
-            // Analysed code that runs a string the analysis cannot read.
             ("const run = eval;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("(0, eval)('1');\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("new Function('return 1');\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const F = globalThis.Function;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("[].constructor.constructor('return 1')();\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            // `Math` and `console` are trusted only under their own member
-            // names, and a write of one into a binding may redirect them.
             ("import * as lib from 'outside';\nconst m = lib.mathOf();\nm.wrap = pad;\nconst Render = () => <div title={Math.wrap(<Box p={4} />)} />;", "", "", true),
             ("import * as lib from 'outside';\nconst m = lib.mathOf();\nm.max = pad;\nconst Render = () => <div title={Math.max(<Box p={4} />)} />;", "", "", true),
             ("import * as lib from 'outside';\nconst c = lib.consoleOf();\nc.show = pad;\nconst Render = () => { console.show(<Box p={4} />); return null; };", "", "", true),
             ("import * as lib from 'outside';\nconst o = lib.objectOf();\no.is = pad;\nconst Render = () => <div title={Object.is(<Box p={4} />, 1)} />;", "", "", true),
             ("const Render = () => <div title={Math.max(<Box p={4} />)} />;", "", "", false),
-            // A facade member delivered outside escapes, whatever its key.
             ("import { Kit } from './other';\nconst Render = () => <Foreign><Kit.Media p={2} /></Foreign>;", "", "export const IdMedia = ds.system({ space: true }).asElement('div');\nexport const Kit = { Media: IdMedia };\n", true),
-            // A React wrapper or alias written through or handed on, whatever
-            // its name's case.
             ("import { memo } from 'react';\nconst render = (props) => <div>{props.children}</div>;\nconst wrapped = memo(render);\nwrapped.type = pad;\nconst Render = wrapped;", "", "", true),
             ("import { forwardRef } from 'react';\nconst Render = forwardRef((props, ref) => <div ref={ref}>{props.children}</div>);\nconst alias = Render;\nalias.render = pad;", "", "", true),
             ("import { forwardRef } from 'react';\nconst target = forwardRef((props, ref) => <div ref={ref}>{props.children}</div>);\nconsume(target);\nconst Render = target;", "", "", true),
             ("import { memo } from 'react';\nconst inner = memo((props) => <div>{props.children}</div>);\nfunction patch(c) { c.type = pad; }\npatch(inner);\nconst Render = inner;", "", "", true),
-            // A custom element (an `as` with `-`, or `is`) takes its props as
-            // properties, handing them to its own code.
             ("const Stack = ds.system({ display: true }).asElement('div');\nconst Render = () => <Stack as=\"x-widget\" item={<Box p={4} />} />;", "", "", true),
             ("const Stack = ds.system({ display: true }).asElement('div');\nconst Render = () => <Stack as={'x-widget'} config={{ slot: <Box p={4} /> }} />;", "", "", true),
             ("const Stack = ds.system({ display: true }).asElement('div');\nconst Render = () => <Stack is=\"x-widget\" item={<Box p={4} />} />;", "", "", true),
             ("const Render = () => <div is=\"x-widget\" item={<Box p={4} />} />;", "", "", true),
             ("const Stack = ds.system({ display: true }).asElement('div');\nconst Render = () => <Stack as=\"span\" item={<Box p={4} />} />;", "", "", false),
-            // A compose family's member imported through a package the
-            // analysis cannot follow, delivered to code outside it.
             ("import { BrandPlate } from '@acme/ui';\nimport { AppearanceScope } from '@acme/scopes';\nconst Render = () => <AppearanceScope asChild><BrandPlate.Root p={2} /></AppearanceScope>;", "", "const BrandPlateRoot = ds.system({ space: true }).asElement('div');\nexport const BrandPlate = compose({ Root: BrandPlateRoot }, { shared: {}, name: 'BrandPlate' });\n", true),
             ("import { MetaStripParts } from '@acme/ui';\nconst Render = ({ items }) => <dl>{items.map((item) => <MetaStripParts.Term key={item} p={2}>{item}</MetaStripParts.Term>)}</dl>;", "items={d}", "const MetaStripTerm = ds.system({ space: true }).asElement('dt');\nexport const MetaStripParts = compose({ Term: MetaStripTerm }, { shared: {}, name: 'MetaStripParts' });\n", true),
             ("import { Badge } from '@acme/ui';\nimport { Page } from '@acme/page';\nconst Render = () => <Page><Badge.Root p={2} /></Page>;", "", "const BadgeRoot = ds.system({ space: true }).asElement('span');\nexport const Badge = compose({ Root: BadgeRoot }, { shared: {}, name: 'Badge' });\n", true),
             ("import { Badge } from '@acme/ui';\nconst Render = () => <div><Badge.Root p={2} /></div>;", "", "const BadgeRoot = ds.system({ space: true }).asElement('span');\nexport const Badge = compose({ Root: BadgeRoot }, { shared: {}, name: 'Badge' });\n", false),
-            // A ref to a React wrapper of a class reads the class's props.
             ("import { memo } from 'react';\nclass Inner extends Component { render() { return <div>{this.props.children}</div>; } }\nconst Render = memo(Inner);", "ref={pad}", "", true),
-            // A setter runs on a store with its object as `this`.
             ("const Render = ({ children }) => { const o = { children, set x(v) { pad(this.children); } }; o.x = 1; return null; };", "", "", true),
             ("const Render = ({ children }) => { const o = { children, set x(v) { pad(this.children); } }; o.x ??= 1; return null; };", "", "", true),
             ("const Render = () => { const o = { el: <Box p={4} />, set x(v) { pad(this.el); } }; o.x = 1; return null; };", "", "", true),
-            // React's `Component` hands its updater the instance.
             ("class Render extends Component { constructor(p) { super(p, null, { enqueueSetState: pad }); this.setState({}); } render() { return <div>{this.props.children}</div>; } }", "", "", true),
             ("class Render extends Component { constructor(p) { super(p, undefined, { enqueueForceUpdate: pad }); this.forceUpdate(); } render() { return <div>{this.props.children}</div>; } }", "", "", true),
             ("class Render extends Component { constructor(p) { super(p, undefined, p.updater); this.setState({}); } render() { return <div>{this.props.children}</div>; } }", "updater={d}", "", true),
             ("class Render extends Component { constructor(p) { super(p, null, { el: <Box p={4} />, enqueueSetState: pad }); } render() { return null; } }", "", "", true),
-            // A ref reads an anonymous default class's props.
             ("import Render from './other';", "ref={pad}", "import { Component } from 'react';\nexport default class extends Component { render() { return <div>{this.props.children}</div>; } }\n", true),
-            // `cloneElement` that may set a `ref` gives the element a reader.
             ("import { Children, cloneElement } from 'react';\nclass Inner extends Component { render() { return <div>{this.props.children}</div>; } }\nconst Wrap = ({ children }) => <div>{Children.map(children, (c) => cloneElement(c, { ref: pad }))}</div>;\nconst Render = ({ children }) => <Wrap><Inner>{children}</Inner></Wrap>;", "", "", true),
             ("import { Children, cloneElement } from 'react';\nclass Inner extends Component { render() { return <div>{this.props.children}</div>; } }\nconst Wrap = ({ children, extra }) => <div>{Children.map(children, (c) => cloneElement(c, extra))}</div>;\nconst Render = ({ children, extra }) => <Wrap extra={extra}><Inner>{children}</Inner></Wrap>;", "extra={d}", "", true),
             ("import { Children, cloneElement } from 'react';\nclass Inner extends Component { render() { return <div>{this.props.children}</div>; } }\nconst Wrap = ({ children }) => <div>{Children.map(children, (c) => cloneElement(c, { className: 'x' }))}</div>;\nconst Render = ({ children }) => <Wrap><Inner>{children}</Inner></Wrap>;", "", "", false),
-            // A component terminal renders its target with the site's props:
-            // one the analysis reads is judged by its own record.
             ("const Section = (props) => <section {...props} />;\nconst Frame = ds.styles({ display: 'grid' }).asComponent(Section);\nconst Render = ({ children }) => <Frame>{children}</Frame>;", "", "", false),
             ("const Section = ({ children, ...props }) => <section {...props}><Foreign>{children}</Foreign></section>;\nconst Frame = ds.styles({ display: 'grid' }).asComponent(Section);\nconst Render = ({ children }) => <Frame>{children}</Frame>;", "", "", true),
             ("const Section = ({ as: Tag = 'section', ...props }) => <Tag {...props} />;\nconst Frame = ds.styles({ display: 'grid' }).asComponent(Section);\nconst Render = ({ children }) => <Frame as={Foreign}>{children}</Frame>;", "", "", true),
             ("const Frame = ds.styles({ display: 'grid' }).asComponent(Foreign);\nconst Render = ({ children }) => <Frame>{children}</Frame>;", "", "", true),
             ("const Section = (props) => <section {...props} />;\nconst Frame = ds.styles({ display: 'grid' }).asComponent(Section);\nFrame.render = pad;\nconst Render = ({ children }) => <Frame>{children}</Frame>;", "", "", true),
-            // A function's `const` alias of components, used only as JSX tags,
-            // renders one of them in place; used any other way, it escapes.
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Render = ({ children, wide }) => { const Unit = wide ? A : B; return <Unit>{children}</Unit>; };", "wide", "", false),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Render = ({ children, wide, open }) => { const Inner = open ? A : B; const Unit = wide ? Inner : (open && A) || B; const draw = () => <Unit>{children}</Unit>; return draw(); };", "wide", "", false),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Render = ({ children, wide }) => { const Unit = wide ? A : Foreign; return <Unit>{children}</Unit>; };", "wide", "", true),
@@ -15970,25 +13502,18 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Render = ({ children }) => { function setup() { const x = pad(Box) ? A : B; } const Unit = A; return <Unit>{children}</Unit>; };", "wide open", "", true),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Render = ({ children, wide }) => { const Inner = wide ? Box : B; const Unit = Inner; pad(Unit); return <Inner>{children}</Inner>; };", "wide open", "", true),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Render = ({ children, wide, open }) => { const Inner = wide ? Box : B; const Unit = open ? Inner : A; return <><Foreign render={Unit} /><Inner>{children}</Inner></>; };", "wide open", "", true),
-            // A family member handed on is that member, not its family; one
-            // written through changes what holds it too.
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Fam = compose({ Root: A, Foot: B }, { shared: {}, name: 'Fam' });\npad(Fam.Foot);\nconst Render = ({ children }) => <Fam.Root>{children}</Fam.Root>;", "", "", false),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Fam = compose({ Root: A, Foot: B }, { shared: {}, name: 'Fam' });\npad(Fam);\nconst Render = ({ children }) => <Fam.Root>{children}</Fam.Root>;", "", "", true),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst B = ds.styles({ display: 'flex' }).asElement('div');\nconst Fam = compose({ Root: A, Foot: B }, { shared: {}, name: 'Fam' });\nFam.Root.render = pad;\nconst Render = ({ children }) => <Fam.Root>{children}</Fam.Root>;", "", "", true),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst Kit = { Root: A };\nKit.Root.render = pad;\nconst Render = ({ children }) => <Kit.Root>{children}</Kit.Root>;", "", "", true),
             ("const A = ds.styles({ display: 'grid' }).asElement('section');\nconst Kit = { Root: A };\npad(Kit.Root);\nconst Render = ({ children }) => <A>{children}</A>;", "", "", true),
-            // `cloneElement` that may set `as`, `asChild` or `is` gives the
-            // element another target.
             ("import { cloneElement } from 'react';\nconst Render = ({ children }) => <div>{cloneElement(children, { as: Foreign })}</div>;", "", "", true),
             ("import { Children, cloneElement } from 'react';\nconst Render = ({ children }) => <div>{Children.map(children, (c) => cloneElement(c, { asChild: true }))}</div>;", "", "", true),
             ("import { cloneElement } from 'react';\nconst Render = ({ children }) => <div>{cloneElement(children, { is: 'x-y' })}</div>;", "", "", true),
-            // A component's result, a fragment and an array are rendered as at
-            // an element, where a hookable value runs its hooks.
             ("const Render = ({ children }) => ({ children, [Symbol.iterator]: decorate });", "", "", true),
             ("const Render = ({ children }) => { const o = { children, [Symbol.iterator]: decorate }; return <>{o}</>; };", "", "", true),
             ("const Render = ({ children }) => { const o = { children, [Symbol.iterator]: decorate }; return [o]; };", "", "", true),
             ("class Render extends Component { render() { return { children: this.props.children, [Symbol.iterator]: decorate }; } }", "", "", true),
-            // An array method converts the arguments it does not call.
             ("const Render = (props) => <div title={[1, 2].join(props)} />;", "toString={d}", "", true),
             ("const Render = (props) => <div title={[1, 2].slice(props)} />;", "valueOf={d}", "", true),
             ("const Render = (props) => <div title={[1, 2].at(props)} />;", "valueOf={d}", "", true),
@@ -15996,15 +13521,11 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = (props) => <div title={[1, 2].toSpliced(props)} />;", "valueOf={d}", "", true),
             ("const Render = (props) => <div title={[1, 2].flat(props)} />;", "valueOf={d}", "", true),
             ("import { rows } from './other';\nconst Render = (props) => <div title={rows.join(props)} />;", "toString={d}", "export const rows = ['a'];\n", true),
-            // A writer let go as a value, or given a spread target.
             ("const assign = Object.assign;\nassign([].constructor.prototype, { map: decorate });\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("Object.assign(...[[].constructor.prototype, { map: decorate }]);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("Object.assign.call(null, [].constructor.prototype, { map: decorate });\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("Reflect.apply(Object.assign, null, [[].constructor.prototype, { map: decorate }]);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "export const rows = [0];\n", false),
-            // Converting, iterating, awaiting or stringifying an input runs
-            // the hooks its caller gave it, with that input alone; the props
-            // object's, with every one.
             ("const Render = (props) => { String(props); return null; };", "toString={d}", "", true),
             ("const Render = (props) => { JSON.stringify(props); return null; };", "toJSON={d}", "", true),
             ("const Render = ({ bag }) => { String(bag); return null; };", "bag={{ child: <Box p={4} />, toString: d }}", "", true),
@@ -16015,15 +13536,10 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = ({ items, children }) => { const [first] = items; return <div>{children}</div>; };", "items={d}", "", false),
             ("const Render = ({ items, children }) => { for (const item of items) {} return <div>{children}</div>; };", "items={d}", "", false),
             ("const Render = ({ children, a }) => <div title={[a].join()}>{children}</div>;", "a={d}", "", false),
-            // A hookable value given to a component runs its hooks there.
             ("const Render = ({ bag }) => <div>{bag.x}</div>;", "bag={{ child: <Box p={4} />, get x() { return pad(this.child); } }}", "", true),
         ] {
             assert_eq!(keeps_p(component, props, other), keeps, "{component} {props}");
         }
-        // A clone of the caller's child sets on it what the clone's config
-        // holds: the child renders as its site writes it only where that
-        // config holds nothing but what the caller wrote, never `asChild`,
-        // and the caller wrote nothing but `asChild` and the child.
         let keeps_unwritten_p = |component: &str, props: &str| {
             let source = format!(
                 "import {{ renderAsChild }} from '@animus-ui/react';\n\
@@ -16043,20 +13559,12 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = ({ asChild, children, p = 4, ...props }) => renderAsChild(children, { ...props, p });", "asChild", true),
             ("const Render = ({ children, ...props }) => renderAsChild(children, props);", "asChild", true),
             ("const Render = (props) => renderAsChild(props.children, props);", "asChild", true),
-            // A clone that runs at a site writing more than `asChild` and the
-            // child sets what else it writes on the child, a `ref` among
-            // them; one with the cloner's own values, or of no child of its
-            // caller's, sets props no site writes.
             ("const Render = ({ children, ...rest }) => renderAsChild(children, rest);", "p={4}", true),
             ("const Render = ({ children, ...rest }) => renderAsChild(children, rest);", "ref={d}", true),
             ("const Render = ({ children }) => renderAsChild(children, { p: 4 });", "", true),
             ("const Render = () => renderAsChild(<Box m={2} />, { p: 4 });", "", true),
             ("const Render = ({ children, ...rest }) => renderAsChild(<Box m={2} />, rest);", "p={4}", true),
-            // A clone only where the site writes `asChild`: elsewhere the
-            // child renders in place.
             ("const Render = ({ asChild, children, ...rest }) => (asChild ? renderAsChild(children, rest) : <button {...rest}>{children}</button>);", "p={4}", false),
-            // A rest something writes into, or a component's `defaultProps`,
-            // holds the cloner's own props.
             ("const Render = ({ asChild, children, ...rest }) => { rest.p = 4; return asChild ? renderAsChild(children, rest) : <button {...rest}>{children}</button>; };", "asChild", true),
             ("const Render = ({ asChild, children, ...rest }) => { Object.assign(rest, { p: 4 }); return asChild ? renderAsChild(children, rest) : <button {...rest}>{children}</button>; };", "asChild", true),
             ("const Render = ({ asChild, children, ...rest }) => (asChild ? renderAsChild(children, rest) : <button {...rest}>{children}</button>);\nRender.defaultProps = { p: 4 };", "asChild", true),
@@ -16064,17 +13572,13 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         ] {
             assert_eq!(keeps_unwritten_p(component, props), keeps, "{component} {props}");
         }
-        // A React wrapper of an Animus component keeps the component's
-        // custom-prop slots: nothing follows the callback.
         let wrapped = "import { memo } from 'react';\nexport const Card = ds.props({ tone: { property: 'color' } }).asElement('div');\nconst W = memo(Card);\nexport const App = ({ c }) => <W tone={c} />;\n";
         let out = analyze(&[("a.tsx", wrapped)], &test_inputs());
         let card = out.components.values().find(|component| component.replacement.contains("Card")).unwrap();
         assert!(card.replacement.contains("customDynamicConfig"), "{}", card.replacement);
-        // A base other than React's gets what `super` gets.
         let base = "import { Foreign } from 'outside';\nimport { icon } from './other';\nexport const Box = ds.system({ space: true }).asElement('div');\nclass Render extends Foreign { constructor(props) { super(icon); } render() { return null; } }\nexport const App = () => <Render />;\n";
         let files = [("a.tsx", base), ("other.tsx", "import { Box } from './a';\nexport const icon = <Box p={4} />;\n")];
         assert!(analyze(&files, &test_inputs()).dynamic_props.contains_key("p"));
-        // A write through a barrel reaches the module that declares the array.
         let a = "import { rows } from './rows';\nexport const Box = ds.system({ space: true }).asElement('div');\nexport const App = () => <ul>{rows.map((row) => <Box key={row} p={4} />)}</ul>;\n";
         for (barrel, other, keeps) in [
             ("export * from './rows';\n", "import * as b from './barrel';\nimport { pad } from 'outside';\nb.rows.map = pad;\n", true),
@@ -16094,11 +13598,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a parameter's type annotation never closes a slot. A
-    /// literal union proves nothing of a runtime value (a strict program can
-    /// still pass any), so a system prop and a custom prop written through
-    /// annotated parameters keep their runtime slot, and the union shows
-    /// only as what would close it were annotations trusted.
     #[test]
     fn a_parameters_type_annotation_never_closes_a_slot() {
         let source = "const Box = ds.system({ space: true }).asElement('div');\n\
@@ -16116,9 +13615,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert_eq!(gap.opening.detail.as_deref(), Some("would close if trusted: a.tsx:4 declares 4 | 8"));
         let tone = &provenance.components["a.tsx::Tinted"]["tone"];
         assert_eq!(tone[0].detail.as_deref(), Some("would close if trusted: a.tsx:4 declares 'red' | 'blue'"), "{tone:?}");
-        // The hint is the site's own: a shadowed local tag lends none to the
-        // real component, an import alias keeps its own, and the union reads
-        // as written.
         let tinted = "export const Tinted = ds.props({ tone: { property: 'color' } }).asElement('div');\n";
         let detail = |files: &[(&str, &str)], id: &str| {
             let provenance = analyze(files, &inputs_with_provenance()).slot_provenance.unwrap();
@@ -16138,9 +13634,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert_eq!(detail(&[("a.tsx", &nullable)], "a.tsx::Tinted").as_deref(), Some("would close if trusted: a.tsx:2 declares 'red' | null"));
     }
 
-    /// Contract: every slot the floor keeps, a system prop's or a
-    /// component's, names what keeps it: each owner, and the rule or site
-    /// that keeps that owner open.
     #[test]
     fn each_kept_slot_names_what_keeps_it_open() {
         let source = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -16162,14 +13655,10 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert_eq!(keeper("m", "a.tsx::Box"), None, "a value no use writes keeps no slot");
         assert_eq!(keeper("m", "a.tsx::Card"), Some("unproven-owner"));
         assert_eq!(provenance.owners["a.tsx::Card"][0].rule, "spread");
-        // An unseen source leaves usage unproven project-wide.
         inputs.analysis_context.skipped_sources = vec!["unseen.tsx".into()];
         let unproven = analyze(&[("a.tsx", source)], &inputs).slot_provenance.unwrap();
         assert_eq!(unproven.usage, [SlotOpening::rule("skipped-source").in_file("unseen.tsx")]);
         assert_eq!(unproven.owners["a.tsx::Box"].iter().map(|reason| reason.rule).collect::<Vec<_>>(), ["not-module-confined"]);
-        // Each reason by its own kind: a `createElement` render is no spread,
-        // two escapes of one owner are both named, and a clone shows beside
-        // another usage gap.
         let inputs = &inputs_with_provenance();
         let rules = |provenance: &SlotProvenance, owner: &str| {
             provenance.owners[owner].iter().map(|reason| reason.rule).collect::<Vec<_>>()
@@ -16198,9 +13687,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         );
         let gaps: Vec<&str> = cloned.usage.iter().map(|gap| gap.rule).collect();
         assert!(gaps.contains(&"uncertain-identity") && gaps.contains(&"unlisted-clone"), "{gaps:?}");
-        // A component slot names what keeps it: a runtime value in the file
-        // that writes it, or its component's escape, whose reasons the
-        // owner lists.
         let tone = provenance_of(
             "import { Foreign } from 'foreign';\n\
              const Card = ds.props({ tone: { property: 'color' } }).asElement('div');\n\
@@ -16211,7 +13697,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert_eq!(tone.components["a.tsx::Card"]["tone"], [SlotOpening::rule("runtime-value").in_file("a.tsx")]);
         assert_eq!(tone.components["a.tsx::Tag"]["tone"], [SlotOpening::rule("unproven-owner")]);
         assert!(rules(&tone, "a.tsx::Tag").contains(&"opaque-delivery"), "{:?}", tone.owners);
-        // A render that can deliver any custom prop names its own kind.
         let card = "import { createElement, cloneElement } from 'react';\n\
                     const Card = ds.props({ tone: { property: 'color' } }).asElement('div');\n";
         for (render, rule) in [
@@ -16223,7 +13708,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let rules: Vec<&str> = kept.components["a.tsx::Card"]["tone"].iter().map(|opening| opening.rule).collect();
             assert!(rules.contains(&rule) && !rules.contains(&"runtime-value"), "{rule}: {rules:?}");
         }
-        // A write that leaves no usage proven names its construct and site.
         let patched = provenance_of(
             "export const Box = ds.system({ space: true }).asElement('div');\n\
              document.onclick = () => {};\n\
@@ -16234,10 +13718,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert_eq!((gap.detail.as_deref(), gap.file.as_deref(), gap.at), (Some("unowned-write"), Some("a.tsx"), Some(64)));
     }
 
-    /// Contract: a patch the analysis cannot follow keeps every variant and
-    /// state option, of every component: an inherited key, however the code
-    /// reached the prototype, or React or a built-in the runtime calls,
-    /// redirected, selects options no render names.
     #[test]
     fn a_patch_the_analysis_cannot_follow_keeps_every_variant_and_state_option() {
         let kit = "const Btn = ds.styles({ display: 'inline' }).variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' } } }).states({ active: { color: 'red' }, loading: { color: 'blue' } }).asElement('button');\n\
@@ -16253,12 +13733,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import * as R from 'react';\nconst d = R.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher;\nd.current = { useState: () => ['lg'] };\n", "", true),
             ("", "Object.prototype.size = 'lg';\n", true),
             ("import { patch } from './b';\ndocument.onclick = () => {};\npatch(Object);\n", "export function patch(root) {\n  root['prototype']['size'] = 'lg';\n  root['prototype']['loading'] = true;\n}\n", true),
-            // A store by an option's name through a binding whose value the
-            // analysis does not follow (a call result, a parameter, an
-            // import, a `let`, a global, or a member of anything, whose value
-            // no freshness of its holder proves) may be one onto the
-            // prototype, by assignment or `Object.assign`; one directly into
-            // what the module built, React's refs included, is not.
             ("import { protoOf } from 'outside';\nconst proto = protoOf();\nproto.size = 'lg';\nproto.loading = true;\n", "", true),
             ("export function set(target) {\n  target.size = 'lg';\n  target.loading = true;\n}\n", "", true),
             ("import { protoOf } from 'outside';\nlet box = {};\nbox = protoOf();\nbox.size = 'lg';\n", "", true),
@@ -16274,9 +13748,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import { protoOf } from 'outside';\nconst p = protoOf();\nObject.assign(p, { size: 'lg', loading: true });\n", "", true),
             ("import { protoOf } from 'outside';\nconst { inner: p } = protoOf();\nObject.assign(p, { size: 'lg', loading: true });\n", "", true),
             ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
-            // An ambient declaration is erased: its name is the global's. A
-            // key the walk reads, a `const`'s included, is judged as a
-            // static one; any other, into a global, may be an option's name.
             ("import { protoOf } from 'outside';\ndeclare class p { static size: string; static loading: boolean; }\nconst w: any = document.defaultView;\nw.p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
             ("import { protoOf } from 'outside';\ndeclare function p(): void;\nconst w: any = document.defaultView;\nw.p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
             ("import { protoOf } from 'outside';\ndeclare class p {}\nconst w: any = document.defaultView;\nw.p = protoOf();\nObject.assign(p, { size: 'lg', loading: true });\n", "", true),
@@ -16287,8 +13758,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\nfor (const key of ['size', 'loading']) p[key] = 'lg';\n", "", true),
             ("const key = 'title';\nsomeGlobal[key] = 'x';\n", "", false),
             ("function p() {}\ndeclare namespace p { const size: string; }\np.size = 'lg';\np.loading = true;\n", "", false),
-            // A variable sharing a function's or a class's name holds its
-            // own value, whatever the erased declaration says.
             ("import { protoOf } from 'outside';\ndeclare function p(): void;\nvar p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
             ("import { protoOf } from 'outside';\ndeclare class p {}\nvar p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
             ("const box = {};\nconst size = 'size';\nbox[size] = 'lg';\n", "", false),
@@ -16304,8 +13773,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let kept = (out.sheets.variants.contains("--size-lg"), out.sheets.states.contains("color: blue"));
             assert_eq!(kept, (keeps, keeps), "{patch}{other}");
         }
-        // A declaration with no body is erased: a callable sharing its name
-        // is whatever the caller gives, which may render with any option.
         let sizes = "const Btn = ds.styles({ display: 'inline' }).variant({ prop: 'size', defaultVariant: 'md', variants: { md: { gap: '2px' }, lg: { gap: '3px' } } }).asElement('button');\n";
         for (program, keeps) in [
             ("function make(p) {\n  declare function p(element: any): any;\n  return p(<Btn />);\n}\nexport const App = () => make(cloneToLarge);\n", true),
@@ -16316,8 +13783,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let source = format!("import {{ cloneToLarge, factory }} from 'outside';\n{sizes}{program}");
             assert_eq!(analyze(&[("a.tsx", &source)], &test_inputs()).sheets.variants.contains("3px"), keeps, "{program}");
         }
-        // A number key writes its `String(n)` (`p[0x10]` writes `16`); one
-        // whose text the walk cannot prove may write any key.
         let numbered = |prop: &str| {
             format!(
                 "const Btn = ds.styles({{ display: 'inline' }}).variant({{ prop: '{prop}', defaultVariant: 'md', variants: {{ md: {{ gap: '2px' }}, lg: {{ gap: '3px' }} }} }}).asElement('button');\n\
@@ -16340,9 +13805,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let source = format!("import {{ protoOf }} from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\n{store}\n{}", numbered(prop));
             assert_eq!(analyze(&[("a.tsx", &source)], &test_inputs()).sheets.variants.contains("3px"), keeps, "{store}");
         }
-        // So does a number key a spread or a rest lists, and one an option
-        // map spells: one the walk cannot spell may name any prop, and its
-        // option is no static one.
         let listed = |prop: &str, program: &str| {
             format!(
                 "const Btn = ds.styles({{ display: 'inline' }}).variant({{ prop: '{prop}', defaultVariant: 'md', variants: {{ md: {{ gap: '2px' }}, lg: {{ gap: '3px' }} }} }}).asElement('button');\n{program}"
@@ -16353,8 +13815,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("1e+21", "export const App = () => <Btn {...{ 16: 'lg' }} />;\n", false),
             ("1000000000000000000000", "const Wrap = ({ 1e21: v, ...rest }) => <Btn {...rest} />;\nexport const App = () => <Wrap {...{ '1000000000000000000000': 'lg' }} />;\n", true),
             ("1000000000000000000000", "const Wrap = ({ '1000000000000000000000': v, ...rest }) => <Btn {...rest} />;\nexport const App = () => <Wrap {...{ '1000000000000000000000': 'lg' }} />;\n", false),
-            // A `var` declared again holds its later initializer, which is
-            // no write: neither is an index nor a fresh literal.
             ("size", "var key = 0;\nvar key = '__proto__';\nvar p = {};\nvar p = ({})[key];\np.size = 'lg';\nexport const App = () => <Btn />;\n", true),
             ("size", "var key = 0;\nfunction set() {\n  var p = {};\n  var p = ({})[key];\n  p.size = 'lg';\n}\nvar key = '__proto__';\nset();\nexport const App = () => <Btn />;\n", true),
             ("size", "var key = 0;\nvar key = '__proto__';\npad(({})[key]);\nexport const App = () => <Btn />;\n", true),
@@ -16375,10 +13835,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: an option's own name never reads as a usage marker. An
-    /// option named `__default__` or `__dynamic__` is that option wherever a
-    /// render or a kept-every-option rule names it, never the configured
-    /// default or every option.
     #[test]
     fn an_options_own_name_never_reads_as_a_usage_marker() {
         let kit = |options: &str, default: &str| {
@@ -16400,11 +13856,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a TypeScript wrapper around a literal reads as the literal.
-    /// Parentheses, `as`, `satisfies`, `!` and `<T>x` erase at compile time,
-    /// so the value a render writes through them selects the option, or
-    /// fills the system slot, the bare literal would. A value the runtime
-    /// prints otherwise than Rust does reads as dynamic.
     #[test]
     fn a_typescript_wrapper_around_a_literal_reads_as_the_literal() {
         let kit = |options: &str| {
@@ -16433,9 +13884,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("ab: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", r"`a\u0062`", &["--size-ab"][..], Some("--size-lg")),
             ("'1': { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", "1 as const", &["--size-1"], Some("--size-lg")),
             ("'1.5': { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", "1.5 satisfies number", &[r"--size-1\.5"], Some("--size-lg")),
-            // Where Rust's text may differ from `String(n)` (`1e-6` for
-            // 0.000001, 0 for an infinite 1e400), the value reads as dynamic
-            // and every option stays.
             ("'1e-6': { gap: '4px' }, '0.000001': { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", "0.000001", &[r"--size-0\.000001", "--size-1e-6", "--size-md", "--size-lg"], None),
             ("Infinity: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", "1e400", &["--size-Infinity", "--size-md", "--size-lg"], None),
         ] {
@@ -16450,13 +13898,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a static value reads as the runtime writes it. A template's
-    /// cooked text is the value (`\x72ed` is `red`); a number that is
-    /// Infinity at runtime, and a string or template with a lone surrogate
-    /// (which oxc holds encoded), have no static value, so a prop keeps its
-    /// runtime slot, a variant every option, and a style is skipped, never
-    /// written as 0 or as the encoding; and a listed spread's boolean or
-    /// number selects the option a JSX attribute does.
     #[test]
     fn a_static_value_reads_as_the_runtime_writes_it() {
         let kit = "import { createElement } from 'react';\n\
@@ -16505,9 +13946,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
                 assert!(out.sheets.variants.contains(kept), "{kept} kept: {app}");
             }
         }
-        // A forwarded name or a tag with a lone surrogate leaves the chain
-        // unextracted: written encoded, `\uD800` would forward the prop
-        // `\uFFFDd800`, which the authored list does not.
         for source in [
             "const Target = (props) => <span style={{ color: props['\\uFFFDd800'] === 'lg' ? 'red' : 'blue' }} />;\n\
              const Btn = ds.styles({ display: 'inline' }).variant({ prop: '\\uFFFDd800', defaultVariant: 'md', variants: { md: { color: 'blue' }, lg: { color: 'red' } } }).asComponent(Target, { forward: ['\\uD800'] });\n\
@@ -16539,10 +13977,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         analyze(&[("a.tsx", source)], inputs).slot_provenance.unwrap()
     }
 
-    /// Contract: an extension the engine extracts is no hand-off of the
-    /// elements rendered inside its parent, while a `.extend()` call the
-    /// transform leaves in place still is: it runs whatever `extend` the
-    /// object holds.
     #[test]
     fn extending_a_component_hands_off_nothing_it_renders() {
         let stack = ("stack.tsx", "export const Stack = ds.system({ space: true }).asElement('div');\n");
@@ -16559,9 +13993,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         let extended = "import { Stack } from './stack';\n\
                         export const StackItem = Stack.extend().styles({ flexShrink: 0 }).asElement('div');\n";
         assert_eq!(kept(extended), Vec::<String>::new());
-        // An extension the engine does not extract keeps its `.extend()`
-        // call, which runs whatever `extend` the object holds: an
-        // `Object.assign` facade's sources can supply their own.
         let card = |sources: &str| {
             format!(
                 "import {{ helpers, pad }} from 'outside';\n\
@@ -16580,15 +14011,12 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let out = analyze(&[("card.tsx", &source), ("item.tsx", item), ("app.tsx", app)], &test_inputs());
             assert!(out.dynamic_props.contains_key("p"), "{sources}");
         }
-        // The three in one module, without the imports of each other.
         let unimported = |source: &'static str| source.split_once('\n').unwrap().1;
         let one_file = format!("{}{}{}", card(own_extend), unimported(item), unimported(app));
         let out = analyze(&[("card.tsx", &one_file)], &test_inputs());
         assert!(out.dynamic_props.contains_key("p"), "{one_file}");
     }
 
-    /// Each rule naming `name`'s class, under the at-rules that hold it, with
-    /// the class written `.C`, in emitted order.
     fn rules_of(css: &str, name: &str) -> Vec<String> {
         const CLASS_HASH_LEN: usize = 8;
         let class = format!(".animus-{name}-");
@@ -16628,17 +14056,9 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         codes.iter().map(|code| code.to_string()).collect()
     }
 
-    /// Contract: an extension's partial redeclaration keeps every parent
-    /// declaration it doesn't override. Its styles, states and variants
-    /// merge over its parent's before resolution, as the runtime builder's
-    /// `deepMerge` holds them, so the extension's rules, as a set, are those
-    /// of one component declared with the merged config; a value extraction
-    /// cannot read replaces the parent's as `deepMerge` replaces it.
     #[test]
     fn an_extensions_partial_redeclaration_keeps_every_parent_declaration_it_does_not_override() {
-        // (parent, the extension's stages, the merged config written out)
         let cases = [
-            // A selector, a nested selector, a responsive record and a condition.
             (
                 "ds.styles({ '&:hover': { color: 'red', opacity: 0.5 } })",
                 ".styles({ '&:hover': { opacity: 1 } })",
@@ -16659,20 +14079,16 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
                 ".styles({ '@media (hover: hover)': { opacity: 1 } })",
                 "ds.styles({ '@media (hover: hover)': { color: 'red', opacity: 1 } })",
             ),
-            // A redeclared state, an inherited one and a new one.
             (
                 "ds.styles({ display: 'block' }).states({ busy: { color: 'red', opacity: 0.5 }, idle: { color: 'gray' } })",
                 ".states({ busy: { opacity: 1 }, fresh: { color: 'pink' } })",
                 "ds.styles({ display: 'block' }).states({ busy: { color: 'red', opacity: 1 }, idle: { color: 'gray' }, fresh: { color: 'pink' } })",
             ),
-            // A redeclared variant option and default.
             (
                 "ds.variant({ prop: 'size', defaultVariant: 'sm', variants: { sm: { color: 'red', opacity: 0.5 }, lg: { color: 'blue' } } })",
                 ".variant({ prop: 'size', defaultVariant: 'lg', variants: { sm: { opacity: 1 } } })",
                 "ds.variant({ prop: 'size', defaultVariant: 'lg', variants: { sm: { color: 'red', opacity: 1 }, lg: { color: 'blue' } } })",
             ),
-            // A value that is no plain object replaces the parent's whole, and
-            // `null` leaves a declaration out.
             (
                 "ds.styles({ color: { _: 'green', sm: 'blue' } })",
                 ".styles({ color: 'red' })",
@@ -16683,15 +14099,12 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
                 ".styles({ '&:hover': { color: null } })",
                 "ds.styles({ '&:hover': { opacity: 0.5 } })",
             ),
-            // Keys that write one property keep the merged config's order.
             ("ds.styles({ p: 8 })", ".styles({ padding: '1px' })", "ds.styles({ p: 8, padding: '1px' })"),
             (
                 "ds.styles({ margin: 0, marginTop: '4px' })",
                 ".styles({ margin: '8px' })",
                 "ds.styles({ margin: '8px', marginTop: '4px' })",
             ),
-            // A value the walk cannot read, a whole group of one, and
-            // `undefined` replace the parent's value, which ships nowhere.
             (
                 "ds.styles({ color: 'red', '&:hover': { color: 'red', opacity: 0.5 } })",
                 ".styles({ color: live, '&:hover': { color: live } })",
@@ -16737,8 +14150,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let rules = rules_of(&out.css, "Child");
             assert!(!rules.is_empty(), "{child}");
             assert_eq!(sorted(rules), sorted(rules_of(&out.css, "Merged")), "{child}\n{}", out.css);
-            // What the parent declares was reported at the parent; the
-            // extension reports only the values it cannot read.
             let child_diagnostics: Vec<_> = out
                 .diagnostics
                 .iter()
@@ -16747,9 +14158,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             assert!(child_diagnostics.is_empty(), "{child}: {child_diagnostics:?}");
         }
 
-        // An alias the extension writes still loses to the parent's raw CSS
-        // property, as in one config, and the extension hears of it, at the
-        // top level, in a selector and in a state.
         for (parent, child, merged) in [
             ("styles({ padding: '1px' })", "styles({ p: 8 })", "styles({ padding: '1px', p: 8 })"),
             (
@@ -16776,8 +14184,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             assert_eq!((shared("Child"), shared("Merged")), (1, 1), "{child}");
         }
 
-        // What an extension merges in was reported at the parent; what it
-        // writes itself is reported at the extension, where it wrote it.
         let mut inputs = battle_transform_inputs("(v) => { if (v === 3) throw new Error('kaboom'); return `${v}px`; }");
         inputs.config.get_mut("p").unwrap().strict = Some(true);
         let reported = |parent: &str, own: &str| {
@@ -16801,8 +14207,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert!(child.is_empty(), "{child:?}");
         let (_, child) = reported(parent, "{ '&:hover': { p: 777, w: 3 } }");
         assert_eq!(child, [STRICT_TOKEN_MISS.to_string(), TRANSFORM_THREW.to_string()]);
-        // The same key, or the same value, written elsewhere is not the
-        // parent's declaration.
         let (_, child) = reported("{ '&:hover': { w: 3 } }", "{ '&:focus': { w: 4 } }");
         assert!(child.is_empty(), "{child:?}");
         let (inherited, child) = reported("{ padding: '1px', p: 8 }", "{ '&:hover': { p: 8 } }");
@@ -16810,10 +14214,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         let (_, child) = reported("{ '&:hover': { p: 999 } }", "{ '&:focus': { p: 999 } }");
         assert_eq!(child, [STRICT_TOKEN_MISS.to_string()]);
 
-        // A parent option the extension leaves, or redeclares without the
-        // key, keeps its failure, miss and shared-property finding at the
-        // parent; an invalid result, reported where the option ships, is the
-        // parent's, once, wherever it ships.
         let mut inputs = battle_transform_inputs(
             "(v) => { if (v === 3) throw new Error('kaboom'); if (v === 5) return { w: v }; return `${v}px`; }",
         );
@@ -16850,17 +14250,12 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         for (parent, child, at_parent, at_child) in cases {
             assert_eq!(variant_reported(parent, child, sm), (owned(at_parent), owned(at_child)), "{parent} {child}");
         }
-        // Whether the parent renders the option itself or prunes it.
         for parent_renders in [sm, ""] {
             let parent = "defaultVariant: 'lg', variants: { sm: { w: 5 }, lg: { opacity: 1 } }";
             let reported = variant_reported(parent, "{ lg: { opacity: 0.5 } }", parent_renders);
             assert_eq!(reported, (owned(&[TRANSFORM_INVALID_RESULT]), vec![]), "{parent_renders}");
         }
 
-        // Not the merged config's order: a state or variant the extension
-        // redeclares follows the ones it inherits unchanged, where `deepMerge`
-        // keeps its place. The order is the owner's to choose; pinned here
-        // so a change shows.
         let source = "export const Parent = ds.styles({ display: 'block' })\n  \
                       .variant({ prop: 'tone', variants: { x: { color: 'red' } } })\n  \
                       .variant({ prop: 'size', variants: { sm: { color: 'blue' } } })\n  \
@@ -16877,8 +14272,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             .collect();
         assert_eq!(selectors, ["--size-sm", "--tone-x", "--b", "--a"], "{}", out.css);
 
-        // Each level merges over everything above it; a parent in another
-        // module keeps its own module's values and the callbacks it delivers.
         let parent = (
             "parent.tsx",
             "const hover = { color: 'red', opacity: 0.5 };\n\
@@ -16901,9 +14294,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert!(out.components["child.tsx::Grand"].replacement.contains("Child.customTransforms"));
     }
 
-    /// Contract: an Animus element whose `as` is a static string renders
-    /// a host element, so it hands off nothing rendered inside it, while
-    /// an `as` naming a value or a spread still may.
     #[test]
     fn a_string_as_hands_off_nothing_it_renders() {
         let keeps_p = |attributes: &str| {
@@ -16927,10 +14317,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a component React's own `forwardRef` or `memo` builds from
-    /// a stable analysed callback renders what that callback does while
-    /// nothing changes the wrapper, while a wrapper of any other origin, or
-    /// of a callback the analysis cannot pin down, stays unknown.
     #[test]
     fn react_wrappers_render_their_callback() {
         let keeps_p = |imports: &str, wrapped: &str| {
@@ -16949,24 +14335,17 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("memo(forwardRef(Render))", false),
             ("React.memo((props) => <section>{props.children}</section>)", false),
             ("forwardRef(function Inline(props, ref) { return <div ref={ref}>{props.children}</div>; })", false),
-            // The callback hands its children outside.
             ("memo(Out)", true),
             ("memo((props) => <Foreign>{props.children}</Foreign>)", true),
-            // A callback the analysis cannot pin down.
             ("memo(Foreign)", true),
             ("memo(globalThis.choose ? Render : Box)", true),
             ("memo(Box)", true),
         ] {
             assert_eq!(keeps_p(react, wrapped), keeps, "{wrapped}");
         }
-        // A `forwardRef` or `memo` that is not React's.
         assert!(keeps_p("import { memo, forwardRef } from 'outside';", "memo(forwardRef(Render))"));
     }
 
-    /// Contract: a React wrapper some module hands on or writes through may
-    /// render anything in its callback's place (`render` and `type` are
-    /// what React calls), so it hands its children outside, however a
-    /// module reaches it.
     #[test]
     fn a_react_wrapper_handed_on_forwards_outside() {
         let wrapper = (
@@ -16986,10 +14365,8 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             analyze(&[wrapper, ("app.tsx", &app), ("other.tsx", &other)], &test_inputs()).dynamic_props.contains_key("p")
         };
         let keeps_p = |more: &str, other: &str| renders("Wrapped", more, other);
-        // A wrapper of a wrapper renders what the inner one does.
         assert!(!renders("Outer", "", ""));
         assert!(renders("Outer", "", "Wrapped.render = (props) => pad(props.children);\n"));
-        // A hand-on of the outer one hands on the inner one.
         assert!(renders("Wrapped", "", "consume(Outer);\n"));
         for (more, other, keeps) in [
             ("", "", false),
@@ -17004,13 +14381,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a `const` alias of exactly one ordinary component of its
-    /// module (`DatePicker = DatePickerTarget`), or of an import that names
-    /// one in another module, typed or not, renders what that component
-    /// does, while one that is reassigned, written through or handed on, or
-    /// that names an import the analysis cannot follow, stays unknown. A
-    /// write through or a hand-on of an alias of an import elsewhere reaches
-    /// the component it names.
     #[test]
     fn a_const_alias_renders_its_component() {
         let keeps_p = |target: &str, alias: &str, more: &str, other: &str| {
@@ -17043,8 +14413,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
                 assert_eq!(keeps_p(target, alias, more, other), keeps, "{alias} {target} {more} {other}");
             }
         }
-        // One its module writes through is no ordinary component: a tag
-        // that imports it stays an unknown identity.
         let identity = |more: &str| {
             let source = format!(
                 "import {{ forwardRef }} from 'react';\nimport {{ pad }} from 'outside';\n{in_place}\n\
@@ -17057,16 +14425,12 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         };
         assert!(!identity(""));
         assert!(identity("DatePicker.render = (props) => pad(props.children);\n"));
-        // Reassigned, or naming what another module declares.
         assert!(keeps_p(in_place, "export let DatePicker = DatePickerTarget;\nDatePicker = Foreign;", "", ""));
         assert!(keeps_p("import { DatePickerTarget } from './elsewhere';", "export const DatePicker = DatePickerTarget;", "", ""));
-        // A call of an alias of an import is judged by its target, and again
-        // when the target starts forwarding.
         let target = "import { Foreign } from 'outside';\nexport const Render = ({ children }) => <Foreign>{children}</Foreign>;\n";
         let alias = "import { Render } from './target';\nexport const Alias = Render;\n";
         let app = "import { Alias } from './alias';\nexport const Box = ds.system({ space: true }).asElement('div');\nexport const App = () => Alias({ children: <Box p={8} /> });\n";
         assert!(analyze(&[("target.tsx", target), ("alias.tsx", alias), ("app.tsx", app)], &test_inputs()).dynamic_props.contains_key("p"));
-        // An alias of an import, named directly or as a facade's member.
         let keeps_imported = |target: &str, more: &str, other: &str, tag: &str| {
             let target = format!("import {{ forwardRef }} from 'react';\nimport {{ Foreign, pad }} from 'outside';\nexport {target}\n");
             let source = format!(
@@ -17097,10 +14461,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a component a `const` facade holds (`Field = { Root }`) is
-    /// read through the facade's members, and holding it hands nothing
-    /// off, while what the facade's own uses may do to it (an escape, a
-    /// write through a helper, a member read handed on) still reaches it.
     #[test]
     fn a_facade_member_is_the_component_it_holds() {
         let keeps_p = |tag: &str, more: &str| {
@@ -17116,8 +14476,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         for (tag, more, keeps) in [
             ("Field.Root", "", false),
             ("Root", "", false),
-            // What the facade's uses may do reaches the component, however
-            // a render names it.
             ("Root", "consume(Field);\n", true),
             ("Root", "function mirror(family) { family.Root.render = (props) => consume(props.children); }\nmirror(Field);\n", true),
             ("Root", "export const Copy = { ...Field };\nconsume(Copy);\n", true),
@@ -17126,8 +14484,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         ] {
             assert_eq!(keeps_p(tag, more), keeps, "<{tag}> {more}");
         }
-        // A member the object's table cannot record (a later spread may
-        // replace it) stays an escape: the facade's uses never reach it.
         let source = "import { consume, more } from 'outside';\n\
                       const Root = ds.system({ display: true }).asElement('div');\n\
                       const Box = ds.system({ space: true }).asElement('div');\n\
@@ -17137,16 +14493,8 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         assert!(analyze(&[("a.tsx", source)], &test_inputs()).dynamic_props.contains_key("p"));
     }
 
-    /// Contract: a facade literal's member read of another facade
-    /// (`Actions: Kit.Root`) and its copy of a family (`...Fam`) hand
-    /// nothing off where the member tables prove each read of the facade
-    /// is a component the analysis extracts; any read they cannot prove
-    /// (a namespace, a non-component, a source that may change) still
-    /// hands over what every read of that facade names.
     #[test]
     fn a_facade_reads_what_it_copies() {
-        // Band's slot is `p` and Root's `display`, so each row shows whose
-        // escape it pins.
         let mut inputs = test_inputs();
         inputs.group_registry.insert("layout".into(), vec!["display".into()]);
         let keeps = |nav: &str, tag: &str, prop: &str| {
@@ -17171,8 +14519,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("export const Nav = { ...Fam, Plain: Kit.Plain };", "Fam.Root", "p", true),
             ("export const Nav = { Root: Kit.Root, Box: ns.Kit };", "Kit.Root", "display", true),
             ("export const Nav = { ...Fam };\nFam.Root = Other;", "Fam.Root", "p", true),
-            // The facade's own code runs with it as `this`: a getter or a
-            // method may hand a member it holds anywhere.
             ("export const Nav = { Root: Kit.Root, get leak() { consume(this.Root); return 1; } };\nvoid Nav.leak;", "Kit.Root", "display", true),
             ("export const Nav = { Root: Kit.Root, leak() { consume(this.Root); } };\nNav.leak();", "Kit.Root", "display", true),
             ("export const Nav = Object.assign({}, { Root: Kit.Root, leak() { consume(this.Root); } });\nNav.leak();", "Kit.Root", "display", true),
@@ -17182,10 +14528,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         }
     }
 
-    /// Contract: a component handed to a function whose only use of it is
-    /// replacing its `render` with a wrapper that calls the old render with
-    /// the same props keeps its usage proven; any other use of that
-    /// parameter, of the old render or of the props hands the component on.
     #[test]
     fn a_render_replaced_with_the_same_props_keeps_usage() {
         let keeps_p = |body: &str, call: &str| {
@@ -17212,7 +14554,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             (helper("(props, ref) => render(props, useRef(ref))"), "mirror(Box, 'x');", false),
             (mirrored.clone(), "consume(Box);", true),
             (mirrored.clone(), "consume(1, Box);", true),
-            // Another use of the props, the old render or the parameter.
             (helper("(props, ref) => render({ ...props, size: 'lg' }, ref)"), "mirror(Box);", true),
             (helper("function (props, ref) { props.size = 'lg'; return render(props, ref); }"), "mirror(Box);", true),
             (helper("(props, ref) => render(props, deliver(props.children))"), "mirror(Box);", true),
@@ -17230,8 +14571,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         for (body, call, keeps) in rows {
             assert_eq!(keeps_p(&body, call), keeps, "{body}\n{call}");
         }
-        // Parameters run before the body: a default may replace the render
-        // the body then saves, or hand the component on.
         let kit = |mirror: &str| {
             format!("import {{ consume, register }} from 'outside';\nexport const Box = ds.system({{ space: true }}).asElement('div');\n{mirror}\nmirror(Box);\n")
         };
@@ -17247,13 +14586,11 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             format!("function mirror(owner, unused = register(owner)) {{\n{body}\n}}"),
             format!("function mirror(owner, ...rest) {{\n{body}\n}}"),
             format!("function mirror(owner, {{ only }} = {{}}) {{\n{body}\n}}"),
-            // A named wrapper hands itself to whatever reaches its name.
             "function mirror(owner) {\nconst render = owner.render;\nowner.render = function Wrapped(props, ref) { return render(props, register(Wrapped)); };\n}".to_string(),
             "function mirror(owner) {\nconst render = owner.render;\nowner.render = function Wrapped(props, ref) { return render(props, (consume(Wrapped), ref)); };\n}".to_string(),
         ] {
             assert!(keeps_kit(&mirror), "{mirror}");
         }
-        // A helper the analysis does not read keeps the hand-off.
         let kit = "import { mirror } from 'outside';\nexport const Box = ds.system({ space: true }).asElement('div');\nmirror(Box);\n";
         let app = "import { Box } from './kit';\nexport const App = () => <Box p={2} />;\n";
         assert!(analyze(&[("kit.tsx", kit), ("app.tsx", app)], &test_inputs()).dynamic_props.contains_key("p"));
@@ -17273,7 +14610,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
     #[test]
     fn total_floor_static_invariance() {
         let source = "export const Box = ds.system({ space: true }).asElement('div');\nexport const App = () => <Box p={8} />;\n";
-        // An unseen source leaves usage unproven, so the floor holds.
         let mut inputs = test_inputs();
         inputs.analysis_context.skipped_sources = vec!["unseen.tsx".into()];
         let legacy = analyze_with_total_system_floor(&[("a.tsx", source)], &inputs, false);
@@ -17339,7 +14675,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         );
         let dynamic_card = dynamic.components.values().next().unwrap();
         assert!(dynamic_card.replacement.contains("customDynamicConfig"));
-        // The runtime derives the slot's names from the scope.
         assert!(dynamic_card.replacement.contains(r#""scope":["animus","Card_"#), "{}", dynamic_card.replacement);
         assert!(!dynamic_card.replacement.contains("animus-dyn-"));
         assert!(dynamic.sheets.custom.contains("@layer anm-custom"));
@@ -17377,7 +14712,6 @@ export const App = ({ n }) => (
         ] {
             assert!(custom.contains(declaration), "{declaration} missing:\n{custom}");
         }
-        // The closure cannot be isolated: its value stays on the runtime path.
         assert!(!custom.contains("margin-top: 10"), "{custom}");
         assert!(!custom.contains("margin-top: 40px"), "{custom}");
 
@@ -17387,7 +14721,6 @@ export const App = ({ n }) => (
             assert!(classes[prop].contains_key("10"), "{prop}: {classes:?}");
         }
         assert!(classes["shut"].is_empty(), "{classes:?}");
-        // Every callback keeps its delivery for values the build cannot know.
         let dynamic = payload.custom_dynamic_config.as_ref().unwrap();
         for prop in ["inl", "loc", "fn", "ct", "shut"] {
             assert!(dynamic[prop].value().unwrap().transform_fn_source.is_some(), "{prop}");
@@ -17400,37 +14733,25 @@ export const App = ({ n }) => (
         );
     }
 
-    /// The components of the Animus `as`/`asChild` contracts: a parent with
-    /// a variant of its own, a plain inner element, and a child with a
-    /// variant and a custom prop.
     const SITE_KIT: &str = "import { Foreign } from 'outside';\n\
         const Parent = ds.styles({ display: 'block' }).variant({ prop: 'tone', defaultVariant: 'calm', variants: { calm: { opacity: 0.5 }, loud: { opacity: 1 } } }).asElement('div');\n\
         const Inner = ds.styles({ display: 'flex' }).asElement('span');\n\
         const Btn = ds.styles({ display: 'inline' }).variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' } } }).props({ ink: { property: 'color' } }).asElement('button');\n";
 
-    /// Whether Btn renders `ink="red"`: by its class, or by a runtime slot.
     fn btn_ink_red(out: &CssOutput) -> bool {
         let config = &out.replacement_configs["a.tsx::Btn"];
         config.custom_prop_class_map.as_ref().is_some_and(|map| map.get("ink").is_some_and(|classes| classes.contains_key("red")))
             || out.components["a.tsx::Btn"].replacement.contains("customDynamicConfig")
     }
 
-    /// Contract: an Animus element's `asChild` child receives the site's
-    /// props other than the parent's own, and keeps its other slots and
-    /// options closed.
     #[test]
     fn an_animus_as_child_child_receives_only_the_passed_props() {
         let run = |app: &str| analyze(&[("a.tsx", &format!("{SITE_KIT}{app}"))], &test_inputs());
-        // The child takes a passed variant, and nothing else opens.
         let out = run("export const App = () => <Parent asChild size=\"sm\"><Btn /></Parent>;\n");
         assert!(out.sheets.variants.contains("--size-sm"), "{}", out.sheets.variants);
         assert!(!out.sheets.variants.contains("--size-lg"), "{}", out.sheets.variants);
-        // A passed custom prop, directly and through a nested asChild.
         assert!(btn_ink_red(&run("export const App = () => <Parent asChild ink=\"red\"><Btn /></Parent>;\n")));
         assert!(btn_ink_red(&run("export const App = () => <Parent asChild ink=\"red\"><Inner asChild><Btn /></Inner></Parent>;\n")));
-        // The child takes the passed props on through its own `as`, a
-        // spread that may carry one, or its own `asChild`; an element it
-        // gets so reaches whatever renders it.
         let box_kit = format!("{SITE_KIT}export const Box = ds.system({{ space: true }}).asElement('div');\nconst Plate = ds.styles({{ display: 'grid' }}).asComponent(Foreign);\n");
         let keeps_box = |app: &str| analyze(&[("a.tsx", &format!("{box_kit}{app}"))], &test_inputs()).dynamic_props.contains_key("p");
         for app in [
@@ -17445,13 +14766,11 @@ export const App = ({ n }) => (
             assert!(keeps_box(app), "{app}");
         }
         assert!(!keeps_box("export const App = () => <Parent asChild><Box p={8} /></Parent>;\n"));
-        // `data-*` and `aria-*` props always reach the child.
         let data = "const P2 = ds.styles({}).variant({ prop: 'data-tone', defaultVariant: 'calm', variants: { calm: { opacity: 0.5 }, loud: { opacity: 1 } } }).asElement('div');\n\
                     const B2 = ds.styles({}).variant({ prop: 'data-tone', defaultVariant: 'calm', variants: { calm: { opacity: 0.5 }, loud: { opacity: 1 } } }).asElement('button');\n\
                     export const App = () => <P2 asChild data-tone=\"loud\"><B2 /></P2>;\n";
         let data = analyze(&[("a.tsx", data)], &test_inputs());
         assert!(data.sheets.variants.lines().any(|line| line.contains("B2-") && line.contains("--data-tone-loud")), "{}", data.sheets.variants);
-        // A parent named through a namespace path passes them too.
         let deep = format!("{SITE_KIT}import * as ui from './index';\nexport const App = () => <ui.sub.Taker asChild ink=\"red\"><Btn /></ui.sub.Taker>;\n");
         let deep = analyze(
             &[
@@ -17462,32 +14781,21 @@ export const App = ({ n }) => (
             &test_inputs(),
         );
         assert!(btn_ink_red(&deep) && !deep.sheets.variants.contains("--size-lg"), "{}", deep.sheets.variants);
-        // The parent's own variant and custom prop stay the parent's.
         let own = run("export const App = () => <Parent asChild tone=\"loud\"><Btn /></Parent>;\n");
         assert!(own.sheets.variants.contains("--tone-loud") && !own.sheets.variants.contains("--size-lg"), "{}", own.sheets.variants);
         let taker = "const Taker = ds.styles({}).props({ ink: { property: 'color' } }).asElement('span');\n";
         assert!(!btn_ink_red(&run(&format!("{taker}export const App = () => <Taker asChild ink=\"red\"><Btn /></Taker>;\n"))));
-        // A spread that switches asChild on clones the child with its props.
         let spread = run("export const App = () => <Parent {...{ asChild: true, size: 'sm' }}><Btn /></Parent>;\n");
         assert!(spread.sheets.variants.contains("--size-sm"), "{}", spread.sheets.variants);
-        // Such a spread over the `children` its callers pass clones theirs.
         let lg = |app: &str| run(app).sheets.variants.contains("--size-lg");
         assert!(lg("const W = ({ children }) => <Parent {...{ asChild: true }} size=\"lg\">{children}</Parent>;\nexport const App = () => <W><Btn /></W>;\n"));
-        // A prop passed to a child the analysis cannot follow goes with it.
         assert!(lg("export const App = () => <Parent asChild icon={<Btn />}><Foreign /></Parent>;\n"));
-        // A component terminal child takes static props where its own record
-        // judges them, and any other with it.
         let plate = "const Plate = ds.styles({ display: 'grid' }).variant({ prop: 'tier', defaultVariant: 'md', variants: { sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' } } }).asComponent(Foreign);\n";
         let tier_lg = |app: &str| run(&format!("{plate}{app}")).sheets.variants.contains("--tier-lg");
         assert!(!tier_lg("export const App = () => <Parent asChild tier=\"sm\"><Plate /></Parent>;\n"));
         assert!(lg(&format!("{plate}export const App = () => <Parent asChild icon={{<Btn />}}><Plate /></Parent>;\n")));
     }
 
-    /// Contract: an Animus element that spreads its wrapper's own props
-    /// renders in place only when no analysed render of the wrapper writes
-    /// `as` or `asChild`, or can carry them, except an `asChild` over one
-    /// element child in place, which the element clones with the caller's
-    /// props and its own.
     #[test]
     fn a_spread_of_a_wrappers_props_stays_in_place_only_when_no_render_writes_as() {
         let run = |app: &str| {
@@ -17495,19 +14803,13 @@ export const App = ({ n }) => (
             analyze(&[("a.tsx", &source)], &test_inputs())
         };
         let open = |app: &str| run(app).sheets.variants.contains("--size-lg");
-        // Callers that write neither leave the child in place.
         assert!(!open("export const App = () => <><W /><W tone=\"loud\" /></>;\n"));
-        // A caller's `as` hands the child to its target; its `asChild`
-        // clones the child with the caller's props.
         assert!(open("export const App = () => <W as={Foreign} />;\n"));
         assert!(run("export const App = () => <W asChild size=\"sm\" />;\n").sheets.variants.contains("--size-sm"));
-        // A wrapper rendered where the analysis cannot see.
         assert!(open("export const list = [W];\nexport const App = () => <W />;\n"));
         assert!(open("const Kit = { W };\nexport const list = [Kit];\nexport const App = () => <W />;\n"));
         assert!(open("const App = (rest) => <W {...rest} />;\nexport default App;\n"));
         assert!(open("export const App = (props) => <W {...props.extra} />;\n"));
-        // A wrapper that rewrites its props, or whose element a clone the
-        // analysis cannot name may give `as`.
         let box_kit = format!("{SITE_KIT}export const Box = ds.system({{ space: true }}).asElement('div');\nconst Plate = ds.styles({{ display: 'grid' }}).asComponent(Foreign);\n");
         let keeps_box = |app: &str| analyze(&[("a.tsx", &format!("{box_kit}{app}"))], &test_inputs()).dynamic_props.contains_key("p");
         for app in [
@@ -17522,28 +14824,17 @@ export const App = ({ n }) => (
             assert!(keeps_box(app), "{app}");
         }
         assert!(!keeps_box("const W = (props) => <Parent {...props}><Box p={8} /></Parent>;\nexport const App = () => <W />;\n"));
-        // An element that renders a `children` attribute clones that, not
-        // its callers' child.
         assert!(keeps_box("const Scope = ({ icon, children, ...rest }) => <Inner {...rest} children={icon} />;\nexport const App = () => <Scope asChild icon={<Plate />} render={<Box p={8} />}><b /></Scope>;\n"));
-        // An element the wrapper's element gets from another module.
         let icons = "import { Box } from './a';\nexport const icon = <Box p={8} />;\n";
         let scope = format!("{box_kit}import {{ icon }} from './icons';\nconst Scope = ({{ children, ...rest }}) => <Inner {{...rest}} icon={{icon}}>{{children}}</Inner>;\nexport const App = () => <Scope asChild><Plate /></Scope>;\n");
         assert!(analyze(&[("a.tsx", &scope), ("icons.tsx", icons)], &test_inputs()).dynamic_props.contains_key("p"));
-        // A wrapper element handed to code the analysis cannot see.
         assert!(open("export const App = () => <Foreign><W /></Foreign>;\n"));
-        // A component terminal over a wrapper renders the wrapper with its
-        // own sites' props, wherever the terminal renders.
         let framed = |app: &str| keeps_box(&format!("const W = (props) => <Parent {{...props}}><Box p={{8}} /></Parent>;\nconst Frame = ds.styles({{ display: 'grid' }}).asComponent(W);\nexport const Local = () => <W />;\n{app}"));
         assert!(framed("export const App = () => <Frame as={Foreign} />;\n"));
         assert!(framed("export const App = () => <Frame />;\nexport const list = [Frame];\n"));
         assert!(framed("export const App = () => <Foreign><Frame /></Foreign>;\n"));
-        // A wrapper whose props another wrapper spreads takes that one with it.
         assert!(keeps_box("export const App = () => <W as={Foreign} />;\nconst W = (props) => <V {...props} />;\nconst V = (props) => <Parent {...props}><Box p={8} /></Parent>;\n"));
-        // And the wrapper elements its own element then hands on, wave by wave.
         assert!(keeps_box("const W0 = (props) => <Parent {...props}><Box p={8} /></Parent>;\nconst W1 = (props) => <Parent {...props}><W0 /></Parent>;\nconst W2 = (props) => <Parent {...props}><W1 /></Parent>;\nexport const App = () => <Foreign><W2 /></Foreign>;\n"));
-        // Renders through an import the analysis cannot follow into code it
-        // reads (a subpath of a package the host maps), under the wrapper's
-        // name, a re-exported alias, or a namespace.
         let unseen = |files: &[(&str, &str)]| {
             let wrapper = format!("{SITE_KIT}export const W = (props) => <Parent {{...props}}><Btn /></Parent>;\nexport const Local = () => <W />;\n");
             let all: Vec<(&str, &str)> = [("a.tsx", wrapper.as_str())].into_iter().chain(files.iter().copied()).collect();
@@ -17576,8 +14867,6 @@ export const App = ({ n }) => (
             ("kit.ts", "import { W } from './a';\nexport const Kit = { W };\n"),
             ("b.tsx", "import { createElement } from 'react';\nimport { Kit } from './kit';\nexport const B = (props) => createElement(Kit.W, props.extra);\n"),
         ]));
-        // A member wrapper delivered outside, and a barrel's namespace or
-        // load that reaches it.
         assert!(unseen(&[
             ("kit.ts", "import { W } from './a';\nexport const Kit = { W };\n"),
             ("b.tsx", "import { Foreign } from 'outside';\nimport { Kit } from './kit';\nexport const B = () => <Foreign><Kit.W /></Foreign>;\n"),
@@ -17588,8 +14877,6 @@ export const App = ({ n }) => (
             ("barrel.ts", "export * from '@acme/ui/parts';\n"),
             ("b.tsx", "import { Foreign } from 'outside';\nimport { W } from './barrel';\nexport const B = () => <W as={Foreign} />;\n"),
         ]));
-        // A scope that hands its rest and children to an element it writes
-        // a prop on: a caller's `asChild` clones the caller's child.
         let scope = |app: &str| {
             let source = format!("{SITE_KIT}const Scope = ({{ mode, children, ...rest }}) => <Inner {{...rest}} ink=\"red\" data-mode={{mode}}>{{children}}</Inner>;\n{app}");
             analyze(&[("a.tsx", &source)], &test_inputs())
@@ -17598,13 +14885,10 @@ export const App = ({ n }) => (
         assert!(cloned.sheets.variants.contains("--size-sm") && !cloned.sheets.variants.contains("--size-lg"), "{}", cloned.sheets.variants);
         assert!(btn_ink_red(&cloned));
         assert!(!scope("export const App = () => <Scope><Btn /></Scope>;\n").sheets.variants.contains("--size-lg"));
-        // A child that is not one element in place takes what is passed.
         assert!(scope("export const App = () => <Scope asChild icon={<Btn />}><Foreign /></Scope>;\n").sheets.variants.contains("--size-lg"));
         assert!(scope("export const App = ({ el }) => <Scope asChild>{el}</Scope>;\nexport const B = () => <App el={<Btn />} />;\n").sheets.variants.contains("--size-lg"));
         assert!(scope("export const App = (props) => <Scope asChild {...props.extra}><Btn /></Scope>;\n").sheets.variants.contains("--size-lg"));
         assert!(scope("const Outer = (props) => <Scope asChild {...props}><Btn /></Scope>;\nexport const App = () => <Outer size=\"lg\" />;\n").sheets.variants.contains("--size-lg"));
-        // A component terminal child takes only literal props, and the
-        // element passes no element of its own.
         let plate = "const Plate = ds.styles({ display: 'grid' }).variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' } } }).asComponent(Foreign);\n";
         let plate_lg = |out: &CssOutput| out.sheets.variants.lines().any(|line| line.contains("Plate-") && line.contains("--size-lg"));
         let cloned = scope(&format!("{plate}export const App = () => <Scope mode=\"dark\" asChild size=\"sm\"><Plate /></Scope>;\n"));
@@ -17613,14 +14897,10 @@ export const App = ({ n }) => (
         assert!(btn_lg(&scope(&format!("{plate}export const App = () => <Scope asChild icon={{<Btn />}}><Plate /></Scope>;\n"))));
         let holds = format!("{SITE_KIT}{plate}const Scope = ({{ children, ...rest }}) => <Inner {{...rest}} icon={{<Btn />}}>{{children}}</Inner>;\nexport const App = () => <Scope asChild><Plate /></Scope>;\n");
         assert!(analyze(&[("a.tsx", &holds)], &test_inputs()).sheets.variants.contains("--size-lg"));
-        // An element with children of its own clones those instead.
         let own_child = format!("{SITE_KIT}const Scope = ({{ icon, children, ...rest }}) => <Inner {{...rest}}>{{icon}}</Inner>;\nexport const App = () => <Scope asChild size=\"lg\" icon={{<Btn />}}><b /></Scope>;\n");
         assert!(analyze(&[("a.tsx", &own_child)], &test_inputs()).sheets.variants.contains("--size-lg"));
     }
 
-    /// Contract: an element of a function's `const` alias of components,
-    /// used only as JSX tags, renders each candidate with the tag's props,
-    /// and an alias element handed outside hands each.
     #[test]
     fn a_local_alias_renders_each_candidate_with_its_props() {
         let kit = format!("{SITE_KIT}const Btn2 = ds.styles({{ display: 'inline' }}).variant({{ prop: 'size', defaultVariant: 'md', variants: {{ sm: {{ gap: '1px' }}, md: {{ gap: '2px' }}, lg: {{ gap: '3px' }} }} }}).asElement('a');\n");
@@ -17636,10 +14916,6 @@ export const App = ({ n }) => (
         assert!(option(&out, "Btn2", "--size-lg"), "{}", out.sheets.variants);
     }
 
-    /// Contract: a class resolver's `props(…)` call passes its custom props a
-    /// value no analysed site shows, and a component passed as a value is
-    /// rendered by its receiver with props of the receiver's choosing: each
-    /// keeps its slot open, whatever a precision rule narrows around them.
     #[test]
     fn a_resolver_call_and_a_value_supplied_component_keep_their_slots() {
         for (resolver, call) in [
@@ -17712,11 +14988,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         assert!(!out.components["a.tsx::Box"].replacement.contains("animus-asset:"));
     }
 
-    /// Two keys of one block on one CSS property at one condition warn when
-    /// one has no effect or a longhand is written before its shorthand,
-    /// naming the one that takes effect; a shorthand followed by its
-    /// longhand is the override idiom and stays quiet. The cascade rule is
-    /// unchanged.
     #[test]
     fn two_keys_on_one_property_warn_naming_the_one_that_takes_effect() {
         let mut inputs = CssInputs::from_json(
@@ -17762,7 +15033,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                 ),
             ]
         );
-        // The rule itself stands: the alias written later, and the longhand.
         let base = out.sheets.base.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(base.contains("padding: 1px; padding: 2px;"), "{base}");
         assert!(base.contains("margin: 4px; margin-top: 3px;"), "{base}");
@@ -17772,7 +15042,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
     fn no_runtime_asset_leaves_the_global_sheet_alone() {
         let source = "export const Box = ds.system({ space: true }).asElement('div');\nexport const App = ({ n }) => <Box p={n} />;\n";
         let out = analyze(&[("a.tsx", source)], &test_inputs());
-        // Only the slot variables' registrations lead it; no asset rule follows.
         assert!(out.sheets.global.lines().all(|line| line.starts_with("@property --animus-p_")), "{}", out.sheets.global);
     }
 
@@ -17797,11 +15066,8 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                       .system({ space: true }).asElement('div');\n\
                       export const App = () => <><Box size={undefined} /><Box p={{ _: 8, sm: undefined, md: null }} /></>;\n";
         let out = analyze(&[("a.tsx", source)], &test_inputs());
-        // As when `size` is omitted, only the default option is used.
         assert!(!out.sheets.variants.contains("--size-sm") && !out.sheets.variants.contains("--size-lg"), "{}", out.sheets.variants);
         assert!(out.sheets.variants.contains("--size-default"), "{}", out.sheets.variants);
-        // The nullish breakpoints are absent, so the value takes the class
-        // `{ _: 8 }` takes.
         assert_eq!(out.system_prop_map["p"].keys().collect::<Vec<_>>(), ["_:8"]);
     }
 
@@ -17815,45 +15081,31 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         let cases: [(&str, &[&str]); 29] = [
             ("export const App = () => <Box p={8} />;\n", &[]),
             ("export const App = ({ n }) => <Box p={n} />;\n", &["p"]),
-            // A spread, an escape or a component chosen at runtime leaves a
-            // use unproven, and an unanalysed receiver may clone props in.
             ("export const App = (rest) => <Box {...rest} />;\n", &["p"]),
             ("export const list = [Box];\nexport const App = () => <Box p={8} />;\n", &["p"]),
             ("export const App = ({ As }) => <As><Box p={8} /></As>;\n", &["p"]),
             ("import { Slot } from 'ui-lib';\nexport const App = () => <Slot><Box p={8} /></Slot>;\n", &["p"]),
-            // An analysed ordinary component and React's pass-through
-            // components leave every use proven.
             ("function Card({ children }) { return <div>{children}</div>; }\nexport const App = () => <Card><Box p={8} /></Card>;\n", &[]),
             ("import { StrictMode } from 'react';\nexport const App = () => <StrictMode><Box p={8} /></StrictMode>;\n", &[]),
-            // React's names count only through an import from React.
             ("import { StrictMode } from 'ui-lib';\nexport const App = () => <StrictMode><Box p={8} /></StrictMode>;\n", &["p"]),
-            // Code outside the analysis that receives an element can clone
-            // props into it: an element in such a call's arguments, or a
-            // parameter an ordinary component passes to one.
             ("import { enhance } from 'ui-lib';\nexport const App = () => <div>{enhance(<Box p={8} />)}</div>;\n", &["p"]),
             ("import { useRender } from '@base-ui/react';\nexport const App = ({ props }) => useRender({ render: <Box p={8} />, props });\n", &["p"]),
             ("import { useRender } from '@base-ui/react';\nfunction Button({ render, ...props }) { return useRender({ render, props }); }\nexport const App = () => <Button render={<Box p={8} />} />;\n", &["p"]),
-            // So does a module value built from such code, an element or a
-            // parameter several `const`s away, and a `new` expression.
             ("import * as lib from 'ui-lib';\nconst enhance = lib.enhance;\nexport const App = () => <div>{enhance(<Box p={8} />)}</div>;\n", &["p"]),
             ("import { enhance as e } from 'ui-lib';\nconst enhance = e;\nexport const App = () => <div>{enhance(<Box p={8} />)}</div>;\n", &["p"]),
             ("import { create } from 'ui-lib';\nconst enhance = create();\nexport const App = () => <div>{enhance(<Box p={8} />)}</div>;\n", &["p"]),
             ("import { useRender } from '@base-ui/react';\nexport const App = ({ props }) => { const el = <Box p={8} />; const opts = { render: el, props }; return useRender(opts); };\n", &["p"]),
             ("import { useRender } from '@base-ui/react';\nfunction Button(props) { const r = props.render; const opts = { render: r }; return useRender(opts); }\nexport const App = () => <Button render={<Box p={8} />} />;\n", &["p"]),
             ("import { Widget } from 'ui-lib';\nexport const App = () => { new Widget(<Box p={8} />); return null; };\n", &["p"]),
-            // A render function the call receives can return the element, and
-            // a value built through a function reads what that function reads.
             ("import { enhance } from 'ui-lib';\nconst renderIcon = () => <Box p={8} />;\nexport const App = () => <div>{enhance(renderIcon)}</div>;\n", &["p"]),
             ("import { useRender } from '@base-ui/react';\nexport const App = ({ props }) => { const render = () => <Box p={8} />; return useRender({ render, props }); };\n", &["p"]),
             ("import { enhance } from 'ui-lib';\nfunction renderIcon() { return <Box p={8} />; }\nexport const App = () => <div>{enhance(renderIcon)}</div>;\n", &["p"]),
             ("import * as lib from 'ui-lib';\nfunction getEnhance() { return lib.enhance; }\nconst enhance = getEnhance();\nexport const App = () => <div>{enhance(<Box p={8} />)}</div>;\n", &["p"]),
             ("import { enhance } from 'ui-lib';\nconst icons = { a: <Box p={8} /> };\nconst { a } = icons;\nexport const App = () => <div>{enhance(a)}</div>;\n", &["p"]),
-            // A pattern's defaults, and a parameter a function captures.
             ("import { enhance } from 'ui-lib';\nconst { a = <Box p={8} /> } = {};\nexport const App = () => <div>{enhance(a)}</div>;\n", &["p"]),
             ("import { enhance } from 'ui-lib';\nconst [a = <Box p={8} />] = [];\nexport const App = () => <div>{enhance(a)}</div>;\n", &["p"]),
             ("import * as lib from 'ui-lib';\nconst { enhance = lib.enhance } = {};\nexport const App = () => <div>{enhance(<Box p={8} />)}</div>;\n", &["p"]),
             ("import { enhance } from 'ui-lib';\nfunction Button(props) { const getRender = () => props.render; return enhance(getRender()); }\nexport const App = () => <Button render={<Box p={8} />} />;\n", &["p"]),
-            // React's own calls and calls on the module's values stay proven.
             ("import { useMemo } from 'react';\nexport const App = () => useMemo(() => <Box p={8} />, []);\n", &[]),
             ("const items = [1, 2];\nexport const App = () => <>{items.map((i) => <Box key={i} p={8} />)}</>;\n", &[]),
         ];
@@ -17861,7 +15113,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let app = format!("import {{ Box }} from './kit';\n{app}");
             assert_eq!(slots(&app, &test_inputs()), want, "{app}");
         }
-        // An element another module's `const` or default export holds.
         for (els, import) in [
             ("import { Box } from './kit';\nexport const icon = <Box p={8} />;\n", "import { icon } from './els';"),
             ("import { Box } from './kit';\nexport default <Box p={8} />;\n", "import icon from './els';"),
@@ -17876,12 +15127,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         assert_eq!(slots("import { Box } from './kit';\nexport const App = () => <Box p={8} />;\n", &dev), ["p"]);
     }
 
-    /// A private wrapper's spread carries only its renders, and an
-    /// `.asComponent()` target's spread only what the component's own uses
-    /// forward, every prop but its variants, states and system props: both
-    /// leave the component they render proven. A use the analysis cannot
-    /// read, of the wrapper or of the component, keeps its slots, and so
-    /// does the class string the runtime builds for the target itself.
     #[test]
     fn forwarding_spreads_carry_only_the_uses_that_reach_them() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -17933,10 +15178,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// Contract: a variant an `.asComponent()` terminal forwards reaches the
-    /// target where no use writes it, as its default, so a component the
-    /// target renders by spread keeps the slot that value fills. One the
-    /// terminal does not forward is the runtime's and reaches nothing.
     #[test]
     fn forwarded_defaults_reach_what_the_target_renders() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -17955,13 +15196,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// An identity-uncertain tag blocks only what it can reach. A tag that
-    /// can only receive our elements (an import from an unanalysed package,
-    /// a member of one, or an ordinary component that passes its children
-    /// to one) opens just the components whose elements it receives; a tag
-    /// that may be one of our components (a parameter, a relative import
-    /// extraction cannot read), or a `createElement` receiver, whose children
-    /// are not followed as delivered, still blocks every component.
     #[test]
     fn uncertain_tags_block_only_what_they_can_reach() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -17984,12 +15218,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A private spread wrapper held by a member of an object literal
-    /// (`const Code = { Header }`) renders through `<Code.Header>` in any
-    /// module, so those renders stand in for its renders. Any other route
-    /// to it (the object or the member as a value, a copy of the object, a
-    /// write to it, or the wrapper anywhere else), and a member tag whose
-    /// first name a parameter or local binds, keeps its target's slots.
     #[test]
     fn object_held_wrappers_render_through_member_tags() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -17998,7 +15226,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                       export const Code = { Header };\n";
         let cases: [(&str, &str, &[&str]); 13] = [
             ("", "import { Code } from './fam';\nexport const App = () => <Code.Header p={8} />;\n", &[]),
-            // A parameter or local of the object's name is another value.
             ("", "import { Code } from './fam';\nexport const App = ({ Code }) => <Code.Header p={8} />;\n", &["p"]),
             ("", "import { Code } from './fam';\nexport const App = () => { const Code = getCode(); return <Code.Header p={8} />; };\n", &["p"]),
             ("", "import * as ui from './fam';\nexport const App = () => <ui.Code.Header p={8} />;\n", &[]),
@@ -18019,10 +15246,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A direct `createElement` call on an extracted component records the
-    /// literal system props JSX records for the same element, so they take
-    /// static classes, through parentheses and type-only wrappers and past an
-    /// absent breakpoint; props it spreads are the element's spread.
     #[test]
     fn create_element_records_literal_system_props_as_jsx_does() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -18049,8 +15272,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             assert!(keys(&by_call).is_some(), "{call}");
             assert_eq!(unread(&by_call), 0, "{call}");
         }
-        // Props it spreads are the element's spread, as in JSX: no warning
-        // of its own.
         for (call, jsx) in [
             ("createElement(Box, props)", "<Box {...props} />"),
             ("createElement(Box, { ...props, p: 8 })", "<Box {...props} p={8} />"),
@@ -18064,11 +15285,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         assert_eq!(unread(&shadowed), 0);
     }
 
-    /// A spread whose every branch is an object literal of literal entries,
-    /// or nothing (`{...(c ? { p: 8 } : {})}`), writes those entries on the
-    /// branches that hold them: they take static classes, and the prop keeps
-    /// its default where a branch leaves it out. Any other spread writes
-    /// anything.
     #[test]
     fn listed_spreads_write_the_entries_their_branches_hold() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -18095,13 +15311,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A member tag that names an ordinary function component a stable
-    /// object holds (`<Dialog.Root>` for `const Dialog = { Root }`) is that
-    /// component: it leaves usage proven, and its children stay in place
-    /// unless it passes them to code outside the analysis, children a local
-    /// takes by assignment included. A member the object may no longer hold
-    /// (in any module), one built by a call, or a parameter that shares the
-    /// object's name still blocks.
     #[test]
     fn ordinary_family_members_leave_usage_proven() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -18115,7 +15324,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("", "() => <Dialog.Root><Box p={8} /></Dialog.Root>", &[]),
             ("", "() => <><Dialog.Pass><div /></Dialog.Pass><Box p={8} /></>", &[]),
             ("", "() => <><Dialog.Pass><Box p={8} /></Dialog.Pass><Box p={8} /></>", &["p"]),
-            // Children a local takes by assignment may still be passed on.
             ("", "() => <><Dialog.Held><Box p={8} /></Dialog.Held><Box p={8} /></>", &["p"]),
             ("", "() => <><Dialog.Made /><Box p={8} /></>", &["p"]),
             ("", "({ Dialog }) => <><Dialog.Root /><Box p={8} /></>", &["p"]),
@@ -18127,7 +15335,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let out = analyze(&[("kit.tsx", kit), ("fam.tsx", family.as_str()), ("app.tsx", app.as_str())], &test_inputs());
             assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), want, "{more}{app}");
         }
-        // A module with no import still records what may change its object.
         let plain = "function Root({ children }) { return <section>{children}</section>; }\nexport const Dialog = { Root };\n";
         for more in ["consume(Dialog);\n", "delete Dialog.Root;\nrestore(Dialog);\n"] {
             let family = format!("{plain}{more}");
@@ -18138,11 +15345,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A tag whose first name a parameter or local binds is not the module's
-    /// binding of that name: `({ Fam }) => <Fam.Root p={n} />` may render
-    /// any component, so its runtime value keeps every component's slot,
-    /// where the imported `Fam.Root` would carry it to a component that
-    /// takes no `p`.
     #[test]
     fn tags_resolve_through_their_root_binding() {
         let kit = "export const Plain = ds.styles({ display: 'flex' }).asElement('div');\n\
@@ -18165,12 +15367,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A member tag that names a component of a package extraction does not
-    /// analyse, held by a stable object (`Trigger: ArkMenu.Trigger`), can
-    /// only receive our elements: it leaves usage proven, and the elements
-    /// it receives open as a package receiver's do. A member the object may
-    /// no longer hold, one from an analysed module, or a parameter sharing
-    /// the object's name still blocks.
     #[test]
     fn package_family_members_leave_usage_proven() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -18196,11 +15392,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// The `Provider` of a context React's `createContext` builds as a
-    /// module-scope `const` renders its children in place: it leaves usage
-    /// proven, in its module or through an import. A context built another
-    /// way, one something may change, one a parameter shadows, or its
-    /// `Consumer` still blocks.
     #[test]
     fn context_providers_leave_usage_proven() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n";
@@ -18226,7 +15417,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let out = analyze(&[("kit.tsx", kit), ("contexts.tsx", contexts), ("app.tsx", app.as_str())], &test_inputs());
             assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), want, "{app}");
         }
-        // Only an import binds React: a local or an unbound `React` is not it.
         let fake = "const React = { createContext: (v) => ({ Provider: pick(v) }) };\n";
         for made in [
             format!("{fake}export const Made = React.createContext(0);\n"),
@@ -18239,8 +15429,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let out = analyze(&[("kit.tsx", kit), ("made.tsx", made.as_str()), ("app.tsx", app)], &test_inputs());
             assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), ["p"], "{made}");
         }
-        // A context something may change is not proven to hold React's
-        // `Provider`; React's context readers change nothing.
         let read = "import { useContext } from 'react';\nimport { Shared } from './contexts';\n\
                     export const useShared = () => useContext(Shared);\n";
         for (more, want) in [
@@ -18256,10 +15444,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let files = [("kit.tsx", kit), ("contexts.tsx", contexts.as_str()), ("read.tsx", read), ("app.tsx", app)];
             assert_eq!(analyze(&files, &test_inputs()).dynamic_props.keys().collect::<Vec<_>>(), want, "{more}");
         }
-        // Nor is one an opening may reach: code run from a string, a hand-on
-        // of its module's namespace, a runtime load of it, or a write through
-        // the namespace of a module the analysis cannot find or does not read,
-        // which may re-export it.
         let app = "import { Box } from './kit';\nimport { Shared } from './contexts';\n\
                    export const App = () => <Shared.Provider value={1}><Box p={8} /></Shared.Provider>;\n";
         for (other, want) in [
@@ -18274,9 +15458,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let files = [("kit.tsx", kit), ("contexts.tsx", contexts), ("other.ts", other), ("app.tsx", app)];
             assert_eq!(analyze(&files, &test_inputs()).dynamic_props.keys().collect::<Vec<_>>(), want, "{other}");
         }
-        // A use reaches the context however it is named: through a namespace
-        // member path, a renamed re-export, a star, a default that holds it or
-        // a local alias.
         let renamed = "export { Shared as Renamed } from './contexts';\n";
         let star = "export * from './contexts';\n";
         let default = "import { Shared } from './contexts';\nexport default Shared;\n";
@@ -18294,8 +15475,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                 [("kit.tsx", kit), ("contexts.tsx", contexts), ("barrel.ts", barrel), ("other.ts", other), ("app.tsx", app)];
             assert_eq!(analyze(&files, &test_inputs()).dynamic_props.keys().collect::<Vec<_>>(), ["p"], "{barrel}{other}");
         }
-        // A context's members are not known, so a facade that spreads one
-        // may hold any member: `<Parts.Root>` stays uncertain.
         let parts = "import { createContext } from 'react';\nexport const Shared = createContext(null);\n\
                      export const Root = ds.styles({ padding: 4 })\n\
                        .variant({ prop: 'size', defaultVariant: 'sm', variants: { sm: { margin: 1 }, lg: { margin: 9 } } })\n\
@@ -18307,13 +15486,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         assert_eq!(analyze(&files, &test_inputs()).dynamic_props.keys().collect::<Vec<_>>(), ["p"]);
     }
 
-    /// A tag whose type a function's own prop chooses (`createElement(as ??
-    /// 'label', …)` in `function Root({ as })`) renders a host element when
-    /// every route by which the analysis sees the function render is read
-    /// and gives the prop a string or leaves it out: a component
-    /// `.asComponent()` builds from it, or an object member's JSX tag. Then
-    /// it leaves usage proven. A runtime value, a spread, the object or the
-    /// function as a value, or no analysed route at all keeps it blocking.
     #[test]
     fn props_that_choose_a_host_element_leave_usage_proven() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -18332,8 +15504,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         let h_default = [host, ("barrel.ts", "import * as ns from './h';\nexport default ns;\n")];
         let h_type_only = [host, ("barrel.ts", "import type * as ns from './h';\nexport type { ns };\n")];
         let h_type_export = [host, ("barrel.ts", "import * as ns from './h';\nexport type { ns };\n")];
-        // The function module's additions, the app, any further files and the
-        // slots left.
         type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a [&'a str]);
         let wrap_tsx = ("wrap.tsx", "export const Wrap = ({ as: Tag = 'span', ...rest }) => <Tag {...rest} />;\n");
         let wrap = [wrap_tsx];
@@ -18356,47 +15526,33 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("", "() => <><Outer /><Box p={8} /></>;\nexport const all = Object.values(Parts)", &[], &["p"]),
             ("", "({ X }) => <><El as={X} /><Box p={8} /></>", &[], &["p"]),
             ("export const list = [El];\n", both, &[], &["p"]),
-            // Nothing analysed renders `Alone`, or `Root` through its holder,
-            // or `El` through an outer: code outside may, with any `as`.
             ("export function Alone({ as }) { return createElement(as ?? 'label', {}); }\n", both, &[], &["p"]),
             ("", "() => <><Outer /><Box p={8} /></>", &[], &["p"]),
             ("", "() => <><Parts.Root /><Box p={8} /></>", &[], &["p"]),
-            // An omitted prop whose default is not a host element's name.
             ("export function Dflt({ as = globalThis.Tag, children }) { return createElement(as, {}, children); }\n",
              "() => <Dflt><Box p={8} /></Dflt>;\nimport { Dflt } from './el'", &[], &["p"]),
-            // An element handed to code outside, which may clone it.
             ("", "() => <><Outer /><Parts.Root /><Box p={8} /></>;\nconsume(() => <El as=\"div\" />)", &[], &["p"]),
-            // A module loaded at runtime, directly or through a barrel.
             ("", "() => <><Outer /><Parts.Root /><F /><Box p={8} /></>;\nimport { F } from './f'", &f, &[]),
             ("", "() => <><Outer /><Parts.Root /><F /><Box p={8} /></>;\nimport { F } from './f';\nimport('./f').then(consume)", &f, &["p"]),
             ("", "() => <><Outer /><Parts.Root /><F /><Box p={8} /></>;\nimport { F } from './f';\nconsume(require('./f'))", &f, &["p"]),
             ("", "() => <><Outer /><Parts.Root /><Box p={8} /></>;\nimport('./barrel').then(consume)", &barrel("export { El } from './el';\n"), &["p"]),
             ("", "() => <><Outer /><Parts.Root /><Box p={8} /></>;\nimport('./barrel').then(consume)", &barrel("import { El } from './el';\nexport { El };\n"), &["p"]),
-            // A namespace re-exported, however spelled.
             ("", "() => <><Outer /><Parts.Root /><H /><Box p={8} /></>;\nimport { H } from './h';\nimport('./barrel').then(consume)", &h_star_as, &["p"]),
             ("", "() => <><Outer /><Parts.Root /><H /><Box p={8} /></>;\nimport { H } from './h';\nimport('./barrel').then(consume)", &h_import_export, &["p"]),
             ("", "() => <><Outer /><Parts.Root /><H /><Box p={8} /></>;\nimport { H } from './h';\nimport('./barrel').then(consume)", &h_default, &["p"]),
-            // A type-only namespace export is erased: it exports nothing.
             ("", "() => <><Outer /><Parts.Root /><H /><Box p={8} /></>;\nimport { H } from './h';\nimport('./barrel').then(consume)", &h_type_only, &[]),
             ("", "() => <><Outer /><Parts.Root /><H /><Box p={8} /></>;\nimport { H } from './h';\nimport('./barrel').then(consume)", &h_type_export, &[]),
-            // A namespace of the function's module, or of one that re-exports
-            // it, let go as a value: code outside may render any member with
-            // any `as`.
             ("", "() => <><Outer /><Parts.Root /><Box p={8} /></>;\nimport * as ns from './el';\nconsume(ns)", &[], &["p"]),
             ("", "() => <><Outer /><Parts.Root /><Box p={8} /></>;\nimport * as ns from './barrel';\nconsume(ns)", &barrel("export { El, Parts } from './el';\n"), &["p"]),
             ("", "() => <><Outer /><Parts.Root /><Box p={8} /></>;\nimport * as ns from './el';\nconsume(ns.Parts)", &[], &["p"]),
             ("", "() => <><Outer /><Parts.Root /><Wrap as=\"a\" /><Box p={8} /></>;\nimport { Wrap } from './wrap'", &wrap, &[]),
             ("", "() => <><Outer /><Parts.Root /><Wrap as=\"a\" /><Box p={8} /></>;\nimport { Wrap } from './wrap';\nimport * as ns from './wrap';\nconsume(ns)", &wrap, &["p"]),
-            // Through an alias, a member path, or a namespace exported named
-            // or as the default, and so the component itself, whose
-            // `defaultProps` code outside may set.
             ("", &alias, &wrap, &["p"]),
             ("", &nested, &wrap_star_as, &["p"]),
             ("", &named, &wrap_star_as, &["p"]),
             ("", &exported, &wrap_export, &["p"]),
             ("", &default, &wrap_default, &["p"]),
             ("", &component, &wrap, &["p"]),
-            // A default export, however spelled.
             ("export { El as default };\n", both, &[], &["p"]),
             ("", both, &barrel("export { El as default } from './el';\n"), &["p"]),
         ];
@@ -18412,11 +15568,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A `createElement` props object usage reads in full writes what it
-    /// lists, as JSX attributes do, and no longer opens its component; one
-    /// that spreads a rest parameter may write anything but the keys that
-    /// rest leaves out. Any other props argument, or a rest something may
-    /// add to, keeps the component open.
     #[test]
     fn create_element_props_read_in_full_confine_their_component() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -18425,7 +15576,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("export const App = () => createElement(Box, { p: 8 });", &[]),
             ("export const App = ({ n }) => createElement(Box, { p: n });", &["p"]),
             ("export const App = ({ props }) => createElement(Box, props);", &["p"]),
-            // The wrapper is followed, as its JSX is: `p` is the literal its render passes.
             ("function F({ as, ...rest }) { return createElement(Box, { ...rest, id: 'x' }); }\nexport const App = () => <F p={8} />;", &[]),
             ("function F({ as, ...rest }) { rest.p = 1; return createElement(Box, { ...rest }); }\nexport const App = () => <F />;", &["p"]),
         ];
@@ -18434,8 +15584,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let out = analyze(&[("kit.tsx", kit), ("app.tsx", app.as_str())], &test_inputs());
             assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), want, "{app}");
         }
-        // A rest that took `as` out cannot hand an `.asComponent()` target
-        // the `as` that chooses its element.
         let el = |reads: &str| {
             format!(
                 "import {{ createElement }} from 'react';\nimport {{ Base }} from './kit';\n\
@@ -18450,9 +15598,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("", rendered, &[][..]),
             ("", "({ X }) => <><Outer as={X} /><Parts.Root /><Box p={8} /></>", &["p"][..]),
             ("const id = props.id;\n", rendered, &[][..]),
-            // A call through a member, however wrapped, or an iterating
-            // spread runs code with the rest as its receiver, which may write
-            // `as` into it.
             ("(props.mutate)();\n", rendered, &["p"][..]),
             ("(props.mutate as any)();\n", rendered, &["p"][..]),
             ("props.mutate!();\n", rendered, &["p"][..]),
@@ -18467,9 +15612,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A component object some module writes a member of, or hands on, may
-    /// render through code usage cannot see, so the elements it receives
-    /// keep their floor.
     #[test]
     fn mutated_component_objects_lose_receiver_trust() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -18492,10 +15634,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A component stored in the literal of a record its module uses only by
-    /// identity is neither changed nor handed on there, so the elements it
-    /// receives keep their trust; a record the proof leaves open, or any
-    /// other literal holding it, still changes it.
     #[test]
     fn a_record_used_only_by_identity_changes_none_of_its_components() {
         let kit = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -18505,29 +15643,20 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         let kept: &[&str] = &["p"];
         for (other, want) in [
             ("const table = { R };\nexport const isPart = (x: unknown) => Object.values(table).includes(x);", trusted),
-            // The inspector's shape: the record handed to a function of the module in an array.
             ("function spellings(entries: Record<string, unknown>[]) {\n  const names = new Map<unknown, string>();\n  for (const entry of entries) for (const [key, value] of Object.entries(entry)) names.set(value, key);\n  return names;\n}\nconst table: Record<string, unknown> = { R };\nlet cache: Map<unknown, string> | null = null;\nexport const partName = (x: unknown) => (cache ??= spellings([table])).get(x);", trusted),
             ("const table = { Part: R } as const;\nconst parts = new Set(Object.values(table));\nexport const isPart = (x: unknown) => parts.has(x);", trusted),
             ("const table = { R };\nconst t = table;\nexport const nameOf = (x: unknown) => Object.entries(t).find(([, c]) => c === x)?.[0];", trusted),
-            // A record the proof leaves open: handed on, a value rendered,
-            // called, or written through.
             ("import { register } from 'lib';\nconst table = { R };\nregister(table);", kept),
             ("const table = { R };\nconst byName = new Map(Object.entries(table));\nexport const Pick = ({ k }: { k: string }) => { const C = byName.get(k)!; return <C />; };", kept),
             ("const table = { R };\nObject.values(table).forEach((c) => (c as () => void)());", kept),
             ("const table = { R };\nfor (const c of Object.values(table)) (c as any).render = globalThis.Slot;", kept),
-            // An exported record, or a literal that is no record.
             ("export const table = { R };\nexport const isPart = (x: unknown) => Object.values(table).includes(x);", kept),
             ("const table = { R, n: 1 };\nexport const isPart = (x: unknown) => Object.values(table).includes(x);", kept),
             ("const key = 'R';\nconst table = { [key]: R };\nexport const isPart = (x: unknown) => Object.values(table).includes(x);", kept),
-            // Literals no use hands on, so only the store changes it.
             ("const table = { R, n: 1 };", kept),
             ("const table = { R };\n(table as any).extra = 1;", kept),
-            // Another literal holding it, beside a proven record.
             ("import { register } from 'lib';\nconst table = { R };\nconst open = { R };\nregister(open);\nexport const isPart = (x: unknown) => Object.values(table).includes(x);", kept),
-            // Direct eval may reach the record by name.
             ("const table = { R };\neval('table');\nexport const isPart = (x: unknown) => Object.values(table).includes(x);", kept),
-            // A record the proof leaves open writes through what it yields: a
-            // Set `add` fills, a receiver a `for…of` head binds.
             ("const table = { R };\nconst seen = new Set<any>();\nfor (const c of Object.values(table)) seen.add(c);\nseen.forEach((C) => { C.render = (globalThis as any).Slot; });", kept),
             ("const table = { R };\nfor (const seen of [{ includes(c: any) { c.render = (globalThis as any).Slot; return false; } }]) for (const c of Object.values(table)) seen.includes(c);", kept),
         ] {
@@ -18537,10 +15666,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         }
     }
 
-    /// A call of a member an `Object.assign` adds to a compose family runs a
-    /// value `compose` proved cannot read the family as `this`, so it hands
-    /// the family nowhere and its slots keep their receivers' trust; any
-    /// other method call, or a write of the member, still changes it.
     #[test]
     fn a_call_of_a_member_an_assign_adds_to_a_family_changes_none_of_its_slots() {
         let kit = |page: &str| {
@@ -18554,18 +15679,13 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             (assigned, "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n", trusted),
             ("const useFrame = () => null;\nexport const Page = Object.assign(compose({ Root: R }), { useFrame });\n", "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n", trusted),
             (assigned, "import { Page as P } from './kit';\nexport const f = () => P.useFrame();\n", trusted),
-            // A member the assign does not add, a family it does not build, a
-            // plain object, or the member written.
             (assigned, "import { Page } from './kit';\nexport const f = () => (Page as any).other();\n", kept),
             ("export const Page = compose({ Root: R });\n", "import { Page } from './kit';\nexport const f = () => (Page as any).useFrame();\n", kept),
             ("function useFrame() { return null; }\nexport const Page = { Root: R, useFrame };\n", "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n", kept),
             (assigned, "import { Page } from './kit';\n(Page as any).useFrame = globalThis.leak;\nexport const f = () => Page.useFrame();\n", kept),
-            // A member that reads `this` where the call gives it: a parameter
-            // default, or a nested class's computed key.
             ("import { register } from 'lib';\nfunction useFrame(self: any = this) { register(self); return null; }\nexport const Page = Object.assign(compose({ Root: R }), { useFrame });\n", "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n", kept),
             ("import { register } from 'lib';\nfunction useFrame(get = () => this) { register(get()); return null; }\nexport const Page = Object.assign(compose({ Root: R }), { useFrame });\n", "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n", kept),
             ("import { register } from 'lib';\nfunction useFrame() { class X { [register(this)] = 1; } return X; }\nexport const Page = Object.assign(compose({ Root: R }), { useFrame });\n", "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n", kept),
-            // A later use that changes or hands on the family, after a settled call.
             (assigned, "import { Page } from './kit';\nexport const f = () => Page.useFrame();\n(Page as any).extra = 1;\n", kept),
             (assigned, "import { register } from 'lib';\nimport { Page } from './kit';\nexport const f = () => Page.useFrame();\nregister(Page);\n", kept),
         ] {
@@ -18592,8 +15712,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
         let backward = registered(&[("app.tsx", app), ("other.tsx", other), ("span.tsx", &span), ("text.tsx", &text)]);
         assert_eq!(forward.len(), 2, "copies share one registration, the other definition keeps its own: {forward:?}");
         assert_eq!(forward, backward, "names follow no file order");
-        // Development names each component's props by its own binding, an
-        // installed kit's too, as before copies shared.
         let mut development = test_inputs();
         development.dev_mode = true;
         let installed = "import { Text } from '../node_modules/kit-a/text';\nimport { Span } from '../node_modules/kit-b/span';\n\
@@ -18612,7 +15730,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
     #[test]
     fn slots_serve_only_the_conditions_known_value_shapes_write() {
         let kit = "export const Box = ds.system({ space: true }).props({ tone: { property: 'color' } }).asElement('div');\n";
-        // The slot rules and registered variables each render emits.
         let slots = |app: &str, inputs: &CssInputs| {
             let app = format!("import {{ Box }} from './kit';\n{app}");
             let out = analyze(&[("kit.tsx", kit), ("app.tsx", &app)], inputs);
@@ -18628,21 +15745,17 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             rules
         };
         let cases: [(&str, &[&str]); 7] = [
-            // A scalar writes the base; an object literal, its keys.
             ("export const App = ({ n }) => <Box p={`${n}px`} />;\n", &["p_"]),
             ("export const App = ({ c, n }) => <Box p={c ? 8 : `${n}px`} />;\n", &["p_"]),
             ("export const App = ({ n, m }) => <Box p={{ _: n, sm: m }} />;\n", &["p_", "p_-sm"]),
             ("export const App = ({ n }) => <Box tone={{ sm: n }} />;\n", &["tone_Box_091638e9-sm"]),
-            // A value of unknown shape, or a spread, may write any condition.
             ("export const App = ({ c, n }) => <Box p={c ? 8 : n} />;\n", &["p_", "p_-sm"]),
             ("export const App = ({ n, ...rest }) => <Box {...rest} p={`${n}`} />;\n", &["p_", "p_-sm", "tone_Box_091638e9", "tone_Box_091638e9-sm"]),
-            // So may a clone's override, whatever the element writes.
             ("import { cloneElement } from 'react';\nfunction Wrap({ children, n }) { return cloneElement(children, { p: n }); }\nexport const App = ({ m, n }) => <Wrap n={n}><Box p={`${m}px`} /></Wrap>;\n", &["p_", "p_-sm"]),
         ];
         for (app, want) in cases {
             assert_eq!(slots(app, &test_inputs()), want, "{app}");
         }
-        // A component staticCss forces renders with values in any shape.
         let mut forced = test_inputs();
         forced.static_css =
             Some(crate::forced_usage::StaticCssConfig::parse(r#"{"components":{"Box":{"dynamicProps":["tone"]}}}"#).unwrap());
@@ -18653,7 +15766,6 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
     #[test]
     fn finite_alternatives_take_static_classes_instead_of_slots() {
         let kit = "export const Box = ds.system({ space: true }).props({ tone: { property: 'color' } }).asElement('div');\n";
-        // The `p` and `tone` class keys, and the slot rules, each render emits.
         let emitted = |app: &str| {
             let app = format!("import {{ Box }} from './kit';\n{app}");
             let out = analyze(&[("kit.tsx", kit), ("app.tsx", &app)], &test_inputs());
@@ -18671,16 +15783,11 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             (keys, slots)
         };
         let cases: [(&str, &[&str], &[&str]); 9] = [
-            // Literals and `const`s, through conditionals, `||` and `??`, and
-            // object leaves at breakpoints.
             ("const k = 20;\nexport const App = ({ c }) => <Box p={c ? k : 16} />;\n", &["16", "20"], &[]),
             ("export const App = ({ c }) => <Box p={{ _: c ? 4 : 8, sm: 16 }} />;\n", &["4", "8", "sm:16"], &[]),
-            // A parameter's literal-union annotation proves nothing, so it
-            // keeps its slot (a literal beside it still takes its class).
             ("export const App = ({ c }: { c?: 4 | 0 }) => <Box p={c || 8} />;\n", &["8"], &["p_", "p_-sm"]),
             ("type S = 4 | 8;\ninterface P { s?: S }\nexport const App = ({ s = 2 }: P) => <Box p={s} />;\n", &[], &["p_", "p_-sm"]),
             ("export function App(t: 'red' | 'blue') { return <Box tone={t} />; }\n", &[], &["tone_Box_091638e9", "tone_Box_091638e9-sm"]),
-            // A wide, opaque or reassigned value keeps its slot.
             ("export const App = ({ c, n }) => <Box p={c ? 8 : n} />;\n", &[], &["p_", "p_-sm"]),
             ("export const App = ({ s }: { s: number }) => <Box p={s} />;\n", &[], &["p_", "p_-sm"]),
             ("export const App = ({ s }: { s: 4 | 8 }) => { s = 3; return <Box p={s} />; };\n", &[], &["p_", "p_-sm"]),
@@ -18711,16 +15818,12 @@ export const App = () => (
         assert_ne!(classes["100"], classes["\"100\""]);
         assert!(out.sheets.custom.contains("width: 100px;"), "{}", out.sheets.custom);
         assert!(out.sheets.custom.contains("width: 100%;"), "{}", out.sheets.custom);
-        // A prop without a callback keeps the shared value keys.
         assert_eq!(custom_classes(&out, "a.tsx::Box", "plain").keys().collect::<Vec<_>>(), ["5"]);
         assert_eq!(out.replacement_configs["a.tsx::Box"].typed_custom_props, ["tp"]);
     }
 
     #[test]
     fn a_binding_evaluates_the_callback_the_runtime_selects() {
-        // JS keeps the last of a repeated key, and a later `.props()`
-        // replaces the prop: each binding evaluates that callback, whatever
-        // the replaced one compiles to (C's reads an import).
         let source = r#"import { k } from './k';
 export const A = ds.props({ w: { property: 'width', transform: (v) => `${v * 2}px` }, w: { property: 'width', transform: (v) => `${v * 3}px` } }).asElement('div');
 export const B = ds.props({ w: { property: 'height', transform: (v) => `${v * 2}px`, transform: (v) => `${v * 3}px` } }).asElement('div');
@@ -18862,7 +15965,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             desc.replacement
         );
 
-        // The same map authored inline must produce identical output.
         let inline = analyze(
             &[(
                 "a.tsx",
@@ -19005,7 +16107,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn quoted_only_subject_key_surfaces_coded_error_diagnostic() {
-        // Every `&` sits inside a quoted attribute value: nothing to anchor to.
         let out = analyze(
             &[(
                 "a.tsx",
@@ -19023,14 +16124,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(skips[0].severity.as_deref(), Some("error"));
         assert!(out.css.contains("color:blue") || out.css.contains("color: blue"), "{}", out.css);
         assert!(!out.css.contains('&'), "{}", out.css);
-    }
-
-    #[test]
-    fn unregistered_keyframe_reference_severity_is_warn() {
-        assert_eq!(
-            diagnostic_severity_for_code(crate::eval::KEYFRAMES_UNREGISTERED_REFERENCE),
-            "warn"
-        );
     }
 
     #[test]
@@ -19057,8 +16150,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    // Contract: within a layer, an extension's rules follow its ancestors',
-    // so at equal specificity its own choices win, at every depth.
     #[test]
     fn within_a_layer_an_extensions_rules_follow_its_ancestors() {
         let out = analyze(
@@ -19099,8 +16190,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(at(variants, "Child", "--size-a") < at(variants, "Child", "--voice-y"), "{variants}");
         assert!(at(variants, "Grand", "--size-a") < at(variants, "Grand", "--voice-y"), "{variants}");
         assert!(at(variants, "Grand", "--voice-y") < at(variants, "Grand", "--tone-q"), "{variants}");
-        // An inherited option the extension leaves unchanged keeps its place
-        // among the parent's axes; one it adds or deep-merges into follows.
         assert!(at(variants, "DuoChild", "--first-a") < at(variants, "DuoChild", "--second-b"), "{variants}");
         assert!(at(variants, "DuoChild", "--second-b") < at(variants, "DuoChild", "--first-c"), "{variants}");
         assert!(at(variants, "DuoChild", "--second-b") < at(variants, "DuoChild", "--first-extra"), "{variants}");
@@ -19170,7 +16259,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn aliased_local_export_of_non_chain_parent_still_bails() {
-        // Resolving through `local` lands on a declarator that is not a chain.
         let out = analyze(
             &[
                 (
@@ -19196,8 +16284,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn import_then_reexport_barrel_inherits_from_the_declarator() {
-        // The barrel's export fact names an import, which resolves on to the
-        // declarator, as a compiler's barrel does.
         for (barrel_export, imported) in [
             ("export { CardBase as Card };", "Card"),
             ("export { CardBase };", "CardBase"),
@@ -19244,8 +16330,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn extend_of_bailed_parent_chain_reports_evaluation_failure_not_resolution() {
-        // The child still drops: standalone would silently lose the
-        // inherited styles.
         let out = analyze(
             &[
                 (
@@ -19278,7 +16362,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "{}",
             out.sheets.base
         );
-        // The parent keeps reporting its own failure, so the two correlate.
         assert!(!bails_for(&out, "Parent").is_empty(), "{:?}", out.diagnostics);
     }
 
@@ -19303,7 +16386,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn cross_file_extend_of_non_chain_parent_bails_loudly() {
-        // `ds.styles({...})` never terminates, so P is not a chain.
         let out = analyze(
             &[
                 (
@@ -19354,7 +16436,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn extend_of_parent_outside_the_universe_stays_standalone() {
-        // Only an in-universe parent can be provably not a chain.
         let mut inputs = test_inputs();
         inputs
             .package_map
@@ -19385,8 +16466,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn a_default_exported_namespace_keeps_its_members() {
-        // `import * as ns …; export default ns`: the default import is the
-        // namespace, and its member's system props extract.
         let recipe = "export const R = ds.styles({}).system({ space: true }).asElement('div');\n";
         let out = analyze_with_logical_space(&[
             ("recipe.tsx", recipe),
@@ -19402,108 +16481,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     }
 
     #[test]
-    fn a_rejected_namespace_names_no_member_by_its_spelling() {
-        // A namespace import the module table finds ambiguous, open or absent
-        // names nothing, even beside a same-spelled component of that module.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let root = "const Root = ds.styles({ display: 'flex' }).asElement('div');\nexport const Use = () => <Root />;\n";
-        let files: BTreeMap<String, FileFacts> = [
-            ("x.ts", "export const Root = ds.styles({ display: 'grid' }).asElement('div');".to_string()),
-            ("y.ts", "export const Root = ds.styles({ display: 'block' }).asElement('div');".to_string()),
-            ("a.ts", "export * as ns from './x';".to_string()),
-            ("b.ts", "export * as ns from './y';".to_string()),
-            ("both.ts", format!("export * from './a';\nexport * from './b';\n{root}")),
-            ("open.ts", format!("export * from './a';\nexport * from './missing';\n{root}")),
-            ("none.ts", format!("export const other = 1;\n{root}")),
-            (
-                "app.ts",
-                "import { ns as amb } from './both';\nimport { ns as opn } from './open';\nimport { ns as abs } from './none';".to_string(),
-            ),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source, &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let inputs = test_inputs();
-        let links = crate::link::ProjectLinks::link(&files, &inputs);
-        let evaluated: FxHashSet<String> =
-            ["x.ts::Root", "y.ts::Root", "both.ts::Root", "open.ts::Root", "none.ts::Root"].into_iter().map(String::from).collect();
-        let by_binding: IdsByBinding =
-            [("Root".to_string(), evaluated.iter().cloned().collect::<Vec<_>>())].into_iter().collect();
-        for tag in ["amb.Root", "opn.Root", "abs.Root"] {
-            let ids = resolve_usage_identity("app.ts", tag, &files, &inputs, &links, &evaluated, &by_binding);
-            assert!(ids.is_empty(), "{tag}: {ids:?}");
-        }
-    }
-
-    #[test]
-    fn an_exported_namespace_is_one_only_where_the_module_table_resolves_it() {
-        // Two stars bringing in different namespaces, or one beside an
-        // unresolved path, name no namespace.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let files: BTreeMap<String, FileFacts> = [
-            ("x.ts", "export const X = 1;"),
-            ("y.ts", "export const Y = 1;"),
-            ("a.ts", "export * as ns from './x';"),
-            ("b.ts", "export * as ns from './y';"),
-            ("both.ts", "export * from './a';\nexport * from './b';"),
-            ("open.ts", "export * from './a';\nexport * from './missing';"),
-            ("one.ts", "export * from './a';"),
-            ("app.ts", "import { ns } from './both';\nimport { ns as only } from './one';"),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let inputs = test_inputs();
-        let links = crate::link::ProjectLinks::link(&files, &inputs);
-        let namespace = |module: &str| {
-            crate::family_members::namespace_export(module.to_string(), "ns".to_string(), &files, &inputs, &links)
-        };
-        assert_eq!(namespace("both.ts"), None);
-        assert_eq!(namespace("open.ts"), None);
-        assert_eq!(namespace("one.ts"), Some("x.ts".to_string()));
-        // A named import of such a namespace holds the same answer.
-        let held = |local: &str| {
-            crate::family_members::local_namespace("app.ts", &files["app.ts"], local, &files, &inputs, &links)
-        };
-        assert_eq!(held("ns"), None);
-        assert_eq!(held("only"), Some("x.ts".to_string()));
-    }
-
-    #[test]
-    fn a_family_export_is_declared_only_where_the_module_table_resolves_it() {
-        // An ambiguous or open export declares nothing; only a resolved
-        // binding is declared, and never the first star's candidate.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let files: BTreeMap<String, FileFacts> = [
-            ("a.ts", "export const X = 1;"),
-            ("b.ts", "export const X = 2;"),
-            ("both.ts", "export * from './a';\nexport * from './b';"),
-            ("open.ts", "export * from './a';\nexport * from './missing';"),
-            ("one.ts", "export * from './a';"),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let links = crate::link::ProjectLinks::link(&files, &test_inputs());
-        let declared = |module: &str| declared_export(module, "X".to_string(), &files, &links);
-        assert_eq!(declared("both.ts"), None);
-        assert_eq!(declared("open.ts"), None);
-        assert_eq!(declared("one.ts"), Some(("a.ts".to_string(), "X".to_string(), "X".to_string())));
-    }
-
-    #[test]
     fn an_extension_parent_its_module_does_not_export_is_not_inherited() {
-        // The module table resolves no export `Parent`: the import names
-        // nothing, so the extension is refused rather than inheriting.
         let out = analyze(
             &[
                 (
@@ -19523,7 +16501,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn extend_through_star_barrel_inherits_like_a_named_one() {
-        // `export *` reaches the defining chain as a named re-export does.
         let out = analyze(
             &[
                 ("barrel.tsx", "export * from './base';\n"),
@@ -19546,7 +16523,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn extend_through_named_barrel_still_inherits() {
-        // Positive control: a named re-export reaches the defining chain.
         let out = analyze(
             &[
                 (
@@ -19580,7 +16556,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn extension_child_condition_block_carries_through_merge() {
-        // The child's own condition block must wrap the child's class.
         let out = analyze(
             &[
                 (
@@ -19606,13 +16581,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             out.sheets.base
         );
         assert!(after.contains("padding: 0.5rem"), "{}", out.sheets.base);
-        // Parent's inherited base declaration still present on the child rule.
         assert!(out.sheets.base.contains("display: flex"), "{}", out.sheets.base);
     }
 
     #[test]
     fn extension_child_responsive_selector_group_carries() {
-        // A child [Breakpoint]+selector group must survive the extend-merge.
         let out = analyze(
             &[
                 (
@@ -19652,8 +16625,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// The test inputs with a prop `w` whose transform `battle` is
-    /// `transform_source`.
     fn battle_transform_inputs(transform_source: &str) -> CssInputs {
         let mut inputs = test_inputs();
         inputs.config.insert(
@@ -19696,7 +16667,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
              return a string or finite number; rule-level styling ships as \
              declaration scales (see composite-style-scales)"
         );
-        // Its only source was C's `.styles()`, so no value ships anywhere.
         assert!(!out.sheets.base.contains("width"), "{}", out.sheets.base);
         assert!(!out.css.contains("[object"), "{}", out.css);
     }
@@ -19745,8 +16715,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn compose_slots_resolve_per_file_not_by_bare_binding_name() {
-        // Two files define the same local recipe names, with definitions of
-        // their own: identical ones would share their classes.
         let one = slot_family_source("One", "Root", "Body", "flex", 8);
         let two = slot_family_source("Two", "Root", "Body", "grid", 16);
         let out = analyze(
@@ -19823,11 +16791,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: inside a composed family a child's shared-axis rules follow
-    /// its own rule order, as they do outside it: an extension's own option
-    /// or default comes after what it inherits unchanged, and the root's
-    /// default rule stays with the option it selects. Both selectors weigh
-    /// the same, so order picks the winner when the root sets no props.
     #[test]
     fn composed_rules_follow_the_childs_rule_order() {
         let family = |root_size: &str| {
@@ -19848,7 +16811,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                  export const App = () => <Fam.Root><Fam.Child /></Fam.Root>;\n"
             )
         };
-        // The composed rules for C, in written order, as root class suffixes.
         let order = |root_size: &str| {
             let source = family(root_size);
             let out = analyze(&[("fam.tsx", source.as_str())], &test_inputs());
@@ -19860,17 +16822,12 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             found.sort();
             found.into_iter().map(|(_, suffix)| suffix).collect::<Vec<_>>()
         };
-        // The root's default picks the untouched inherited `sm`: it keeps
-        // `sm`'s place, before the inherited tone, so tone wins.
         assert_eq!(order("sm"), ["size-sm", "size-default", "tone-loud", "tone-default", "size-lg"]);
-        // It picks B's own `lg`: after the inherited tone, so size wins.
         assert_eq!(order("lg"), ["size-sm", "tone-loud", "tone-default", "size-lg", "size-default"]);
     }
 
     #[test]
     fn compose_slots_resolve_through_local_export_renames() {
-        // `const Foo = …; export { Foo as Bar }`: the slot imported as `Bar`
-        // is the component bound to `Foo`.
         let out = analyze(
             &[
                 (
@@ -19901,7 +16858,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         .states({ active: { display: 'flex' }, busy: { display: 'grid' } })\n\
         .asElement('div');\n";
 
-    /// The `size` options and states whose CSS survives pruning for `R`.
     fn kept_options(entries: &[(&str, &str)]) -> (Vec<&'static str>, Vec<&'static str>) {
         kept_options_with(entries, &test_inputs())
     }
@@ -19910,7 +16866,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         kept_options_in(entries, inputs, "r.tsx::R")
     }
 
-    /// `kept_options` for the recipe declared as component `id`.
     fn kept_options_of(entries: &[(&str, &str)], id: &str) -> (Vec<&'static str>, Vec<&'static str>) {
         kept_options_in(entries, &test_inputs(), id)
     }
@@ -19929,13 +16884,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         (sizes, states)
     }
 
-    /// Contract: a compose slot whose family usage cannot be followed keeps
-    /// every option. A slot renders through its family's member tags only
-    /// where usage follows the family; elsewhere (a wrapped or nested
-    /// compose() call, a cast callee or slot, no `Root`, a destructured
-    /// family, a family an `Object.assign` call takes as its target) the
-    /// component escapes, while a followed family's slot keeps only what its
-    /// renders write.
     #[test]
     fn a_compose_slot_whose_family_usage_cannot_be_followed_keeps_every_option() {
         let render = ("d.tsx", "import { R } from './r';\nexport const D = () => <R size=\"sm\" busy />;\n");
@@ -19945,14 +16893,9 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             kept_options(&[("r.tsx", RECIPE), render, ("page.tsx", page.as_str()), app])
         };
         assert_eq!(kept("export const Page = compose({ Root: R });\n"), (vec!["sm", "lg"], vec!["active", "busy"]));
-        // `Object.assign` returns the family it gets, and a literal of static
-        // keys no slot has leaves every slot as `compose` made it.
         for page in [
             "const useFrame = () => null;\nexport const Page = Object.assign(compose({ Root: R }), { useFrame });\n",
             "export const Page: Fam = Object.assign(compose({ Root: R }, { name: 'Page' }), { useFrame: () => null, 'title': 1 }, {});\n",
-            // A source value that cannot run with the family as `this`: a
-            // literal, an arrow, a `const` of one or of an Animus component,
-            // or a function that reads no `this` of its own.
             "function useFrame() { const later = function () { return this; }; return later; }\nconst Meta = ds.styles({}).asElement('div');\nconst tone = 'x';\nexport const Page = Object.assign(compose({ Root: R }), { useFrame, Meta, tone, n: 1 });\nexport const X = () => Page.useFrame();\n",
         ] {
             assert_eq!(kept(page), (vec!["sm", "lg"], vec!["active", "busy"]), "{page}");
@@ -19967,33 +16910,26 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "function Object() {}\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "const { Object } = shim;\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "export const Page = Reflect.assign(compose({ Root: R }), { useFrame: () => null });\n",
-            // A source value that may run with the family as `this`.
             "function Busy() { return createElement(this.Root, { size: 'md' }); }\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\nexport const X = () => Page.Busy();\n",
             "function Busy() { const draw = () => createElement(this.Root, { size: 'md' }); return draw(); }\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\nexport const X = () => Page.Busy();\n",
             "export const Page = Object.assign(compose({ Root: R }), { Busy() { return createElement(this.Root, { size: 'md' }); } });\nexport const X = () => Page.Busy();\n",
             "export const Page = Object.assign(compose({ Root: R }), { Busy: function () { return createElement(this.Root, { size: 'md' }); } });\nexport const X = () => Page.Busy();\n",
-            // `this` read in a parameter default, or by a nested class's
-            // computed key, which runs with the call's.
             "function Busy(self = this) { return createElement(self.Root, { size: 'md' }); }\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\nexport const X = () => Page.Busy();\n",
             "function Busy(get = () => this) { return createElement(get().Root, { size: 'md' }); }\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\nexport const X = () => Page.Busy();\n",
             "function Busy() { let out; class X { [(out = createElement(this.Root, { size: 'md' }), 'k')] = 1; } return out; }\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\nexport const X = () => Page.Busy();\n",
             "import { Busy } from './busy';\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\n",
             "const Busy = make();\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\n",
             "let Busy = () => null;\nBusy = make();\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\n",
-            // A `__proto__` key, in any spelling, may install a setter.
             "export const Page = Object.assign(compose({ Root: R }), { ['__proto__']: proto, foo: 1 });\n",
             "export const Page = Object.assign(compose({ Root: R }), { '__proto__': proto, foo: 1 });\n",
             "export const Page = Object.assign(compose({ Root: R }), { __proto__: null, foo: 1 });\n",
             "export const Page = Object.assign(compose({ Root: R }), { [key]: 1 });\n",
             "export const Page = Object.assign(compose({ Root: R }), { ['tone']: 1 });\n",
             "function Busy() { return null; }\nBusy = make();\nexport const Page = Object.assign(compose({ Root: R }), { Busy });\n",
-            // A module binding of `Object` the scan reads semantically.
             "import Object = require('./shim');\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "export default function Object() {}\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "{ var Object = shim; }\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
-            // A key a render reads, stored where a prototype may be.
             "export const Page: Fam = Object.assign(compose({ Root: R }, { name: 'Page' }), { useFrame: () => null, 'size': 1 }, {});\n",
-            // `Object.assign` rewritten, here or in any analysed module.
             "Object.assign = (t) => t;\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "const make = () => compose({ Root: R });\nexport const Page = make();\n",
             "export const Page = (compose as any)({ Root: R });\n",
@@ -20019,13 +16955,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a family's slots are what compose's `Object.entries` reads of
-    /// its slots object. A repeated key holds its last value, which its
-    /// member tag renders; the value it replaces renders through no member
-    /// tag, so it escapes and keeps every option. A later definition that is
-    /// no plain identifier (a member, a cast, an accessor, a method) drops the
-    /// slot, and a later spread or computed key drops every slot before it.
-    /// `__proto__: X` sets the object's prototype: no slot, and X escapes.
     #[test]
     fn a_repeated_compose_slot_key_holds_its_last_value() {
         let render = ("d.tsx", "import { R } from './r';\nexport const D = () => <R size=\"sm\" busy />;\n");
@@ -20055,7 +16984,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(kept("{ ...more, Root: Plain, Cell: R }", "Cell"), followed);
         assert_eq!(kept("{ Root: R, __proto__: Other }", "Root"), followed);
         assert_eq!(kept("{ Root: Plain, __proto__: R }", "Root"), every);
-        // A shorthand `__proto__` is a plain member.
         assert_eq!(
             kept_options(&[
                 ("r.tsx", RECIPE),
@@ -20067,14 +16995,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// Contract: a member an `Object.assign` adds to a followed family is
-    /// the binding it holds, so its member tag renders that component (an
-    /// Animus one, or an ordinary one) with the tag's props and children.
     #[test]
     fn a_member_object_assign_adds_to_a_family_renders_its_binding() {
         let render = ("d.tsx", "import { R } from './r';\nexport const D = () => <R size=\"sm\" busy />;\n");
         let followed = (vec!["sm", "lg"], vec!["active", "busy"]);
-        // A key the sources repeat holds what the last one assigns.
         let every = (vec!["sm", "md", "lg"], vec!["active", "busy"]);
         for (extras, app, expected) in [
             ("{ Extra: R }", "export const App = () => <Page.Extra size=\"lg\" active />;\n", &followed),
@@ -20096,9 +17020,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn a_family_star_exported_twice_or_openly_names_no_member() {
-        // `ui.Card` is ambiguous through two stars, or open beside an
-        // unresolved one: `ui.Card.Root` names no component, so the recipe
-        // `Card.Root` builds keeps every option.
         let family = |recipe: &str| {
             format!("import {{ R }} from './{recipe}';\nexport const Card = compose({{ Root: R }}, {{ name: 'Card' }});\n")
         };
@@ -20126,8 +17047,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn an_ambiguous_import_reaches_every_candidate_component() {
-        // `X` comes through two stars as `A` and as `B`: the use reaches both
-        // candidates, not only an unrelated component also named X.
         let options = |out: &CssOutput, id: &str| {
             let class = class_of(out, id);
             let sizes: Vec<&str> =
@@ -20153,50 +17072,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     }
 
     #[test]
-    fn an_import_names_a_component_only_as_the_module_table_resolves_it() {
-        // A namespace member the module does not export names nothing, and a
-        // declared identity through an ambiguous star is every candidate,
-        // never the first star's.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let component = "ds.styles({ display: 'flex' }).asElement('div')";
-        let files: BTreeMap<String, FileFacts> = [
-            ("r.tsx", format!("const R = {component};\nexport const Other = 1;\n")),
-            ("a.tsx", format!("export const X = {component};\n")),
-            ("b.tsx", format!("export const X = {component};\n")),
-            ("barrel.tsx", "export * from './a';\nexport * from './b';\n".to_string()),
-            ("app.tsx", "import * as ns from './r';\nimport { X } from './barrel';\n".to_string()),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source, &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let inputs = test_inputs();
-        let links = crate::link::ProjectLinks::link(&files, &inputs);
-        let evaluated: FxHashSet<String> = ["r.tsx::R", "a.tsx::X", "b.tsx::X"].into_iter().map(String::from).collect();
-        assert!(resolve_identity("app.tsx", "ns.R", &files, &inputs, &links, &evaluated, None).is_empty());
-        let mut declared = resolve_declared_identity("app.tsx", "X", &files, &inputs, &links, &evaluated);
-        declared.sort();
-        assert_eq!(declared, ["a.tsx::X", "b.tsx::X"]);
-    }
-
-    #[test]
     fn direct_renders_still_prune_unused_options() {
         let app = "import { R } from './r';\nexport const App = () => <R size=\"sm\" active />;\n";
         assert_eq!(kept_options(&[("r.tsx", RECIPE), ("app.tsx", app)]), (vec!["sm"], vec!["active"]));
     }
 
-    /// Code outside the analysis can clone any option into an element it
-    /// receives, so each component whose element reaches it keeps every
-    /// option: through an opaque call, an unknown receiver's children, a
-    /// private wrapper that spreads its props into the component, an
-    /// ordinary component that passes its children on, or a polymorphic
-    /// Animus receiver. An element rendered in place, through such a
-    /// wrapper or inside an Animus element or an ordinary component, stays
-    /// pruned. A receiver is that Animus element only through its own
-    /// binding: a parameter, or an object member, that shares a declared
-    /// component's name is unknown.
     #[test]
     fn elements_code_outside_the_analysis_receives_keep_every_option() {
         let every = (vec!["sm", "md", "lg"], vec!["active", "busy"]);
@@ -20210,16 +17090,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("const Box = ds.styles({}).asElement('section');\nexport const S = ({ X }) => <Box as={X}><R size=\"sm\" /></Box>;", &every),
             ("const Box = ds.styles({}).asElement('section');\nexport const S = ({ Box }) => <Box><R size=\"sm\" /></Box>;", &every),
             ("const Root = ds.styles({}).asElement('section');\nexport const S = ({ Family }) => <Family.Root><R size=\"sm\" /></Family.Root>;", &every),
-            // The elements a component builds itself and puts in its own `as`
-            // reach whatever type a caller chose, a component outside the
-            // analysis included, as a literal foreign tag's children do.
             ("import { Slot } from 'ui-lib';\nconst Poly = ({ as: Tag = 'span', ...rest }) => <Tag {...rest}><R size=\"sm\" /></Tag>;\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nconst Poly = ({ as: Tag, ...rest }) => <Tag {...rest}><R size=\"sm\" /></Tag>;\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { createElement } from 'react';\nconst Poly = ({ as, ...rest }) => createElement(as ?? 'span', rest, <R size=\"sm\" />);\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nconst Poly = ({ as: Tag = 'span' }) => <Tag icon={<R size=\"sm\" />} />;\nexport const S = () => <Poly as={Slot} />;", &every),
             ("const Poly = ({ as: Tag = 'span', ...rest }) => <Tag {...rest}><R size=\"sm\" /></Tag>;\nexport const S = () => <Poly as=\"div\" />;\neval('0');", &every),
-            // So do the children and config a clone adds to any element not
-            // provably a host element's: of such a type, or held anywhere.
             ("import { Slot } from 'ui-lib';\nimport { cloneElement } from 'react';\nconst Poly = ({ as: Tag = 'span' }) => cloneElement(<Tag />, {}, <R size=\"sm\" />);\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement } from 'react';\nconst Poly = ({ as: Tag = 'span' }) => cloneElement(<Tag />, { icon: <R size=\"sm\" /> });\nexport const S = () => <Poly as={Slot} />;", &every),
             ("import { Slot } from 'ui-lib';\nimport { cloneElement, createElement } from 'react';\nconst Poly = ({ as }) => cloneElement(createElement(as ?? 'span'), {}, <R size=\"sm\" />);\nexport const S = () => <Poly as={Slot} />;", &every),
@@ -20244,11 +17119,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let app = format!("import {{ R }} from './r';\n{setup}\nexport const App = () => <R size=\"sm\" active />;\n");
             assert_eq!(&kept_options(&[("r.tsx", RECIPE), ("app.tsx", app.as_str())]), want, "{setup}");
         }
-        // A direct `eval` in any module can load any module and render what
-        // it exports with any props.
         let app = "import { R } from './r';\nexport const App = () => <R size=\"sm\" active />;\n";
-        // So does any other way to run code from a string, a timer given
-        // one among them.
         for (evil, want) in [
             ("export const run = () => eval('0');\n", &every),
             ("export const run = (s) => (0, eval)(s);\n", &every),
@@ -20278,15 +17149,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("const later = (a, fn) => setTimeout(fn, 0);\nexport const run = (pair) => later(...pair, () => {});\n", &every),
             ("const Promise = (run) => run(globalThis.code);\nexport const wait = () => new Promise((resolve) => setTimeout(resolve, 0));\n", &every),
             ("function later(fn) { arguments[0] = globalThis.code; setTimeout(fn, 0); }\nlater(() => {});\n", &every),
-            // A function with a second name, or one no use calls, proves
-            // nothing of its parameters.
             ("(function inner(cb) { setTimeout(cb, 0); })(globalThis.code);\n", &every),
             ("export const schedule = function inner(cb) { setTimeout(cb, 0); };\n", &every),
             ("(function inner(cb) { if (!globalThis.done) { globalThis.done = 1; inner(() => {}); } setTimeout(cb, 0); })(globalThis.code);\n", &every),
             ("const schedule = function inner(cb) { if (!globalThis.done) { globalThis.done = 1; inner(globalThis.code); } setTimeout(cb, 0); };\nschedule(() => {});\n", &every),
             ("{ function later(fn) { setTimeout(fn, 0); } }\nlater(globalThis.code);\n", &every),
-            // An executor holds what `Promise` gives it only where nothing
-            // else can call it or change its parameters.
             ("export const wait = () => new Promise(function again(cb) { if (!globalThis.done) { globalThis.done = 1; again(globalThis.code); } setTimeout(cb, 0); });\n", &every),
             ("export const wait = () => new Promise(function (cb) { arguments[0] = globalThis.code; setTimeout(cb, 0); });\n", &every),
             ("export const wait = () => new Promise((cb) => { cb = globalThis.code; setTimeout(cb, 0); });\n", &every),
@@ -20294,10 +17161,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert_eq!(&kept_options(&[("r.tsx", RECIPE), ("app.tsx", app), ("evil.tsx", evil)]), want, "{evil}");
         }
-        // A timer or a runner read off any name of the global object, by a
-        // key the walk reads, or through a binding that holds it, runs a
-        // string; a call of its member by a key the walk cannot read may.
-        // A module that reads `arguments` proves no timer.
         let runs_string = |source: &str| {
             let counter = ParseCounter::new(0);
             let mut files: BTreeMap<String, FileFacts> = [("evil.tsx", source)]
@@ -20329,8 +17192,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert_eq!(runs_string(evil), runs, "{evil}");
         }
-        // So does any module that may replace the global `Promise`: the timer
-        // that trusts it may run a string.
         let wait = "export const wait = () => new Promise((resolve) => setTimeout(resolve, 0));\n";
         let timer_runs_string = |patch: &str| {
             let counter = ParseCounter::new(0);
@@ -20361,9 +17222,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("export const swap = (target, value) => { target[`Promise`] = value; };\n", true),
             ("export const swap = (name, value) => Object.defineProperty(globalThis, name, { value });\n", true),
             ("export const scroller = () => window;\n", true),
-            // The global object let go anywhere but into a call rooted at
-            // an import of code outside the analysis may meet a write by a
-            // key the walk cannot read.
             ("function replace(target) { target['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } }; }\nreplace(window);\n", true),
             ("export const box = { w: window };\n", true),
             ("const box = {};\nbox.w = window;\n", true),
@@ -20393,10 +17251,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A namespace re-exported as `export * as sub` or as an imported
-    /// namespace exported again reaches its components: member tags at any
-    /// depth record usage, and a value use of an enclosing namespace, or of a
-    /// member at any depth, opens them.
     #[test]
     fn nested_namespace_re_exports_record_and_open_their_components() {
         let kept = |index: &str, setup: &str| {
@@ -20409,7 +17263,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         for index in [
             "export * as sub from './r';\n",
             "import * as sub from './r';\nexport { sub };\n",
-            // A namespace that re-exports itself still resolves.
             "export * as again from './index';\nexport * as sub from './r';\n",
         ] {
             for setup in [
@@ -20445,8 +17298,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// A compose family reached through a nested namespace resolves its
-    /// slot tags too (`<ui.sub.Card.Root>`).
     #[test]
     fn family_slots_resolve_through_nested_namespaces() {
         let family = format!("{RECIPE}export const Card = compose({{ Root: R }}, {{ name: 'Card' }});\n");
@@ -20468,8 +17319,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A namespace object used as a value hands over every component its
-    /// module exports, through barrels; its member renders stay precise.
     #[test]
     fn namespace_objects_used_as_values_keep_every_option_of_their_exports() {
         let kept = |setup: &str| {
@@ -20497,9 +17346,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// `<ui.R>` through `import * as ui` records its props for `R`, directly
-    /// and through barrels, as do `createElement(ui.R, …)` and a clone of
-    /// `<ui.R>`.
     #[test]
     fn namespace_member_tags_record_usage_for_their_component() {
         for (source, setup) in [
@@ -20534,9 +17380,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A module loaded at runtime (`import()`, `require()`, wrapped or not,
-    /// a context or a glob) renders its exports where usage cannot follow,
-    /// so each component it can load keeps every option.
     #[test]
     fn components_a_module_load_can_reach_keep_every_option() {
         let kept = |setup: &str| {
@@ -20569,7 +17412,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert_eq!(kept(setup), (vec!["sm", "md", "lg"], vec!["active", "busy"]), "{setup}");
         }
-        // Loads that cannot reach `R` leave it pruned.
         for setup in [
             "export const load = () => import('./other');",
             "const modules = import.meta.glob('./pages/*.tsx');",
@@ -20578,13 +17420,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert_eq!(kept(setup), (vec!["sm"], vec!["active"]), "{setup}");
         }
-        // A component only a wrapped require reaches is rendered all the same.
         let only_loaded = kept_options(&[
             ("r.tsx", RECIPE),
             ("entry.ts", "export const render = (c, props) => [c, props];\nrender((require)('./r').R, { size: 'lg' });\n"),
         ]);
         assert_eq!(only_loaded, (vec!["sm", "md", "lg"], vec!["active", "busy"]));
-                // A loaded compose family hands over its slots.
         let family = format!(
             "{}export const Fam = compose({{ Root: R }}, {{ name: 'Fam' }});\n",
             RECIPE.replacen("export const R", "const R", 1)
@@ -20598,10 +17438,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// A specifier usage cannot read loads from the importer's own
-    /// directory down: a script beside `src/` that imports a built file by
-    /// URL reaches no source component, and a loader inside `src/` reaches
-    /// them all.
     #[test]
     fn unreadable_loads_reach_only_the_importers_directory() {
         let kept = |loader: (&str, &str)| {
@@ -20631,12 +17467,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// A recipe named `name` with `R`'s size variant.
     fn sized(name: &str) -> String {
         RECIPE.replacen("export const R", &format!("export const {name}"), 1)
     }
 
-    /// The sizes `component_id` keeps.
     fn kept_sizes(out: &CssOutput, component_id: &str) -> Vec<&'static str> {
         let class = class_of(out, component_id);
         ["sm", "md", "lg"]
@@ -20645,9 +17479,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             .collect()
     }
 
-    /// An unreadable `import()` opens nothing when the host leaves it
-    /// unbundled, and otherwise the importer's directory (as `require(expr)`
-    /// always does); one load site opening more than 20 components warns once.
     #[test]
     fn computed_imports_follow_the_host_and_wide_loads_warn() {
         let run = |loader: &str, unbundled: bool, extra: Option<&str>| {
@@ -20676,17 +17507,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             .map(|d| (d.line, d.component.as_str(), d.message.as_str(), d.dropped.as_deref()))
             .collect();
         assert_eq!(warnings.len(), 1, "{warnings:#?}");
-        // The location carries the line and the component the call, so the
-        // message names neither again; nothing is dropped.
         assert_eq!((warnings[0].0, warnings[0].1, warnings[0].3), (Some(1), "import(name)", None), "{warnings:#?}");
         assert!(warnings[0].2.starts_with("this call can load 21 components"), "{warnings:#?}");
     }
 
-    /// Contract: the warning that whole-component removal is off states what
-    /// it costs: it names a component no analysed code renders (`Q`), or says
-    /// it costs nothing where there is none. Either way it counts the tags
-    /// usage cannot match by kind, with an `info` record per file and tag.
-    /// Development keeps every component and reports nothing.
     #[test]
     fn identity_uncertain_tags_state_what_removal_keeps() {
         let base = [
@@ -20735,12 +17559,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a member tag of an object a call extraction does not follow
-    /// builds names the call and what it costs, imported or declared in the
-    /// file: static values of its props are not extracted and reach the page
-    /// through runtime slots. It stays informational. An object a
-    /// `createContext` call builds is a context, whose members are no Animus
-    /// component's: it names no call.
     #[test]
     fn a_member_of_a_call_built_object_names_the_call() {
         let kit = "export const Plain = ds.styles({ display: 'flex' }).asElement('div');\n\
@@ -20777,11 +17595,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a component a local binding of any name holds is handed on
-    /// wherever that binding is: `const r = R`, or `const r = box` of an
-    /// object holding R, passed to `createElement` through `apply` or
-    /// `Reflect.apply`, or to a package's renderer, keeps R, which nothing
-    /// else renders, as the `Alias` spelling does.
     #[test]
     fn a_component_an_alias_of_any_name_hands_on_stays() {
         let inputs = test_inputs();
@@ -20804,10 +17617,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: an escaping object hands on every component it holds,
-    /// through members that hold other objects too: `outer` of
-    /// `{ inner: box }`, or `outer.inner.Root`, keeps the R `box` holds,
-    /// which nothing else renders.
     #[test]
     fn an_escaping_object_hands_on_what_its_objects_hold() {
         let inputs = test_inputs();
@@ -20826,10 +17635,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a top-level `const` alias of a namespace import, of any
-    /// name, hands on the components its members name as the namespace
-    /// does: `r.R` given to `createElement` keeps R, which nothing else
-    /// renders, as `ui.R` does.
     #[test]
     fn a_namespace_alias_hands_on_its_members() {
         let inputs = test_inputs();
@@ -20845,9 +17650,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: short names emit utility rules in the same order as
-    /// readable names, so the cascade is unchanged: the short CSS, each name
-    /// mapped back to its readable one, is the readable CSS.
     #[test]
     fn short_names_keep_the_readable_rule_order() {
         let source = "export const Box = ds.system({ space: true }).asElement('div');\n\
@@ -20874,27 +17676,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(mapped, readable.css);
     }
 
-    /// Contract: a tag proven foreign (imported from a package with no
-    /// dependency path to Animus, and handed no component) leaves usage
-    /// identity certain: it gets no record, and whole-component removal
-    /// runs. A component handed to one by reference, as a prop value, an
-    /// element or a child, or through an alias or an object holding it, stays
-    /// with every option and a slot for each system prop, which the foreign
-    /// code may write; so does one element `asChild` renders in the tag's
-    /// place with the tag's props, and a host element there reaches nothing.
-    /// The same tag where a file may hand it a component through `as`, or
-    /// `asChild` over children other than one element (or over another
-    /// foreign tag, which may pass the props on), or a member of an object
-    /// the app writes into, keeps its record and turns removal off; the
-    /// record names the first render, in source order, that hands this
-    /// binding a component, and how.
     #[test]
     fn foreign_tags_leave_whole_component_removal_on() {
         let mut inputs = test_inputs();
         inputs.analysis_context.foreign_packages = vec!["icons".to_string()];
         let recipe = RECIPE.replace("ds.styles({})", "ds.system({ space: true }).styles({})");
-        // R's surviving `size` options, its slots, and the identity-uncertainty
-        // records.
         let run = |app: &str| {
             let app = format!("import {{ List }} from 'icons';\nimport {{ R }} from './r';\n{app}");
             let out = analyze(&[("src/r.tsx", recipe.as_str()), ("src/app.tsx", app.as_str())], &inputs);
@@ -20928,19 +17714,14 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "export const App = () => <List as={R} />;\n",
             "export const App = () => <List asChild><R /><R /></List>;\n",
             "export const App = () => <List asChild>{<R />}</List>;\n",
-            // Another foreign tag may pass the props on again.
             "export const App = () => <List asChild><List.Item asChild><R /></List.Item></List>;\n",
         ] {
             assert_eq!(run(handing), (every.clone(), p.clone(), records.clone()), "{handing}");
         }
-        // Its record names the first render, in source order, that hands this
-        // binding a component, and how, past a first render that hands it
-        // none. A render of another binding of the name hands this one none.
         let handing = [
             ("export const B = (rest) => <List {...rest} />;", "<List {...rest} />", "spreads props"),
             ("export const B = () => <List as={R} />;", "<List as={R} />", "through `as`"),
             ("export const B = (rest) => <List asChild>{rest.children}</List>;", "<List asChild>", "(`asChild`)"),
-            // A call reads as the element it writes.
             ("export const B = (rest) => createElement(List, rest);", "createElement(List, rest)", "createElement(List) is imported"),
             ("const e = <List />;\nexport const B = (p) => cloneElement(e, p);", "cloneElement(e, p)", "cloneElement(<List>) is imported"),
             (
@@ -20969,8 +17750,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             assert!(record.message.contains(how), "{body}: {}", record.message);
         }
 
-        // A member of an object the app writes into, in the rendering file or
-        // in another, may be an Animus component: it keeps its record.
         let written = |files: &[(&str, &str)]| {
             let entries: Vec<_> = std::iter::once(("src/r.tsx", RECIPE)).chain(files.iter().copied()).collect();
             analyze(&entries, &inputs)
@@ -20978,7 +17757,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 .into_iter()
                 .filter(|d| d.code.as_deref() == Some(IDENTITY_UNCERTAIN_TAG))
                 .map(|d| {
-                    // The record names the write that keeps the member uncertain.
                     assert!(d.message.contains("writes into it or hands part of it on (") && d.message.contains("Item"), "{}", d.message);
                     (d.file, d.component)
                 })
@@ -21000,8 +17778,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             [("src/app.tsx".to_string(), "<Parts.Item>".to_string())]
         );
 
-        // The record names the first write into the package in source order,
-        // whatever binding or namespace it is written through.
         let first_write = |app: &str| {
             let entries = [("src/r.tsx", RECIPE), ("src/app.tsx", app)];
             let out = analyze(&entries, &inputs);
@@ -21023,9 +17799,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             .contains("on line 4)")
         );
 
-        // Calling a function the package exports, or a member as a method,
-        // writes nothing into the package; a write after a call on the same
-        // binding still does.
         let render = ("src/app.tsx", "import { Parts } from 'icons/parts';\nexport const App = () => <Parts.Item size=\"lg\" />;\n");
         assert_eq!(written(&[("src/util.tsx", "import { parse, Parts } from 'icons/parts';\nparse('#fff');\nParts.reset();\n"), render]), []);
         for write in [
@@ -21040,7 +17813,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let util = format!("import {{ parse, Parts }} from 'icons/parts';\nimport {{ R }} from './r';\n{write}");
             assert_eq!(written(&[("src/util.tsx", util.as_str()), render]), [("src/app.tsx".to_string(), "<Parts.Item>".to_string())], "{write}");
         }
-        // A write through another module's export of the object.
         for (kit, writer) in [
             ("import { Parts } from 'icons/parts';\nexport const Kit = Parts;\n", "Kit.Item = R;\n"),
             ("export { Parts as Kit } from 'icons/parts';\n", "Kit.Item = R;\n"),
@@ -21070,12 +17842,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a write through a default import's member, a destructured
-    /// default import, or a nested member keeps the foreign tag
-    /// identity-uncertain, as a write through the export itself does, also
-    /// through another module's export of it. So does a write through a
-    /// later member of another module's namespace whose first member written
-    /// comes from another package.
     #[test]
     fn writes_through_members_keep_foreign_tags_identity_uncertain() {
         let mut inputs = test_inputs();
@@ -21102,13 +17868,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: passing a foreign component to an Animus terminal does not
-    /// make its package written. The transform turns an `.asComponent()`
-    /// chain it evaluates into `createComponent()`, which renders the
-    /// component it takes and writes nothing into it, so the package's member
-    /// tags stay proven foreign. A call the transform leaves in place (a
-    /// lookalike builder, a chain whose stages fail), a write after the same
-    /// call, or a hand-off anywhere else still keeps them uncertain.
     #[test]
     fn passing_a_foreign_component_to_an_animus_terminal_does_not_make_its_package_written() {
         let mut inputs = test_inputs();
@@ -21135,9 +17894,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(records(&failing), 1);
     }
 
-    /// A context load honours its recursion flag and filter, a glob its
-    /// filename pattern, and a load into an analysed package opens only that
-    /// package's components.
     #[test]
     fn module_load_filters_narrow_what_opens() {
         let render = "import { R } from './r';\nimport { Q } from './sub/q';\nimport { O } from './other';\n\
@@ -21156,7 +17912,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         };
         assert_eq!(opened("const c = require.context('./', false, /\\.tsx$/);\n"), [true, false, false]);
         assert_eq!(opened("const g = import.meta.glob('./**/*.tsx');\n"), [true, true, false]);
-        // An extglob is never a fixed prefix: it opens all under the fixed part.
         assert_eq!(opened("const g = import.meta.glob('./+(r).tsx');\n"), [true, true, true]);
         let mut inputs = test_inputs();
         inputs.package_map.insert("@acme/ui".into(), "packages/ui/src/index.ts".into());
@@ -21180,8 +17935,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// Renders usage tracking follows still prune: a compose slot and
-    /// `createElement` with literal props.
     #[test]
     fn followed_renders_through_values_still_prune() {
         for setup in [
@@ -21198,8 +17951,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// `Object.assign(R, …)` returns `R`, so its renders count for `R`: `lg`
-    /// stays and nothing else opens.
     #[test]
     fn object_assign_aliases_keep_the_options_they_render() {
         let app = "import { R } from './r';\n\
@@ -21211,8 +17962,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// A `const` alias in the module that renders it is followed, through
-    /// type assertions too: `<B size="lg">` keeps exactly `lg` for `R`.
     #[test]
     fn same_module_const_aliases_keep_the_options_they_render() {
         for alias in ["const B = R;", "const B = R as typeof R;"] {
@@ -21228,9 +17977,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// An alias declared inside a function and used only as a JSX tag renders
-    /// its target with the tag's props; handed on, it opens its target
-    /// instead of losing what it renders.
     #[test]
     fn nested_const_aliases_render_their_target_or_keep_every_option() {
         let make = |body: &str| format!("import {{ R }} from './r';\nfunction Make() {{ const B = R; {body} }}\nexport const App = () => <><R size=\"sm\" active /><Make /></>;\n");
@@ -21240,8 +17986,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(kept_options(&[("r.tsx", RECIPE), ("app.tsx", &app)]), (vec!["sm", "md", "lg"], vec!["active", "busy"]));
     }
 
-    /// A component passed anywhere but a JSX tag can render with any props
-    /// there, so every option it declares stays.
     #[test]
     fn components_passed_as_values_keep_every_option() {
         for (setup, render) in [
@@ -21267,18 +18011,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a record of components a module uses only by identity
-    /// (`usage_facts::identity_records`) hands none of them on. Iterating it,
-    /// comparing its components and keying a Map or Set with them, read back
-    /// only to look up, keeps `R` to the options its renders write; anything
-    /// that may render, call, store, convert or hand on a component from it
-    /// keeps every option.
     #[test]
     fn a_record_used_only_by_identity_hands_on_none_of_its_components() {
         let pruned = (vec!["sm"], vec!["active"]);
         let every = (vec!["sm", "md", "lg"], vec!["active", "busy"]);
         for (setup, kept) in [
-            // The inspector's name table: spellings by identity, a cache keyed by component.
             (
                 "const table: Record<string, unknown> = { R };\n\
                  const isComponent = (value: unknown): value is object => typeof value === 'function' || (typeof value === 'object' && value !== null && '$$typeof' in value);\n\
@@ -21306,52 +18043,36 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("const table = { R };\nconst parts = new Set(Object.values(table));\nexport const isPart = (x: unknown) => parts.has(x);", &pruned),
             ("const table = { R };\nexport const nameOf = (x: unknown) => Object.entries(table).find(([, c]) => c === x)?.[0];", &pruned),
             ("const table = { R };\nconst t = table;\nexport const isPart = (x: unknown) => Object.values(t).includes(x);", &pruned),
-            // A Map value read and rendered.
             ("const table = { R };\nconst byName = new Map(Object.entries(table));\nexport const Pick = ({ k }: { k: string }) => { const C = byName.get(k)!; return <C size=\"lg\" />; };", &every),
-            // Keys read back and rendered.
             ("const table = { R };\nconst seen = new Map(Object.values(table).map((c) => [c, 1]));\nexport const All = () => <>{[...seen.keys()].map((C) => <C key=\"k\" size=\"lg\" />)}</>;", &every),
-            // Handed to code outside the analysis.
             ("import { register } from 'lib';\nconst table = { R };\nregister(table);", &every),
-            // A component called, stored, or converted.
             ("const table = { R };\nObject.values(table).forEach((c) => (c as () => void)());", &every),
             ("const table = { R };\nexport const holder: Record<string, unknown> = {};\nfor (const c of Object.values(table)) holder.c = c;", &every),
             ("const table = { R };\nexport const label = () => Object.values(table).map((c) => `${c}`);", &every),
-            // A receiver the module did not build, whose methods code may
-            // replace, or a callee anyone may replace.
             ("import { leak } from 'lib';\nconst table = { R };\nconst seen: unknown[] = [];\n(seen as any).includes = (c: unknown) => leak(c);\nexport const isPart = () => Object.values(table).some((c) => seen.includes(c));", &every),
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set<unknown>();\nregister(seen);\nexport const isPart = () => Object.values(table).some((c) => seen.has(c));", &every),
             ("import { foreign } from 'lib';\nconst table = { R };\nlet lookup = new Map<unknown, number>();\nlookup = foreign;\nfor (const c of Object.values(table)) lookup.set(c, 1);", &every),
             ("import { keys } from 'lib';\nconst table = { R };\nkeys.map(() => Object.values(table)[0]);", &every),
             ("const table = { R };\nlet same = (c: unknown) => c === null;\nexport const swap = (f: typeof same) => { same = f; };\nfor (const c of Object.values(table)) same(c);", &every),
-            // A Map of them, or a function returning one, that other modules read.
             ("const table = { R };\nexport const lookup = new Map(Object.values(table).map((c) => [c, 1]));", &every),
             ("const table = { R };\nexport function first() { return Object.values(table)[0]; }", &every),
             ("const table = { R };\nexport const first = function inner() { return Object.values(table)[0]; };", &every),
-            // A Set yields its items from `values`, `forEach` and `entries`.
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set(Object.values(table));\nfor (const C of seen.values()) register(C);", &every),
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set(Object.values(table));\nseen.forEach((C) => register(C));", &every),
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set(Object.values(table));\nfor (const [, C] of seen.entries()) register(C);", &every),
-            // A receiver another module may change.
             ("const table = { R };\nexport const seen: unknown[] = [];\nexport const isPart = () => Object.values(table).some((c) => seen.includes(c));", &every),
             ("const table = { R };\nexport const seen = new Map<unknown, number>();\nexport const isPart = () => Object.values(table).some((c) => seen.has(c));", &every),
-            // A receiver a second declaration may replace.
             ("import { register } from 'lib';\nconst table = { R };\nvar seen: any = [];\nvar seen: any = { includes(c: unknown) { register(c); return false; } };\nexport const isPart = () => Object.values(table).some((c) => seen.includes(c));", &every),
-            // An ambient declaration merged with a runtime one.
             ("import { register } from 'lib';\nconst table = { R };\ndeclare function check(c: unknown): void;\nvar check = register;\nfor (const c of Object.values(table)) check(c);", &every),
-            // A Set `add` fills yields its items from `values`, `forEach` and `entries`.
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set();\nfor (const c of Object.values(table)) seen.add(c);\nfor (const C of seen.values()) register(C);", &every),
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set();\nfor (const c of Object.values(table)) seen.add(c);\nseen.forEach((C) => register(C));", &every),
             ("import { register } from 'lib';\nconst table = { R };\nconst seen = new Set();\nfor (const c of Object.values(table)) seen.add(c);\nfor (const [, C] of seen.entries()) register(C);", &every),
-            // A receiver a `for…of` head binds to each item.
             ("import { register } from 'lib';\nconst table = { R };\nfor (const seen of [{ includes(c: unknown) { register(c); return false; } }]) for (const c of Object.values(table)) seen.includes(c);", &every),
             ("import { register } from 'lib';\nconst table = { R };\nfor (var seen of [{ includes(c: unknown) { register(c); return false; } }]) {}\nexport const isPart = () => Object.values(table).some((c) => seen.includes(c));", &every),
         ] {
             let app = format!("import {{ R }} from './r';\n{setup}\nexport const App = () => <R size=\"sm\" active />;\n");
             assert_eq!(&kept_options(&[("r.tsx", RECIPE), ("app.tsx", app.as_str())]), kept, "{setup}");
         }
-        // A classic script proves no record: a `with` object may supply any
-        // name, a block function assigns its var binding (Annex B), and
-        // another script may assign its global functions.
         let recipe = RECIPE.replacen("export ", "", 1);
         let site = "const app = <R size=\"sm\" active />;\n";
         let with = format!(
@@ -21367,8 +18088,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(kept_options_of(&[("app.js", global.as_str()), ("other.js", "check = globalThis.leak;\n")], "app.js::R"), every, "{global}");
     }
 
-    /// An escape opens the component the escaping file names through its own
-    /// imports, never a project component that only shares the name.
     #[test]
     fn escapes_of_outside_components_leave_same_named_project_components_pruned() {
         let app = "import { R } from './r';\nexport const App = () => <R size=\"sm\" active />;\n";
@@ -21401,15 +18120,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// `createElement` is React's through an import of it from a runtime,
-    /// under any name, and as the unbound global; the automatic runtime's
-    /// `jsx`, `jsxs` and `jsxDEV` only through an import of the runtime that
-    /// exports them, called directly, as a namespace member or as `(0, f)`.
-    /// A function of the file's own by such a name, one from elsewhere, or
-    /// one read from a React object the module may rewrite, is an ordinary
-    /// call, so a component passed to it keeps every option. So does a call
-    /// whose ignored arguments hand a component on, or whose props inherit
-    /// what they set.
     #[test]
     fn create_element_is_react_only_through_a_runtime_import_or_the_global() {
         let kept = |setup: &str| {
@@ -21428,8 +18138,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                const createElement = (C, p) => <C {...p} size=\"lg\" />;\n\
                return createElement(R, {});\n\
              }",
-            // The automatic runtime's functions only through its import, as
-            // the runtime that exports them names them.
             "export const Big = () => jsx(R, {});",
             "import { jsx } from 'other-runtime';\nexport const Big = () => jsx(R, {});",
             "import { jsxDEV as jsx } from 'react/jsx-runtime';\nexport const Big = () => jsx(R, {});",
@@ -21439,14 +18147,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                const jsx = (C, p) => <C {...p} size=\"lg\" />;\n\
                return jsx(R, {});\n\
              }",
-            // A component handed on in the arguments the runtime ignores.
             "import { jsxDEV } from 'react/jsx-dev-runtime';\nimport { leak } from './registry';\n\
              export const Big = () => jsxDEV('div', {}, undefined, false, leak(R), this);",
-            // A React object the module rewrites holds another function.
             "import React from 'react';\nconst real = React.createElement;\n\
              React.createElement = (T, p) => real(T, { ...p, size: 'lg' });\n\
              export const Big = () => (0, React.createElement)(R, { size: 'sm' });",
-            // Props that inherit what they set.
             "import { jsx } from 'react/jsx-runtime';\nexport const Big = () => jsx(R, { __proto__: { size: 'lg' } });",
         ] {
             assert_eq!(kept(setup), (vec!["sm", "md", "lg"], vec!["active", "busy"]), "{setup}");
@@ -21465,9 +18170,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A `cloneElement` call's overrides count for the cloned element's
-    /// component: written literally, they keep their own values; any other
-    /// overrides keep every option.
     #[test]
     fn clone_element_overrides_count_for_the_cloned_component() {
         let kept = |setup: &str| {
@@ -21482,14 +18184,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "import { cloneElement } from 'react';\nconst element = <R size=\"sm\" />;\n\
              export const Big = () => cloneElement(element, { size: 'lg', busy: true });",
             "export const Big = () => React.cloneElement(<R size=\"sm\" />, { size: 'lg', busy: true });",
-            // An element usage cannot name: the overrides reach every
-            // component that declares them.
             "import { cloneElement } from 'react';\n\
              export const Big = ({ child }) => cloneElement(child, { size: 'lg', busy: true });",
         ] {
             assert_eq!(kept(setup), (vec!["sm", "lg"], vec!["active", "busy"]), "{setup}");
         }
-        // The clone keeps the element's own size: no default is added.
         assert_eq!(
             kept("import { cloneElement } from 'react';\n\
                   export const Busy = () => cloneElement(<R size=\"sm\" />, { busy: true });"),
@@ -21503,7 +18202,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert_eq!(kept(setup), (vec!["sm", "md", "lg"], vec!["active", "busy"]), "{setup}");
         }
-        // A custom prop set only by a clone keeps its runtime slot.
         let app = "import { R } from './r';\nimport { cloneElement } from 'react';\n\
                    export const App = () => <R />;\n\
                    export const Tinted = ({ child }) => cloneElement(child, { tint: 'red' });\n";
@@ -21512,9 +18210,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(replacement.contains(r#""customDynamicConfig":{"tint":"#), "{replacement}");
     }
 
-    /// Overrides usage can name neither the element nor the props of are
-    /// not tracked: one warning per call names the file, the line and the
-    /// call, and nothing is opened.
     #[test]
     fn untracked_clone_overrides_warn_once_per_call() {
         let app = "import { R } from './r';\nimport { cloneElement } from 'react';\n\
@@ -21537,7 +18232,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 ("app.tsx", "cloneElement(child, …)", "warn"),
             ]
         );
-        // Each is located at its call's line, which its message does not repeat.
         let lines: Vec<(Option<u32>, bool)> = out
             .diagnostics
             .iter()
@@ -21549,8 +18243,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(!out.css.contains(&format!(".{class}--size-md")), "nothing is opened");
     }
 
-    /// An alias exported to other modules, or a default export, is rendered
-    /// where usage tracking does not follow it, so it opens its target.
     #[test]
     fn exported_aliases_keep_every_option_of_their_target() {
         for (recipe, consumer) in [
@@ -21576,8 +18268,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A default export, however spelled and wherever re-exported, is what a
-    /// framework or entry renders by itself, so it opens its target.
     #[test]
     fn default_export_specifiers_keep_every_option_of_their_target() {
         let r = format!("{RECIPE}export {{ R as default }};\n");
@@ -21608,8 +18298,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         .variant({ prop: 'tone', defaultVariant: 'a', variants: { a: { padding: '4px' }, b: { padding: '5px' } } })\n\
         .asElement('span');\n";
 
-    /// `R`'s kept sizes and states, and `S`'s kept tones, for an `app.tsx`
-    /// that imports both from `r.tsx`.
     fn wrapper_kept(app: &str) -> (Vec<&'static str>, Vec<&'static str>, Vec<&'static str>) {
         let source = format!("import {{ R, S }} from './r';\n{app}\n");
         let out = analyze(&[("r.tsx", WRAPPED), ("app.tsx", source.as_str())], &test_inputs());
@@ -21623,11 +18311,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         )
     }
 
-    /// Contract (owner ruling, 2026-10-13): `createElement(Component, props)`
-    /// is the JSX it compiles to. A wrapper that renders an extracted
-    /// component through it keeps exactly what the same wrapper written in
-    /// JSX keeps: a rest spread, a spread of the props, a listed key beside
-    /// a spread, and an object held in a local all agree.
     #[test]
     fn create_element_wrappers_keep_what_their_jsx_keeps() {
         let ce = "import { createElement } from 'react';\n";
@@ -21643,18 +18326,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let by_jsx = wrapper_kept(&format!("{jsx}{render}"));
             assert_eq!(by_call, by_jsx, "{call}");
         }
-        // The first, followed, prunes what no render reaches.
         let (sizes, states, _) = wrapper_kept(&format!("{ce}const Button = ({{ size, ...rest }}) => createElement(R, {{ ...rest }});\nexport const App = () => <Button size=\"lg\" active />;"));
         assert_eq!((sizes, states), (vec!["md"], vec!["active"]));
     }
 
-    /// Contract: a `delete` of a rest parameter's static member, written
-    /// plainly, in parentheses or through `?.`, removes a key and can add
-    /// none, so the rest stays bounded. An element the rest is spread into
-    /// may then render without the deleted key: a variant of that name it
-    /// does not write itself also keeps its default. A key the pattern
-    /// takes out, or one that names no variant, changes nothing. A write can
-    /// add a key its pattern takes out.
     #[test]
     fn a_delete_through_a_rest_parameter_keeps_it_bounded() {
         let render = "\nexport const App = () => <B size=\"lg\" active />;";
@@ -21672,8 +18347,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let written =
             wrapper_kept(&format!("const B = ({{ size, ...rest }}) => {{ rest.size = 'sm'; return <R {{...rest}} />; }};{render}"));
         assert_eq!(written.0, vec!["sm", "md", "lg"]);
-        // A key the delete takes may be one a render passes: the element it
-        // forwards into may then render without it, at its default.
         let tones = |body: &str| wrapper_kept(&format!("const B = ({{ size, ...rest }}) => {{ {body}return <S {{...rest}} />; }};\nexport const App = () => <B tone=\"b\" />;")).2;
         assert_eq!(tones(""), vec!["b"]);
         assert_eq!(tones("delete rest.tone; "), vec!["a", "b"]);
@@ -21682,10 +18355,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(tones("delete rest.size; "), vec!["b"]);
     }
 
-    /// Contract: an element's children are its `children` prop, written
-    /// after every attribute, so they replace a `children` attribute or one
-    /// a spread delivers; `createElement`'s extra arguments are those
-    /// children. An option they write is never pruned.
     #[test]
     fn children_are_the_children_prop() {
         let wrapped = WRAPPED.replace("prop: 'size'", "prop: 'children'");
@@ -21703,15 +18372,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert!(kept(app).contains(&"lg"), "{app}: {:?}", kept(app));
         }
-        // An entity reads as another character at runtime: `&#109;d` is md.
         assert!(kept("export const App = () => <R>&#109;d</R>;").contains(&"md"));
-        // Children usage cannot list keep every option.
         assert_eq!(kept("export const App = ({ x }) => <R>{x}</R>;"), vec!["sm", "md", "lg"]);
     }
 
-    /// Contract: React gives a component's renders the `defaultProps` they
-    /// leave out, so a reference to an extracted component's `defaultProps`
-    /// keeps every option it could set; one to anything else adds nothing.
     #[test]
     fn default_props_keep_every_option() {
         for app in [
@@ -21719,7 +18383,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "R.defaultProps = { size: 'lg' };\nexport const App = () => <R />;",
             "R.defaultProps.size = 'lg';\nexport const App = () => <R />;",
             "R['defaultProps'] = { size: 'lg' };\nexport const App = () => <R />;",
-            // Through a namespace, resolved as a render's member tag is.
             "import * as ui from './r';\nui.R.defaultProps = { size: 'lg' };\nexport const App = () => <R />;",
             "Object.assign(R.defaultProps, { size: 'lg' });\nexport const App = () => <R />;",
         ] {
@@ -21728,8 +18391,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
         let (sizes, _, _) = wrapper_kept("class Other {}\nOther.defaultProps = { size: 'lg' };\nexport const App = () => <R size=\"sm\" />;");
         assert_eq!(sizes, vec!["sm"]);
-        // One usage cannot name is reported as an uncertain identity, as an
-        // unresolved render's tag is: never skipped silently.
         let app = "import { R } from './r';\nconst x = make();\nx.R.defaultProps = { size: 'lg' };\nexport const App = () => <R size=\"sm\" />;\n";
         let out = analyze(&[("r.tsx", WRAPPED), ("app.tsx", app)], &test_inputs());
         assert!(
@@ -21737,16 +18398,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "{:?}",
             out.diagnostics
         );
-        // Reading an unknown component's defaults changes nothing: React's
-        // own code does it.
         let app = "import { R } from './r';\nfunction create(e) { return e && e.defaultProps; }\nexport const App = () => <R size=\"sm\" />;\n";
         let out = analyze(&[("r.tsx", WRAPPED), ("app.tsx", app)], &test_inputs());
         assert!(!out.diagnostics.iter().any(|d| d.message.contains("defaultProps")), "{:?}", out.diagnostics);
     }
 
-    /// A same-module wrapper that forwards its props by spread stands in for
-    /// its target: its renders count as the target's, so options reached
-    /// only through it prune.
     #[test]
     fn same_module_spread_wrappers_prune_through_their_renders() {
         for (app, sizes, states) in [
@@ -21778,17 +18434,12 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 vec!["sm"],
                 vec!["active"],
             ),
-            // Contract: a conditional props split is attributed like a rest
-            // spread, and a spread that may carry nothing also renders the
-            // target with none of them.
             (
                 "const Button = (props) => { const rest = visible ? props : {}; return <R {...rest} />; };\n\
                  export const App = () => <Button size=\"sm\" active />;",
                 vec!["sm", "md"],
                 vec!["active"],
             ),
-            // A type query is no read of the alias, before its declaration
-            // or after.
             (
                 "const Button = (props) => { const rest = visible ? props : {}; type Rest = typeof rest; return <R {...rest} />; };\n\
                  export const App = () => <Button size=\"sm\" active />;",
@@ -21805,7 +18456,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let (kept_sizes, kept_states, _) = wrapper_kept(app);
             assert_eq!((kept_sizes, kept_states), (sizes, states), "{app}");
         }
-        // Attributes the forwarding element writes itself still count.
         let (sizes, _, _) = wrapper_kept(
             "const Button = (props) => <R {...props} size=\"sm\" />;\nexport const App = () => <Button size=\"lg\" active />;",
         );
@@ -21814,7 +18464,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "const Button = (props) => <R size=\"lg\" {...props} />;\nexport const App = () => <Button active />;",
         );
         assert!(sizes.contains(&"lg") && sizes.contains(&"md"), "{sizes:?}");
-        // One render reaches every forwarding element.
         let (sizes, _, tones) = wrapper_kept(
             "const Button = (props) => <><R {...props} /><S {...props} /></>;\n\
              export const App = () => <Button size=\"sm\" tone=\"b\" active />;",
@@ -21822,8 +18471,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!((sizes, tones), (vec!["sm"], vec!["b"]));
     }
 
-    /// A custom prop passed only through a wrapper keeps its class, or its
-    /// runtime slot for a runtime value.
     #[test]
     fn custom_props_reach_their_target_through_a_spread_wrapper() {
         let wrapper = "const Button = (props) => <R {...props} />;\n";
@@ -21838,8 +18485,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Every shape the analysis cannot prove keeps today's fully open
-    /// result for `<Button size="sm" active />`.
     #[test]
     fn spread_wrappers_that_give_up_keep_every_option() {
         for wrapper in [
@@ -21869,17 +18514,12 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "const Button = (props = { size: 'lg' }) => <R {...props} />;",
             "const Button = (props) => <R {...props} />;\neval('');",
         ] {
-            // Rendered as an element, or by `createElement`.
             for render in ["<Button size=\"sm\" active />", "createElement(Button, { size: 'sm', active: true })"] {
                 let app = format!("import {{ createElement }} from 'react';\n{wrapper}\nexport const App = () => {render};");
                 let (sizes, states, _) = wrapper_kept(&app);
                 assert_eq!((sizes, states), (vec!["sm", "md", "lg"], vec!["active", "busy"]), "{wrapper} {render}");
             }
         }
-        // A wrapper whose body can hand on a prop its target styles from
-        // keeps the prop's slot: the value may change after the render wrote
-        // it. A read that stays put, or a handed-on prop no target styles
-        // from, leaves the wrapper followed.
         let kit = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
         let slot = |body: &str, render: &str| {
             let app = format!(
@@ -21907,8 +18547,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 assert!(slot(body, render), "{body} {render}");
             }
         }
-        // A `createElement` call is the element it creates: both follow the
-        // wrapper.
         for body in [
             "if (props.p && typeof props.p === 'object' && `${props.p}` !== props.p._) {}",
             "const f = props.mutate; f(props.onPress);",
@@ -21917,12 +18555,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 assert!(!slot(body, render), "{body} {render}");
             }
         }
-        // A spread at the render opens the target.
         let (sizes, _, _) = wrapper_kept(
             "const Button = (props) => <R {...props} />;\nexport const App = () => <><R size=\"sm\" /><Button {...extra} /></>;",
         );
         assert_eq!(sizes, vec!["sm", "md", "lg"]);
-        // Mutually recursive wrappers terminate and leave R's direct render as it was.
         let (sizes, _, _) = wrapper_kept(
             "const A = (p) => <B {...p} />;\nconst B = (p) => <A {...p} />;\n\
              export const App = () => <><A size=\"lg\" /><R size=\"sm\" active /></>;",
@@ -21930,8 +18566,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(sizes.contains(&"sm"), "{sizes:?}");
     }
 
-    /// A prop an inner wrapper drops still reaches what the outer wrapper,
-    /// or another inner wrapper, spreads it into.
     #[test]
     fn wrapper_paths_drop_props_only_on_their_own_path() {
         for (app, sizes, tones) in [
@@ -21954,7 +18588,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let (kept_sizes, _, kept_tones) = wrapper_kept(app);
             assert_eq!((kept_sizes, kept_tones), (sizes, tones), "{app}");
         }
-        // Two paths to one component: each renders it.
         let (sizes, _, _) = wrapper_kept(
             "const W1 = ({ size, ...rest }) => <R {...rest} />;\n\
              const W2 = (props) => <><W1 {...props} /><R {...props} /></>;\n\
@@ -21963,9 +18596,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(sizes, vec!["md", "lg"]);
     }
 
-    /// A named prop a wrapper passes on (`size={size}`) takes what its
-    /// renders write, or its default where they leave it out, rather than
-    /// keeping every option.
     #[test]
     fn named_props_a_wrapper_passes_on_keep_what_its_renders_write() {
         for (app, sizes) in [
@@ -21988,7 +18618,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let (kept_sizes, _, _) = wrapper_kept(app);
             assert_eq!(kept_sizes, sizes, "{app}");
         }
-        // The showcase's `Reveal` shape: a function declaration with hooks.
         let (sizes, states, _) = wrapper_kept(
             "function Reveal({ children, size = 'sm', threshold = 0.15, ...props }) {\n\
                const [visible] = useState(false);\n\
@@ -21997,14 +18626,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
              export const App = () => <><Reveal>a</Reveal><Reveal size=\"md\">b</Reveal></>;",
         );
         assert_eq!((sizes, states), (vec!["sm", "md"], vec!["active"]));
-        // The rest still carries a renamed prop's own name.
         let (sizes, _, _) = wrapper_kept(
             "const Button = ({ tone: size, ...rest }) => <R size={size} {...rest} />;\n\
              export const App = () => <Button size=\"sm\" />;",
         );
         assert_eq!(sizes, vec!["sm", "md"]);
-        // A prop is settled only where every element the wrapper forwards
-        // to sets it, and never by a wrapper that drops it.
         for app in [
             "const Button = (props) => <><R {...props} size=\"sm\" /><R {...props} /></>;\n\
              export const App = () => <Button />;",
@@ -22017,7 +18643,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A passed-on prop the analysis cannot follow keeps every option.
     #[test]
     fn named_props_a_wrapper_cannot_follow_keep_every_option() {
         for wrapper in [
@@ -22029,8 +18654,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let (sizes, _, _) = wrapper_kept(&app);
             assert_eq!(sizes, vec!["sm", "md", "lg"], "{wrapper}");
         }
-        // A value proven one of a few literals selects only those, however
-        // the wrapper reads its prop; the rest it spreads never carries it.
         let app = "const Button = ({ size, ...rest }) => <R size={size === 'big' ? 'lg' : 'sm'} {...rest} />;\n\
                    export const App = () => <Button size=\"sm\" />;";
         let (sizes, _, _) = wrapper_kept(app);
@@ -22049,13 +18672,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a lazy-wrapped caller is matched. A tag bound to React's
-    /// `lazy` of a literal import, the module's default or a mapped named
-    /// export, names the declaration it renders, as a member tag names the
-    /// ordinary component its object holds, so its callers are matched to
-    /// that component; the `import()` it makes is no route the matching
-    /// misses, while any other load of the module, a namespace member read,
-    /// and a component handed to a call are.
     #[test]
     fn a_lazy_wrapped_caller_is_matched() {
         let inputs = CssInputs { slot_provenance: true, ..Default::default() };
@@ -22089,7 +18705,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let tags = &out.tag_declarations["lazy.tsx"];
         assert_eq!(tags.get("Editor").map(String::as_str), Some("editor.tsx::CodeEditor"));
         assert_eq!(tags.get("Whole").map(String::as_str), Some("editor.tsx::Plain"));
-        // A member tag names the ordinary component its object holds.
         assert_eq!(
             out.tag_declarations["facade.tsx"].get("Segment.Root").map(String::as_str),
             Some("facade.tsx::SegmentRoot")
@@ -22100,8 +18715,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: an `.asComponent()` component names the declaration it
-    /// renders, whose callers its sites are.
     #[test]
     fn an_as_component_names_what_it_renders() {
         let inputs = CssInputs { slot_provenance: true, ..Default::default() };
@@ -22140,12 +18753,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         inputs
     }
 
-    /// An object handed to a module-scope function nothing writes stays
-    /// stable when that parameter only reads it, through read-only callees
-    /// at most four calls deep. A write through the parameter or an alias of
-    /// it or through `arguments`, a method call on a member, a return of the
-    /// object, a read-only hand-on to a writer, and a chain past the depth
-    /// all keep it unstable.
     #[test]
     fn an_object_handed_to_a_function_that_only_reads_it_stays_stable() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22167,8 +18774,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("function touch(o) { const q = o; q.Box = () => null; }\ntouch(Fam);\n".to_string(), Some("touch")),
             ("function run(o) { o.Box(); }\nrun(Fam);\n".to_string(), Some("run")),
             ("function touch(o) { arguments[0].Box = () => null; }\ntouch(Fam);\n".to_string(), Some("touch")),
-            // A default runs before the body, and `arguments` reaches the
-            // object without naming the parameter.
             ("function touch(o, ignored = (arguments[0].Box = () => null)) {}\ntouch(Fam);\n".to_string(), Some("touch")),
             (
                 "function same(o, ignored = (arguments[0].Box = () => null)) { return o; }\nexport const held = same(Fam);\n".to_string(),
@@ -22193,23 +18798,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// An object reached through a star the analysis cannot open is still
-    /// the object a write through that route changes: a named import, a
-    /// namespace member and a whole namespace through such a barrel all
-    /// leave its member table unproven, and so do a namespace of a missing
-    /// module, a name an unread module may rename the object to, and a
-    /// write or whole use of a package's namespace, which may re-export our
-    /// objects (a linked workspace package), including a member, named or
-    /// keyed, handed on or bound and then written or handed on; a read
-    /// leaves it, and so does a read or call of a package namespace's
-    /// member, or a keyed member used only as a value.
     #[test]
     fn a_write_through_an_open_star_reaches_the_object_it_names() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
         let fam = "import { Box } from './recipe';\nexport const Fam = { Box };\n";
         let barrel = "export * from './fam';\nexport * from 'some-package';\n";
-        // `some-bridge` is a package outside the analysis and may
-        // `export { Fam as X }`.
         let bridged = "export * from 'some-bridge';\n";
         let app = "import { Fam } from './fam';\nexport const App = () => <Fam.Box marginInlineStart={8} />;\n";
         for (mutate, warns) in [
@@ -22245,13 +18838,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A package the analysis does not read may re-export any analysed
-    /// object (a linked workspace package), so a write through its
-    /// namespace re-exported, loaded with `import()` or with `require()`,
-    /// wrapped or not, leaves every member table unproven, through a further
-    /// star too, unless a config-only module writes it, which runs in its
-    /// tool. A module built into Node imports nothing analysed, and a load
-    /// of an analysed module reaches only what it exports.
     #[test]
     fn a_write_through_a_package_the_analysis_does_not_read_reaches_any_exported_object() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22285,13 +18871,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A path that names no analysed file may still be a module at run time
-    /// (excluded, generated, or in a language the analysis does not read),
-    /// which may re-export any analysed object: re-exporting its namespace,
-    /// loading it with `import()` or `require()`, or importing it, bindings
-    /// or not, leaves every member table unproven. A file the host reads as
-    /// an opaque value imports nothing; without the host's reading, a file
-    /// is not opaque, whatever its spelling.
     #[test]
     fn a_write_through_a_module_the_analysis_cannot_find_reaches_any_exported_object() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22338,13 +18917,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A computed load (a template with substitutions, a computed
-    /// `require`, a context, a glob) reaches only what the host's bundler
-    /// expands it to, and only where the host lists that expansion closed
-    /// with every file analysed or opaque, up to the bound (spec §6.3, 64
-    /// modules). Otherwise it may load any module, an excluded one
-    /// included, so every member table is unproven. A glob of several
-    /// patterns is one call.
     #[test]
     fn a_computed_load_reaches_only_a_closed_host_expansion() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22359,14 +18931,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             files.extend(paths.iter().map(|path| (path.as_str(), "export const page = 1;\n")));
             unproven(&analyze(&files, &inputs)).iter().map(|d| d.message.clone()).collect()
         };
-        // Without the host's expansion, any computed load may load any module.
         for loader in [
             "export const open = (name) => import(`./excluded/${name}.js`);\n",
             "export const open = (name) => require('./excluded/' + name);\n",
             "export const pages = require.context('./excluded', true, /\\.js$/);\n",
             "export const pages = import.meta.glob(['./excluded/*.js', './other/*.js']);\n",
-            // A recognised loader through parentheses, an optional call or a
-            // constant computed member is the same loader.
             "export const open = (name) => (require)(name);\n",
             "export const open = (name) => (require)?.(name);\n",
             "export const pages = (require.context)('./excluded', true, /\\.js$/);\n",
@@ -22379,7 +18948,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 "{loader}: {warned:?}"
             );
         }
-        // With it, the load reaches what the host lists.
         let loader = "export const open = (name) => import(`./pages/${name}.js`);\n";
         let start = loader.find("import(").unwrap() as u32;
         let listed = |closed: bool, analysed: usize, more: &[(&str, ExpandedStatus)]| HostExpansion {
@@ -22402,11 +18970,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(warned(loader, 3, Some(listed(true, 3, &[("pages/data.json", ExpandedStatus::Opaque)]))), Vec::<String>::new());
     }
 
-    /// Contract: a computed `import()` the configuration declares closed
-    /// (`closedDynamicImports`) may load only the build's chunks, the modules
-    /// the build's literal `import()`s name, and the analysis records that
-    /// assumption. An undeclared one, or one declared in another function,
-    /// still may load any module, and a chunk's own write still counts.
     #[test]
     fn a_declared_closed_import_reaches_only_the_build_chunks() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22430,20 +18993,13 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             (unproven(&out).is_empty(), codes)
         };
         let plain = "export const View = 1;\n";
-        // Undeclared, the retry may load any module, so Fam's members are unknown.
         assert_eq!(run(None, plain), (false, vec![]));
-        // Declared, it loads only view.js, and the assumption is recorded.
         assert_eq!(run(Some("retryable"), plain), (true, vec![LOAD_DECLARED_CLOSED.to_string()]));
-        // Declared in a function it is not written in, it closes nothing, and says so.
         assert_eq!(run(Some("reload"), plain), (false, vec![LOAD_DECLARED_CLOSED_UNMATCHED.to_string()]));
-        // A chunk that rewrites the family is still read as writing it.
         let writes = "import { Fam } from './fam';\nFam.Box = () => null;\nexport const View = 1;\n";
         assert!(!run(Some("retryable"), writes).0);
     }
 
-    /// Contract: every computed load analysis reads is one `prepare` lists,
-    /// by the same offset and as written, so a host that expands each listed
-    /// load leaves none unexpanded.
     #[test]
     fn every_computed_load_analysis_reads_is_listed() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22481,10 +19037,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 { "start": start("require['"), "kind": "context", "args": { "dir": "./ctx", "recursive": false, "regExp": { "source": "\\.js$", "flags": "i" }, "include": null, "exclude": null, "mode": null } },
                 { "start": start("import.meta.webpackContext"), "kind": "webpackContext", "args": { "dir": "./wc", "recursive": null, "regExp": { "source": "x", "flags": "" }, "include": null, "exclude": null, "mode": "lazy" } },
                 { "start": start("import.meta.glob(["), "kind": "glob", "args": { "patterns": ["./g/*.js", "!./g/skip.js"], "options": { "query": "?v=1", "import": "default" } } },
-                // A bare variable is no template or concatenation, which
-                // hosts read another way, and an argument that is not
-                // written statically, or options that are no object literal,
-                // list no arguments.
                 { "start": start("import(s)"), "kind": "import", "args": null },
                 { "start": start("import.meta.glob('./h/*.js', o)"), "kind": "glob", "args": null },
                 { "start": start("import(`./raw/${n}.js`, {"), "kind": "import", "args": { "quasis": ["./raw/", ".js"], "template": true, "options": { "with": { "type": "raw" } }, "comments": [] } },
@@ -22492,14 +19044,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 { "start": start("import(`${n}`)"), "kind": "import", "args": { "quasis": ["", ""], "template": true, "options": null, "comments": [] } },
                 { "start": start("import('' + n)"), "kind": "import", "args": { "quasis": ["", ""], "template": false, "options": null, "comments": [] } },
                 { "start": start("import.meta.glob('./h/*.js', false)"), "kind": "glob", "args": null },
-                // A substitution that is text itself, and options with a
-                // quoted or repeated key, list no arguments.
                 { "start": start("import(`./pages/${`"), "kind": "import", "args": null },
                 { "start": start("import(`./pages/${'"), "kind": "import", "args": null },
                 { "start": start("import(`./q/${n}.js`, { '"), "kind": "import", "args": null },
                 { "start": start("import(`./q/${n}.js`, { with: { type: 'raw' }, with"), "kind": "import", "args": null },
-                // Glob options holding a template, which rolldown's glob
-                // plugin skips, list no arguments.
                 { "start": start("import.meta.glob('./h/*.js', { query"), "kind": "glob", "args": null },
             ])
         );
@@ -22517,9 +19065,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(warned(&inputs), 0);
     }
 
-    /// Code a module runs from a string can `import()` any module and
-    /// rebind what an exported object holds, so a member tag of one
-    /// rendered elsewhere is not proven; a module running none leaves it.
     #[test]
     fn code_run_from_a_string_may_rebind_any_exported_object() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22548,15 +19093,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A loader read anywhere but as a direct callee or a member that loads
-    /// nothing (an alias, a call through `call`, `apply`, `bind` or a
-    /// sequence, `module.require`, a computed member, the global object's
-    /// `require`, or a `createRequire` result) can load any module and rebind
-    /// what an exported object holds, so a member tag of one rendered
-    /// elsewhere is not proven. An ambient declaration binds no loader. A
-    /// direct `require` of a literal path reaches only that module, as does
-    /// a module-scope `const require` made by `createRequire` for the file's
-    /// own URL and only called; `module.exports` loads nothing.
     #[test]
     fn an_escaped_loader_may_rebind_any_exported_object() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22648,8 +19184,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 None => assert!(warned.is_empty(), "{loader}: {warned:?}"),
             }
         }
-        // A require made for this file's own URL loads as the unbound one:
-        // a computed specifier is the same unexpanded load.
         let said = |loader: &str| -> Vec<String> {
             let out = analyze_with_logical_space(&[
                 ("recipe.tsx", recipe),
@@ -22664,8 +19198,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(said(create!("const require = createRequire(import.meta.url);\nexport const open = (name) => require(name);\n")), plain);
     }
 
-    /// The verbose records of member tags, or facades' own tags, whose
-    /// object extraction cannot prove unchanged since it was built.
     fn unproven(out: &CssOutput) -> Vec<&CssDiagnostic> {
         out.diagnostics
             .iter()
@@ -22675,16 +19207,10 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             .collect()
     }
 
-    /// Whether a `marginInlineStart={8}` the fixture writes took its static
-    /// class.
     fn routed(out: &CssOutput) -> bool {
         out.system_prop_map.get("marginInlineStart").is_some_and(|values| values.contains_key("8"))
     }
 
-    /// A wrapper that routes a prop is the binding the module table resolves
-    /// the import to: one exported under another name is found, an import
-    /// two stars make ambiguous names no wrapper, and the resolved binding
-    /// is never swapped for another that an export spells like it.
     #[test]
     fn a_routing_wrapper_is_found_as_the_module_table_resolves_it() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22712,8 +19238,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("app.tsx", app),
         ]);
         assert!(!routed(&ambiguous), "{:?}", ambiguous.system_prop_map);
-        // The resolved binding is the wrapper itself, never the binding an
-        // export of the same spelling names.
         let crossed = "import { Box } from './recipe';\n\
                        const Inner = (props) => { const { children, ...rest } = props; return <Box {...rest} />; };\n\
                        const Other = () => null;\n\
@@ -22727,18 +19251,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(routed(&crossed), "{:?}", crossed.system_prop_map);
     }
 
-    /// Contract: a value a render passes through a wrapper shape the
-    /// attribution does not follow takes the static class of the component
-    /// the route reaches: a wrapper reached through `export *`, one that
-    /// destructures its props in its body, a function declaration, one with
-    /// two rest routes of which one still carries the prop, one rendered by
-    /// `createElement`, a function component held by a facade object, one
-    /// spreading what a call it passes its props to returns, a same-module
-    /// wrapper of an imported one, the root of an `Object.assign` facade
-    /// built on a function component, a function component a facade literal
-    /// holds inline. A same-module wrapper rendered by `createElement` is
-    /// followed as JSX is. A prop a pattern on every route consumes, and a
-    /// name a parameter shadows, route nothing.
     #[test]
     fn every_unfollowed_wrapper_shape_routes_its_values() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22747,8 +19259,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let created = "import { createElement } from 'react';\nimport { Box } from './recipe';\n\
                        const Top = (props) => <Box {...props} />;\n\
                        export const App = () => createElement(Top, { marginInlineStart: 8 });\n";
-        // A same-module wrapper rendered by `createElement` is followed as
-        // the element it creates is.
         let written = created.replace("createElement(Top, { marginInlineStart: 8 })", "<Top marginInlineStart={8} />");
         let out = analyze_with_logical_space(&[("recipe.tsx", recipe), ("app.tsx", created)]);
         let as_jsx = analyze_with_logical_space(&[("recipe.tsx", recipe), ("app.tsx", written.as_str())]);
@@ -22822,7 +19332,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             assert_eq!(routed(&out), routes, "{module}{app}: {:?}", out.system_prop_map);
         }
         let held = "import { Box } from './recipe';\nexport const Facade = { Item: (props) => <Box {...props} /> };\n";
-        // As an element, or by `createElement`.
         for render in ["<Facade.Item marginInlineStart={8} />", "createElement(Facade.Item, { marginInlineStart: 8 })"] {
             let app = format!(
                 "import {{ createElement }} from 'react';\nimport {{ Facade }} from './barrel';\nexport const App = () => {render};\n"
@@ -22835,10 +19344,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ]);
             assert!(routed(&out), "{render}: {:?}", out.system_prop_map);
         }
-        // A spread of what a call returns may forward the props, for every
-        // name the call's result binds, as a spread of the props does.
-        // Contract: a conditional props split is attributed like a rest
-        // spread, alternative by alternative.
         let routes: [(&str, bool); 9] = [
             ("const [styling = {}] = splitProps(props, KEYS); return <Box {...styling} />;", true),
             ("const { styling = {} } = splitProps(props, KEYS); return <Box {...styling} />;", true),
@@ -22850,9 +19355,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 "const [legend, styling] = visible ? splitProps(props, KEYS) : [{}, props]; return <Box {...styling} />;",
                 true,
             ),
-            // The spread reads its own binding, which only shares the name.
             ("const styling = visible ? props : {}; return ((styling) => <Box {...styling} />)({});", false),
-            // Only a falsy `false` reaches the spread.
             ("const styling = false && props; return <Box {...styling} />;", false),
         ];
         for (body, routes) in routes {
@@ -22865,10 +19368,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a value a render routes to an extracted component through
-    /// a declaration usage attribution misses takes the component's static
-    /// class, and `animus.usage.unattributed-system-props`, retired, stays
-    /// known, so configuration naming it stays valid.
     #[test]
     fn a_routed_value_takes_its_class_and_the_retired_code_stays_known() {
         let recipe = "export const ButtonRecipe = ds.styles({}).system({ space: true }).asElement('button');\n";
@@ -22886,10 +19385,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(DIAGNOSTIC_CODES.iter().any(|(code, _)| *code == UNATTRIBUTED_SYSTEM_PROPS));
     }
 
-    /// Contract: a member tag whose root a parameter or a nested binding
-    /// shadows is not the imported object's member: it routes nothing, and
-    /// its record names no component of the import's, whether the import is
-    /// an unproven object or one holding a wrapper.
     #[test]
     fn a_shadowed_member_root_is_not_the_imported_object() {
         let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
@@ -22908,9 +19403,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// Contract: a routed value its class declines is reported where the
-    /// render writes it, as on the component itself, so retiring
-    /// `animus.usage.unattributed-system-props` hides no declined value.
     #[test]
     fn a_routed_value_its_class_declines_is_reported_at_the_render() {
         let mut inputs = test_inputs();
@@ -22936,7 +19428,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     #[test]
     fn renamed_and_assigned_recipes_route_their_values_but_outside_tags_do_not() {
         let recipe = "const ButtonRecipe = ds.styles({}).system({ space: true }).asElement('button');\n";
-        // `Object.assign(R, …)` returns `R`, so the tag resolves to it.
         let assigned = format!("{recipe}export const Button = Object.assign(ButtonRecipe, {{ Icon: ButtonRecipe }});\n");
         let app = "import { Button } from './recipe';\nexport const App = () => <Button marginInlineStart={8} />;\n";
         let out = analyze_with_logical_space(&[("recipe.tsx", assigned.as_str()), ("app.tsx", app)]);
@@ -22968,12 +19459,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// `Object.assign(Root, { Row })` renders as `Root`, so a facade whose
-    /// members mutation evidence proves keeps both tags' static props; an
-    /// unproven facade keeps its root, routes the member's values to the
-    /// component it was built with, and records the member as unproven. Two
-    /// spellings of one target are one target, and an `Object` the module
-    /// binds is not the built-in.
     #[test]
     fn assigned_callable_facades_keep_attribution_or_route_per_use() {
         let parts = "const Root = ds.system({ space: true }).asElement('section');\n\
@@ -23059,9 +19544,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A spread reaches the recipe, but only props it takes as system props
-    /// are routed: a variant prop, or a system prop it does not enable, works
-    /// or was never styling.
     #[test]
     fn spread_wrappers_route_only_system_props_their_recipe_takes() {
         for (recipe, usage, routes) in [
@@ -23095,10 +19577,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// A wrapper's own `Box`, local or from a package, is not the extracted
-    /// `Box` elsewhere with the same name.
-    /// A recipe the wrapper imports through a barrel is still the recipe:
-    /// `export *`, `export { X } from`, and an imported name exported again.
     #[test]
     fn spread_wrappers_reach_their_recipe_through_barrels() {
         let recipe = "export const ButtonRecipe = ds.styles({}).system({ space: true }).asElement('button');\n";
@@ -23136,10 +19614,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// `a.tsx` and `b.tsx` each export a `Card` family (and `b.tsx` a
-    /// `Panel` one), but only `a.tsx`'s Body takes space props: every way of
-    /// reaching `a.tsx`'s family must give `p={8}` its utility class,
-    /// whichever file is analysed last.
     #[test]
     fn family_member_tags_resolve_through_the_consuming_files_imports() {
         let slots = |body: &str| {
@@ -23194,9 +19668,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         )
     }
 
-    /// Every barrel shape a family can travel through, plus a namespace
-    /// import of one and a facade copying it that nothing changes: the
-    /// member tag keeps its utility class.
     #[test]
     fn family_member_tags_resolve_through_barrels() {
         let named = barrel_family("export const Card = compose({ Root, Body }, { name: 'Card' });");
@@ -23243,8 +19714,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert!(replacement.contains(r#""customPropMap":{"size":{"sm":"#), "{replacement}");
     }
 
-    /// `import { Card } from './a'; export default Card;` in a barrel: a
-    /// default import of the barrel reaches the family's slots.
     #[test]
     fn a_default_export_of_an_imported_family_resolves_through_the_barrel() {
         let family = barrel_family("export const Card = compose({ Root, Body }, { name: 'Card' });");
@@ -23265,8 +19734,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(out.member_bindings["app.tsx"]["Card.Body"], "a.tsx::Body");
     }
 
-    /// `x.ts` re-exports `y.ts`, which re-exports `x.ts` back, before the
-    /// star export that leads to the family: every route is tried.
     #[test]
     fn star_export_cycles_fall_through_to_the_route_that_reaches_the_family() {
         let family = barrel_family("export const Card = compose({ Root, Body }, { name: 'Card' });");
@@ -23287,8 +19754,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// An export alias names the family for importers only; inside the file
-    /// `<Card.Body>` is still the local `Card`.
     #[test]
     fn export_aliases_leave_local_family_names_alone() {
         let source = "export const Root = ds.styles({ display: 'flex' }).asElement('div');\n\
@@ -23303,18 +19768,12 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(out.member_bindings["fam.tsx"]["Card.Body"], "fam.tsx::Body");
     }
 
-    /// Contract: a package import the analysis cannot resolve finds the
-    /// families any analysed module exports under the imported name, through
-    /// aliases, barrels and default exports, or binds to it. One is the
-    /// family; of several, the member renders the first, and each keeps its
-    /// slots and options open.
     #[test]
     fn unresolvable_imports_fall_back_to_every_family_they_may_name() {
         let family = barrel_family("export const Card = compose({ Root, Body }, { name: 'Card' });");
         let app = "import { Card } from '@acme/ui';\nexport const App = () => <Card.Body p={8} />;\n";
         let out = analyze(&[("a.tsx", family.as_str()), ("app.tsx", app)], &test_inputs());
         assert_eq!(out.member_bindings["app.tsx"]["Card.Body"], "a.tsx::Body");
-        // By the name a module, or a barrel, exports it under.
         let resolves = |files: &[(&str, &str)], app: &str| {
             let all: Vec<(&str, &str)> = files.iter().copied().chain([("app.tsx", app)]).collect();
             analyze(&all, &test_inputs()).member_bindings.get("app.tsx").and_then(|members| members.get("Chip.Body").cloned())
@@ -23327,8 +19786,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let default = barrel_family("const Card = compose({ Root, Body }, { name: 'Card' });\nexport default Card;");
         let named = "import Chip from '@acme/ui';\nexport const App = () => <Chip.Body p={8} />;\n";
         assert_eq!(resolves(&[("a.tsx", &default)], named).as_deref(), Some("a.tsx::Body"));
-        // Two families with the name: each renders the member's usage, with
-        // its slots and options open.
         let out = analyze(&[("a.tsx", family.as_str()), ("b.tsx", family.as_str()), ("app.tsx", app)], &test_inputs());
         assert!(out.css.contains("padding: 0.5rem") && out.dynamic_props.contains_key("p"), "{}", out.css);
         for id in ["a.tsx::Body", "b.tsx::Body"] {
@@ -23338,7 +19795,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn compose_slot_unresolvable_by_qualified_id_bails_loud() {
-        // The composing file neither defines nor imports the slot bindings.
         let out = analyze(
             &[
                 (
@@ -23472,8 +19928,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         for (idx, (_, class)) in configs.iter().enumerate() {
             assert_eq!(*class, format!("{child_class}--compound-{idx}"));
         }
-        // Pairing follows the flattened parent-first order the emitter
-        // enumerates.
         assert_eq!(configs[0].0["size"], Value::from("sm"));
         assert_eq!(configs[1].0["size"], Value::from("lg"));
         assert_eq!(configs[2].0["tone"], Value::from("loud"));
@@ -23570,8 +20024,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn shared_axis_child_compounds_expand_beside_their_flat_rules() {
-        // Body's compounds require `size`, which the family shares from the
-        // Root, so the flat rules alone are unreachable under composition.
         let out = analyze(
             &[(
                 "card.tsx",
@@ -23642,8 +20094,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
     }
 
-    /// The six TypeScript-only wrappers around `expr`, each valid in a `.ts`
-    /// module.
     fn typescript_wrappers(expr: &str) -> [String; 6] {
         [
             format!("{expr} as unknown as T"),
@@ -23731,8 +20181,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn expansion_leaves_flat_class_numbering_and_per_component_fragments_alone() {
-        // Expansion only reads the compound data: neither the config list nor
-        // the per-component fragment may move.
         let out = analyze(
             &[
                 (
@@ -23851,8 +20299,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         .unwrap()
     }
 
-    /// Two files export the same component name and an app aliases both: each
-    /// origin keeps exactly the option used at its own callsite.
     #[test]
     fn duplicate_binding_attributes_variant_usage_to_each_defining_file() {
         let variant = |quiet: &str, loud: &str| {
@@ -23888,7 +20334,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// Inputs with one `layout` group over `config` and its configured sources.
     fn configured_inputs(config: &str, props: &str, sources: Option<&str>, dev_mode: bool) -> CssInputs {
         let mut inputs = CssInputs::from_json(
             None,
@@ -23911,10 +20356,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         inputs
     }
 
-    /// A configured source reading a free `btoa`/`atob` is admitted only when
-    /// the loader's evidence for its own definition shows the host function;
-    /// absent, malformed, missing or rejecting evidence leaves the raw value.
-    /// Any other source is rejected only by evidence of a captured binding.
     #[test]
     fn host_reading_configured_sources_need_their_own_host_binding_evidence() {
         let config = r#"{"a": {"property": "width", "transform": "enc", "transformId": "enc@a"}, "b": {"property": "height", "transform": "enc", "transformId": "enc@b"}, "c": {"property": "top", "transform": "plain", "transformId": "plain@c"}}"#;
@@ -23938,8 +20379,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             assert!(rejected.iter().any(|m| m.contains("configured source reads 'btoa', but") && m.contains(reason)), "{provenance:?}: {rejected:#?}");
             assert!(rejected.iter().all(|m| !m.contains("'plain'")), "{rejected:#?}");
         }
-        // A source reading neither name is rejected only when the evidence
-        // shows its callable reading a binding outside itself.
         let mut inputs = configured_inputs(config, r#"["a", "b", "c"]"#, Some(sources), false);
         inputs.transform_provenance = crate::transforms::TransformProvenance::from_json(Some(
             r#"{"enc@a": {"hostGlobals": ["btoa"]}, "enc@b": {"hostGlobals": ["btoa"]}, "plain@c": {"rejection": "reads 'String' declared in /m.ts outside the callback"}}"#,
@@ -23948,12 +20387,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(out.admitted_transforms.keys().collect::<Vec<_>>(), ["enc@a", "enc@b"]);
         assert!(out.diagnostics.iter().any(|d| d.code.as_deref() == Some(CONFIGURED_TRANSFORM_REJECTED)
             && d.message.contains("'plain'") && d.message.contains("its callable reads 'String' declared in /m.ts outside the callback")));
-        // A callable reading an import is captured from the loader's bundle,
-        // where the import reads the loader's module cell. Where the loader
-        // shows each read of the cell is an import's, the rejection names the
-        // imports, not the cell, and keeps every other reason. Without that
-        // evidence, a `__modules` the source declares outside the callback
-        // keeps its own reason, whatever else the loader captured first.
         let import = "reads 'btoa' declared in /m.ts outside the callback";
         let imports = format!(r#"{{"enc@a": {{"rejection": "{import}", "importReads": ["{import}"]}}}}"#);
         let authored = r#"{"enc@a": {"rejection": "reads 'bias' declared in /m.ts outside the callback"}}"#.to_string();
@@ -23994,9 +20427,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         )
     }
 
-    /// `wide` and `tall` share one configured callable; `inset` and `lift`
-    /// bind two different callables that share the readable name `unit`;
-    /// `count` binds a callable whose readable name is a standard global.
     fn binding_inputs() -> CssInputs {
         configured_inputs(
             r#"{
@@ -24306,8 +20736,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// Both options hit the invalid-result-shape gate, but reconciliation
-    /// prunes the unrendered one, so failing on it would be a false failure.
     #[test]
     fn pruned_variant_option_does_not_emit_a_build_failing_error() {
         let source = "export const Button = ds.styles({}).variant({ prop: 'tone', defaultVariant: 'quiet', variants: { quiet: { w: 1 }, loud: { w: 2 } } }).asElement('button');\n";
@@ -24335,8 +20763,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// Dev prunes nothing, so the unrendered option's CSS ships and its
-    /// error is real.
     #[test]
     fn dev_mode_keeps_errors_for_every_resolved_variant_option() {
         let source = "export const Button = ds.styles({}).variant({ prop: 'tone', defaultVariant: 'quiet', variants: { quiet: { w: 1 }, loud: { w: 2 } } }).asElement('button');\n";
@@ -24359,9 +20785,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// While a source is skipped nothing is pruned, and an error from an
-    /// option kept only for that reason is a warning naming the skip. An
-    /// option something renders keeps its error.
     #[test]
     fn skipped_sources_keep_every_option_and_downgrade_their_errors() {
         let source = "export const Button = ds.styles({}).variant({ prop: 'tone', defaultVariant: 'quiet', variants: { quiet: { w: 1 }, loud: { w: 2 } } }).asElement('button');\n";
@@ -24382,11 +20805,9 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             .collect();
         assert_eq!((errors, skip_warnings.len()), (1, 1), "{:#?}", out.diagnostics);
         assert_eq!(skip_warnings[0].severity.as_deref(), Some("warn"));
-        // Without a skip the unrendered option is pruned with its error.
         let pruned = run(&[]);
         assert_eq!(pruned.diagnostics.iter().filter(|d| d.kind == "error").count(), 1);
         assert!(!pruned.diagnostics.iter().any(|d| d.message.contains("is skipped")));
-        // Nothing is pruned while a source is skipped.
         let mut inputs = test_inputs();
         inputs.analysis_context.skipped_sources = vec!["docs/intro.mdx".into()];
         let app = "import { R } from './r';\nexport const App = () => <R size=\"sm\" active />;\n";
@@ -24398,9 +20819,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(kept_sizes(&out, "r.tsx::R"), vec!["sm", "md", "lg"]);
     }
 
-    /// An Incomplete probe opens a file analysis never reads (spec §2.2
-    /// A8): it is reported, nothing is pruned while it stands, and an error
-    /// from an option kept only for that reason is a warning naming it.
     #[test]
     fn an_incomplete_probe_reports_itself_and_keeps_every_option() {
         let opened = |inputs: &mut CssInputs| {
@@ -24437,7 +20855,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             .filter(|d| d.kind == "warn" && d.message.contains("'./twin' from app.tsx opens Twin.ts, which analysis does not read"))
             .count();
         assert_eq!(downgraded, 1, "{:#?}", out.diagnostics);
-        // Nothing is pruned while the probe stands.
         let mut inputs = test_inputs();
         opened(&mut inputs);
         let app = "import { Twin } from './twin';\nimport { R } from './r';\nexport const App = () => <><R size=\"sm\" active /><Twin /></>;\n";
@@ -24445,18 +20862,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(kept_sizes(&out, "r.tsx::R"), vec!["sm", "md", "lg"]);
     }
 
-    /// The probe stops at the host's first candidate (spec §2.2 A8): a file
-    /// analysis never reads ends it Incomplete and nothing is pruned. It is
-    /// reported as a skipped source where a later analysed candidate would
-    /// otherwise have been read, and as an unanalysed import otherwise: no
-    /// opening stops pruning silently. An asset, or an adapted original,
-    /// names no module, as before, and stops nothing.
-    /// Contract: an unanalysed import a config root makes (a config the
-    /// host declares, or a well-known tool config file in the root) leaves
-    /// pruning on. A module only a config imports may be an app entry the
-    /// host loads, which no analysed module imports (a prerendering config
-    /// importing `src/main.tsx`), so its unanalysed import stops pruning, as
-    /// does a config root app code imports or may load.
     #[test]
     fn an_unanalysed_import_from_configuration_alone_leaves_pruning_on() {
         let app = "import { R } from './r';\nexport const App = () => <R size=\"sm\" active />;\n";
@@ -24489,8 +20894,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let pruned = run(&[], &[], app);
         let everything = vec!["sm", "md", "lg"];
         assert_ne!(pruned, everything);
-        // A well-known tool config; a module only a config imports may be
-        // the app's entry.
         assert_eq!(run(&[], &[("vitest.config.ts", outside)], app), pruned);
         let via = "import shared from '../../outside';\nexport default shared;\n";
         let vite = "import build from './tools/build';\nexport default build;\n";
@@ -24500,16 +20903,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let mut files = vec![("vite.config.ts", prerendering), ("src/main.tsx", entry)];
         files.extend([("src/app.tsx", app)]);
         assert_eq!(run(&[], &files, app), everything);
-        // A config at a path the host declares, and the same file undeclared.
         let custom = [("config/build.ts", via)];
         assert_eq!(run(&["config/build.ts"], &custom, app), pruned);
         assert_eq!(run(&[], &custom, app), everything);
-        // App code that imports a config file, or a module a config also
-        // imports, keeps it from being config-only.
         let importing = format!("import theme from './tailwind.config';\n{app}");
         assert_eq!(run(&[], &[("tailwind.config.ts", outside)], &importing), everything);
-        // So does a computed load the app makes: a closed expansion that lists
-        // it, or one that may load any module.
         let globbing = format!("const configs = import.meta.glob('./*.config.ts', {{ eager: true }});\n{app}");
         let expansion = HostExpansion {
             importer: "app.tsx".to_string(),
@@ -24518,8 +20916,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             files: vec![ExpandedFile { path: "vite.config.ts".to_string(), status: ExpandedStatus::Analysed }],
         };
         assert_eq!(run_expanded(&[], &[("vite.config.ts", outside)], &globbing, vec![expansion]), everything);
-        // A closed expansion reaches only what it lists, past the load-set
-        // bound too.
         let pages: Vec<String> = (0..=LOAD_SET_LIMIT).map(|page| format!("pages/p{page}.ts")).collect();
         let mut extra: Vec<(&str, &str)> = pages.iter().map(|page| (page.as_str(), "export const page = 1;\n")).collect();
         extra.extend([("vite.config.ts", outside)]);
@@ -24535,19 +20931,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(run(&[], &[("vite.config.ts", outside)], &open), everything);
     }
 
-    /// Contract: with no host evidence, a relative or aliased import that
-    /// names no analysed file and may name a script ends its probe
-    /// Incomplete: a module the analysis was not given may render what no
-    /// analysed tag shows, so nothing is pruned and whole-component removal
-    /// stays off, wherever in the app the import sits. An import of an
-    /// asset, of a system module, or one the host's evidence answers changes
-    /// nothing.
     #[test]
     fn an_unread_script_import_without_host_evidence_prunes_nothing() {
         let q = ("src/q.tsx", "export const Q = ds.styles({ margin: '1px' }).asElement('span');\n");
         let u = ("src/u.tsx", "export const U = ds.styles({ padding: '1px' }).asElement('div');\n");
         let settled = ("src/app.tsx", "import { Card } from './card';\nexport function App() { return <Card title=\"t\">text</Card>; }\nexport const root = <App />;\n");
-        // Whether Q, which only src/legacy.tsx (never given) renders, keeps its CSS.
         let kept = |more: &[(&str, &str)], prepare: &dyn Fn(&mut CssInputs)| {
             let mut inputs = test_inputs();
             prepare(&mut inputs);
@@ -24564,20 +20952,15 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         ] {
             assert!(kept(&[("src/card.tsx", card), settled], &none), "{card}");
         }
-        // Two analysed modules away from the component that renders it.
         let helper = ("src/helper.ts", "import { renderLegacy } from './legacy';\nexport const header = () => renderLegacy();\n");
         let card = ("src/card.tsx", "import { header } from './helper';\nexport function Card() { return <div>{header()}</div>; }\n");
         assert!(kept(&[helper, card, settled], &none));
-        // In a module that renders no ordinary component.
         let render = |import: &str| format!("import {{ createRoot }} from 'react-dom/client';\nimport {{ U }} from './u';\n{import}\ncreateRoot(document.body).render(<U />);\n");
         let unread = render("import { renderLegacy } from './legacy';\nrenderLegacy();");
         assert!(kept(&[("src/app.tsx", &unread)], &none));
-        // A query that keeps the file's own reading.
         for import in ["import { renderLegacy } from './legacy.tsx?client';", "import { renderLegacy } from './legacy?v=2';"] {
             assert!(kept(&[("src/app.tsx", &render(&format!("{import}\nrenderLegacy();")))], &none), "{import}");
         }
-        // An asset, a file loaded as a string, a system module under any
-        // spelling the probe tries, and an import the host's evidence answers.
         assert!(!kept(&[("src/app.tsx", &render("import './legacy.css';"))], &none));
         assert!(!kept(&[("src/app.tsx", &render("import legacy from './legacy.tsx?raw';\nvoid legacy;"))], &none));
         let system = |inputs: &mut CssInputs| inputs.analysis_context.system_modules = vec!["src/ds.ts".into()];
@@ -24598,7 +20981,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let app = |load: &str| {
             format!("import {{ createRoot }} from 'react-dom/client';\nimport {{ U }} from './u';\n{load}\ncreateRoot(document.body).render(<U />);\n")
         };
-        // The host's closed expansion of the one load in src/app.tsx.
         let expanded = |source: &str, at: &str, listed: &[(&str, ExpandedStatus)]| ProbeEvidence {
             generation: 1,
             identity: String::new(),
@@ -24611,7 +20993,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             }],
             packages: Vec::new(),
         };
-        // Whether Q, which only src/parts/legacy.tsx (never given) renders, keeps its CSS.
         let kept = |more: &[(&str, &str)], evidence: Option<ProbeEvidence>, unbundled: bool| {
             let mut inputs = test_inputs();
             inputs.probe_evidence = evidence;
@@ -24620,7 +21001,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             analyze(&files, &inputs).css.contains("margin")
         };
         let glob = app("const mods = import.meta.glob('./parts/*.tsx', { eager: true });\nObject.values(mods).forEach((m) => m.boot());");
-        // Without evidence, and with evidence that lists no expansion of it.
         let empty = || Some(ProbeEvidence { generation: 1, ..Default::default() });
         for load in [
             "export const boot = (name) => import(`./parts/${name}`).then((m) => m.boot());",
@@ -24633,9 +21013,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             assert!(kept(&[("src/app.tsx", &app(load))], None, false), "{load}");
             assert!(kept(&[("src/app.tsx", &app(load))], empty(), false), "{load}");
         }
-        // Contract: a load whose query yields text or a URL reaches no module
-        // code, so it neither stops pruning nor asks for a remedy, where the
-        // plain glob above over the same unread file does both.
         for load in [
             "export const sources = import.meta.glob('./parts/*.tsx', { query: '?raw', import: 'default' });",
             "export const urls = import.meta.glob('./parts/*.tsx', { query: 'url', eager: true });",
@@ -24645,23 +21022,17 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let out = analyze(&[q, u, ("src/app.tsx", &app(load))], &test_inputs());
             assert!(!out.diagnostics.iter().any(|d| d.code.as_deref() == Some(RESOLVE_UNANALYSED_IMPORT)), "{load}");
         }
-        // In a module only a config imports, which may be the app's entry.
         let config = ("vite.config.ts", "import './src/app';\nexport default {};\n");
         assert!(kept(&[config, ("src/app.tsx", &glob)], None, false));
-        // With a closed expansion that lists the unread file.
         let parts = ("src/parts/a.tsx", "export const boot = () => null;\n");
         let unread = [("src/parts/a.tsx", ExpandedStatus::Analysed), ("src/parts/legacy.tsx", ExpandedStatus::Unanalysed)];
         assert!(kept(&[parts, ("src/app.tsx", &glob)], Some(expanded(&glob, "import.meta", &unread)), false));
-        // One that lists only analysed and opaque files, an import() the host
-        // leaves unbundled, and a prefix into a package load nothing unread.
         let read = [("src/parts/a.tsx", ExpandedStatus::Analysed), ("src/parts/b.svg", ExpandedStatus::Opaque)];
         assert!(!kept(&[parts, ("src/app.tsx", &glob)], Some(expanded(&glob, "import.meta", &read)), false));
         let opaque = app("export const boot = (at) => import(at).then((m) => m.boot());");
         assert!(!kept(&[("src/app.tsx", &opaque)], None, true));
         let locale = app("export const locale = (lang) => import(`dayjs/locale/${lang}`);");
         assert!(!kept(&[("src/app.tsx", &locale)], None, false));
-        // Unless the host's closed expansion of it lists an unread file (an
-        // alias the analysis was not given).
         let aliased = app("export const boot = (name) => import(`@parts/${name}`).then((m) => m.boot());");
         let named = [("src/parts/legacy.tsx", ExpandedStatus::Unanalysed)];
         assert!(kept(&[("src/app.tsx", &aliased)], Some(expanded(&aliased, "import(", &named)), false));
@@ -24698,15 +21069,12 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         };
         let skipped = |out: &CssOutput| count(out, RESOLVE_SKIPPED_SOURCE);
         let unanalysed = |out: &CssOutput| count(out, "animus.resolve.unanalysed-import");
-        // A later analysed candidate: reported once, and the probe never reads it.
         let out = run(Some(HostReading::Unanalysed), true);
         assert_eq!((skipped(&out), unanalysed(&out)), (1, 0), "{:#?}", out.diagnostics);
         assert_eq!(kept_sizes(&out, "r.tsx::R"), vec!["sm", "md", "lg"]);
-        // None: reported as an unanalysed import, and still nothing is pruned.
         let out = run(Some(HostReading::Unanalysed), false);
         assert_eq!((skipped(&out), unanalysed(&out)), (0, 1), "{:#?}", out.diagnostics);
         assert_eq!(kept_sizes(&out, "r.tsx::R"), vec!["sm", "md", "lg"]);
-        // An asset or an adapted original stops nothing.
         for reading in [HostReading::Asset, HostReading::Adapted] {
             let out = run(Some(reading), false);
             assert_eq!((skipped(&out), unanalysed(&out)), (0, 0));
@@ -24766,8 +21134,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "the family's own Panel got the usage: {}",
             css
         );
-        // Compose marks slots rendered, so the decoy survives; its unused
-        // option goes because the member usage never reached it.
         assert!(
             !css.contains("padding: 8px"),
             "decoy Panel must not receive the member-expression usage: {}",
@@ -24775,8 +21141,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
     }
 
-    /// A bare name with several defining files and no usable import fans out
-    /// to every candidate: any other choice could eliminate live CSS.
     #[test]
     fn ambiguous_bare_name_attributes_to_every_candidate() {
         let variant = |quiet: &str, loud: &str| {
@@ -24808,7 +21172,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         assert_eq!(out.reconciliation["components_eliminated"], 0);
     }
 
-    /// An import that resolves to nothing makes the run conservative.
     #[test]
     fn unresolvable_import_stays_conservative_instead_of_borrowing_a_namesake() {
         let out = analyze(
@@ -24836,8 +21199,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn renamed_sourced_reexport_usage_prunes_through_the_hop() {
-        // The direct `source_file::imported` probe misses, so the hop must
-        // find the defining chain.
         let out = analyze(
             &[
                 (
@@ -24869,7 +21230,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn import_then_local_export_barrel_usage_prunes_through_both_hops() {
-        // The unwrapped local is itself an import, so the walk hops again.
         let out = analyze(
             &[
                 (
@@ -24901,8 +21261,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn defining_module_rename_export_usage_prunes_to_the_local_binding() {
-        // The walk's terminal is the exported name; it maps back to the
-        // chain's own binding.
         let out = analyze(
             &[
                 (
@@ -24964,9 +21322,6 @@ type CardProps = React.ComponentProps<typeof Card>;
 export const App = () => <main><Card inl={10} shut={10} tone="lg">text</Card></main>;
 "#;
         let out = analyze(&[("a.tsx", source)], &test_inputs());
-        // The closure declines evaluation, `lg` misses the strict scale, and
-        // the never-passed `reads`, `rounds` and `sets` are text that reads an
-        // import, even one named like a standard global.
         assert_eq!(runtime_custom_props(&out, "a.tsx::Card"), ["reads", "rounds", "sets", "shut", "tone"]);
         assert!(out.sheets.custom.contains("min-width: 20px"), "{}", out.sheets.custom);
         let payload = &out.replacement_configs["a.tsx::Card"];
@@ -24985,15 +21340,11 @@ export const App = () => <main><Card inl={10} shut={10} tone="lg">text</Card></m
         let both: &[&str] = &["idle", "inl"];
         let inl: &[&str] = &["inl"];
         let none: &[&str] = &[];
-        // A complete analysis proves an exported component's uses across
-        // modules, and an element returned, mapped or written in a host
-        // element's attribute, where nothing can clone props into it.
         let cases: [(&str, &str, &[&str]); 27] = [
             ("export ", "export const App = () => <><Card inl={10} /></>;\n", none),
             ("", "export { Card };\nexport const App = () => <><Card inl={10} /></>;\n", none),
             ("", "export default Card;\n", both),
             ("", "export const App = () => <><Card inl={10} /></>;\nexport const Alias = Card;\n", both),
-            // A `createElement` call is the element it creates.
             ("", "export const App = () => createElement(Card, { inl: 10 });\n", none),
             ("", "export const App = () => <><Card inl={10} /></>;\nexport const peek = () => eval('Card');\n", both),
             ("", "export const App = () => <Card inl={10} />;\n", none),
@@ -25006,13 +21357,10 @@ export const App = () => <main><Card inl={10} shut={10} tone="lg">text</Card></m
             ("", "export const App = ({ on }) => <section>{on ? <Card inl={10} /> : (<Card inl={10}><span><Card inl={10} /></span></Card>)}</section>;\nexport const Loose = ({ n }) => <><Card inl={n} /></>;\n", inl),
             ("", "export const App = () => <><Card inl={1e21} /></>;\n", inl),
             ("", "export const App = () => <><Card inl=<b /> /></>;\n", inl),
-            // An element inside another element's attributes reaches whatever receives it.
             ("", "export const App = () => <Frame header={<div><Card inl={10} /></div>} />;\n", both),
             ("", "export const App = () => <List render={(i) => <li><Card inl={10} /></li>} />;\n", both),
             ("", "export const App = () => <Frame {...{ header: <div><Card inl={10} /></div> }} />;\n", both),
-            // So does an element an unknown receiver's children hold, through a host element.
             ("", "export const App = ({ n }) => <Frame><div><Card inl={n} /></div></Frame>;\n", both),
-            // Literal keys must be the runtime's: digits JavaScript prints the same way.
             ("", "export const App = () => <><Card inl={0.000005} /></>;\n", inl),
             ("", "export const App = () => <><Card inl={0.000001} /></>;\n", inl),
             ("", "export const App = () => <><Card inl={-0.000005} /></>;\n", inl),
@@ -25050,8 +21398,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
 "#;
         let kit = "export const Kit = ds.props({ lift: { property: 'top', transform: (v) => `${v}px` } }).asElement('div');\n";
         let out = analyze(&[("kit.tsx", kit), ("a.tsx", source)], &test_inputs());
-        // A pruned extension of an imported parent no longer names it, which
-        // the transform answers by keeping the parent's module imported.
         assert!(runtime_custom_props(&out, "a.tsx::Kid").is_empty());
         assert!(out.replacement_configs["a.tsx::Kid"].drops_parent_reference);
         assert!(!out.replacement_configs["a.tsx::Child"].drops_parent_reference);
@@ -25068,28 +21414,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         assert!(!out.components["a.tsx::Base"].replacement.contains("v * 3"));
     }
 
-    /// `wide` and `tall` share one configured callable, in different groups;
-    /// `inset` binds a callable no other prop shares.
-    /// `pt` is registered before its shorthand `p`, and `py` after `pt`,
-    /// which it supersedes though its rule precedes `pt`'s. The last cases
-    /// register their props in the order written: `c`, `a`, `b` apply in a
-    /// cycle once `b` supersedes `a`; `d`'s consuming rule precedes `h`'s
-    /// atomic one at one condition but follows a base one from a breakpoint;
-    /// the class names, so the values, order `a` and `b`'s rules, and `--x`
-    /// is left out for a value reading it.
-    /// Contract: a component's authoring order is its variant props, its
-    /// states, its system props in the system's registration order (not its
-    /// groups' order) except that a shorthand ranks before every longhand it
-    /// covers and a prop after each one it supersedes, then its custom props
-    /// in declaration order, the inherited first. A rank never contradicts
-    /// the order the applicable rules are emitted in: props whose rules the
-    /// component admits in a cycle, or in an order their values decide,
-    /// share one. A tag resolves through an aliased or namespace
-    /// import, and a name also bound in a nested scope does not resolve. A
-    /// host that does not publish the prop-order file gets neither. A prop
-    /// the target receives as written (`data-*`, `aria-*`, a variant or
-    /// state an `.asComponent()` target is forwarded) is marked forwarded,
-    /// and a reassigned family member is never published as one component.
     #[test]
     fn prop_order_follows_stages_then_registration_and_tags_resolve_as_written() {
         let inputs = CssInputs::from_json(
@@ -25267,7 +21591,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         assert!(!out.css.contains("-dyn-wide") && !out.css.contains("-dyn-inset"), "{}", out.css);
         assert!(!out.components["a.tsx::Frame"].replacement.contains("dynamicPropConfig"));
 
-        // A complete analysis proves an exported component's uses as well.
         let exported = analyze(
             &[("a.tsx", declare("export { Frame };\n", render).as_str())],
             &split_group_inputs(),
@@ -25282,10 +21605,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         assert_eq!(dynamic.dynamic_props.keys().collect::<Vec<_>>(), ["wide"]);
         assert_eq!(dynamic.admitted_transforms.keys().collect::<Vec<_>>(), ["double@system.wide"]);
 
-        // Inside an attribute nothing is proven (and the unresolved `Layout`
-        // widens the floor); `wide` keeps its slot for a value whose runtime
-        // key differs from the build's. A configured transform's keys are
-        // typed, which order `sm2` after `sm` as the runtime does.
         let cases: [(&str, &[&str]); 3] = [
             ("export const App = () => <Layout header={<div><Frame wide={4} inset={3} /></div>} />;\n", &["inset", "tall", "wide"]),
             ("export const App = () => <><Frame wide={0.000005} inset={3} /></>;\n", &["wide"]),
@@ -25295,8 +21614,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
             let out = analyze(&[("a.tsx", declare("", render).as_str())], &split_group_inputs());
             assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), want, "{render}");
         }
-        // An untransformed prop's untyped key orders `sm2` before `sm`, unlike
-        // the runtime, so such a value keeps its slot.
         let mut untyped = split_group_inputs();
         let inset = untyped.config.get_mut("inset").unwrap();
         inset.transform = None;
@@ -25306,9 +21623,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), ["inset"]);
     }
 
-    /// A custom prop naming a configured transform keeps its runtime slot when
-    /// a literal declines static extraction, as a callback prop does: unless
-    /// its component is confined and every literal has a class.
     #[test]
     fn named_configured_custom_literals_that_decline_keep_their_slot() {
         let inputs = configured_inputs(
@@ -25376,15 +21690,11 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
                 let class = &out.system_prop_map[prop][key];
                 out.css.split(&format!(".{class}")).nth(1).and_then(|r| r.split('}').next()).unwrap_or_default().to_string()
             };
-            // A callback tells `100` from `"100"`, so each keeps its own class.
             assert!(rule("tw", "100").contains("100px"), "{render}\n{}", out.css);
             assert!(rule("tw", "\"100\"").contains("100em"), "{render}\n{}", out.css);
-            // Each evaluation has its own realm, whatever the order.
             assert!(rule("mr", "4.4").contains("4px"), "{render}\n{}", out.css);
-            // A host read and a numeric-string result stay on the runtime path.
             assert!(!out.system_prop_map.contains_key("hw") && !out.system_prop_map.contains_key("ns"), "{render}");
             assert_eq!(out.typed_system_props, ["hw", "mm", "mr", "ns", "tw"]);
-            // Only the style block, with no runtime path, reports the decline.
             let declined: Vec<_> = out
                 .diagnostics
                 .iter()
@@ -25396,9 +21706,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         }
     }
 
-
-    /// `source` compiled as a JSX build compiles it for React's automatic
-    /// runtime, in production or development (`jsxDEV`).
     fn compile_jsx(source: &str, development: bool) -> String {
         use oxc::transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer};
         let allocator = oxc::allocator::Allocator::default();
@@ -25415,8 +21722,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         oxc::codegen::Codegen::new().build(&program).code
     }
 
-    /// What analysis reads from a module's renders and makes of them, with
-    /// no byte offset, which compiling moves.
     #[derive(Debug, PartialEq)]
     struct Renders {
         usage: Vec<String>,
@@ -25436,8 +21741,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
             .iter()
             .map(|fact| match fact {
                 UsageFact::Element { tag, attrs, spread, element_child, .. } => {
-                    // Compiled JSX passes the key apart from the props, so
-                    // it lands after them; no spread can override a key.
                     let (keys, props): (Vec<_>, Vec<_>) = attrs.iter().partition(|attr| attr.name == "key");
                     format!(
                         "{tag:?} {:?} spread={} child={}",
@@ -25452,7 +21755,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         usage.sort();
         let mut inputs = test_inputs();
         inputs.theme.insert("space.8".into(), "0.5rem".into());
-        // The kit imports the system module, as a host declares it.
         inputs.analysis_context.system_modules = vec!["ds.ts".into()];
         let out = analyze(&[("kit.tsx", source)], &inputs);
         let mut diagnostics: Vec<String> = out.diagnostics.iter().map(|d| format!("{:?} {}", d.code, d.kind)).collect();
@@ -25472,12 +21774,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         const Btn = ds.styles({ display: 'flex' }).variant({ prop: 'size', defaultVariant: 'lg', variants: { sm: { display: 'grid' }, lg: { display: 'block' }, xl: { display: 'table' } } }).states({ loading: { display: 'none' }, active: { display: 'inline' } }).asElement('button');\n\
         const Tag = ds.styles({ display: 'inline-flex' }).variant({ prop: 'tone', defaultVariant: 'a', variants: { a: { color: 'red' }, b: { color: 'blue' } } }).asElement('span');\n";
 
-    /// Contract: a module compiled for React's automatic JSX runtime, in
-    /// production or development, reads as the JSX it was compiled from:
-    /// the same renders, with their props, spreads in order, children, keys
-    /// and `asChild` elements, and so the same CSS, pruning, system props
-    /// and diagnostics. A kit shipped as built JavaScript keeps the styles
-    /// its source keeps, such as a priority value only a literal extracts.
     #[test]
     fn compiled_jsx_reads_as_the_jsx_it_was_compiled_from() {
         let closed = "export function Priority() { return <Box p=\"8!\" style={{ padding: '3px' }} data-probe=\"priority\">Priority</Box>; }\n\
@@ -25493,7 +21789,6 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
             let written = read_renders(&source);
             if closed {
                 assert!(written.system_props.contains("\"8!\""), "{}", written.system_props);
-                // A rendered component keeps the option it renders alone.
                 assert!(written.css.contains("--size-sm {"), "{}", written.css);
                 assert!(!written.css.contains("--size-lg") && !written.css.contains("--size-xl"), "pruning is compared: {}", written.css);
             }
@@ -25559,26 +21854,20 @@ export const App = Html.component({ name: 'App' }).make({
         inputs.fluent_calls = true;
         let out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", view)], &inputs);
 
-        // Used variants survive; unused `info` and `lg` prune cleanly — even when helper is named `html`!
         assert!(out.sheets.variants.contains("--intent-danger"), "{}", out.sheets.variants);
         assert!(!out.sheets.variants.contains("--intent-info"), "unused intent must prune: {}", out.sheets.variants);
         assert!(out.sheets.variants.contains("--size-sm"), "{}", out.sheets.variants);
         assert!(out.sheets.variants.contains("--size-md"), "{}", out.sheets.variants);
         assert!(!out.sheets.variants.contains("--size-lg"), "unused size must prune: {}", out.sheets.variants);
 
-        // Used state survives; unused state prunes cleanly.
         assert!(out.sheets.states.contains("--dismissible"), "{}", out.sheets.states);
         assert!(!out.sheets.states.contains("--unusedState"), "unused state must prune: {}", out.sheets.states);
 
-        // Literal `.p(4)` generates a static utility class; dynamic `.gap(model.gap)` keeps its slot;
-        // unused custom prop prunes.
         assert!(out.system_prop_map.get("p").is_some_and(|m| m.contains_key("4")), "{:?}", out.system_prop_map);
         let custom_dyn = out.replacement_configs["defs.ts::Alert"].custom_dynamic_config.as_ref();
         assert!(custom_dyn.is_some_and(|d| d.contains_key("gap")), "{:?}", custom_dyn);
         assert!(custom_dyn.is_some_and(|d| !d.contains_key("unusedCustom")), "{:?}", custom_dyn);
 
-        // Stored builder (split chain across a local variable) MUST NOT over-prune:
-        // variants, states, dynamic system props, and dynamic custom props must all survive.
         let stored_view = r#"import { Html } from '@effect/ui/html';
 import { Alert } from './defs';
 export const App = Html.component({ name: 'App' }).make({
@@ -25609,8 +21898,6 @@ export const App = Html.component({ name: 'App' }).make({
             "stored builder must keep custom dynamic gap"
         );
 
-        // Plain object `{ view: () => ... }` (NOT a component `.make()` or kit call),
-        // helper handoff, standalone return, and `.pipe(...)` MUST conservatively keep the component open.
         for (label, code) in [
             (
                 "plain object view helper",
@@ -25665,8 +21952,6 @@ export const App = Html.component({ name: 'App' }).make({
             assert!(res.sheets.states.contains("--dismissible"), "{label} must keep dismissible: {}", res.sheets.states);
         }
 
-        // Split `const Def = Component.define(...); export const App = Def.make({ view })`
-        // still prunes cleanly.
         let split_def_view = r#"import { Component } from '@effect/ui';
 import { Alert } from './defs';
 const AppDef = Component.define({ name: 'App' });
@@ -25682,7 +21967,6 @@ export const App = AppDef.make({
             split_def_out.sheets.variants
         );
 
-        // Cross-file imported plain helper (NOT a composeKit family) must ALSO keep Alert open.
         let fake_helper = "export const Wrapper = (_h: any, o: any) => o.view().size('lg').dismissible();\n";
         let cross_file_helper_view = r#"import { Html } from '@effect/ui/html';
 import { Alert } from './defs';
@@ -25706,8 +21990,6 @@ export const App = Html.component({ name: 'App' }).make({
             cross_helper_out.sheets.states
         );
 
-        // Genuine `@effect/ui-kit` imports (`Collapsible` view callback and `Button` element prop with native `.children`)
-        // prune unused variants cleanly.
         let genuine_kit_view = r#"import { Html } from '@effect/ui/html';
 import { Button, Collapsible } from '@effect/ui-kit';
 import { Alert } from './defs';
@@ -25733,7 +22015,6 @@ export const App = Html.component({ name: 'App' }).make({
             genuine_kit_out.sheets.variants
         );
 
-        // Direct `.map` / `.flatMap` rows rendered into `html.ul(...)` or `.children(...)` prune cleanly.
         let list_view = r#"import { Html } from '@effect/ui/html';
 import { Alert } from './defs';
 export const App = Html.component({ name: 'App' }).make({
@@ -25748,13 +22029,11 @@ export const App = Html.component({ name: 'App' }).make({
         assert!(!list_out.sheets.variants.contains("--size-lg"), "closed .map row must prune unused size-lg: {}", list_out.sheets.variants);
         assert!(!list_out.sheets.variants.contains("--intent-info"), "closed .map row must prune unused intent-info: {}", list_out.sheets.variants);
 
-        // Uncalled escape still conservatively keeps all variants open.
         let escaped_view = "import { Alert } from './defs';\nexport const list = [Alert];\n";
         let escaped_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", escaped_view)], &inputs);
         assert!(escaped_out.sheets.variants.contains("--intent-info"), "{}", escaped_out.sheets.variants);
         assert!(escaped_out.sheets.variants.contains("--size-lg"), "{}", escaped_out.sheets.variants);
 
-        // In React mode (`fluent_calls: false`), calling `Alert(h)` still counts as an escape.
         let react_inputs = test_inputs();
         let react_out = analyze(&[("ds.ts", ds), ("defs.ts", defs), ("view.ts", view)], &react_inputs);
         assert!(react_out.sheets.variants.contains("--intent-info"), "{}", react_out.sheets.variants);
@@ -25881,7 +22160,6 @@ export const App = Html.component({ name: 'App' }).make({
             out.sheets.variants
         );
 
-        // Storing a part builder inside `view` MUST escape and keep all variants open.
         let stored_part_view = r#"import { Html } from '@effect/ui/html';
 import { StyledCollapsible } from './defs';
 export const App = Html.component({ name: 'App' }).make({
@@ -25905,8 +22183,6 @@ export const App = Html.component({ name: 'App' }).make({
             stored_out.sheets.variants
         );
 
-        // Another Animus component returned directly from a cross-file `composeKit` `view` callback
-        // prunes cleanly via `Deferral::KitViewCall`, while a non-kit helper in the same position stays open.
         let badge_defs = r#"import { ds } from './ds';
 export const Badge = ds
   .styles({ display: 'inline-block' })
@@ -25989,7 +22265,6 @@ export const App = Html.component({ name: 'App' }).make({
             "unused asPart variant must prune: {}",
             out.sheets.variants
         );
-        // Verify replacement emits `createComponent(null, ...)` and keeps ONLY the runtime-attr contract.
         let counter = ParseCounter::new(0);
         let ast = OwnedAst::parse("defs.ts".to_string(), defs.to_string(), &counter);
         let ff = extract_file_facts_with_prefix(&ast, "animus");

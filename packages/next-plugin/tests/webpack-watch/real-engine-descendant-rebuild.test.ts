@@ -7,6 +7,7 @@ import { replacementEpochPath } from '../../../extract/session/session-paths';
 import { getSessionArtifactDir } from '../../../extract/session/singleton';
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import {
   probeRealEnginePrerequisites,
@@ -25,6 +26,11 @@ import {
   runWatchSession,
   writeLoaderShim,
 } from './watch-session';
+
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
@@ -79,7 +85,6 @@ export const Fancy = Button.extend()
   .asElement('button');
 `;
 
-/** JSX usage keeps the variant alive through reconciliation pruning. */
 const USAGE_SOURCE = `import { Fancy } from './Fancy';
 
 export const App = () => <Fancy tone="loud" />;
@@ -135,10 +140,9 @@ describe.skipIf(!prereq.ok)(
         }
       );
 
-      const plugin = new AnimusWebpackPlugin({
-        system: './src/ds.ts',
-        loaderPath: shimPath,
-      });
+      vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
+
+      const plugin = new AnimusWebpackPlugin({ system: './src/ds.ts' });
 
       const records = await runWatchSession({
         webpack,
@@ -152,8 +156,6 @@ describe.skipIf(!prereq.ok)(
         }),
         state,
         steps: [
-          // A throwaway edit: the turn after cold absorbs a one-time
-          // cold-artifact recheck.
           () =>
             project.write('src/Button.ts', buttonSource(false) + '// touch\n'),
           () => project.write('src/Button.ts', buttonSource(true)),
@@ -179,8 +181,6 @@ describe.skipIf(!prereq.ok)(
       expect(fancyAfterEdit.length).toBeGreaterThanOrEqual(1);
       const merged = fancyAfterEdit[fancyAfterEdit.length - 1];
       expect(merged.code).toContain('createComponent');
-      // The inherited axis, which has no default, as the official runtime
-      // receives it.
       expect(merged.code).toMatch(/"variants":\s*\{\s*"tone":\s*\{\s*\}/);
 
       const buttonEditTurns = state.modifiedByTurn.size

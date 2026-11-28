@@ -1,7 +1,3 @@
-/** Listeners run on the event loop, so a handler never lands inside the
- *  writer's synchronous swap; with none the kernel kills mid-publish. */
-
-/** Signal exit conventions (128 + signal number). */
 export const EXIT_SIGINT = 130;
 export const EXIT_SIGTERM = 143;
 
@@ -12,7 +8,6 @@ const SHUTDOWN_SIGNALS = [
 
 type ShutdownStage = 'armed' | 'draining' | 'released';
 
-/** `abandoned` means a second signal cut an unfinished drain short. */
 export interface ShutdownOutcome {
   exitCode: number;
   signal: string;
@@ -20,16 +15,10 @@ export interface ShutdownOutcome {
 }
 
 export interface ShutdownHandlers {
-  /** Called once. An abandoned outcome must give up the SAME claims as a
-   *  drained one, or `lock.json` outlives the process. */
   release: (outcome: ShutdownOutcome) => void;
-  /** Bounded work that must finish before the claim is given up; a second
-   *  signal during it abandons the drain and exits at once. */
   drain?: (exitCode: number, signal: string) => Promise<void>;
 }
 
-/** Removal is mandatory on the normal path: `main()` is re-enterable in
- *  process, so a listener left behind accumulates one per call. */
 export function installShutdownSignals({
   release,
   drain,
@@ -50,10 +39,7 @@ export function installShutdownSignals({
         void (async () => {
           try {
             await drain(exitCode, signal);
-          } catch {
-            // A failed drain has already reported itself; the claim is given
-            // up either way.
-          }
+          } catch {}
           if (stage !== 'draining') return;
           stage = 'released';
           release({ exitCode, signal, abandoned: false });

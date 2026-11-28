@@ -1,21 +1,3 @@
-/** `animus types alias`: ordinary compiler declaration output in, a
- *  validated packet with shared registry aliases out.
- *
- *  One run owns `--out` from start to commit through a lock beside it. The
- *  packet is written to a staging directory, checked, and renamed into
- *  place only when every check passes and the declaration input is still
- *  the one it was built from; any failure leaves the previous packet
- *  exactly as it was. Checks:
- *
- *  1. Every packet file, with declaration checking on (skipLibCheck: false),
- *     plus identity assertions: each alias and a literal it replaced are the
- *     same type, once per directory and module flavor.
- *  2. The probe set, once against the ordinary declarations and once against
- *     the packet, each reached the way a consumer reaches it: by package
- *     name through the package's own `exports`. Both must report the same
- *     diagnostics at the same sites, and neither may load package files
- *     outside its route. */
-
 import {
   contentHash,
   findPackageRoot,
@@ -90,17 +72,11 @@ const PACKET_SCHEMA = 1;
 const PROBE_FILE = /\.(m|c)?tsx?$/;
 
 export interface TypesAliasOptions {
-  /** Compiler declaration output (tsc --declaration / emitDeclarationOnly). */
   declDir: string;
-  /** Where the validated packet is promoted. */
   outDir: string;
-  /** The producer's tsconfig: the checks inherit its compiler options. */
   project: string;
-  /** Consumer probes, checked against both routes. */
   probesDir: string;
-  /** Systems declared outside the packet, each `<package specifier>#<export>`. */
   anchors: readonly string[];
-  /** The tsc entry to run; defaults to the project's `typescript`. */
   tsc?: string;
 }
 
@@ -116,11 +92,8 @@ export interface TypesAliasReport {
   outputBytes: number;
   aliases: AliasCount[];
   skipped: SkippedAnchor[];
-  /** Components whose declared type is a local `XComponent` alias. */
   names: { components: number };
   probes: { files: number; diagnostics: number };
-  /** Files left as emitted, augmentation gaps, and a cleanup failure after
-   *  the packet was promoted. */
   warnings: string[];
   timings: {
     alias: number;
@@ -137,7 +110,6 @@ interface PacketManifest {
   files: Record<string, string>;
 }
 
-/** The swap into `--out` stopped half way: neither generation is in place. */
 export class PromotionIncompleteError extends Error {
   constructor(outDir: string, cause: Error) {
     super(
@@ -146,9 +118,6 @@ export class PromotionIncompleteError extends Error {
     this.name = 'PromotionIncompleteError';
   }
 }
-
-// ---------------------------------------------------------------------------
-// Inputs, ownership and side directories
 
 function listFiles(root: string): string[] {
   const files: string[] = [];
@@ -163,7 +132,6 @@ function listFiles(root: string): string[] {
   return files.sort();
 }
 
-/** The compiler output a packet is built from, without build state. */
 function inputFiles(declDir: string): string[] {
   return listFiles(declDir).filter((rel) => !rel.endsWith('.tsbuildinfo'));
 }
@@ -172,8 +140,6 @@ function digestLine(rel: string, bytes: Buffer): string {
   return `${rel}\0${contentHash(bytes)}`;
 }
 
-/** One fingerprint of the whole input: rechecked at commit, so output
- *  replaced during a run is never promoted under the old packet's name. */
 function inputDigest(lines: readonly string[]): string {
   return contentHash([...lines].sort().join('\n'));
 }
@@ -186,7 +152,6 @@ function requireDirectory(path: string, role: string): void {
 
 const SIDE_KINDS = ['staging', 'check', 'retired'] as const;
 
-/** `.<out>.<kind>-<pid>`, beside `--out` so renames stay on one volume. */
 function sideDirectory(
   outDir: string,
   kind: (typeof SIDE_KINDS)[number]
@@ -198,8 +163,6 @@ function isSideEntry(outDir: string, entry: string): boolean {
   return entry.startsWith(`.${basename(outDir)}.`);
 }
 
-/** Side directories left by a dead process are debris, removed where the
- *  filesystem allows. Run under the lock. */
 function reapAbandoned(outDir: string): void {
   let entries: string[];
   try {
@@ -220,9 +183,7 @@ function reapAbandoned(outDir: string): void {
       }
       try {
         rmSync(join(dirname(outDir), entry), { recursive: true, force: true });
-      } catch {
-        // Debris this run cannot remove is no reason to fail it.
-      }
+      } catch {}
     }
   }
 }
@@ -237,11 +198,6 @@ function isFileExistsError<Value>(
   return error instanceof Object && 'code' in error && error.code === 'EEXIST';
 }
 
-/** The run's exclusive claim on `--out`, from staging through commit. The
- *  lock file appears complete or not at all: its pid is written to a private
- *  file first and linked into place. An existing lock always refuses the
- *  run, whether its holder is alive, dead or unreadable: a lock is never
- *  taken over, so two runs can never both own `--out`. */
 function acquireLock(outDir: string): () => void {
   const path = join(dirname(outDir), `.${basename(outDir)}.lock`);
   const owned = `${path}.${process.pid}`;
@@ -265,7 +221,6 @@ function acquireLock(outDir: string): () => void {
   }
 }
 
-/** The pid a lock names, null when it is gone, 'unreadable' otherwise. */
 function readLockHolder(path: string): number | 'unreadable' | null {
   let text: string;
   try {
@@ -277,20 +232,16 @@ function readLockHolder(path: string): number | 'unreadable' | null {
   return Number.isInteger(pid) && pid > 0 ? pid : 'unreadable';
 }
 
-/** Only a directory this command promoted may be replaced. */
 function assertReplaceable(outDir: string): void {
   if (!existsSync(outDir)) return;
   let schema: number | undefined;
   try {
-    // SAFETY: only `schema` is read, compared against a number below.
     schema = (
       JSON.parse(
         readFileSync(join(outDir, PACKET_MANIFEST_FILE), 'utf8')
       ) as PacketManifest
     ).schema;
-  } catch {
-    // Reported below.
-  }
+  } catch {}
   if (schema !== PACKET_SCHEMA) {
     throw new UsageFailure(
       `${outDir} exists and is not a packet \`animus types alias\` wrote ` +
@@ -300,31 +251,19 @@ function assertReplaceable(outDir: string): void {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Package routing
-
-/** A public entry that selects a packet file. */
 interface PacketEntry {
-  /** The specifier a consumer writes, `*` for a pattern. */
   specifier: string;
   mode: ModuleMode;
-  /** Packet-relative target, `*` for a pattern. */
   target: string;
 }
 
 interface PacketRoutes {
   name: string;
-  /** The package's `type`, which the probe view keeps. */
   type: string | null;
   entries: PacketEntry[];
-  /** Whether consumers reach package files only through `entries`. */
   gated: boolean;
 }
 
-/** What each public subpath selects for each module mode, as tsc reads
- *  `exports`. Refuses a route whose `types` condition aims at the packet but
- *  which selects another file first, and a subpath whose import and require
- *  routes select different packet files: the probes check one route. */
 function packetRoutes(
   identities: ModuleIdentities,
   packageDir: string,
@@ -398,9 +337,6 @@ function entryMatches(entry: PacketEntry, rel: string): boolean {
   );
 }
 
-// ---------------------------------------------------------------------------
-// The compiler
-
 interface CompilerDiagnostic {
   file: string | null;
   line: number;
@@ -425,9 +361,7 @@ function resolveTsc(project: string, explicit: string | undefined): string {
     const manifest = createRequire(project).resolve('typescript/package.json');
     const tsc = join(dirname(manifest), 'bin', 'tsc');
     if (existsSync(tsc)) return tsc;
-  } catch {
-    // Reported below.
-  }
+  } catch {}
   throw new EnvironmentFailure(
     `No typescript package resolves from ${dirname(project)}; install it or pass --tsc.`
   );
@@ -436,8 +370,6 @@ function resolveTsc(project: string, explicit: string | undefined): string {
 const DIAGNOSTIC_LINE = /^(.*)\((\d+),(\d+)\): error (TS\d+): (.*)$/;
 const GLOBAL_DIAGNOSTIC_LINE = /^error (TS\d+): (.*)$/;
 
-/** Runs tsc on `tsconfig`. Output goes to a file, so the run proceeds while
- *  this process is busy staging the packet. */
 function runCompiler(
   tsc: string,
   tsconfig: string,
@@ -481,7 +413,6 @@ function runCompiler(
           files.push(line);
         }
       }
-      // tsc exits non-zero for diagnostics; anything else is a crash.
       if (signal !== null || (code !== 0 && diagnostics.length === 0)) {
         reject(
           new Error(
@@ -503,7 +434,6 @@ function formatDiagnostic(diagnostic: CompilerDiagnostic): string {
   return `${where}${diagnostic.code}: ${diagnostic.message}`;
 }
 
-/** The overrides that make a producer's options a declaration check. */
 interface CheckCompilerOptions {
   noEmit: true;
   skipLibCheck: false;
@@ -516,8 +446,6 @@ interface CheckCompilerOptions {
   rootDir: string;
 }
 
-/** A tsconfig inheriting the producer's compiler options, for a check that
- *  emits nothing and checks declaration files. */
 function writeCheckProject(
   path: string,
   project: string,
@@ -532,7 +460,6 @@ function writeCheckProject(
     declarationMap: false,
     emitDeclarationOnly: false,
     noEmitOnError: false,
-    // Every checked file sits outside the producer's rootDir.
     rootDir: parse(path).root,
   };
   mkdirSync(dirname(path), { recursive: true });
@@ -542,20 +469,14 @@ function writeCheckProject(
   );
 }
 
-// ---------------------------------------------------------------------------
-// Staging
-
 interface Witness {
   alias: RegistryAlias;
   rel: string;
   text: string;
-  /** The occurrence file's import statements, when the literal names one of
-   *  their bindings. */
   imports: string;
 }
 
 interface StagedPacket {
-  /** Packet-relative path → content hash, of every staged file. */
   files: Map<string, string>;
   inputBytes: number;
   outputBytes: number;
@@ -567,13 +488,11 @@ interface StagedPacket {
   warnings: string[];
 }
 
-/** The emitted import graph, packet and dependencies alike. */
 class ImportGraph {
   #external = new Map<string, DeclarationScan>();
 
   constructor(
     readonly identities: ModuleIdentities,
-    /** Absolute packet path → its scan. */
     readonly packet: ReadonlyMap<string, DeclarationScan>
   ) {}
 
@@ -608,8 +527,6 @@ class ImportGraph {
   }
 }
 
-/** The augmentations the helper module would add to a file's program: every
- *  module or global augmentation the anchors' declarations reach. */
 function anchorAugmentations(
   graph: ImportGraph,
   anchors: AnchorSet
@@ -621,11 +538,6 @@ function anchorAugmentations(
   return augmenting;
 }
 
-/** tsc keeps no import for a module whose declarations an entry's inferred
- *  types inline, so an augmentation can fall out of an entry's program.
- *  Reported against the emitted imports, for every augmentation in the packet
- *  and every augmentation of `@animus-ui/react` an anchor reaches in a
- *  dependency (a UI package's theme lives in its foundation's packet). */
 function augmentationGaps(
   graph: ImportGraph,
   anchors: AnchorSet,
@@ -684,7 +596,6 @@ function stagePacket(
     files.set(rel, contentHash(bytes));
   };
 
-  // Pass 1: parse and scan every declaration.
   const texts = new Map(
     declarations.map((rel) => [rel, readInput(rel).toString('utf8')])
   );
@@ -712,15 +623,8 @@ function stagePacket(
     );
   }
 
-  // A file is aliased only when every public entry that reaches it already
-  // loads every augmentation the helper module's anchors bring: otherwise
-  // the alias would change what that entry's consumers see. Without an
-  // `exports` map every file is a public entry.
   const graph = new ImportGraph(identities, scans);
   const required = anchorAugmentations(graph, anchors);
-  // An attributed import can resolve to a declaration this graph does not
-  // follow, so the augmentations the helper would bring are unknown: alias
-  // nothing.
   const attributedAnchorEdge = [
     ...graph.closure(anchors.anchorFiles.values()),
   ].find((file) => graph.scanOf(file).attributed);
@@ -734,7 +638,6 @@ function stagePacket(
   );
   const warnings: string[] = [];
 
-  // Pass 2: rewrite what may be rewritten, and write the packet.
   const counts = new Map<RegistryAlias, number>(
     anchors.aliases.map((alias) => [alias, 0])
   );
@@ -749,7 +652,6 @@ function stagePacket(
     if (scan === undefined) continue;
     let replacements =
       attributedAnchorEdge === undefined ? scan.replacements : [];
-    // A file left as emitted takes no names either.
     let named = names.get(rel) ?? NO_NAMES;
     if (scan.localOccurrences > 0) {
       warnings.push(
@@ -781,8 +683,6 @@ function stagePacket(
     for (const replacement of replacements) {
       counts.set(replacement.alias, (counts.get(replacement.alias) ?? 0) + 1);
       const flavor = /\.d\.(m|c)ts$/.exec(rel)?.[1] ?? '';
-      // An occurrence naming imported bindings is its own witness; others
-      // share one per alias, directory and module flavor.
       const key = [
         replacement.alias.name,
         dirname(rel),
@@ -851,13 +751,8 @@ function stagePacket(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Checks
-
 const IDENTITY_CHECK_PREFIX = '__animus_identity_check_';
 
-/** One file per witness, beside its occurrence and in its module flavor, so
- *  the literal resolves as it did there. */
 function writeIdentityChecks(staging: string, packet: StagedPacket): string[] {
   return packet.witnesses.map(({ alias, rel, text, imports }, index) => {
     const flavor = /\.d\.(m|c)ts$/.exec(rel)?.[1] ?? '';
@@ -881,9 +776,6 @@ function writeIdentityChecks(staging: string, packet: StagedPacket): string[] {
   });
 }
 
-/** The probe files. A probe is consumer code that reaches the package by
- *  name: a relative import must name another TypeScript file in `--probes`,
- *  which the probe views copy; anything else is refused. */
 function probeFiles(probesDir: string): string[] {
   const all = listFiles(probesDir);
   const files = all.filter((rel) => PROBE_FILE.test(rel));
@@ -910,15 +802,9 @@ function probeFiles(probesDir: string): string[] {
   return files;
 }
 
-/** A consumer's view of the package, with `--out` replaced by one route's
- *  declarations: probes copied into it import the package by name, and tsc
- *  resolves that through the package's real `exports`. The view has its own
- *  package.json, so the probes sit outside the package's own scope. */
 interface ProbeView {
   label: 'ordinary' | 'aliased';
-  /** Real path of the declarations this route serves as `--out`. */
   root: string;
-  /** The other route's root, which this route must never load. */
   other: string;
   dir: string;
   project: string;
@@ -932,8 +818,6 @@ interface ProbeViewContext {
   checkDir: string;
 }
 
-/** Links every entry of `source` into `target`, except the path to `--out`,
- *  which leads to `routeRoot` instead. */
 function mirrorPackage(
   source: string,
   target: string,
@@ -1051,12 +935,9 @@ interface Validation {
   context: ProbeViewContext;
   ordinary: ProbeView;
   ordinaryRun: Promise<CompilerRun>;
-  /** Files the project loads with no probe at all: its ambient types. */
   ambientRun: Promise<CompilerRun>;
 }
 
-/** Everything the checks need that does not depend on the packet, and the
- *  runs that proceed while the packet is staged. */
 function startValidation(
   options: TypesAliasOptions,
   identities: ModuleIdentities,
@@ -1095,7 +976,6 @@ function startValidation(
   const ambientRun = runCompiler(tsc, join(ambientDir, 'tsconfig.json'), [
     '--listFilesOnly',
   ]);
-  // Awaited by validate or by the cleanup; never an unhandled rejection.
   ordinaryRun.catch(() => undefined);
   ambientRun.catch(() => undefined);
   return {
@@ -1190,13 +1070,6 @@ async function validate(
   return { files: probes.length, diagnostics: aliasedSites.size };
 }
 
-// ---------------------------------------------------------------------------
-// Promotion
-
-/** Rename the staged packet into place. Between the two renames `--out` is
- *  absent, which fails a consumer loudly rather than serving a mix. Once the
- *  new packet is in place the run has succeeded; removing the old one is
- *  cleanup, and its failure is a warning. */
 function promote(staging: string, outDir: string): string | null {
   const retired = sideDirectory(outDir, 'retired');
   const replacing = existsSync(outDir);
@@ -1224,8 +1097,6 @@ function promote(staging: string, outDir: string): string | null {
   }
 }
 
-/** Every path as the compiler reports it: real, so `/tmp` and
- *  `/private/tmp` never compare unequal. */
 function canonicalOptions(options: TypesAliasOptions): TypesAliasOptions {
   const real = (path: string): string =>
     existsSync(path) ? realpathSync(path) : path;
@@ -1322,8 +1193,6 @@ export async function runTypesAlias(
         [...packet.files].sort(([a], [b]) => (a < b ? -1 : 1))
       ),
     };
-    // The manifest lands last in the staged tree: a packet without one was
-    // never complete.
     writeFileSync(
       join(staging, PACKET_MANIFEST_FILE),
       `${JSON.stringify(manifest, null, 2)}\n`
@@ -1349,8 +1218,6 @@ export async function runTypesAlias(
       },
     };
   } finally {
-    // A failure before the checks finish leaves runs going; they write into
-    // the check directory removed below.
     await validation?.ordinaryRun.catch(() => undefined);
     await validation?.ambientRun.catch(() => undefined);
     rmSync(staging, { recursive: true, force: true });

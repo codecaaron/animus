@@ -1,9 +1,3 @@
-/**
- * Custom-property semantics as a browser computes them. Each case is a page of
- * plain CSS and markup, and each probe reads one computed value. Only the
- * showcase cases use Animus output; the rest document platform behaviour.
- */
-
 interface ProbeTarget {
   label: string;
   selector: string;
@@ -11,7 +5,6 @@ interface ProbeTarget {
   property: string;
 }
 
-/** A probe expects a literal, or another element's computed value. */
 export type Probe = ProbeTarget &
   ({ expected: string } | { sameAs: string; sameAsProperty?: string });
 
@@ -20,11 +13,6 @@ export interface FixtureCase {
   css: string;
   body: string;
   probes: Probe[];
-  /**
-   * Serve the page at `PAGE_URL`, with `css` either linked as
-   * `STYLESHEET_URL`, so the stylesheet and the document have different base
-   * URLs, or inline in the page, so both share the document's.
-   */
   serve?: 'linked' | 'inline';
 }
 
@@ -85,7 +73,6 @@ const initialValueAndFallback: FixtureCase = {
   ],
 };
 
-/** The runner fixes the viewport at this width. */
 export const VIEWPORT_WIDTH = 1000;
 
 const relativeInitialValues: FixtureCase = {
@@ -220,10 +207,6 @@ const pseudoElementSlot: FixtureCase = {
   ],
 };
 
-/**
- * The showcase's `bg` writes `--current-bg` on the element it styles, and its
- * card footer and container-card media read it from a child.
- */
 export function showcaseCurrentBg(registration: string): FixtureCase {
   return {
     name: "the showcase's current-bg registration with a child reader",
@@ -253,14 +236,6 @@ export function showcaseCurrentBg(registration: string): FixtureCase {
 const AT_STYLESHEET = `url("${FIXTURE_ORIGIN}/assets/rock.jpg")`;
 const AT_DOCUMENT = `url("${FIXTURE_ORIGIN}/page/rock.jpg")`;
 
-/**
- * A relative url() is resolved against the base URL of the declaration that
- * finally consumes it. Runtime values reach a property through an inline
- * custom property that a stylesheet rule reads, so a URL in a stylesheet
- * variable, or written inline, resolves against the stylesheet. Only an inline
- * property reading the variable resolves against the document, unless the
- * variable is registered as `<url>`, which resolves where it is declared.
- */
 const RELATIVE_URL_CSS = `
   @property --registered { syntax: '<url>'; inherits: true; initial-value: url("about:blank"); }
   :root { --asset: url("rock.jpg"); --registered: url("rock.jpg"); }
@@ -315,11 +290,6 @@ function relativeUrlProbes(
   ];
 }
 
-/**
- * Served as a linked stylesheet, every read resolves against the stylesheet
- * except an inline property reading the variable, which resolves against the
- * document unless the variable is registered as `<url>`.
- */
 const relativeUrlThroughVariables: FixtureCase = {
   name: 'a relative url() in a linked stylesheet variable, read through var()',
   serve: 'linked',
@@ -334,11 +304,6 @@ const relativeUrlThroughVariables: FixtureCase = {
   }),
 };
 
-/**
- * The same CSS inline in the page resolves every read against the document,
- * so the case above proves something only while its stylesheet has a base of
- * its own.
- */
 const relativeUrlWithOneBase: FixtureCase = {
   name: 'the same relative url() CSS inline in the page',
   serve: 'inline',
@@ -353,7 +318,6 @@ const relativeUrlWithOneBase: FixtureCase = {
   }),
 };
 
-/** The runtime configuration the showcase build emits for its `bg` prop. */
 export const SHOWCASE_BG_SLOT = {
   varName: '--animus-bg',
   slotClass: 'animus-dyn-bg',
@@ -366,12 +330,6 @@ export interface RuntimeWrite {
   style: string;
 }
 
-/**
- * The showcase stylesheet with a runtime `bg` as the runtime resolver applies
- * it. Its slot writes `--current-bg` as a static `bg` write does, and a value
- * that reads `--current-bg` takes the slot that leaves it alone: writing it
- * would make the variable cyclic and the background transparent.
- */
 export function showcaseRuntimeCurrentBg(
   css: string,
   staticWrite: { className: string; value: string },

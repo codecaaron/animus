@@ -4,9 +4,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The prefixed fixture root under `prefixContextualVars`, built by the CLI:
-// every contextual variable is emitted under its prefixed name, in the CSS
-// and in the runtime config a runtime value reads.
 const EXPECTED = [
   '@property --acme-tone{',
   'background-color:var(--acme-tone)',
@@ -19,16 +16,12 @@ const EXPECTED = [
   '--acme-cap:40rem',
   '--acme-tone:var(--acme-color-ink)',
   '--acme-cap:var(--animus-cap-size_',
-  // A condition alias and a declaration-scale record value.
   'style(--acme-tone:blue)',
   '--acme-cap:3px',
   '-color_:var(--acme-tone)',
 ];
-/** A declared name the prefix should have renamed. */
 const DECLARED = /(?<![\w-])--(?:tone|cap)(?![\w-])/;
 const PREFIXED = /--acme-(?:tone|cap)(?![\w-])/g;
-/** The runtime config of `capSize`, the prop a runtime value reaches; a
- *  bundler may quote its strings with ", ' or `. */
 const RUNTIME_EXPECTED = [
   /property["'`]?:["'`]--acme-cap["'`]/,
   /\bcap["'`]?:["'`]var\(--acme-cap\)["'`]/,
@@ -37,9 +30,6 @@ const RUNTIME_EXPECTED = [
 ];
 const RUNTIME_DECLARED = /["'`]--(?:tone|cap)["'`]/;
 
-/** `code` with each shared-table reference, `animusTables.<table>["<key>"]`,
- *  replaced by the table it names, as the runtime reads it: a prefixed value
- *  a config looks up lives in those tables. */
 function resolveTables(code, tables) {
   return code.replace(
     /animusTables\.(scaleValues|keywords|declarationScaleValues)\[("(?:[^"\\]|\\.)*")\]/g,
@@ -53,8 +43,6 @@ function resolveTables(code, tables) {
   );
 }
 
-/** Whitespace removed around punctuation, so minified and readable output
- *  compare alike. */
 function normalize(text) {
   return text.replace(/\s*([{}:;,()])\s*/g, '$1').replace(/\s+/g, ' ');
 }
@@ -109,9 +97,6 @@ try {
   if (build.status !== 0) {
     throw new Error(`prefixed build exited ${build.status}:\n${build.stderr}`);
   }
-  // The runtime config is the components' replacement code with the shared
-  // tables it references; the rest of the manifest records the authored
-  // source.
   const manifest = JSON.parse(
     readFileSync(join(outDir, 'manifest.json'), 'utf8')
   );

@@ -1,5 +1,3 @@
-// Prototype measurement arm, not the product path: `animus build` publishes
-// first and this plugin verifies that set before transforming.
 import { contentHash } from '@animus-ui/extract/pipeline';
 import {
   engineApi,
@@ -49,10 +47,7 @@ export function animusT2({ root, system, outDir }) {
       stylesCss = payloads['styles.css'];
       systemPropsJs = payloads['system-props.js'];
 
-      // The engine transform needs retained in-process state, so the consumer
-      // process replays the full analysis; the artifacts cannot drive it.
       const t0 = performance.now();
-      // Mode is pinned: host and CLI payloads legally differ otherwise.
       const session = new ExtractionSession({
         system,
         strict: true,

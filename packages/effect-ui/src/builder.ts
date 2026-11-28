@@ -37,10 +37,6 @@ type StyleRecord = Record<string, EffectUiStyleValue>;
 type StateMap = Record<string, StyleRecord>;
 type ActiveMap = Record<string, true>;
 
-/**
- * Runtime uncompiled builder matching Animus's cascade-ordered definition API,
- * terminating in Effect UI element factories, parts, or wrapped views.
- */
 class EffectUiDefinitionBuilder {
   readonly propRegistry: PropMap;
   readonly groupRegistry: GroupMap;
@@ -296,10 +292,6 @@ function wrapSealedSystem(rawSealed: RawSealedLike): RawSealedLike {
     rawSealed.propRegistry,
     rawSealed.groupRegistry
   );
-  // Inherit `rawSealed` directly so `serialize()`, `getVocabularyRecord()`,
-  // `getRegistrySnapshot()`, and internal loader symbols remain intact.
-  // SAFETY: `Object.create(rawSealed)` preserves every property and method
-  // read by `animus-system-loader` while binding Effect UI definition chains.
   const wrapped = Object.create(rawSealed) as RawSealedLike;
   return Object.assign(wrapped, {
     styles: root.styles.bind(root),
@@ -334,8 +326,6 @@ interface RawBundleLike {
 }
 
 function wrapBundle(rawBundle: RawBundleLike): RawBundleLike {
-  // SAFETY: inherits all bundle factory methods while re-wrapping registration
-  // returns and `seal()`.
   const wrapped = Object.create(rawBundle) as RawBundleLike;
   return Object.assign(wrapped, {
     get system(): RawSealedLike {
@@ -373,12 +363,7 @@ interface RawBuilderLike {
 type RawSystemSource = ReturnType<typeof createRawSystem> | RawBuilderLike;
 
 function wrapRawBuilder(rawBuilder: RawSystemSource): EffectUiSystemBuilder {
-  // SAFETY: `rawBuilder` is `@animus-ui/core`'s `SystemBuilder` instance;
-  // every method forwards to it while re-wrapping chained returns so `.seal()`
-  // yields an `EffectUiSystemInstance`.
   const builder = rawBuilder as RawBuilderLike;
-  // SAFETY: `Object.create(rawBuilder)` inherits all loader symbols and
-  // `Object.assign` installs the wrapped `EffectUiSystemBuilder` methods.
   return Object.assign(Object.create(rawBuilder), {
     addProps(props: PropMap): EffectUiSystemBuilder {
       return wrapRawBuilder(builder.addProps(props));
@@ -403,19 +388,10 @@ function wrapRawBuilder(rawBuilder: RawSystemSource): EffectUiSystemBuilder {
   }) as EffectUiSystemBuilder;
 }
 
-/**
- * Creates a design system whose sealed instance emits cascade-ordered Effect UI
- * builders instead of React components.
- */
 export function createSystem(): EffectUiSystemBuilder {
   return wrapRawBuilder(createRawSystem());
 }
 
-/**
- * Re-binds an already-sealed `@animus-ui/core` instance so its definition
- * chains terminate in Effect UI builders while sharing the exact same token,
- * group, selector, and condition vocabulary.
- */
 export function bindEffectUiSystem<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -431,8 +407,6 @@ export function bindEffectUiSystem<
     conditionAliases: string;
   };
 }): EffectUiSystemInstance<PR, GR, Conds, Sels> {
-  // SAFETY: `system` is a sealed Animus system whose structural methods match `RawSealedLike`.
   const raw = system as RawSealedLike;
-  // SAFETY: `wrapSealedSystem` preserves loader symbols and exposes Effect UI terminals.
   return wrapSealedSystem(raw) as EffectUiSystemInstance<PR, GR, Conds, Sels>;
 }

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# verify:tsc (consumer apps) — tsc --noEmit over an e2e app's own tsconfig.
-# Closes the gap where no gate type-checked the e2e apps (vite build strips
-# types unchecked; verify:compile covers packages/* only), which let real
-# type drift hide in fixture components (Pulse.tsx, found 2026-07-22).
-# Usage: tsc-consumer.sh <app-dir-relative-to-repo-root>
-
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 

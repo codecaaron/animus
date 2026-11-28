@@ -55,9 +55,6 @@ type SnippetEntry = (
 ) => void;
 
 export function runSnippetCode(code: string, harness: Harness): Harness {
-  // SAFETY: `new Function` binds parameters in the listed order, matching
-  // SnippetEntry; `code` is a generated self-contained IIFE.
-  // oxlint-disable-next-line no-new-func
   const run = new Function('document', 'localStorage', code) as SnippetEntry;
   run(harness.document, harness.localStorage);
   return harness;

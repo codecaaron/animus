@@ -21,8 +21,6 @@ export async function findBuildAssets(
     try {
       entries = await readdir(current, { withFileTypes: true });
     } catch (err) {
-      // SAFETY: `readdir` is the only awaited call in this `try`, and
-      // node:fs/promises rejects only with an `Error` carrying `errno`/`code`.
       const e = err as NodeJS.ErrnoException;
       if (e.code === 'ENOENT') return;
       throw err;
@@ -66,8 +64,6 @@ export async function readAllConcat(paths: string[]): Promise<string> {
   return contents.join('\n');
 }
 
-// Checks a served-client asset root (dist/client, build/client) on its own:
-// the client output is what a browser receives, the server output is not.
 export async function readRequiredCss(
   root: string,
   label: string

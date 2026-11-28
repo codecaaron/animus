@@ -1,7 +1,3 @@
-/**
- * layergate's Vite plugin for the `quarantine` option, loaded on first use:
- * layergate is an optional peer.
- */
 import {
   layergateMissing,
   layergateOptions,
@@ -14,9 +10,7 @@ import type { AnimusQuarantineOptions } from '@animus-ui/extract/pipeline';
 import type { LayergatePlugin } from '@animus-ui/layergate/vite';
 
 export interface Quarantine {
-  /** The layer order, `anm-vendor` first, Animus's stylesheet declares. */
   order: string[];
-  /** layergate's plugin, whose hooks Animus's own run. */
   plugin(): Promise<LayergatePlugin>;
 }
 
@@ -39,7 +33,6 @@ async function load(
   } catch (cause) {
     throw layergateMissing('@animus-ui/vite-plugin', cause);
   }
-  // Animus's stylesheet delivers the declared sheets, at its head.
   return layergate({
     ...layergateOptions(options, order),
     declaredBy: VIRTUAL_CSS_ID,

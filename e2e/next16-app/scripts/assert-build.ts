@@ -9,9 +9,7 @@ import {
   findJsFiles,
   layerBlock,
   readAllConcat,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
-import nextManifest from 'next/package.json' with { type: 'json' };
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,25 +29,6 @@ async function assertDir(path: string, label: string): Promise<void> {
   }
 }
 
-function emitLaneReceipt(): void {
-  // Engine identity is derived by writeLaneReceipt from the fixture config,
-  // never spelled here; hostVersion is the installed host, not a range.
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-next16.json'),
-    {
-      lane: '@animus-ui/next16-app#verify:assert',
-      host: 'next',
-      hostVersion: nextManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'next.config.ts'),
-    }
-  );
-  console.log(
-    `[next16-app:assert] receipt → .receipts/verify-assert-next16.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
-}
-
 async function main(): Promise<void> {
   await assertDir(NEXT_DIR, 'Next build output');
 
@@ -59,8 +38,6 @@ async function main(): Promise<void> {
   }
   const css = await readAllConcat(cssFiles);
 
-  // Lightning CSS emits `:root` after the layer blocks, so the stricter
-  // :root-first order is not asserted here.
   assertLayerOrder(css, {
     layers: [layerBlock('anm-base'), layerBlock('anm-variants')],
   });
@@ -79,7 +56,6 @@ async function main(): Promise<void> {
     minReferences: 2,
   });
 
-  // Next can emit class names into JS as well as CSS, so both are scanned.
   const jsFiles = await findJsFiles(STATIC_JS);
   const jsContent = await readAllConcat(jsFiles);
   assertClassNameFormat(`${css}\n${jsContent}`, { prefix: 'animus-' });
@@ -89,14 +65,11 @@ async function main(): Promise<void> {
     assertNoEmotionImports(js);
   }
 
-  // App Router only: this lane's fixture ships no Pages Router.
   await assertDir(resolve(NEXT_DIR, 'server', 'app'), 'App Router output');
 
   console.log(
     `[next16-app:assert] ${cssFiles.length} CSS file(s), ${jsFiles.length} JS file(s), App Router present — all assertions passed`
   );
-
-  emitLaneReceipt();
 }
 
 main().catch((err) => {

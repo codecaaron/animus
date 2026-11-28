@@ -1,38 +1,3 @@
-//! What a module's components hand to code the analysis cannot see.
-//!
-//! One walk follows two kinds of value: a top-level function's inputs (its
-//! parameters and what derives from them, `this` in a class, `arguments`)
-//! and the elements the module builds, each carrying the component tags it
-//! holds. From every occurrence of such a value the walk climbs the syntax
-//! tree. Each position it reaches is judged by `Walk::place`, the one list
-//! of what keeps a value where React renders it ([`InPlace`]), carries it on
-//! to its parent, binds it, or hands it to a receiving element, whose own
-//! record judges it. A position stays in place only where nothing the
-//! analysis cannot see can run there with the value: any other position,
-//! an expression shape the walk does not know included, hands the value to
-//! unknown code, a forwarding record.
-//!
-//! What the allowlist trusts by name (the built-ins it lists, React's
-//! functions, the prototypes their methods come from) is proven against the
-//! analysed code: any analysed write that could redirect one of them (into
-//! a global or React, into any object the module does not own, or of a
-//! built-in's method name or by a bracketed key into a binding that may
-//! hold a prototype), or any use that lets one escape as a value the walk
-//! cannot follow, leaves no usage proven (`FileFacts::patches_intrinsics`).
-//! Code outside the analysis is assumed not to redirect them: the trust
-//! every static analyser places in the platform and the framework it
-//! targets. Analysed code that runs a string (an indirect `eval`,
-//! `Function`, a called `constructor`) is not outside it, and leaves no
-//! usage proven either.
-//!
-//! An input's caller may have put any key on it, the props object React
-//! builds included (`toString={…}`, or a spread of what its own caller
-//! gave it): converting, iterating, awaiting or stringifying an input
-//! hands it outside, and only the positions that run none of its code
-//! (`typeof`, `!`, a truth test, `===`) keep it. React reads what it gets
-//! as at an element, where a value the caller built with hooks
-//! (`Held::hookable`) is handed outside.
-
 use oxc::ast::ast::{
     AssignmentOperator, AssignmentTarget, BindingPattern, CallExpression, Class, Expression, Function,
     IdentifierReference, ImportDeclarationSpecifier, JSXElement, JSXElementName, MethodDefinitionKind,
@@ -55,99 +20,31 @@ use super::{
 use crate::chain_walk::{unwrap_type_assertions, ChainDescriptor};
 use crate::eval::js_number_key;
 
-/// The positions that keep a value where React renders it, or with code
-/// the analysis reads, each with why. A position not listed hands the
-/// value to unknown code. "Hookable" below means the value may be an
-/// object this module built whose own properties hold code that a
-/// conversion, an iteration, a property read, an `await` or a disposal runs
-/// (`Held::hookable`): no listed position keeps a hookable value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InPlace {
-    /// What a component (or a class's `render`) returns: React renders it.
-    /// A host element (`<div>`, not a custom element's attributes) carries
-    /// its children, attributes and spreads on with itself, as do React's
-    /// own components (`Fragment`, `Suspense`); React DOM sets attributes,
-    /// and an event handler receives an event, not the value.
     Rendered,
-    /// What a function bound to a local, or a class method, returns: each
-    /// call through the binding or `this` carries the result on from where
-    /// it is. A call of a function value carries the value on as its
-    /// result.
     Returned,
-    /// A position that yields a primitive and runs no code of the value's
-    /// but its own: a truth test (`if` and loop tests, the test of `?:`),
-    /// `!`, `typeof`, `void`, `===` and `!==`, `switch` and `case`, the right
-    /// side of `in` and `#x in`, the right side of `for…in`, and a
-    /// conversion (arithmetic, a comparison, `+=`, `++`, an untagged
-    /// template, a computed key, a converting built-in such as `String` or
-    /// `Math.max`) of a value that is neither hookable nor an input: what
-    /// converts it is its own conversion, which sees only itself. `&&`,
-    /// `||` and `??` carry their operands on.
     Primitive,
-    /// A statement that discards the value (an expression statement, a
-    /// sequence's earlier expressions, a block reached other than through a
-    /// `return`), a write into the value (the target of a plain or logical
-    /// assignment, `delete`), or an element's own tag name.
     Discarded,
-    /// A binding holds it: a declarator's initializer, a default value, an
-    /// assignment to a local, a store into a plain object or array literal
-    /// the function owns (`Module::in_place`), or a `for…of` declaration.
-    /// The binding's reads carry it on.
     Bound,
-    /// React's own code that keeps what it gets in React: a state setter
-    /// (React hands its argument back as the state, which the state binding
-    /// then holds, and its updater sees the state), `setState` on a class
-    /// that extends React's `Component` and nothing can override, the
-    /// constructor of React's `Component`, `createPortal`, a DOM root's
-    /// `render`, React DOM's `render`, `hydrate` and `hydrateRoot`, and the
-    /// server renderers `renderToString`, `renderToStaticMarkup`,
-    /// `renderToPipeableStream` and `renderToReadableStream`.
     KeptByReact,
-    /// A built-in that reads its argument without running any of its code:
-    /// `Boolean`, `Array.isArray`, `Number.isFinite`, `Number.isNaN`,
-    /// and `Object.is`.
     Builtin,
-    /// A call inside an Animus builder chain, which the engine reads.
     Builder,
-    /// An export: a module that imports it is analysed, or is outside the
-    /// analysis as the module's escapes say.
     Exported,
-    /// A class field's value, a store into `this` that runs no setter
-    /// (`ClassFacts::plain_store`), a call of the class's own method through
-    /// `this` (`ClassFacts::own_method`), or a member's definition: kept on
-    /// the instance React owns, where `this` reads it back. A ref to the
-    /// instance is judged at the element that sets it (`OpaqueTag::exposed`);
-    /// an element is never kept on the instance.
     Instance,
-    /// A child or attribute of a component element: the element's own
-    /// record (`OpaqueTag`) judges whether its receiver keeps it in place.
     Received,
 }
 
-/// What a value may carry: the component's inputs, the component tags of
-/// the elements it holds, the imports it reads, which may hold more
-/// elements (`ElementConst`), and whether it may be a hookable object.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Held {
     inputs: Inputs<Name>,
-    /// The value may be an object this module built whose own properties
-    /// hold code that converting, iterating, reading, awaiting or disposing
-    /// of it runs, with the object as `this`: a getter, a computed or
-    /// spread property, a property named for a conversion or `then`, or a
-    /// prototype it sets (`Declarations::hookable_objects`), or one a
-    /// computed or hook-named store reached, or into an array any named
-    /// store (`hookable_bindings`, `named_stores`).
     hookable: bool,
     tags: BTreeSet<Name>,
     imports: BTreeSet<SymbolId>,
 }
 
-/// A component tag, interned by the module's walk (`Names`): a value is
-/// copied, joined and compared as one number, and named only in
-/// `Module::finish`.
 type Name = u32;
 
-/// The component tags a module's walk has met, each under one `Name`.
 #[derive(Default)]
 struct Names {
     ids: FxHashMap<String, Name>,
@@ -165,19 +62,16 @@ impl Names {
         id
     }
 
-    /// The name `id` stands for.
     fn text(&self, id: Name) -> &str {
         &self.texts[id as usize]
     }
 
-    /// The names of `ids`, in name order.
     fn texts(&self, ids: &BTreeSet<Name>) -> BTreeSet<String> {
         ids.iter().map(|id| self.text(*id).to_string()).collect()
     }
 }
 
 impl Held {
-    /// Whether it carries nothing a receiver could read.
     fn is_empty(&self) -> bool {
         !self.inputs.any() && !self.has_elements()
     }
@@ -186,10 +80,7 @@ impl Held {
         !self.tags.is_empty() || !self.imports.is_empty()
     }
 
-    /// Adds `other`, saying whether anything was new.
     fn join(&mut self, other: &Held) -> bool {
-        // A value that may be the props object or one of its members holds
-        // every input, and its members are no props.
         let inputs = if matches!((&self.inputs, &other.inputs), (Inputs::Named(_), Inputs::AllBut(_)) | (Inputs::AllBut(_), Inputs::Named(_))) {
             self.inputs = Inputs::Every;
             true
@@ -207,8 +98,6 @@ impl Held {
         grew
     }
 
-    /// The elements alone, as a function's result carries them to its
-    /// callers, without the inputs of the function they came from.
     fn elements(&self) -> Held {
         Held { inputs: Inputs::None, hookable: self.hookable, tags: self.tags.clone(), imports: self.imports.clone() }
     }
@@ -217,206 +106,122 @@ impl Held {
         Held { hookable: true, ..self.clone() }
     }
 
-    /// Whether converting, iterating or awaiting it may run hooks: of an
-    /// object this module built (`hookable`), or of an input, whose caller
-    /// may have put any key on it, the props object React builds included.
     fn runs_hooks(&self) -> bool {
         self.hookable || self.inputs.any()
     }
 
     const INPUTS: Held = Held { inputs: Inputs::Every, hookable: false, tags: BTreeSet::new(), imports: BTreeSet::new() };
 
-    /// The value's member `name`, when the member is read off it.
     fn member(&self, name: Name) -> Held {
         Held { inputs: self.inputs.member(name), ..self.clone() }
     }
 }
 
-/// What a call does with what its arguments carry.
 enum Callee {
-    /// Keeps it in place.
     Kept(InPlace),
-    /// A built-in that converts what it gets to a primitive (`String`,
-    /// `parseInt`, `Math`'s and `console`'s methods, `JSON.stringify`): a hookable
-    /// value or an input hands its hooks the value. With `callbacks`, a
-    /// callback (`JSON.stringify`'s replacer) receives it.
     Converts { callbacks: bool },
-    /// Returns what it gets: React's functions and hooks, a built-in array
-    /// method on an array built in place, `Object.keys`, `Object.entries`,
-    /// `Object.values`, `Object.fromEntries`, `Array.of`, `Array.from`, the
-    /// scheduling globals. The result carries the arguments on, and a callback the
-    /// module declares receives them (`Walk::callbacks`). One that calls the
-    /// callbacks it gets at the positions `calls` lists (an array method's
-    /// first, `Children.map`'s and `Array.from`'s second, `setTimeout`'s
-    /// first) makes any other function there unknown code that receives
-    /// them. A hookable value is handed: these read or iterate it; so is an
-    /// input anywhere but a position they call, React's own functions
-    /// aside.
     PassThrough { calls: &'static [usize] },
-    /// React's state setter, by the state bindings its hook returned.
     State(Vec<SymbolId>),
-    /// `this.setState` on a class `ClassFacts::react_state` proves.
     ClassState,
-    /// A function or class the module declares at the top, or an import:
-    /// the analysis judges it by name, and its result may carry them on.
     Named(String),
-    /// A function a component body declares and never reassigns, whose
-    /// parameters receive them and whose result carries them on.
     Local(ScopeId),
-    /// A read method of an exported or imported `const` array that every
-    /// reference here reads in place, named for the analysis to judge: a
-    /// built-in, as an array's `PassThrough`, while the array is held
-    /// (`FileFacts::held_arrays`), and unknown code otherwise: by the
-    /// callee's name (`rows.map`) and the array's.
     HeldArray { callee: String, array: String },
-    /// A write method of an array built in place (`ARRAY_WRITE_METHODS`):
-    /// the array binding, if any, holds what it gets.
     Stores(Option<SymbolId>),
-    /// Code the analysis cannot see.
     Unknown,
 }
 
-/// The array methods that read an array in place: none calls code but the
-/// callbacks it gets.
 const ARRAY_READ_METHODS: [&str; 27] = [
     "at", "concat", "entries", "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap",
     "forEach", "includes", "indexOf", "join", "keys", "lastIndexOf", "map", "reduce", "reduceRight", "slice", "some",
     "toReversed", "toSorted", "toSpliced", "values", "with",
 ];
 
-/// The read methods whose callback gets the array itself, by the position
-/// of that parameter.
 const ARRAY_CALLBACK_METHODS: [(&str, usize); 12] = [
     ("every", 2), ("filter", 2), ("find", 2), ("findIndex", 2), ("findLast", 2), ("findLastIndex", 2),
     ("flatMap", 2), ("forEach", 2), ("map", 2), ("some", 2), ("reduce", 3), ("reduceRight", 3),
 ];
 
-/// The platform's constructors, unbound: `instanceof` one runs no code of
-/// the module's (`consumption`, `string_code`).
 pub(super) const NATIVE_CONSTRUCTORS: [&str; 33] = [
     "Object", "Function", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
     "WeakRef", "Promise", "ArrayBuffer", "DataView", "Uint8Array", "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError",
     "EvalError", "URIError", "AggregateError", "Node", "Element", "HTMLElement", "SVGElement", "Event", "Window",
 ];
 
-/// The read methods that return a new array of the built-in kind when the
-/// array they read is one.
 const NEW_ARRAY_METHODS: [&str; 8] = ["filter", "map", "slice", "concat", "flat", "flatMap", "toSorted", "toReversed"];
 
-/// The array methods that store what they get in the array, and call
-/// nothing.
 const ARRAY_WRITE_METHODS: [&str; 4] = ["push", "unshift", "splice", "fill"];
 
-/// Own property names a conversion, `await`, JSON or React runs as code:
-/// React iterates `'@@iterator'`, renders an object whose `$$typeof` marks
-/// an element by calling its `type`, and calls a lazy's `_init`.
 const HOOK_KEYS: [&str; 9] =
     ["toString", "valueOf", "toLocaleString", "toJSON", "then", "__proto__", "@@iterator", "$$typeof", "_init"];
 
-/// Globals whose prototype an analysed write could change for every value.
 const INTRINSICS: [&str; 14] = [
     "Array", "Object", "Function", "String", "Number", "Boolean", "Symbol", "Promise", "Map", "Set", "RegExp",
     "Iterator", "Date", "Error",
 ];
 
-/// The globals that read what they get and run none of its code.
 const READ_GLOBALS: [&str; 1] = ["Boolean"];
 
-/// The globals that convert what they get to a primitive.
 const CONVERTING_GLOBALS: [&str; 9] = [
     "String", "Number", "isNaN", "isFinite", "parseInt", "parseFloat", "encodeURIComponent", "decodeURIComponent", "Symbol",
 ];
 
-/// The globals that schedule the callbacks they get.
 const SCHEDULING_GLOBALS: [&str; 5] = ["setTimeout", "setInterval", "queueMicrotask", "requestAnimationFrame", "requestIdleCallback"];
 
-/// The methods of `Math` the allowlist trusts: any other member is unknown
-/// code.
 const MATH_METHODS: [&str; 37] = [
     "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32", "cos", "cosh", "exp", "expm1",
     "f16round", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round",
     "sign", "sin", "sinh", "sqrt", "sumPrecise", "tan", "tanh", "trunc",
 ];
 
-/// The methods of `console` the allowlist trusts: any other member is
-/// unknown code.
 const CONSOLE_METHODS: [&str; 21] = [
     "assert", "clear", "count", "countReset", "debug", "dir", "dirxml", "error", "group", "groupCollapsed", "groupEnd", "info",
     "log", "table", "time", "timeEnd", "timeLog", "timeStamp", "trace", "warn", "profile",
 ];
 
-/// The statics the allowlist trusts on `Object`, `Array`, `Number` and
-/// `JSON` beyond the array methods' names.
 const TRUSTED_STATICS: [&str; 8] = ["is", "fromEntries", "isArray", "of", "from", "isFinite", "isNaN", "stringify"];
 
-/// The trusted globals that are namespaces, objects of trusted methods.
 const TRUSTED_NAMESPACES: [&str; 4] = ["Math", "JSON", "Reflect", "console"];
 
-/// The globals the allowlist trusts by name, beside `INTRINSICS` and the
-/// global functions above: read off the global object (`window.Math`) and
-/// let go, one could be redirected.
 const TRUSTED_GLOBALS: [&str; 9] = ["Math", "JSON", "Reflect", "console", "React", "ReactDOM", "Proxy", "WeakMap", "WeakSet"];
 
-/// Whether the allowlist trusts the global `name`.
 fn trusted_global(name: &str) -> bool {
     [&TRUSTED_GLOBALS[..], &INTRINSICS, &GLOBAL_OBJECTS, &READ_GLOBALS, &CONVERTING_GLOBALS, &SCHEDULING_GLOBALS]
         .iter()
         .any(|names| names.contains(&name))
 }
 
-/// The names of the global object: a trusted global is a member of it.
-/// `top`, `parent` and `frames` name it too when the page is in no frame.
 pub(super) const GLOBAL_OBJECTS: [&str; 7] = ["globalThis", "window", "self", "global", "top", "parent", "frames"];
 
-/// What one module's walk records.
 #[derive(Default)]
 pub(super) struct Records {
     pub calls: Vec<OpaqueCall>,
     pub tags: Vec<OpaqueTag>,
     pub element_consts: BTreeMap<String, ElementConst>,
-    /// See `FileFacts::held_arrays`.
     pub held_arrays: BTreeSet<String>,
-    /// See `FileFacts::misused_imports`.
     pub misused_imports: BTreeSet<String>,
-    /// See `FileFacts::class_components`.
     pub classes: BTreeSet<String>,
-    /// See `FileFacts::patches_intrinsics`.
     pub patches_intrinsics: Option<IntrinsicPatch>,
-    /// See `FileFacts::outside_let_goes`.
     pub outside_let_goes: Vec<(u32, String)>,
-    /// See `FileFacts::keyed_stores`.
     pub keyed_stores: Vec<(u32, String)>,
-    /// See `FileFacts::untraced_stores`.
     pub untraced_stores: Vec<(u32, String)>,
-    /// See `FileFacts::rewrites_object`.
     pub rewrites_object: bool,
-    /// See `FileFacts::child_cloners`.
     pub child_cloners: BTreeMap<String, bool>,
 }
 
-/// What the walk reads that a later change can grow: the unit that read
-/// one is walked again when it grows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Held(SymbolId),
     Returns(ScopeId),
     Arguments(ScopeId),
-    /// What reaches a receiving element, by its span, which the element's
-    /// own climb carries.
     Receiver(u32),
 }
 
-/// What the fixpoint walks again: a top-level statement, by index, or a
-/// function inside one, by its span, which the walk re-enters where it
-/// first found it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Unit {
     Statement(usize),
     Function(u32),
 }
 
-/// Where the walk first found a function: what it needs to walk the
-/// function again on its own.
 #[derive(Clone)]
 struct Context<'a> {
     function: FunctionNode<'a>,
@@ -432,9 +237,6 @@ enum FunctionNode<'a> {
     Arrow(&'a oxc::ast::ast::ArrowFunctionExpression<'a>),
 }
 
-/// The forwarding records, receiving elements, element-holding top-level
-/// bindings and held arrays of `program`, whose `exported` locals other
-/// modules may read.
 pub(super) fn forwarding<'a>(
     program: &Program<'a>,
     scoping: &Scoping,
@@ -448,13 +250,6 @@ pub(super) fn forwarding<'a>(
     module.identity_records = identity_records.clone();
     let tops: Vec<Rc<[String]>> = program.body.iter().map(|statement| top_level_names(statement).into()).collect();
     let mut contexts: FxHashMap<u32, Context<'a>> = FxHashMap::default();
-    // Every statement is walked once, in order; then each unit that read
-    // something before it grew is walked again, until nothing grows. A unit
-    // is the innermost function around a read, so a change inside one
-    // function walks that function again, not the statement around it. The
-    // unit that went stale last is walked first, so a change runs down a
-    // chain of callers before a reader of the whole chain walks again; a
-    // unit already pending keeps its place.
     let mut readers: FxHashMap<Key, FxHashSet<Unit>> = FxHashMap::default();
     let mut pending: Vec<Unit> = Vec::new();
     let mut queued: FxHashSet<Unit> = FxHashSet::default();
@@ -482,7 +277,6 @@ pub(super) fn forwarding<'a>(
         }
         for (key, at) in std::mem::take(&mut module.changed) {
             for reader in readers.get(&key).into_iter().flatten() {
-                // This walk saw what grew after it read it.
                 let stale = reads.get(&(*reader, key)).is_none_or(|read| *read < at);
                 if stale && queued.insert(*reader) {
                     pending.push(*reader);
@@ -493,131 +287,70 @@ pub(super) fn forwarding<'a>(
     module.finish()
 }
 
-/// What one module's walk knows and has found.
 struct Module<'s> {
     scoping: &'s Scoping,
-    /// Import binding → module specifier.
     sources: FxHashMap<SymbolId, String>,
     namespaces: FxHashSet<SymbolId>,
     react: super::ReactImports,
     chain_spans: Vec<(u32, u32)>,
-    /// The arrays whose methods the walk knows.
     arrays: Arrays,
-    /// Each function's parameter bindings, by its scope.
     params: FxHashMap<ScopeId, Vec<SymbolId>>,
-    /// Each function's parameter bindings with the input each holds.
     param_inputs: FxHashMap<ScopeId, Vec<(SymbolId, ParamInput)>>,
-    /// A component's parameter bindings of its props object and of its `as`
-    /// (`ParamInput::Props`, `ParamInput::AsType`), and those that hold only
-    /// what its caller wrote but `asChild` (`ParamInput::caller`).
     props_params: FxHashSet<SymbolId>,
     as_types: FxHashSet<SymbolId>,
     caller_params: FxHashSet<SymbolId>,
-    /// A component's parameter bindings of its `asChild` (`ParamInput::AsChild`).
     as_child_params: FxHashSet<SymbolId>,
-    /// See `Declarations::reshaped_beyond_clones`.
     reshaped_beyond_clones: FxHashSet<SymbolId>,
-    /// The imports of Animus's `renderAsChild`.
     slot_renders: FxHashSet<SymbolId>,
-    /// See `Records::child_cloners`.
     child_cloners: BTreeMap<String, bool>,
-    /// `Declarations::call_consts` whose every reference is a JSX spread's
-    /// argument, none exported.
     call_consts: FxHashMap<SymbolId, SymbolId>,
-    /// The function a binding is declared to.
     functions: FxHashMap<SymbolId, ScopeId>,
-    /// Bindings a function body declares, and never reassigns, to an array
-    /// literal or to an object literal of plain data properties (no
-    /// accessor, no `__proto__`): a store of a property into one runs no
-    /// code, unless a store made it hookable (`Held::hookable`), which
-    /// hands it on at every member (`Walk::read_through`).
     in_place: FxHashSet<SymbolId>,
-    /// See `Declarations::reshaped`.
     reshaped: FxHashSet<SymbolId>,
-    /// React's state setters, with the state bindings their hook returned
-    /// (`const [s, set] = useState()`): one is React's only while nothing
-    /// reassigns it (`Walk::callee_of`).
     setters: FxHashMap<SymbolId, Vec<SymbolId>>,
-    /// A state hook's call, by its start, and the state bindings it returns:
-    /// the reducer and initializer it gets see the state.
     hook_states: FxHashMap<u32, Vec<SymbolId>>,
-    /// The scopes of the functions bound to a name, whose call sites carry
-    /// what they return.
     bound: FxHashSet<ScopeId>,
-    /// Every class, by its span.
     classes: FxHashMap<u32, ClassFacts>,
-    /// The object literals that may be hookable (`Held::hookable`), by span.
     hookable_objects: FxHashSet<u32>,
-    /// What each binding may hold.
     held: FxHashMap<SymbolId, Held>,
-    /// What each function bound to a name, or class method, returns to its
-    /// callers, by scope.
     returns: FxHashMap<ScopeId, Held>,
-    /// What each function's calls pass it, which `arguments` reads, by scope.
     arguments: FxHashMap<ScopeId, Held>,
-    /// The component tags inside each component element, by span: syntax
-    /// alone gives them, once.
     element_tags: FxHashMap<u32, BTreeSet<Name>>,
-    /// See `LocalAliases::elements`: each alias element's tags.
     aliases: FxHashMap<u32, Vec<(String, TagOrigin)>>,
-    /// See `identity_records`: reads of these hand nothing on.
     identity_records: FxHashSet<SymbolId>,
     names: Names,
-    /// The functions a top-level statement declares (a component, a helper,
-    /// a class method): their parameters are inputs, and React or the
-    /// module's callers receive what they return.
     roots: FxHashSet<ScopeId>,
-    /// The unit being walked, what each unit the walk passed through read,
-    /// each when it first read it, and what grew since the last walk, each
-    /// when it grew, by a clock that each growth advances.
     unit: Unit,
     reads: FxHashMap<(Unit, Key), u64>,
     changed: Vec<(Key, u64)>,
     clock: u64,
-    /// Forwarding records: by site, callee and the array whose read method
-    /// it is, what reaches it.
     sinks: BTreeMap<(u32, Option<String>, Option<String>), Reached>,
-    /// Receiving elements, by span.
     receivers: BTreeMap<u32, Receiver>,
-    /// The elements a default export holds, which no binding names.
     default: Held,
-    /// See `FileFacts::patches_intrinsics`.
     patches_intrinsics: Option<IntrinsicPatch>,
-    /// See `FileFacts::outside_let_goes`.
     outside_let_goes: Vec<(u32, String)>,
-    /// See `FileFacts::keyed_stores`.
     keyed_stores: Vec<(u32, String)>,
-    /// See `FileFacts::untraced_stores`.
     untraced_stores: Vec<(u32, String)>,
-    /// See `FileFacts::rewrites_object`.
     rewrites_object: bool,
-    /// The module's top-level class bindings, declared or `const X = class`.
     class_names: BTreeSet<String>,
 }
 
-/// What reaches a forwarding record, and the top-level bindings around it.
 struct Reached {
     top: Rc<[String]>,
     held: Held,
 }
 
-/// A receiving element's record: its tag, origin and polymorphism, whether
-/// a ref can read the instance it renders, and what reaches its children
-/// and attributes.
 struct Receiver {
     tag: String,
     origin: TagOrigin,
-    /// The other tags an alias element may render (`OpaqueTag::also`).
     also: Vec<(String, TagOrigin)>,
     polymorphic: Polymorphic,
     site: SiteShape,
     exposed: bool,
     reached: Reached,
-    /// What reaches it through each prop (`PropKey`, its name interned).
     props: BTreeMap<WalkProp, Held>,
 }
 
-/// `PropKey`, with the prop's name interned by the walk (`Names`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum WalkProp {
     Children,
@@ -625,46 +358,28 @@ enum WalkProp {
     Spread,
 }
 
-/// What a class's base is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Base {
     None,
-    /// React's `Component` or `PureComponent`.
     React,
-    /// Any other base, by the name the analysis can judge it by: a class
-    /// the module declares at its top, or an import.
     Other(Option<String>),
 }
 
-/// What a class declares and how its code uses `this`.
 struct ClassFacts {
     base: Base,
-    /// Its instance methods (not accessors), by name.
     methods: FxHashMap<String, ScopeId>,
-    /// Every instance member name it declares other than its methods:
-    /// fields and accessors.
     members: FxHashSet<String>,
     accessors: FxHashSet<String>,
-    /// The members code inside the class writes through `this`.
     written: FxHashSet<String>,
-    /// Whether code inside the class uses `this` other than to read, call
-    /// or write a member by name.
     this_escapes: bool,
-    /// Whether nothing outside can reshape an instance: the class is never
-    /// exported, and every reference to it is a JSX tag, so no code
-    /// subclasses it or reaches its prototype.
     sealed: bool,
 }
 
 impl ClassFacts {
-    /// Whether nothing can reshape an instance: no code outside reaches the
-    /// class, none inside lets `this` go, and no base but React's puts its
-    /// own members on it.
     fn closed(&self) -> bool {
         self.sealed && !self.this_escapes && matches!(self.base, Base::None | Base::React)
     }
 
-    /// Whether `this.name` is the class's own method whenever its code runs.
     fn own_method(&self, name: &str) -> Option<ScopeId> {
         let unchanged = self.closed()
             && !self.written.contains(name)
@@ -672,7 +387,6 @@ impl ClassFacts {
         self.methods.get(name).copied().filter(|_| unchanged)
     }
 
-    /// Whether `this.setState` and `this.forceUpdate` are React's.
     fn react_state(&self) -> bool {
         let untouched = ["setState", "forceUpdate"]
             .iter()
@@ -680,8 +394,6 @@ impl ClassFacts {
         self.base == Base::React && self.closed() && untouched
     }
 
-    /// Whether a store into `this.name` runs no code: the class and its
-    /// base declare no setter for it.
     fn plain_store(&self, name: &str) -> bool {
         self.closed() && !self.accessors.contains(name)
     }
@@ -699,8 +411,6 @@ impl<'s> Module<'s> {
                 let Some(symbol) = specifier.local().symbol_id.get() else { continue };
                 let source = animus_system_loader::specifier_text(import.source.value);
                 sources.insert(symbol, source.to_string());
-                // Animus's `renderAsChild` clones the one child it gets, as
-                // its own `asChild` does.
                 if super::is_animus_system_specifier(&source)
                     && matches!(specifier, ImportDeclarationSpecifier::ImportSpecifier(named) if named.imported.name() == "renderAsChild")
                 {
@@ -709,7 +419,6 @@ impl<'s> Module<'s> {
                 if matches!(specifier, ImportDeclarationSpecifier::ImportNamespaceSpecifier(_)) {
                     namespaces.insert(symbol);
                 }
-                // An import may hold elements its module builds.
                 if !REACT_MODULES.contains(&source.as_ref()) {
                     let imports = BTreeSet::from([symbol]);
                     held.insert(symbol, Held { imports, ..Held::default() });
@@ -723,8 +432,6 @@ impl<'s> Module<'s> {
         declarations.settle_bound_reads();
         let uses = declarations.decided_uses();
         let arrays = Arrays::of(scoping, &declarations, &uses, &sources, &namespaces, exported);
-        // A class nothing outside can reshape: unexported (`exported` names
-        // no class declaration), and named only as a JSX tag.
         let exported_classes: FxHashSet<u32> = program
             .body
             .iter()
@@ -755,8 +462,6 @@ impl<'s> Module<'s> {
         for symbol in declarations.hookable_bindings.iter().chain(arrays_named) {
             held.entry(*symbol).or_insert_with(Held::default).hookable = true;
         }
-        // A re-export of React's own lets its exports go where the analysis
-        // cannot follow writes to them.
         let reexports_react = program.body.iter().find_map(|statement| match statement {
             Statement::ExportFromDeclaration(export) if export.source.value.as_str().is_some_and(|source| REACT_MODULES.contains(&source)) => {
                 Some(export.span.start)
@@ -766,24 +471,17 @@ impl<'s> Module<'s> {
             }
             _ => None,
         });
-        // A binding may hold a prototype unless it holds what the module
-        // built: a function or class declaration names itself only while
-        // nothing reassigns it (`declares_itself`).
         let may_hold_prototype = |symbol: SymbolId| {
             let flags = scoping.symbol_flags(symbol);
             !declarations.literal_bindings.contains(&symbol) && (!declares_itself(flags, SymbolFlags::Function | SymbolFlags::Class) || crate::identity::reassigned(scoping, symbol))
         };
-        // A built-in's name written into a binding that may hold a prototype.
         let redirected = declarations.built_in_writes.iter().filter(|(symbol, _)| may_hold_prototype(**symbol)).map(|(_, at)| *at).min();
-        // A let-go to an import with no source the analysis may follow
-        // (`import lib = require(…)`) may reach code it reads.
         let unsourced = declarations.outside_let_goes.iter().find(|(_, import)| !sources.contains_key(import)).map(|(at, _)| *at);
         let patches_intrinsics = declarations
             .patches_intrinsics
             .or(reexports_react.map(|at| IntrinsicPatch { at, rule: "react-reexport" }))
             .or(redirected.map(|at| IntrinsicPatch { at, rule: "prototype-name-write" }))
             .or(unsourced.map(|at| IntrinsicPatch { at, rule: "trusted-let-go" }));
-        // A default export's class has no binding of its own when anonymous.
         let default_class = program.body.iter().any(|statement| {
             matches!(statement, Statement::ExportDefaultDeclaration(export) if matches!(&export.declaration,
                 oxc::ast::ast::ExportDefaultDeclarationKind::ClassDeclaration(_) | oxc::ast::ast::ExportDefaultDeclarationKind::ClassExpression(_)))
@@ -797,7 +495,6 @@ impl<'s> Module<'s> {
             .collect();
         let outside_let_goes =
             declarations.outside_let_goes.iter().filter_map(|(at, import)| Some((*at, sources.get(import)?.clone()))).collect();
-        // Each key's first store into a binding that may hold a prototype.
         let mut first: FxHashMap<&str, u32> = FxHashMap::default();
         for (key, at, _) in declarations.untraced_stores.iter().filter(|(_, _, binding)| binding.is_none_or(&may_hold_prototype)) {
             first.entry(key.as_ref()).and_modify(|first| *first = (*first).min(*at)).or_insert(*at);
@@ -808,8 +505,6 @@ impl<'s> Module<'s> {
             params, param_inputs, functions, in_place, reshaped, reshaped_beyond_clones, setters, hook_states, classes, hookable_objects, keyed_stores,
             rewrites_object, mut call_consts, beyond_spreads, ..
         } = declarations;
-        // An exported holder is any importer's to change, out of this
-        // module's sight.
         call_consts.retain(|symbol, _| {
             !beyond_spreads.contains(symbol)
                 && !(scoping.symbol_scope_id(*symbol) == scoping.root_scope_id() && exported.contains(scoping.symbol_name(*symbol)))
@@ -874,19 +569,15 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// Records that the unit being walked reads `key`.
     fn note_read(&mut self, key: Key) {
         self.reads.entry((self.unit, key)).or_insert(self.clock);
     }
 
-    /// What `symbol` holds, read by the unit being walked.
     fn read(&mut self, symbol: SymbolId) -> Held {
         self.note_read(Key::Held(symbol));
         self.held.get(&symbol).cloned().unwrap_or_default()
     }
 
-    /// Holds `value` in every binding `pattern` declares; a destructuring of
-    /// the props object gives each binding the prop its static key names.
     fn hold_pattern(&mut self, pattern: &BindingPattern<'_>, value: &Held) {
         match pattern {
             BindingPattern::ObjectPattern(object) if matches!(value.inputs, Inputs::AllBut(_)) => {
@@ -925,14 +616,11 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// What the function at `scope` returns, read by the unit being walked.
     fn returned_by(&mut self, scope: ScopeId) -> Option<Held> {
         self.note_read(Key::Returns(scope));
         self.returns.get(&scope).cloned()
     }
 
-    /// A component tag `name` writes, with its first name, unless React's
-    /// own component or a host element.
     fn component_tag<'n, 'a>(&self, name: &'n JSXElementName<'a>) -> Option<(String, Option<&'n IdentifierReference<'a>>)> {
         let (tag, root) = match name {
             JSXElementName::IdentifierReference(id) => (id.name.to_string(), Some(&**id)),
@@ -942,7 +630,6 @@ impl<'s> Module<'s> {
         (!root.is_some_and(|root| self.react(root))).then_some((tag, root))
     }
 
-    /// Whether `name` is a component tag (`component_tag`), without naming it.
     fn is_component_tag(&self, name: &JSXElementName<'_>) -> bool {
         match name {
             JSXElementName::IdentifierReference(id) => !self.react(id),
@@ -953,8 +640,6 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// Whether `object` is an array whose methods are the built-in ones: a
-    /// literal, or a binding of one (`Arrays::built`).
     fn built_array(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::ArrayExpression(_) => true,
@@ -963,8 +648,6 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// Adds `value`'s elements to what the top-level binding `name` holds
-    /// or returns, which its references carry and the records name.
     fn top_join(&mut self, name: &str, value: &Held) {
         if !value.has_elements() {
             return;
@@ -978,8 +661,6 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// `value` reaches the parameters of the function at `scope`, and its
-    /// `arguments`.
     fn taint(&mut self, scope: ScopeId, value: &Held) {
         if self.arguments.entry(scope).or_default().join(value) {
             self.grew(Key::Arguments(scope));
@@ -990,8 +671,6 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// A component's parameters hold its inputs, each binding the one it
-    /// names (`ParamInput`), and its `arguments` all of them.
     fn seed_inputs(&mut self, scope: ScopeId) {
         if self.arguments.entry(scope).or_default().join(&Held::INPUTS) {
             self.grew(Key::Arguments(scope));
@@ -1032,8 +711,6 @@ impl<'s> Module<'s> {
         self.scoping.symbol_scope_id(symbol) == self.scoping.root_scope_id()
     }
 
-    /// Whether `id` is React's: an import of one of React's modules, or an
-    /// unbound `React`.
     fn react(&self, id: &IdentifierReference<'_>) -> bool {
         match self.symbol(id) {
             Some(symbol) => self.react.functions.contains_key(&symbol) || self.react.namespaces.contains(&symbol),
@@ -1041,14 +718,10 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// The name React exports the function `id` imports under.
     fn react_name(&self, id: &IdentifierReference<'_>) -> Option<&str> {
         self.symbol(id).and_then(|symbol| self.react.functions.get(&symbol)).map(String::as_str)
     }
 
-    /// Whether `id` is a React namespace: a default or namespace import of
-    /// one of React's modules, or an unbound `React`.
-    /// Whether `object` is React's `Children`, imported or read off React.
     fn children(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::Identifier(id) => self.react_name(id) == Some("Children"),
@@ -1066,9 +739,6 @@ impl<'s> Module<'s> {
         }
     }
 
-    /// What `function` refers to as a callable the module declares: a
-    /// function a body declares (`Local`), or one the module declares at
-    /// its top or imports, by name, with its scope when the module has it.
     fn function_of(&self, id: &IdentifierReference<'_>) -> Option<(Option<String>, Option<ScopeId>)> {
         let symbol = self.symbol(id)?;
         if crate::identity::reassigned(self.scoping, symbol) {
@@ -1087,7 +757,6 @@ impl<'s> Module<'s> {
 
     fn finish(self) -> Records {
         let (names, scoping) = (&self.names, self.scoping);
-        // The imports a value holds, in name order.
         let imported = |held: &Held| {
             let mut imports: Vec<String> = held.imports.iter().map(|symbol| scoping.symbol_name(*symbol).to_string()).collect();
             imports.sort_unstable();
@@ -1118,7 +787,6 @@ impl<'s> Module<'s> {
                     WalkProp::Spread => PropKey::Spread,
                 };
                 let (tags, imported_args, forwards_from, whole) = record(reached);
-                // Reached through one prop, the element's whole record is that prop's.
                 let props = if props.len() == 1 {
                     let only = props.into_keys().next().map(key).unwrap_or(PropKey::Children);
                     vec![PropReach { key: only, tags: BTreeSet::new(), imported_args: Vec::new(), inputs: whole }]
@@ -1131,7 +799,6 @@ impl<'s> Module<'s> {
                 OpaqueTag { tag, origin, also, polymorphic, site, at, exposed, tags, imported_args, forwards_from, props }
             })
             .collect();
-        // The module's own top-level bindings that hold elements, by name.
         let sources = &self.sources;
         let element_const = |held: &Held| ElementConst { tags: names.texts(&held.tags), imports: imported(held) };
         let mut element_consts: BTreeMap<String, ElementConst> = self
@@ -1162,7 +829,6 @@ impl<'s> Module<'s> {
     }
 }
 
-/// The name a class member's key gives it, `#name` for a private one.
 fn member_name(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::PrivateIdentifier(private) => Some(format!("#{}", private.name)),
@@ -1170,136 +836,58 @@ fn member_name(key: &PropertyKey<'_>) -> Option<String> {
     }
 }
 
-/// The declarations the walk needs before it starts: every function's
-/// parameters and arity, the bindings declared to a function, an object or
-/// array built in place, or React's state setters, array `const`s, classes,
-/// and the object literals and bindings that may be hookable.
 struct Declarations<'r> {
     scoping: &'r Scoping,
     react: &'r super::ReactImports,
     ancestors: Vec<AstKind<'r>>,
     params: FxHashMap<ScopeId, Vec<SymbolId>>,
-    /// Each function's parameter bindings with the input each holds.
     param_inputs: FxHashMap<ScopeId, Vec<(SymbolId, ParamInput)>>,
-    /// Each function's parameter count and whether it has a rest
-    /// parameter, by scope.
     arity: FxHashMap<ScopeId, (usize, bool)>,
-    /// The functions that read their own `arguments`.
     uses_arguments: FxHashSet<ScopeId>,
     functions: FxHashMap<SymbolId, ScopeId>,
     in_place: FxHashSet<SymbolId>,
-    /// The bindings some reference uses other than as a JSX spread's
-    /// argument or to read a member (an assignment's target among them):
-    /// code that may change what they hold.
     reshaped: FxHashSet<SymbolId>,
-    /// Those of `reshaped` some reference uses other than in an element's
-    /// config (`element_config`), which `renderAsChild`, `cloneElement` and
-    /// `createElement` read by its own keys and change nothing in.
     reshaped_beyond_clones: FxHashSet<SymbolId>,
-    /// The imports of Animus's `renderAsChild`.
     slot_renders: &'r FxHashSet<SymbolId>,
     setters: FxHashMap<SymbolId, Vec<SymbolId>>,
     hook_states: FxHashMap<u32, Vec<SymbolId>>,
-    /// `const`s declared to an array literal, or to a `NEW_ARRAY_METHODS`
-    /// call on one of these declared before (`derived_arrays`): at the
-    /// module's top, and in a function.
     module_arrays: FxHashSet<SymbolId>,
     local_arrays: FxHashSet<SymbolId>,
-    /// Each array of `module_arrays` and `local_arrays` a method call builds,
-    /// with the array the call reads: built-in only while that one is.
     derived_arrays: FxHashMap<SymbolId, SymbolId>,
     classes: FxHashMap<u32, ClassFacts>,
-    /// The binding each class is declared to.
     class_bindings: FxHashMap<SymbolId, u32>,
-    /// How many references to each binding are a JSX tag.
     tag_references: FxHashMap<SymbolId, usize>,
     hookable_objects: FxHashSet<u32>,
-    /// Bindings some code stores into by a computed key or a hook-named
-    /// key: they may hold hooks.
     hookable_bindings: FxHashSet<SymbolId>,
-    /// Bindings some code stores into by any other name: an array among
-    /// them may hold hooks.
     named_stores: FxHashSet<SymbolId>,
-    /// Bindings declared to a literal, a function, a class, an array a
-    /// built-in builds (`fresh_array`) or React's `useRef` or `createRef`,
-    /// never reassigned, and reduce
-    /// accumulators that only ever hold their literal (`accumulator`): none
-    /// holds a built-in's prototype.
     literal_bindings: FxHashSet<SymbolId>,
-    /// Bindings written by a built-in's method or hook name, or by a
-    /// bracketed key (`written_into`), with the first such write.
     built_in_writes: FxHashMap<SymbolId, u32>,
-    /// See `FileFacts::patches_intrinsics`.
     patches_intrinsics: Option<IntrinsicPatch>,
-    /// A trusted global let go to a callee rooted at an import, with the
-    /// import (see `FileFacts::outside_let_goes`).
     outside_let_goes: Vec<(u32, SymbolId)>,
-    /// `const`s declared to a provably primitive value (`primitive`).
     primitive_consts: FxHashSet<SymbolId>,
-    /// `const`s declared to a number or a BigInt by its form (`numeric`).
     number_consts: FxHashSet<SymbolId>,
-    /// Bindings declared to a string, never reassigned, with it.
     string_consts: FxHashMap<SymbolId, &'r str>,
-    /// Functions bound to a name, never reassigned, whose every return is
-    /// provably primitive by `primitive`'s forms other than such a call:
-    /// each is added once the walk leaves its body.
     primitive_functions: FxHashSet<SymbolId>,
-    /// `const`s declared to a call of a top-level binding or an import
-    /// (`top_level_callee`), with the callee.
     call_consts: FxHashMap<SymbolId, SymbolId>,
-    /// The bindings some reference uses other than as a JSX spread's
-    /// argument: a member read or call may run code of the object's with it
-    /// as `this`, and any other use may change it.
     beyond_spreads: FxHashSet<SymbolId>,
-    /// See `FileFacts::keyed_stores`.
     keyed_stores: Vec<(u32, String)>,
-    /// Static-key stores into a binding, a static chain off one or a
-    /// global: each store's key, start and, for a direct store into a
-    /// binding, the binding, `FileFacts::untraced_stores` unless it holds
-    /// what the module built.
     untraced_stores: Vec<(Cow<'r, str>, u32, Option<SymbolId>)>,
-    /// Where a computed read's value goes into a const (`Consumption`): the
-    /// read's start, and the const.
     bound_reads: Vec<(u32, SymbolId)>,
-    /// Each const a use of which initializes another: (used, initialized).
     const_flows: Vec<(SymbolId, SymbolId)>,
-    /// Where a computed read's value goes to a function the module binds:
-    /// the read's start, the function's binding and the argument's position.
     bound_arguments: Vec<(u32, SymbolId, usize)>,
-    /// Each const or parameter a use of which is such an argument: (used,
-    /// function, position).
     argument_flows: Vec<(SymbolId, SymbolId, usize)>,
-    /// Each function's plain parameters, by position.
     positional_params: FxHashMap<ScopeId, Vec<Option<SymbolId>>>,
-    /// The bindings `positional_params` names.
     plain_params: FxHashSet<SymbolId>,
-    /// The consts a use of which may let the value go.
     escaping_consts: FxHashSet<SymbolId>,
-    /// See `FileFacts::rewrites_object`.
     rewrites_object: bool,
-    /// The bindings importing from React's modules, written or not.
     react_imports: FxHashSet<SymbolId>,
-    /// How the references to each import (type-only ones included) and
-    /// each unwritten variable use it (`array_use`), as `Use` bits by
-    /// symbol; `decided_uses` adds `blind_calls`.
     uses: Vec<u8>,
-    /// The callback-taking read-method calls whose use `callback_blind`
-    /// decides once every function is declared, with the binding and the
-    /// method's name.
     blind_calls: Vec<(SymbolId, &'r str, &'r CallExpression<'r>)>,
-    /// Whether each variable holds only its declaration's value
-    /// (`identity::reassigned`, which scans every reference), once known: 0
-    /// unknown, 1 unwritten, 2 written or declared again.
     unwritten: Vec<u8>,
     depth: usize,
 }
 
-// `Declarations` borrows the program for its ancestors; the lifetime of the
-// scoping reference stands in for both.
 impl<'r> Declarations<'r> {
-    /// Whether the reference at `span` is an element's config, or a spread
-    /// or a value in one: the second argument of `renderAsChild`,
-    /// `cloneElement` or `createElement`.
     fn element_config(&self, span: Span) -> bool {
         let mut up = self.ancestors.iter().rev();
         let (current, parent) = match super::peel_wrappers(span, &mut up) {
@@ -1373,8 +961,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The `Use` bits of each binding's references (`uses`), every
-    /// read-method call decided.
     fn decided_uses(&mut self) -> Vec<u8> {
         let mut uses = std::mem::take(&mut self.uses);
         for (symbol, name, call) in std::mem::take(&mut self.blind_calls) {
@@ -1384,9 +970,6 @@ impl<'r> Declarations<'r> {
         uses
     }
 
-    /// Whether a reference to `symbol` may name an array or an import, a
-    /// type-only one included (`sources` names it), whose uses `Arrays::of`
-    /// reads: an array is a variable never written.
     fn may_hold_array(&mut self, symbol: SymbolId) -> bool {
         let flags = self.scoping.symbol_flags(symbol);
         if flags.intersects(SymbolFlags::Import | SymbolFlags::TypeImport | SymbolFlags::ConstVariable) {
@@ -1402,9 +985,6 @@ impl<'r> Declarations<'r> {
         *known == 1
     }
 
-    /// Whether the callback a read method `name` gets cannot see the array:
-    /// a function the module declares, with no parameter at the array's
-    /// position, no rest parameter and no use of `arguments`.
     fn callback_blind(&self, name: &str, call: &CallExpression<'_>) -> bool {
         let Some(&(_, position)) = ARRAY_CALLBACK_METHODS.iter().find(|(method, _)| *method == name) else { return true };
         let scope = match call.arguments.first().and_then(|argument| argument.as_expression()).map(unwrap_type_assertions) {
@@ -1424,8 +1004,6 @@ impl<'r> Declarations<'r> {
         super::symbol_of(self.scoping, id)
     }
 
-    /// The array `init` reads when it is a `NEW_ARRAY_METHODS` call on an
-    /// array declared before (`module_arrays`, `local_arrays`).
     fn array_source(&self, init: &Expression<'_>) -> Option<SymbolId> {
         let Expression::CallExpression(call) = init else { return None };
         let Expression::StaticMemberExpression(member) = unwrap_type_assertions(&call.callee) else { return None };
@@ -1452,7 +1030,6 @@ impl<'r> Declarations<'r> {
         self.positional_params.insert(scope, positional);
     }
 
-    /// Counts a JSX tag's reference to its binding.
     fn count_tag(&mut self, name: &JSXElementName<'_>) {
         if let JSXElementName::IdentifierReference(id) = name {
             if let Some(symbol) = self.symbol(id) {
@@ -1461,9 +1038,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The logical assignment (`||=`, `&&=`, `??=`) that writes the member
-    /// at `span`, and gives what the member held where it does not write:
-    /// its span, and how many ancestors up it is.
     fn logical_assignment(&self, span: Span) -> Option<(Span, usize)> {
         let mut current = span;
         for (depth, kind) in self.ancestors.iter().rev().enumerate() {
@@ -1478,12 +1052,6 @@ impl<'r> Declarations<'r> {
         None
     }
 
-    /// Where the value at `span`, a child of the last ancestor, goes: only
-    /// consumed (read by an operator, `instanceof` only of a platform
-    /// constructor, a test, a template no tag gets, a member read or a
-    /// read-only built-in, also through `??` or `||`), into
-    /// an unexported const or a parameter of a function the module binds,
-    /// whose uses decide, or let go.
     fn consumption(&self, span: Span, skip: usize) -> Consumption {
         use oxc::syntax::operator::LogicalOperator;
         let mut up = self.ancestors.iter().rev().skip(skip);
@@ -1492,13 +1060,8 @@ impl<'r> Declarations<'r> {
             let (at, parent) = super::peel_wrappers(current, &mut up);
             current = match parent {
                 Some(AstKind::LogicalExpression(logical)) if matches!(logical.operator, LogicalOperator::Coalesce | LogicalOperator::Or) => logical.span,
-                // A member of a prototype read is no prototype: one named for
-                // it is a prototype use of its own.
                 Some(AstKind::StaticMemberExpression(member)) if member.object.span() == at => return Self::read_unless_written(member.span, up),
                 Some(AstKind::ComputedMemberExpression(member)) if member.object.span() == at => return Self::read_unless_written(member.span, up),
-                // `instanceof` runs the right side's `Symbol.hasInstance`,
-                // which gets the value: only the platform's own is no code
-                // of the module's.
                 Some(AstKind::BinaryExpression(binary))
                     if binary.operator == BinaryOperator::Instanceof
                         && !(binary.left.span() == at
@@ -1507,7 +1070,6 @@ impl<'r> Declarations<'r> {
                 {
                     return Consumption::LetGo;
                 }
-                // A loop's other expressions, and a statement's, are discarded.
                 Some(
                     AstKind::ExpressionStatement(_)
                     | AstKind::BinaryExpression(_)
@@ -1525,8 +1087,6 @@ impl<'r> Declarations<'r> {
                     return Consumption::Consumed;
                 }
                 Some(AstKind::ConditionalExpression(conditional)) if conditional.test.span() == at => return Consumption::Consumed,
-                // A built-in that only reads what it gets, or a function the
-                // module binds, whose parameter's uses decide.
                 Some(AstKind::CallExpression(call)) => {
                     let Some(position) = call.arguments.iter().position(|argument| argument.span() == at) else { return Consumption::LetGo };
                     if self.read_only_built_in(&call.callee) {
@@ -1557,9 +1117,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The member at `span` of a value that may be a prototype: read, it
-    /// consumes the value; written, or called with the value as its
-    /// receiver, which any method may return or write into, it lets it go.
     fn read_unless_written<'b>(span: Span, up: impl Iterator<Item = &'b AstKind<'b>>) -> Consumption {
         match super::member_effect(span, up) {
             None => Consumption::Consumed,
@@ -1567,10 +1124,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `callee` is an unbound built-in that only reads what it gets:
-    /// `Object.keys`, `values` and `entries`, `Array.isArray`, `String`,
-    /// `Number` or `Boolean`. A module that redirects one leaves no usage
-    /// proven itself (`patch`).
     fn read_only_built_in(&self, callee: &Expression<'_>) -> bool {
         match unwrap_type_assertions(callee) {
             Expression::Identifier(id) => matches!(id.name.as_str(), "String" | "Number" | "Boolean") && self.symbol(id).is_none(),
@@ -1584,8 +1137,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The plain parameter at `position` of the function `function` binds,
-    /// while nothing reassigns it and it reads no `arguments`.
     fn parameter(&self, function: SymbolId, position: usize) -> Option<SymbolId> {
         let scope = *self.functions.get(&function)?;
         if crate::identity::reassigned(self.scoping, function) || self.uses_arguments.contains(&scope) {
@@ -1594,9 +1145,6 @@ impl<'r> Declarations<'r> {
         *self.positional_params.get(&scope)?.get(position)?
     }
 
-    /// Records a prototype use at each computed read whose const or
-    /// parameter a use may let go: one any use lets go, or that reaches
-    /// such a binding.
     fn settle_bound_reads(&mut self) {
         for (at, function, position) in std::mem::take(&mut self.bound_arguments) {
             match self.parameter(function, position) {
@@ -1616,7 +1164,6 @@ impl<'r> Declarations<'r> {
                 }
             }
         }
-        // What flows into each binding escapes with it.
         let mut into: FxHashMap<SymbolId, Vec<SymbolId>> = FxHashMap::default();
         for (used, initialized) in &self.const_flows {
             into.entry(*initialized).or_default().push(*used);
@@ -1634,9 +1181,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether the intrinsic prototype at `span`, a child of the last
-    /// ancestor, is used other than to read a member of it, as
-    /// `read_unless_written` judges, or to compare it strictly.
     fn reshapes(&self, span: Span) -> bool {
         let mut up = self.ancestors.iter().rev();
         match super::peel_wrappers(span, &mut up) {
@@ -1655,18 +1199,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The member `name` (`None` when the code computes it) of `object`, at
-    /// `span`, its key `computed` in brackets but for a number, an index
-    /// judged as a static key. A prototype reached by name
-    /// (`Array.prototype`) or through a value (`[].__proto__`, or read by a
-    /// key the code computes, which may be `__proto__`) is changed
-    /// by any use but a member's read, and `getPrototypeOf` let go as a
-    /// value reaches prototypes. A write is judged by `written_into`: by a
-    /// bracketed key, whatever it names, it may set any built-in's method.
-    /// A store's key is `name`, or the string a `const` the `bracket` key
-    /// reads is declared to. A bracketed key the walk cannot name that is a
-    /// number by its form (`numeric`) names an index: read, it is no
-    /// prototype; a store by it is judged as by any computed key.
     fn member(&mut self, span: Span, object: &Expression<'_>, key: Option<Cow<'r, str>>, computed: bool, bracket: Option<&Expression<'_>>) {
         let name = key.as_deref();
         let index = name.is_none() && bracket.is_some_and(|bracket| self.numeric(bracket));
@@ -1680,10 +1212,6 @@ impl<'r> Declarations<'r> {
             }
             _ => false,
         };
-        // `eval` and `Function` read off the global object, or any
-        // `constructor` called (a function's is `Function`), run strings; a
-        // writer let go as a value (an alias, `.call`, `Reflect.apply`)
-        // writes into targets the walk cannot see.
         let global = matches!(unwrap_type_assertions(object), Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none());
         let called = matches!(self.ancestors.last(), Some(AstKind::CallExpression(call)) if call.callee.span() == span)
             || matches!(self.ancestors.last(), Some(AstKind::NewExpression(call)) if call.callee.span() == span);
@@ -1696,8 +1224,6 @@ impl<'r> Declarations<'r> {
         if unseen {
             self.patch(span.start, if reflection && !called { "writer-let-go" } else { "string-code" });
         } else if let (None, false, Some((at, skip))) = (name, index, if written { self.logical_assignment(span) } else { Some((span, 0)) }) {
-            // A key the code computes may be `__proto__`, read, and a logical
-            // assignment reads what it gives.
             match self.consumption(at, skip) {
                 Consumption::Consumed => {}
                 Consumption::Bound(binding) => self.bound_reads.push((span.start, binding)),
@@ -1710,17 +1236,9 @@ impl<'r> Declarations<'r> {
             self.patch(span.start, "prototype-let-go");
         }
         if written {
-            // A value with no callable under a trusted key redirects no
-            // built-in, except by a key the walk cannot read into an object
-            // the module may not own.
             if !self.stores_no_trusted_callable(span) || (computed && !self.unshared(object)) {
                 self.written_into(object, computed || name.is_some_and(stored_name));
             }
-            // Whatever it stores, a store by a key the walk reads into an
-            // object that may be a prototype every props object inherits
-            // counts where a render reads that key. By any other key into a
-            // global or a static chain off one, which `written_into` leaves,
-            // it may be any.
             if let Some(MemberEffect::Assigned) = effect {
                 let held = match bracket {
                     Some(Expression::Identifier(id)) => self.symbol(id).and_then(|symbol| self.string_consts.get(&symbol).copied()),
@@ -1735,9 +1253,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Records a store by the static `key`, at `at`, into `object`: into one
-    /// that may be a prototype, a keyed store; into a binding, a static
-    /// chain off one or a global, an untraced store (`store_root`).
     fn store_key(&mut self, at: u32, object: &Expression<'_>, key: Cow<'r, str>) {
         if !self.unshared(object) && self.maybe_prototype(object) {
             self.keyed_stores.push((at, key.into_owned()));
@@ -1746,12 +1261,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// What decides whether a store into `object` may be one onto a
-    /// prototype: the binding, for a direct store into one (`box.v`), whose
-    /// own value it judges; nothing (`None`), for a store through a member
-    /// (`box.inner.v`, whose value no freshness of `box` proves) or into a
-    /// global, which an alias of the global object may have given any
-    /// value.
     fn store_root(&self, object: &Expression<'_>) -> Option<Option<SymbolId>> {
         match unwrap_type_assertions(object) {
             Expression::Identifier(id) => Some(self.symbol(id)),
@@ -1760,10 +1269,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `object` can be no prototype a store into it would change
-    /// for other objects: a fresh literal, or a global or a static chain off
-    /// one (`document.body.style`) that names no prototype or constructor on
-    /// the way. A binding's writes are `written_into`'s.
     fn unshared(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::ObjectExpression(_)
@@ -1776,12 +1281,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `object` may be a prototype by how the module reaches it: by
-    /// a computed key, a prototype, constructor or `__proto__` link, or off
-    /// anything but a binding. A binding, or a static chain off one, may
-    /// hold one the module let go as a value (`prototype_let_go`, which
-    /// leaves no usage proven already) or one it did not trace: a store
-    /// into it is an untraced store (`FileFacts::untraced_stores`).
     fn maybe_prototype(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::Identifier(_) => false,
@@ -1792,11 +1291,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether the member at `span` hands a prototype on as a value: a
-    /// `.prototype`, a member the walk cannot name off something that
-    /// reaches prototypes (`Object[k]`), a call of a method off a prototype
-    /// (`Object.prototype.valueOf()`, which may return it), or
-    /// `getPrototypeOf` called through `call`, `bind` or `apply`.
     fn prototype_let_go(&self, span: Span, object: &Expression<'_>, name: Option<&str>, index: bool) -> bool {
         let reaches = match name {
             Some("prototype") => true,
@@ -1815,8 +1309,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `object` is the global `name` by its name (`Object`,
-    /// `globalThis.Object`).
     fn named_global(&self, object: &Expression<'_>, name: &str) -> bool {
         match unwrap_type_assertions(object) {
             Expression::Identifier(id) => id.name == name && self.symbol(id).is_none(),
@@ -1828,12 +1320,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `expression` is a new array a built-in builds, whose methods
-    /// are the built-in ones and whose elements no module put a prototype
-    /// in: an array literal, `new Array(…)`, `Object.keys`, `values` or
-    /// `entries`, `Array.from` or `Array.of`, or a built-in array method
-    /// that returns a new array or, as `fill` does, its receiver, called on
-    /// one.
     fn fresh_array(&self, expression: &Expression<'_>) -> bool {
         match unwrap_type_assertions(expression) {
             Expression::ArrayExpression(_) => true,
@@ -1851,12 +1337,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The accumulator of the function at `span`, when it only ever holds
-    /// the literal it starts as: the function is the callback of a built-in
-    /// `reduce` or `reduceRight` of a `fresh_array`, given an object or
-    /// array literal to start, its first parameter a plain binding never
-    /// reassigned, and each of its returns that binding, a literal or
-    /// nothing.
     fn accumulator(
         &self,
         span: Span,
@@ -1887,16 +1367,12 @@ impl<'r> Declarations<'r> {
         every_return(body, &returned).then_some(symbol)
     }
 
-    /// Whether `object` reaches prototypes by a member it reads: a built-in,
-    /// the global object, or a chain through a prototype, constructor or
-    /// `__proto__`.
     fn reaches_prototypes(&self, object: &Expression<'_>) -> bool {
         self.intrinsic(object)
             || matches!(unwrap_type_assertions(object), Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none())
             || Self::named_link(object)
     }
 
-    /// Whether a static chain names a prototype, constructor or `__proto__`.
     fn named_link(object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::StaticMemberExpression(member) => {
@@ -1907,8 +1383,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `object` is a prototype by its last link (`X.prototype`,
-    /// `x.__proto__`).
     fn prototype_value(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::StaticMemberExpression(member) => matches!(member.property.name.as_str(), "prototype" | "__proto__"),
@@ -1919,8 +1393,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `object` may be the global `Object` (`Object`,
-    /// `globalThis.Object`, `globalThis[k]`).
     fn global_object_binding(&self, object: &Expression<'_>) -> bool {
         self.named_global(object, "Object")
             || matches!(unwrap_type_assertions(object), Expression::ComputedMemberExpression(member)
@@ -1928,15 +1400,11 @@ impl<'r> Declarations<'r> {
                     && matches!(&member.object, Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none()))
     }
 
-    /// Whether `object` is a binding the module declares (not an import).
     fn module_binding(&self, object: &Expression<'_>) -> bool {
         matches!(unwrap_type_assertions(object), Expression::Identifier(id)
             if self.symbol(id).is_some_and(|symbol| !self.scoping.symbol_flags(symbol).intersects(SymbolFlags::Import)))
     }
 
-    /// Whether the value at `span` (`skip` ancestors under the walk's
-    /// position) is let go: stored, passed, returned or chosen. A member
-    /// read, a call of it, a comparison, `typeof` and a write of it keep it.
     fn let_go(&self, span: Span, skip: usize) -> bool {
         match super::peel_wrappers(span, &mut self.ancestors.iter().rev().skip(skip)) {
             (_, Some(AstKind::StaticMemberExpression(_))) => false,
@@ -1948,7 +1416,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// See `unshared`: a static chain off an unbound global.
     fn platform(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
             Expression::Identifier(id) => self.symbol(id).is_none(),
@@ -1959,13 +1426,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether the member at `span` is assigned a value with no callable
-    /// under a key trusted code calls by name: a primitive (a compound
-    /// assignment or `++` stores one), an array literal, or an object
-    /// literal of static keys whose trusted ones hold none. A built-in
-    /// redirected so is never called, and the store itself runs only a
-    /// setter the platform or the module (where it installs one) owns. What
-    /// its key may change for a render is `keyed_stores`'.
     fn stores_no_trusted_callable(&self, span: Span) -> bool {
         use oxc::syntax::operator::AssignmentOperator;
         let mut up = self.ancestors.iter().rev();
@@ -1984,9 +1444,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `value` holds no callable under a trusted key: see
-    /// `stores_no_trusted_callable`. A trusted key may hold a value that
-    /// holds none itself (`{ count: 0 }`).
     fn no_trusted_callable(&self, value: &Expression<'_>) -> bool {
         match unwrap_type_assertions(value) {
             Expression::ArrayExpression(_) => true,
@@ -2002,20 +1459,10 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether `value` is provably primitive: a literal, `undefined`, `NaN`
-    /// or `Infinity`, an untagged template, an operator's result, a
-    /// conversion by `String`, `Number` or `Boolean`, an array literal's
-    /// `join`, a call of one of `primitive_functions`, a `const` declared to
-    /// one, or a choice among them.
     fn primitive(&self, value: &Expression<'_>) -> bool {
         self.primitive_by(value, true)
     }
 
-    /// Whether `value` is a number or a BigInt by its form, so never a key
-    /// such as `__proto__`: a number literal, the result of `-`, `*`, `/`,
-    /// `%`, `**`, a shift or a bitwise operator, of unary `-`, `+` or `~`,
-    /// of `++` or `--`, or a `const` declared to one. A `+` of two values
-    /// may join strings.
     fn numeric(&self, value: &Expression<'_>) -> bool {
         use oxc::syntax::operator::BinaryOperator;
         match unwrap_type_assertions(value) {
@@ -2029,8 +1476,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// `primitive`, counting the calls of `primitive_functions` only where
-    /// `calls`: what such a function returns is judged without them.
     fn primitive_by(&self, value: &Expression<'_>, calls: bool) -> bool {
         use oxc::syntax::operator::AssignmentOperator;
         let primitive = |value: &Expression<'_>| self.primitive_by(value, calls);
@@ -2071,9 +1516,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether the reference at `span` is only inspected: `typeof`'s
-    /// operand, or the right of `instanceof`, which asks the native
-    /// `Symbol.hasInstance`.
     fn only_inspected(&self, span: Span) -> bool {
         let mut up = self.ancestors.iter().rev();
         match super::peel_wrappers(span, &mut up) {
@@ -2085,11 +1527,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The import a call that gets the reference at `span` as an argument
-    /// is rooted at (`z` in `z.string().transform(String)`): code the
-    /// analysis may not read, which `FileFacts::outside_let_goes` decides.
-    /// A bare reference reaches the call too through what is written inline
-    /// as its argument (`inline_argument_of`).
     fn import_receiver(&self, span: Span) -> Option<SymbolId> {
         let call = match self.chain(span) {
             (_, _, _, Some(AstKind::CallExpression(call))) => call,
@@ -2110,11 +1547,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// The call that gets the value at `span` only through what is written
-    /// inline as its argument: a property's value of an object literal, or
-    /// the result of a function or arrow, at any depth. Nothing
-    /// but the call's callee, and what it hands them to, can read the value
-    /// there, as nothing else can read an argument.
     fn inline_argument_of(&self, span: Span) -> Option<&'r CallExpression<'r>> {
         let mut up = self.ancestors.iter().rev();
         let mut current = span;
@@ -2122,9 +1554,7 @@ impl<'r> Declarations<'r> {
             current = match super::peel_wrappers(current, &mut up).1? {
                 AstKind::CallExpression(call) => return Some(*call),
                 AstKind::ObjectProperty(_) => up.next()?.span(),
-                // An arrow's expression body is its result.
                 AstKind::ArrowFunctionExpression(arrow) => arrow.span,
-                // A return is its function's result.
                 AstKind::ReturnStatement(_) => loop {
                     match up.next()? {
                         AstKind::ArrowFunctionExpression(arrow) => break arrow.span,
@@ -2137,14 +1567,7 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// A write into `object`, one that may set a built-in's method or hook,
-    /// or a trusted global where `object` is the global object, when
-    /// `built_in`. Into an object the module does not own (`owned`),
-    /// it may reach a built-in's prototype however the code got there. One
-    /// that may set a built-in's method, into a binding, may too, unless the
-    /// binding is declared to a literal (`Module::of` judges it).
     fn written_into(&mut self, object: &Expression<'_>, built_in: bool) {
-        // A write into a choice of objects is a write into either.
         if let Expression::ConditionalExpression(conditional) = unwrap_type_assertions(object) {
             self.written_into(&conditional.consequent, built_in);
             self.written_into(&conditional.alternate, built_in);
@@ -2157,8 +1580,6 @@ impl<'r> Declarations<'r> {
         if !self.owned(object) {
             self.patch(at, "unowned-write");
         } else if let (true, Expression::ThisExpression(_)) = (built_in, unwrap_type_assertions(object)) {
-            // A method may be called with any `this` (`.call`, `.apply`,
-            // `.bind`, or read off and called), the global object included.
             self.patch(at, "prototype-name-write");
         } else if let (true, Expression::Identifier(id)) = (built_in, unwrap_type_assertions(object)) {
             if let Some(symbol) = self.symbol(id) {
@@ -2167,17 +1588,12 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Records the first construct, at `at`, that leaves no usage proven.
     fn patch(&mut self, at: u32, rule: &'static str) {
         self.patches_intrinsics.get_or_insert(IntrinsicPatch { at, rule });
     }
 
-    /// Whether `object` is `this` in a class's instance member, a binding the
-    /// module declares (not an import), or a literal: an object the module owns rather than one it
-    /// reached.
     fn owned(&self, object: &Expression<'_>) -> bool {
         match unwrap_type_assertions(object) {
-            // Elsewhere `this` is whatever the caller gives.
             Expression::ThisExpression(_) => matches!(self.this_class(), Some((_, false))),
             Expression::ObjectExpression(_)
             | Expression::ArrayExpression(_)
@@ -2195,10 +1611,6 @@ impl<'r> Declarations<'r> {
         intrinsic(expression, |id| self.symbol(id).is_none())
     }
 
-    /// The class whose `this` is at the visit's position, and whether the
-    /// position is static, where `this` is the class itself: the nearest
-    /// class, unless a non-arrow function that is not one of its members
-    /// comes first.
     fn this_class(&self) -> Option<(u32, bool)> {
         let mut member: Option<bool> = None;
         for (index, kind) in self.ancestors.iter().enumerate().rev() {
@@ -2216,9 +1628,6 @@ impl<'r> Declarations<'r> {
         None
     }
 
-    /// How the member chain from the reference at `span` (`a.b.c`) ends:
-    /// how many members it reads, the first one's name (`None` for a
-    /// computed one), whether it is called, and the position it ends in.
     fn chain(&self, span: Span) -> (usize, Option<&'r str>, bool, Option<&AstKind<'r>>) {
         let (mut members, mut first) = (0, None);
         let mut up = self.ancestors.iter().rev();
@@ -2247,14 +1656,6 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether a trusted name, used itself as a value under `parent`, stays
-    /// where the walk can see it: tested, compared, `typeof`, a base class,
-    /// or handed to a built-in array method, a global function or React. An
-    /// `object` (the global object, React or React's `Children`, or a
-    /// namespace such as `Math`) goes to an array method only of an array a
-    /// built-in builds: a method's name says nothing of whose method it is,
-    /// and the receiver may write into it by a name the walk does not list. A function written into by a
-    /// trusted name is caught where it is written (`stored_name`).
     fn harmless_value(&self, parent: Option<&AstKind<'r>>, span: Span, object: bool) -> bool {
         match parent {
             None => true,
@@ -2270,8 +1671,6 @@ impl<'r> Declarations<'r> {
             Some(AstKind::Class(class)) => class.heritage.as_ref().is_some_and(|heritage| heritage.expression.span() == span),
             Some(AstKind::JSXOpeningElement(_) | AstKind::JSXClosingElement(_) | AstKind::JSXMemberExpression(_)) => true,
             Some(AstKind::CallExpression(call)) => match unwrap_type_assertions(&call.callee) {
-                // A read method of an array a built-in builds: a method's name
-                // alone says nothing of whose method it is.
                 Expression::StaticMemberExpression(member) => {
                     (ARRAY_READ_METHODS.contains(&member.property.name.as_str()) && (!object || self.fresh_array(&member.object)))
                         || matches!(&member.object, Expression::Identifier(object) if self.symbol(object).is_some_and(|symbol| self.react_imports.contains(&symbol)))
@@ -2286,14 +1685,7 @@ impl<'r> Declarations<'r> {
         }
     }
 
-    /// Whether the reference `id`, to a global (any name the module does
-    /// not bind) or a React import, could redirect what the allowlist
-    /// trusts: a trusted global, the global object or a React import let go
-    /// as a value, or a trusted global read off the global object
-    /// (`window.Math`) and let go. A write into anything reached from it is
-    /// `written_into`'s.
     fn redirects(&self, id: &IdentifierReference<'_>) -> bool {
-        // A type is erased: it reaches nothing at run time.
         let value = id.reference_id.get().is_some_and(|reference| self.scoping.get_reference(reference).is_value());
         if !value {
             return false;
@@ -2306,15 +1698,7 @@ impl<'r> Declarations<'r> {
         if !reached {
             return false;
         }
-        // A write into anything reached from it is a write into an object
-        // the module does not own (`written_into`). An object React keeps
-        // under a member (`Children`, its internals' hooks dispatcher) is
-        // let go through that member, where a binding may then be written
-        // into unseen: only React's functions and classes are not objects
-        // whose members redirect React.
         let (members, first, called, parent) = self.chain(id.span);
-        // The global `React` is React as an import is; off the global object
-        // (`window.React.Children`), any member of it is let go.
         let react = self.symbol(id).is_some() || matches!(name, "React" | "ReactDOM");
         let let_go = match members {
             _ if called => false,
@@ -2329,30 +1713,19 @@ impl<'r> Declarations<'r> {
 
 }
 
-/// Whether a symbol with `flags` names a declaration of one of `kinds`
-/// itself: no variable or parameter, whose own value decides, shares its
-/// name (`declare function p(): void; var p = …`).
 fn declares_itself(flags: SymbolFlags, kinds: SymbolFlags) -> bool {
     flags.intersects(kinds) && !flags.intersects(SymbolFlags::Variable)
 }
 
-/// Where a value goes (`Declarations::consumption`).
 enum Consumption {
     Consumed,
     Bound(SymbolId),
-    /// An argument of a call of the binding, at the position.
     Argument(SymbolId, usize),
     LetGo,
 }
 
-/// What an object literal's properties can run.
 struct LiteralShape {
-    /// Data properties only, with no prototype it sets: a store of a
-    /// property into it runs no code.
     plain: bool,
-    /// A getter, a computed or spread property (which may
-    /// be a conversion's or an iterator's), or a property named for a
-    /// conversion, `then` or the prototype: see `Held::hookable`.
     hookable: bool,
 }
 
@@ -2365,7 +1738,6 @@ impl LiteralShape {
                     let name = crate::eval::property_name(&property.key).filter(|_| !property.computed);
                     let sets_prototype = !property.shorthand && name.as_deref() == Some("__proto__");
                     shape.plain &= property.kind == PropertyKind::Init && !sets_prototype;
-                    // A setter runs on a store with the object as `this`.
                     shape.hookable |= matches!(property.kind, PropertyKind::Get | PropertyKind::Set)
                         || property.computed
                         || name.is_some_and(|name| HOOK_KEYS.contains(&name.as_ref()));
@@ -2377,7 +1749,6 @@ impl LiteralShape {
     }
 }
 
-/// Whether `object.name` is a built-in that writes into its first argument.
 fn writer(object: &str, name: &str) -> bool {
     match object {
         "Object" => matches!(name, "assign" | "defineProperty" | "defineProperties" | "setPrototypeOf"),
@@ -2386,9 +1757,6 @@ fn writer(object: &str, name: &str) -> bool {
     }
 }
 
-/// The argument positions an array's read method `name` calls: its
-/// callback's, for a method that takes one. Any other argument it converts
-/// or compares.
 fn array_calls(name: &str) -> &'static [usize] {
     if name == "toSorted" || ARRAY_CALLBACK_METHODS.iter().any(|(method, _)| *method == name) {
         &[0]
@@ -2397,10 +1765,6 @@ fn array_calls(name: &str) -> &'static [usize] {
     }
 }
 
-/// Whether `name` is a method the allowlist trusts on a built-in's
-/// prototype or namespace (`Math`, `console`, a static), or a hook a
-/// built-in runs: written into the object, it would redirect it for every
-/// use.
 fn built_in_name(name: &str) -> bool {
     ARRAY_READ_METHODS.contains(&name)
         || ARRAY_WRITE_METHODS.contains(&name)
@@ -2411,27 +1775,12 @@ fn built_in_name(name: &str) -> bool {
         || matches!(name, "constructor" | "call" | "apply" | "bind")
 }
 
-/// The binding `expression` calls, when it is a call of a top-level
-/// binding: one the module declares, or an import. Its declaring module
-/// decides what the call returns (`FileFacts::bounded_returns`, which lists
-/// no function anything reassigns).
 fn top_level_callee(scoping: &Scoping, expression: &Expression<'_>) -> Option<SymbolId> {
     let Expression::CallExpression(call) = unwrap_type_assertions(expression) else { return None };
     let Expression::Identifier(callee) = unwrap_type_assertions(&call.callee) else { return None };
     super::symbol_of(scoping, callee).filter(|symbol| scoping.symbol_scope_id(*symbol) == scoping.root_scope_id())
 }
 
-/// Whether `expression` builds an object of only static keys, which it
-/// pushes onto `into`: object literals of plain or spread properties of
-/// such objects, a conditional or logical expression over them, or a
-/// value that spreads to nothing (`null`, a boolean, `undefined`, which
-/// names the global only where `unbound` says nothing binds it). A
-/// `__proto__` key, however it is spelled, is none: written as a shorthand
-/// or quoted it is an own key, which a props copy assigns as the props
-/// object's prototype. With `data_only`, each property also holds data
-/// that runs no code with the object as `this`: no function or class
-/// written as its value, which rules out getters, setters and methods too,
-/// whose functions are their values. An arrow binds no `this` of its own.
 pub(super) fn literal_keys(expression: &Expression<'_>, data_only: bool, into: &mut Vec<String>, unbound: &dyn Fn(&IdentifierReference<'_>) -> bool) -> bool {
     let keys = |expression: &Expression<'_>, into: &mut Vec<String>| literal_keys(expression, data_only, into, unbound);
     match unwrap_type_assertions(expression) {
@@ -2455,9 +1804,6 @@ pub(super) fn literal_keys(expression: &Expression<'_>, data_only: bool, into: &
     }
 }
 
-/// Whether `expression` names a built-in whose prototype every value of its
-/// kind shares, `unbound` saying which names no binding shadows: `Array`, or
-/// `globalThis.Array`.
 fn intrinsic(expression: &Expression<'_>, unbound: impl Fn(&IdentifierReference<'_>) -> bool) -> bool {
     match unwrap_type_assertions(expression) {
         Expression::Identifier(id) => INTRINSICS.contains(&id.name.as_str()) && unbound(id),
@@ -2469,21 +1815,12 @@ fn intrinsic(expression: &Expression<'_>, unbound: impl Fn(&IdentifierReference<
     }
 }
 
-/// Whether a member store of `name` may set what the walk trusts by name on
-/// an object it cannot see: a built-in's method or hook, a trusted global
-/// (an object that may be the global object holds it:
-/// `document.defaultView`), or a method of React's `Children`.
 fn stored_name(name: &str) -> bool {
     built_in_name(name) || trusted_global(name) || REACT_CHILDREN_METHODS.contains(&name)
 }
 
-/// The methods of React's `Children`, which the walk trusts by name.
 const REACT_CHILDREN_METHODS: [&str; 5] = ["map", "forEach", "count", "only", "toArray"];
 
-/// Whether a store of `name` may redirect what the walk trusts by name: a
-/// built-in's method or hook, React's functions, a writer, a prototype, or
-/// a trusted global, which an object that may be the global object holds
-/// (`document.defaultView`), or a method of React's `Children`.
 fn trusted_name(name: &str) -> bool {
     stored_name(name)
         || !matches!(react_function(name), Callee::Unknown)
@@ -2492,13 +1829,10 @@ fn trusted_name(name: &str) -> bool {
         || matches!(name, "prototype" | "getPrototypeOf" | "Children" | "setState" | "forceUpdate")
 }
 
-/// Whether a React module's export `name` holds nothing whose members
-/// redirect React: one of its functions, a component class, or `version`.
 fn react_value(name: &str) -> bool {
     !matches!(react_function(name), Callee::Unknown) || matches!(name, "Component" | "PureComponent" | "version")
 }
 
-/// The call `expression` is, under type assertions.
 fn current_call<'e, 'a>(expression: Option<&'e Expression<'a>>) -> Option<&'e CallExpression<'a>> {
     match expression.map(unwrap_type_assertions) {
         Some(Expression::CallExpression(call)) => Some(call),
@@ -2506,8 +1840,6 @@ fn current_call<'e, 'a>(expression: Option<&'e Expression<'a>>) -> Option<&'e Ca
     }
 }
 
-/// Whether `class`, one of its members or a parameter of one of its
-/// methods (the constructor's included) has a decorator.
 fn decorated(class: &Class<'_>) -> bool {
     !class.decorators.is_empty()
         || class.body.body.iter().any(|element| match element {
@@ -2520,8 +1852,6 @@ fn decorated(class: &Class<'_>) -> bool {
         })
 }
 
-/// The scope of the nearest non-arrow function among `ancestors`, whose
-/// `arguments` a reference there reads.
 fn own_function(ancestors: &[AstKind<'_>]) -> Option<ScopeId> {
     ancestors.iter().rev().find_map(|kind| match kind {
         AstKind::Function(function) => function.scope_id.get(),
@@ -2529,12 +1859,7 @@ fn own_function(ancestors: &[AstKind<'_>]) -> Option<ScopeId> {
     })
 }
 
-/// Whether `test` holds of every value a function returns: an arrow's
-/// concise body, or each of its body's own `return`s, and `None` for
-/// running off its end or a bare `return`.
 pub(super) fn every_return(body: ComponentBody<'_, '_>, test: &dyn Fn(Option<&Expression<'_>>) -> bool) -> bool {
-    // A `return` is a statement outside any nested function or class, so
-    // the walk skips expressions, and stops at the first that fails.
     struct Returns<'t> {
         test: &'t dyn Fn(Option<&Expression<'_>>) -> bool,
         every: bool,
@@ -2557,7 +1882,6 @@ pub(super) fn every_return(body: ComponentBody<'_, '_>, test: &dyn Fn(Option<&Ex
     returns.every
 }
 
-/// The scope of a function written as `expression`.
 fn function_scope(expression: &Expression<'_>) -> Option<ScopeId> {
     match expression {
         Expression::ArrowFunctionExpression(arrow) => arrow.scope_id.get(),
@@ -2571,8 +1895,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         self.ancestors.push(kind);
     }
 
-    // Once the walk has left a function bound to a name, the `const`s its
-    // returns may name are known.
     fn leave_node(&mut self, kind: AstKind<'a>) {
         self.ancestors.pop();
         let (id, body) = match kind {
@@ -2625,7 +1947,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                     };
                     match method.kind {
                         MethodDefinitionKind::Method => match method.value.scope_id.get() {
-                            // A second method of the name replaces the first.
                             Some(scope) if facts.methods.insert(name.clone(), scope).is_none() => {}
                             _ => {
                                 facts.members.insert(name);
@@ -2659,15 +1980,12 @@ impl<'a> Visit<'a> for Declarations<'a> {
 
     fn visit_this_expression(&mut self, this: &oxc::ast::ast::ThisExpression) {
         let Some((class, statics)) = self.this_class() else { return };
-        // `this` in a static block, field or method is the class itself,
-        // whose prototype its code can reach.
         if statics {
             if let Some(facts) = self.classes.get_mut(&class) {
                 facts.this_escapes = true;
             }
             return;
         }
-        // The ancestors end at the parent of `this`.
         let mut up = self.ancestors.iter().rev();
         let (current, parent) = super::peel_wrappers(this.span, &mut up);
         let (member, name) = match parent {
@@ -2681,7 +1999,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         };
         let Some(facts) = self.classes.get_mut(&class) else { return };
         match name {
-            // The class itself, whose prototype any code given it can change.
             Some(name) if name == "constructor" => facts.this_escapes = true,
             Some(name) => {
                 if matches!(super::member_effect(member, up), Some(MemberEffect::Assigned | MemberEffect::Deleted)) {
@@ -2702,9 +2019,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         oxc::ast_visit::walk::walk_jsx_closing_element(self, closing);
     }
 
-    // A destructuring that reads a prototype, `__proto__` or a computed key
-    // may take a prototype into a binding, unless a function's binding no
-    // code reads takes it (`const { [k]: _left, ...rest } = o`).
     fn visit_binding_property(&mut self, property: &oxc::ast::ast::BindingProperty<'a>) {
         let unread = matches!(&property.value, BindingPattern::BindingIdentifier(id) if id.symbol_id.get().is_some_and(|symbol| {
             self.scoping.symbol_scope_id(symbol) != self.scoping.root_scope_id() && self.scoping.get_resolved_reference_ids(symbol).is_empty()
@@ -2735,12 +2049,8 @@ impl<'a> Visit<'a> for Declarations<'a> {
     }
 
     fn visit_computed_member_expression(&mut self, member: &oxc::ast::ast::ComputedMemberExpression<'a>) {
-        // A number key names an index: never `__proto__`, a built-in's
-        // method or a hook, so it is judged as a static key, by the name it
-        // writes. One whose `String(n)` the walk cannot prove is computed.
         let (name, computed) = match &member.expression {
             Expression::NumericLiteral(number) => match number.raw.as_ref().map(|raw| raw.as_str()) {
-                // A plain decimal index is its own text.
                 Some(raw) if raw.len() < 16 && raw.bytes().all(|byte| byte.is_ascii_digit()) && (raw == "0" || !raw.starts_with('0')) => {
                     (Some(Cow::Borrowed(raw)), false)
                 }
@@ -2757,56 +2067,42 @@ impl<'a> Visit<'a> for Declarations<'a> {
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         let callee = unwrap_type_assertions(&call.callee).as_member_expression();
-        // `__defineGetter__`, `__defineSetter__` and their kin write into the
-        // object they are called on.
         if let Some(member) = callee.filter(|member| {
             member.static_property_name().and_then(oxc::str::JSStr::as_str).is_some_and(|name| name.len() > 4 && name.starts_with("__") && name.ends_with("__"))
         }) {
             self.written_into(member.object(), true);
         }
-        // `getPrototypeOf`'s result, off any root but a binding the module
-        // declares, is a prototype.
         if callee.is_some_and(|member| member.static_property_name().is_some_and(|name| name == "getPrototypeOf") && !self.module_binding(member.object()))
             && self.reshapes(call.span)
         {
             self.patch(call.span.start, "prototype-use");
         }
         if let Some((Expression::Identifier(object), Some(name))) = callee.map(|member| (member.object(), member.static_property_name().and_then(oxc::str::JSStr::as_str))) {
-            if self.symbol(object).is_none() {
-                // A built-in that writes into its first argument; a spread
-                // first argument is a target the module does not own.
-                // `Object.assign` writes exactly its sources' own keys: from
-                // sources that can carry no callable under a trusted key, into
-                // any target, it redirects nothing.
-                if writer(&object.name, name) {
-                    match call.arguments.first().map(|argument| argument.as_expression()) {
-                        Some(Some(target))
-                            if (object.name.as_str(), name) == ("Object", "assign")
-                                && call.arguments.iter().skip(1).all(|source| source.as_expression().is_some_and(|source| self.no_trusted_callable(source))) =>
-                        {
-                            for source in call.arguments.iter().skip(1).filter_map(|argument| argument.as_expression()) {
-                                if let Expression::ObjectExpression(literal) = unwrap_type_assertions(source) {
-                                    for property in &literal.properties {
-                                        if let ObjectPropertyKind::ObjectProperty(property) = property {
-                                            // A number key writes its `String(n)`; one the
-                                            // walk cannot prove may write any key.
-                                            match crate::eval::property_name(&property.key) {
-                                                Some(key) => self.store_key(call.span.start, target, key),
-                                                None => self.written_into(target, true),
-                                            }
+            if self.symbol(object).is_none() && writer(&object.name, name) {
+                match call.arguments.first().map(|argument| argument.as_expression()) {
+                    Some(Some(target))
+                        if (object.name.as_str(), name) == ("Object", "assign")
+                            && call.arguments.iter().skip(1).all(|source| source.as_expression().is_some_and(|source| self.no_trusted_callable(source))) =>
+                    {
+                        for source in call.arguments.iter().skip(1).filter_map(|argument| argument.as_expression()) {
+                            if let Expression::ObjectExpression(literal) = unwrap_type_assertions(source) {
+                                for property in &literal.properties {
+                                    if let ObjectPropertyKind::ObjectProperty(property) = property {
+                                        match crate::eval::property_name(&property.key) {
+                                            Some(key) => self.store_key(call.span.start, target, key),
+                                            None => self.written_into(target, true),
                                         }
                                     }
                                 }
                             }
                         }
-                        Some(Some(target)) => self.written_into(target, true),
-                        Some(None) => self.patch(call.span.start, "spread-target"),
-                        None => {}
                     }
+                    Some(Some(target)) => self.written_into(target, true),
+                    Some(None) => self.patch(call.span.start, "spread-target"),
+                    None => {}
                 }
             }
         }
-        // React's `Component` hands the updater it gets the instance.
         if matches!(call.callee, Expression::Super(_)) && call.arguments.len() > 1 {
             if let Some((class, _)) = self.this_class() {
                 if let Some(facts) = self.classes.get_mut(&class) {
@@ -2825,10 +2121,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
     }
 
     fn visit_assignment_expression(&mut self, assignment: &oxc::ast::ast::AssignmentExpression<'a>) {
-        // A store by a computed key may set any property, a hook or the
-        // prototype included; so may one by a hook's name. Into an array,
-        // any named property may be one its built-ins run (`join`,
-        // `constructor`).
         if let Some(member) = assignment.left.as_member_expression() {
             if let Expression::Identifier(object) = unwrap_type_assertions(member.object()) {
                 if let Some(symbol) = self.symbol(object) {
@@ -2883,7 +2175,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         if id.name == "arguments" && symbol.is_none() {
             self.uses_arguments.extend(own_function(&self.ancestors));
         }
-        // A type reference (`onClose: Function`) runs and hands on nothing.
         if !id.reference_id.get().is_some_and(|reference| self.scoping.get_reference(reference).is_value()) {
             return;
         }
@@ -2897,7 +2188,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                 }
             }
         }
-        // Indirect `eval` and `Function` run strings the analysis cannot read.
         let runs_strings = matches!(id.name.as_str(), "eval" | "Function") && symbol.is_none();
         if runs_strings {
             if !self.only_inspected(id.span) {
@@ -2914,7 +2204,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         }
     }
 
-    /// `new.target` in a class is the class itself, as `this.constructor` is.
     fn visit_new_target(&mut self, _target: &oxc::ast::ast::NewTarget) {
         if let Some((class, _)) = self.this_class() {
             if let Some(facts) = self.classes.get_mut(&class) {
@@ -2926,8 +2215,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
     fn visit_function(&mut self, function: &Function<'a>, flags: oxc::syntax::scope::ScopeFlags) {
         if let Some(scope) = function.scope_id.get() {
             self.declare_params(scope, &function.params);
-            // A declaration with no body (`declare`, an overload's signature)
-            // is erased: it is no function the module wrote.
             if let Some(symbol) = function.id.as_ref().and_then(|id| id.symbol_id.get()).filter(|_| function.body.is_some()) {
                 self.functions.insert(symbol, scope);
             }
@@ -2960,7 +2247,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                         self.class_bindings.insert(symbol, class.span.start);
                     }
                     let constant = !crate::identity::reassigned(self.scoping, symbol);
-                    // React's `useRef` and `createRef` give a fresh `{ current }`.
                     let literal = matches!(init, Expression::ObjectExpression(_) | Expression::ClassExpression(_))
                         || function_scope(init).is_some()
                         || self.fresh_array(init)
@@ -2994,9 +2280,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                         }
                         _ => {}
                     }
-                    // A module binding is anyone's to read: only a function's
-                    // own literal keeps what is stored in it. One declared to a
-                    // literal with hooks holds them.
                     let plain = match init {
                         Expression::ArrayExpression(_) => true,
                         Expression::ObjectExpression(object) => {
@@ -3013,7 +2296,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                     }
                 }
             }
-            // React's own state setters: `const [state, set] = useState()`.
             if let (BindingPattern::ArrayPattern(pattern), Expression::CallExpression(call)) = (&declarator.id, init) {
                 const STATE_HOOKS: [&str; 5] = ["useState", "useReducer", "useTransition", "useOptimistic", "useActionState"];
                 if self.react.names(self.scoping, &call.callee, &STATE_HOOKS, true) {
@@ -3033,30 +2315,19 @@ impl<'a> Visit<'a> for Declarations<'a> {
     }
 }
 
-/// The walk over one unit.
 struct Walk<'m, 's, 'a> {
     module: &'m mut Module<'s>,
-    /// Where the walk found each function, for walking it again alone.
     contexts: &'m mut FxHashMap<u32, Context<'a>>,
-    /// The names the statement binds, which a forwarding record names.
     top: Rc<[String]>,
     ancestors: Vec<AstKind<'a>>,
-    /// How many functions the visit is inside.
     depth: usize,
-    /// The classes the visit is inside, innermost last, by span.
     class: Vec<u32>,
 }
 
-/// What a position does with the value that reaches it.
 enum Place {
-    /// The value is the parent's: climb on.
     Carry,
-    /// The parent is this value: climb on with it.
     Becomes(Held),
-    /// The value stays in place, for the reason given: the reason documents
-    /// the allowlist and is read by nothing else.
     Kept(#[allow(dead_code)] InPlace),
-    /// Code the analysis cannot see receives it.
     Handed,
 }
 
@@ -3072,9 +2343,6 @@ impl<'m, 's, 'a> Walk<'m, 's, 'a> {
         Walk { module, contexts, top, ancestors, depth, class }
     }
 
-    /// Records where `function` is, the first time the walk finds it, and
-    /// makes it the unit the walk's reads belong to, returning the unit to
-    /// restore after it.
     fn enter_unit(&mut self, start: u32, function: FunctionNode<'a>) -> Unit {
         if !self.contexts.contains_key(&start) {
             let context = Context { function, ancestors: self.ancestors.clone(), depth: self.depth, class: self.class.clone(), top: Rc::clone(&self.top) };
@@ -3089,8 +2357,6 @@ impl<'a> Walk<'_, '_, 'a> {
         self.module.sink(at, callee, None, &self.top, value);
     }
 
-    /// Adds `value`'s elements to what the statement's bindings hold, from
-    /// the position at `at`.
     fn top_join(&mut self, at: u32, value: &Held) {
         self.declared_hooks(at, value);
         for name in self.top.iter() {
@@ -3098,18 +2364,12 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// A hookable value a top-level binding holds reaches whoever reads the
-    /// binding, in any module, where the hook bit does not follow: it is
-    /// handed outside where it is declared. (A store that makes a binding
-    /// hookable reads a member of it, which hands what it holds already.)
     fn declared_hooks(&mut self, at: u32, value: &Held) {
         if value.hookable && !value.is_empty() {
             self.sink(at, None, value);
         }
     }
 
-    /// Whether `callee` is one of React's functions: `useRef`,
-    /// `React.useMemo`, `Children.map`, `React.Children.map`.
     fn react_callee(&self, callee: &Expression<'_>) -> bool {
         let root = match unwrap_type_assertions(callee) {
             Expression::StaticMemberExpression(member) => member.get_first_object(),
@@ -3118,9 +2378,6 @@ impl<'a> Walk<'_, '_, 'a> {
         matches!(unwrap_type_assertions(root), Expression::Identifier(id) if self.module.react(id))
     }
 
-    /// Whether a clone's props set nothing but what the caller wrote: the
-    /// component's inputs, spread or named, and keys other than `ref`, `as`,
-    /// `asChild` and `is` whose values hold no element.
     fn clone_props(&mut self, props: &Expression<'_>) -> bool {
         let mut inputs_only = |expression: &Expression<'_>| match unwrap_type_assertions(expression) {
             Expression::Identifier(id) => self.module.symbol(id).is_some_and(|symbol| {
@@ -3160,9 +2417,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether `call` clones the component's own `children` input with only
-    /// what its caller wrote (`callers_only`), and if so whether only where
-    /// the caller writes `asChild` (`as_child_gated`).
     fn child_clone(&mut self, call: &CallExpression<'_>) -> Option<bool> {
         if call.arguments.len() > 2 {
             return None;
@@ -3184,8 +2438,6 @@ impl<'a> Walk<'_, '_, 'a> {
             .then(|| self.as_child_gated(call.span))
     }
 
-    /// The top-level component the walk is in clones its own children,
-    /// `gated` where only its caller's `asChild` runs the clone.
     fn clones_children(&mut self, gated: bool) {
         let top = Rc::clone(&self.top);
         for name in top.iter() {
@@ -3194,10 +2446,7 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether the expression at `span` runs only where the component's
-    /// caller writes `asChild`: in the branch a test of that input takes.
     fn as_child_gated(&self, span: Span) -> bool {
-        // A read leaves the input as the caller wrote it.
         let as_child = |test: &Expression<'_>| match unwrap_type_assertions(test) {
             Expression::Identifier(id) => self.unchanged(id, &self.module.as_child_params),
             Expression::StaticMemberExpression(member) => {
@@ -3223,17 +2472,10 @@ impl<'a> Walk<'_, '_, 'a> {
         false
     }
 
-    /// Whether `id` names one of `among`, which nothing reassigns or uses
-    /// but to read a member, spread it into JSX or set an element's config.
     fn untouched(&self, id: &IdentifierReference<'_>, among: &FxHashSet<SymbolId>) -> bool {
         self.unchanged(id, among) && self.module.symbol(id).is_some_and(|symbol| !self.module.reshaped_beyond_clones.contains(&symbol))
     }
 
-    /// Whether `props`, a clone's config, sets only what the component's
-    /// caller wrote, never its `asChild`: a rest or a prop its parameters
-    /// name with no default (`ParamInput::caller`), or a member of its props
-    /// object, spread or under a plain key. A cloner's own value would set a
-    /// prop the caller's child never wrote.
     fn callers_only(&self, props: &Expression<'_>) -> bool {
         let caller = |expression: &Expression<'_>| match unwrap_type_assertions(expression) {
             Expression::Identifier(id) => self.untouched(id, &self.module.caller_params),
@@ -3257,14 +2499,11 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether `call` is Animus's `renderAsChild`, which reads what it gets
-    /// as `cloneElement` does.
     fn renders_slot(&self, call: &CallExpression<'_>) -> bool {
         matches!(unwrap_type_assertions(&call.callee), Expression::Identifier(id)
             if self.module.symbol(id).is_some_and(|symbol| self.module.slot_renders.contains(&symbol)))
     }
 
-    /// Whether `call` is React's function `name`.
     fn react_call(&self, call: &CallExpression<'_>, name: &str) -> bool {
         match unwrap_type_assertions(&call.callee) {
             Expression::Identifier(id) => self.module.react_name(id) == Some(name),
@@ -3273,15 +2512,10 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether `call` is React's `createElement`.
     fn creates_element(&self, call: &CallExpression<'_>) -> bool {
         self.react_call(call, "createElement")
     }
 
-    /// Whether `expression`, an element's type, is the component's own `as`
-    /// input or a host element's name: the element renders what its
-    /// caller's site writes, which that site judges, or that host element.
-    /// `Some(true)` where it may be the caller's `as`.
     fn caller_type(&self, expression: &Expression<'_>) -> Option<bool> {
         match unwrap_type_assertions(expression) {
             Expression::StringLiteral(name) => (!name.value.contains('-')).then_some(false),
@@ -3301,10 +2535,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether `expression` is an element of a host type written there, and
-    /// no custom element's: JSX named by one, with no `is` attribute or
-    /// spread that may hold one, or `createElement` of one with no config or
-    /// a `plain_config`.
     fn host_element(&self, expression: &Expression<'_>) -> bool {
         match unwrap_type_assertions(expression) {
             Expression::JSXElement(element) => {
@@ -3320,23 +2550,14 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether a JSX tag is the component's own `as` input.
     fn names_caller_type(&self, name: &JSXElementName<'_>) -> bool {
         matches!(name, JSXElementName::IdentifierReference(id) if self.unchanged(id, &self.module.as_types))
     }
 
-    /// Whether `id` names one of `among`, which nothing reassigns.
     fn unchanged(&self, id: &IdentifierReference<'_>, among: &FxHashSet<SymbolId>) -> bool {
         self.module.symbol(id).is_some_and(|symbol| among.contains(&symbol) && !crate::identity::reassigned(self.module.scoping, symbol))
     }
 
-    /// An element of the caller's type at `at`, which `value` reaches, hands
-    /// on the `as` that chose it: what the caller writes there reaches its
-    /// own site's judgement. The elements the component builds itself and
-    /// puts there are no caller's, so no site judges them: they reach
-    /// whatever type a caller chose, a component outside the analysis
-    /// included, and are handed outside as a literal foreign tag hands its
-    /// children.
     fn hands_on_as(&mut self, at: u32, value: &Held) {
         let as_input = Held { inputs: Inputs::named(BTreeSet::from([self.module.names.id("as")])), ..Held::default() };
         self.sink(at, None, &as_input);
@@ -3345,26 +2566,18 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Whether `call` is React's `cloneElement`, or Animus's `renderAsChild`.
     fn clones(&self, call: &CallExpression<'_>) -> bool {
         self.react_call(call, "cloneElement") || self.renders_slot(call)
     }
 
-    /// The innermost class the visit is inside.
     fn class_facts(&self) -> Option<&ClassFacts> {
         self.class.last().and_then(|class| self.module.classes.get(class))
     }
 
-    /// Whether the visit is inside a class declared at the module's top.
     fn top_class(&self) -> bool {
         self.class.len() == 1 && self.depth == 0
     }
 
-    /// Whether the function the visit is entering is one the statement
-    /// declares: the statement itself, or a `const` initializer or an
-    /// export, through type-only wrappers and React's `memo` and
-    /// `forwardRef`, or a method of a top-level class. A function written as
-    /// an argument of any other call is that call's.
     fn declared_root(&self) -> bool {
         if self.depth != 0 {
             return false;
@@ -3382,12 +2595,9 @@ impl<'a> Walk<'_, '_, 'a> {
         })
     }
 
-    /// What the callee expression `callee` does with what a call's
-    /// arguments carry.
     fn callee_of(&self, callee: &Expression<'_>) -> Callee {
         let module = &self.module;
         match unwrap_type_assertions(callee) {
-            // A base class's constructor gets the arguments.
             Expression::Super(_) => match self.class_facts().map(|facts| &facts.base) {
                 Some(Base::React) => Callee::Kept(InPlace::KeptByReact),
                 Some(Base::Other(Some(name))) => Callee::Named(name.clone()),
@@ -3396,8 +2606,6 @@ impl<'a> Walk<'_, '_, 'a> {
             Expression::Identifier(id) => match module.symbol(id) {
                 None if READ_GLOBALS.contains(&id.name.as_str()) => Callee::Kept(InPlace::Builtin),
                 None if CONVERTING_GLOBALS.contains(&id.name.as_str()) => Callee::Converts { callbacks: false },
-                // The scheduling built-ins call the callbacks they get, with
-                // any further arguments.
                 None if SCHEDULING_GLOBALS.contains(&id.name.as_str()) => Callee::PassThrough { calls: &[0] },
                 None => Callee::Unknown,
                 Some(symbol) if crate::identity::reassigned(module.scoping, symbol) => Callee::Unknown,
@@ -3408,7 +2616,6 @@ impl<'a> Walk<'_, '_, 'a> {
                 Some(symbol) => match module.functions.get(&symbol) {
                     Some(scope) if !module.at_root(symbol) => Callee::Local(*scope),
                     Some(_) => Callee::Named(id.name.to_string()),
-                    // A class or function declaration the module writes at its top.
                     None if module.at_root(symbol) && declares_itself(module.scoping.symbol_flags(symbol), SymbolFlags::Function | SymbolFlags::Class) =>
                     {
                         Callee::Named(id.name.to_string())
@@ -3418,7 +2625,6 @@ impl<'a> Walk<'_, '_, 'a> {
             },
             Expression::StaticMemberExpression(member) => {
                 let name = member.property.name.as_str();
-                // A function's own `bind` may be replaced like any property.
                 if name == "bind" {
                     return Callee::Unknown;
                 }
@@ -3426,7 +2632,6 @@ impl<'a> Walk<'_, '_, 'a> {
                     if !ARRAY_WRITE_METHODS.contains(&name) {
                         return Callee::PassThrough { calls: array_calls(name) };
                     }
-                    // A module array is anyone's to read, as a module binding is.
                     return match unwrap_type_assertions(&member.object) {
                         Expression::Identifier(id) => match module.symbol(id) {
                             Some(symbol) if module.at_root(symbol) => Callee::Unknown,
@@ -3442,19 +2647,15 @@ impl<'a> Walk<'_, '_, 'a> {
                     Expression::ThisExpression(_) if matches!(name, "setState" | "forceUpdate") => {
                         if self.class_facts().is_some_and(ClassFacts::react_state) { Callee::ClassState } else { Callee::Unknown }
                     }
-                    // A method its own class declares, which nothing replaces.
                     Expression::ThisExpression(_) => {
                         self.class_facts().and_then(|facts| facts.own_method(name)).map_or(Callee::Unknown, Callee::Local)
                     }
-                    // A React DOM root renders what it gets.
                     Expression::CallExpression(root) => match unwrap_type_assertions(&root.callee) {
                         Expression::Identifier(id) if matches!(module.react_name(id), Some("createRoot" | "hydrateRoot")) => {
                             Callee::Kept(InPlace::KeptByReact)
                         }
                         _ => Callee::Unknown,
                     },
-                    // React's `Children` methods the walk trusts by name;
-                    // any other member is unknown code.
                     _ if module.children(&member.object) => {
                         if REACT_CHILDREN_METHODS.contains(&name) { Callee::PassThrough { calls: &[1] } } else { Callee::Unknown }
                     }
@@ -3483,10 +2684,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// The position of the argument a call may give a function as its
-    /// `this`, by the method's name alone: the `thisArg` of any method
-    /// named for an array's callback method, and any `from`'s or
-    /// `Children.map`'s third.
     fn this_position(&self, call: &CallExpression<'a>) -> Option<usize> {
         let Expression::StaticMemberExpression(member) = unwrap_type_assertions(&call.callee) else { return None };
         match member.property.name.as_str() {
@@ -3497,8 +2694,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// `member`'s name and its array's, for the analysis to judge, when it
-    /// is a read method of an array held here.
     fn held_array_method(&self, member: &StaticMemberExpression<'_>) -> Option<(String, String)> {
         let Expression::Identifier(object) = unwrap_type_assertions(&member.object) else { return None };
         let symbol = self.module.symbol(object)?;
@@ -3506,24 +2701,15 @@ impl<'a> Walk<'_, '_, 'a> {
             .then(|| (format!("{}.{}", object.name, member.property.name), object.name.to_string()))
     }
 
-    /// Hands `value` to the callbacks a call gets: a function the module
-    /// declares receives it as its parameters, and one it names (at its top
-    /// or as an import) is a callee the analysis judges by name; any other
-    /// argument that may be a function at a position the call calls
-    /// (`calls`) is unknown code that receives it.
     fn callbacks(&mut self, call: &CallExpression<'a>, current: Option<Span>, calls: &[usize], value: &Held) {
         for (position, argument) in call.arguments.iter().enumerate() {
             let higher = calls.contains(&position);
             let Some(expression) = argument.as_expression().map(unwrap_type_assertions) else {
-                // A spread argument: what it holds is unknown here.
                 if !calls.is_empty() {
                     self.sink(call.span.start, None, value);
                 }
                 continue;
             };
-            // A clone of any element but a host one written in place (of the
-            // caller's type, or held in a binding), or one its config may give
-            // `is`, gets what the clone adds there, which no site judges.
             if position == 0
                 && self.clones(call)
                 && Some(expression.span()) != current
@@ -3543,8 +2729,6 @@ impl<'a> Walk<'_, '_, 'a> {
                 }
             }
             match expression {
-                // The argument the value came through: a callback's result
-                // never reaches its own parameters.
                 expression if Some(expression.span()) == current => {}
                 Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
                     if let Some(scope) = function_scope(expression) {
@@ -3569,14 +2753,10 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// Climbs from the value `value` at `span` to where it stops.
     fn climb(&mut self, span: Span, value: &Held) {
         self.climb_from(self.ancestors.len(), span, false, value);
     }
 
-    /// Climbs from the value `value` at `span`, a child of the ancestor
-    /// before `at`, `returning` when the climb has passed a `return` since
-    /// the last function.
     fn climb_from(&mut self, mut at: usize, span: Span, mut returning: bool, value: &Held) {
         if value.is_empty() {
             return;
@@ -3605,37 +2785,25 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// When the climb has just reached a function from inside it, why it
-    /// stops there: the function's result goes where its kind says. A
-    /// function written in place climbs on, to whoever calls it.
     fn returned(&mut self, at: usize, current: Span, value: &Held) -> Option<InPlace> {
         let scope = match self.ancestors[at] {
             AstKind::Function(function) if function.span == current => function.scope_id.get()?,
             AstKind::ArrowFunctionExpression(arrow) if arrow.span == current => arrow.scope_id.get()?,
             _ => return None,
         };
-        // A class method's result goes to its callers through `this`, and to
-        // whoever holds the class, which can call any method; `render`'s
-        // React also renders.
         let method = match at.checked_sub(1).and_then(|index| self.ancestors.get(index)) {
             Some(AstKind::MethodDefinition(method)) => Some(method.key.static_name().is_some_and(|name| name == "render")),
             _ => None,
         };
-        // Either result reaches a top-level binding, where a hookable value
-        // is handed outside (`declared_hooks`): React renders a result as at
-        // an element.
         if let Some(render) = method {
             self.module.give_back(scope, value);
             self.top_join(current.start, value);
             return Some(if render { InPlace::Rendered } else { InPlace::Returned });
         }
         if self.module.roots.contains(&scope) {
-            // React renders a component's result; a top-level helper's goes
-            // to its callers, by name.
             self.top_join(current.start, value);
             return Some(InPlace::Rendered);
         }
-        // A function bound to a local: its call sites carry the result.
         if self.module.bound.contains(&scope) {
             self.module.give_back(scope, value);
             return Some(InPlace::Returned);
@@ -3643,8 +2811,6 @@ impl<'a> Walk<'_, '_, 'a> {
         None
     }
 
-    /// A conversion of the value: its own runs, unless it may be hookable
-    /// or be an input, whose caller may have given it any hook.
     fn converted(value: &Held) -> Place {
         if value.runs_hooks() {
             Place::Handed
@@ -3653,7 +2819,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// An iteration or an `await` of the value: as a conversion.
     fn iterated(value: &Held) -> Place {
         if value.runs_hooks() {
             Place::Handed
@@ -3662,22 +2827,16 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// A read of the member `name` (at `span`, the ancestor `at`) off the
-    /// value: the props object's member is that one prop, unless the member
-    /// is called, which gives the call the whole object as `this`.
     fn member_read(&mut self, at: usize, span: Span, name: Option<&str>, value: &Held) -> Place {
         match (Self::read_through(value), name) {
             (Place::Carry, name) if matches!(value.inputs, Inputs::AllBut(_)) && !self.is_callee(at, span) => Place::Becomes(match name {
                 Some(name) => value.member(self.module.names.id(name)),
-                // A member no static key names may be any prop.
                 None => Held { inputs: Inputs::Every, ..value.clone() },
             }),
             (place, _) => place,
         }
     }
 
-    /// Whether the member at `span` (the ancestor `at`) is called, through
-    /// parentheses or type assertions, which keep the object as `this`.
     fn is_callee(&self, at: usize, span: Span) -> bool {
         let mut span = span;
         let mut parent = at.wrapping_sub(1);
@@ -3692,7 +2851,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// A read or an iteration of the value: it runs hooks of a hookable one.
     fn read_through(value: &Held) -> Place {
         if value.hookable {
             Place::Handed
@@ -3701,12 +2859,8 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// The allowlist: what the position `parent` (at `at` in the ancestors)
-    /// does with the value that reaches it from `current`, `returning` when
-    /// a `return` sits between them.
     fn place(&mut self, at: usize, parent: AstKind<'a>, current: Span, returning: bool, value: &Held) -> Place {
         match parent {
-            // Statements a `return` sits in carry its value to the function.
             AstKind::IfStatement(_)
             | AstKind::BlockStatement(_)
             | AstKind::SwitchStatement(_)
@@ -3725,11 +2879,9 @@ impl<'a> Walk<'_, '_, 'a> {
             }
             kind if is_erased_wrapper(&kind) => Place::Carry,
             AstKind::ObjectProperty(property) if property.computed && property.key.span() == current => Self::converted(value),
-            // An object literal with hooks is a hookable value.
             AstKind::ObjectExpression(object) if self.module.hookable_objects.contains(&object.span.start) && !value.hookable => {
                 Place::Becomes(value.hooked())
             }
-            // An async function's result is awaited.
             AstKind::Function(function) if function.r#async && value.runs_hooks() => Place::Handed,
             AstKind::ArrowFunctionExpression(arrow) if arrow.r#async && value.runs_hooks() => Place::Handed,
             AstKind::ChainExpression(_)
@@ -3744,16 +2896,12 @@ impl<'a> Walk<'_, '_, 'a> {
             | AstKind::FunctionBody(_)
             | AstKind::Function(_)
             | AstKind::ArrowFunctionExpression(_)
-            // Climb to the function it returns from.
             | AstKind::ReturnStatement(_) => Place::Carry,
-            // An object's spread reads its properties; an array's or an
-            // argument's spread iterates.
             AstKind::SpreadElement(_) if matches!(self.ancestors.get(at.wrapping_sub(1)), Some(AstKind::ObjectExpression(_))) => {
                 Self::read_through(value)
             }
             AstKind::JSXSpreadAttribute(_) => Self::read_through(value),
             AstKind::AwaitExpression(_) | AstKind::SpreadElement(_) | AstKind::JSXSpreadChild(_) => Self::iterated(value),
-            // A member read: a getter of a hookable value runs.
             AstKind::StaticMemberExpression(member) if member.object.span() == current => {
                 self.member_read(at, member.span, Some(member.property.name.as_str()), value)
             }
@@ -3761,7 +2909,6 @@ impl<'a> Walk<'_, '_, 'a> {
                 self.member_read(at, member.span, member.static_property_name().and_then(oxc::str::JSStr::as_str), value)
             }
             AstKind::PrivateFieldExpression(member) if member.object.span() == current => Self::read_through(value),
-            // The value is a computed key.
             AstKind::ComputedMemberExpression(_) => Self::converted(value),
             AstKind::ConditionalExpression(conditional) if conditional.test.span() == current => Place::Kept(InPlace::Primitive),
             AstKind::ConditionalExpression(_) => Place::Carry,
@@ -3773,7 +2920,6 @@ impl<'a> Walk<'_, '_, 'a> {
                 }
             }
             AstKind::TemplateLiteral(_) => {
-                // A tagged template hands its interpolations to its tag.
                 if matches!(self.ancestors.get(at.wrapping_sub(1)), Some(AstKind::TaggedTemplateExpression(_))) {
                     Place::Handed
                 } else {
@@ -3781,9 +2927,6 @@ impl<'a> Walk<'_, '_, 'a> {
                 }
             }
             AstKind::BinaryExpression(binary) => match binary.operator {
-                // `value instanceof Other` hands the value to Other's
-                // `Symbol.hasInstance`; a built-in's is `Function.prototype`'s,
-                // which only reads the value's prototype chain.
                 BinaryOperator::Instanceof if binary.left.span() == current => {
                     if intrinsic(&binary.right, |id| self.module.symbol(id).is_none()) {
                         Place::Kept(InPlace::Primitive)
@@ -3827,11 +2970,7 @@ impl<'a> Walk<'_, '_, 'a> {
                 if declarator.init.as_ref().map(GetSpan::span) != Some(current) {
                     return Place::Kept(InPlace::Discarded);
                 }
-                // A `using` declaration disposes of what it holds, with it as
-                // `this`; an array pattern iterates it.
                 let using = matches!(self.ancestors.get(at.wrapping_sub(1)), Some(AstKind::VariableDeclaration(declaration)) if declaration.kind.is_using());
-                // A pattern reads the value's members; an array pattern
-                // iterates it, unless it is an array React's hook built.
                 let read = match &declarator.id {
                     BindingPattern::BindingIdentifier(_) => Place::Carry,
                     BindingPattern::ArrayPattern(_)
@@ -3857,15 +2996,12 @@ impl<'a> Walk<'_, '_, 'a> {
                 Place::Kept(InPlace::Bound)
             }
             AstKind::FormalParameter(parameter) => {
-                // A default value: the parameter may hold it.
                 self.module.hold_pattern(&parameter.pattern, value);
                 Place::Kept(InPlace::Bound)
             }
             AstKind::AssignmentExpression(assignment) => {
                 let logical = assignment.operator == AssignmentOperator::Assign || assignment.operator.is_logical();
                 if assignment.right.span() != current {
-                    // A write into the value, or a compound assignment that
-                    // converts it.
                     return if logical { Place::Kept(InPlace::Discarded) } else { Self::converted(value) };
                 }
                 if !logical {
@@ -3880,44 +3016,32 @@ impl<'a> Walk<'_, '_, 'a> {
                 self.store_for(&statement.left, value)
             }
             AstKind::ForInStatement(statement) if statement.right.span() == current => Place::Kept(InPlace::Primitive),
-            // A class's base receives every instance.
             AstKind::Class(class) if class.heritage.as_ref().is_some_and(|heritage| heritage.expression.span() == current) => {
                 Place::Handed
             }
             AstKind::PropertyDefinition(property) if property.computed && property.key.span() == current => Self::converted(value),
             AstKind::MethodDefinition(method) if method.computed && method.key.span() == current => Self::converted(value),
-            // A class field: an element in a static field (`defaultProps`)
-            // reaches whoever holds the class, and in an instance field
-            // whoever holds a ref to the instance; anything else is kept on
-            // the instance React owns.
             AstKind::PropertyDefinition(_) if !self.class.is_empty() && value.has_elements() => Place::Handed,
             AstKind::PropertyDefinition(_) | AstKind::MethodDefinition(_) | AstKind::ClassBody(_) | AstKind::Class(_)
                 if !self.class.is_empty() =>
             {
                 Place::Kept(InPlace::Instance)
             }
-            // A new object, a tagged template, a dynamic import, a thrown or
-            // yielded value, a destructuring assignment, and every other
-            // position.
             _ => Place::Handed,
         }
     }
 
-    /// A store of `value` into `target`.
     fn store(&mut self, target: &AssignmentTarget<'a>, value: &Held) -> Place {
         match target {
             AssignmentTarget::AssignmentTargetIdentifier(id) => match self.module.symbol(id) {
-                // A local: it holds the value.
                 Some(symbol) if !self.module.at_root(symbol) => {
                     self.module.hold(symbol, value);
                     Place::Kept(InPlace::Bound)
                 }
-                // A binding of the module, or a global: any later reader.
                 _ => Place::Handed,
             },
             target => {
                 let Some(member) = target.as_member_expression() else {
-                    // A destructuring assignment.
                     return Place::Handed;
                 };
                 let name = match member {
@@ -3925,14 +3049,12 @@ impl<'a> Walk<'_, '_, 'a> {
                     member => member.static_property_name().and_then(oxc::str::JSStr::as_str).map(str::to_string),
                 };
                 match unwrap_type_assertions(member.object()) {
-                    // A plain store on an instance nothing can reshape.
                     Expression::ThisExpression(_)
                         if !value.has_elements()
                             && name.as_deref().is_some_and(|name| self.class_facts().is_some_and(|facts| facts.plain_store(name))) =>
                     {
                         Place::Kept(InPlace::Instance)
                     }
-                    // A plain object or array the function owns holds it.
                     Expression::Identifier(id) => match self.module.symbol(id).filter(|symbol| self.module.in_place.contains(symbol)) {
                         Some(symbol) => {
                             self.module.hold(symbol, value);
@@ -3946,7 +3068,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// A `for…of` store of each value it iterates into its target.
     fn store_for(&mut self, left: &oxc::ast::ast::ForStatementLeft<'a>, value: &Held) -> Place {
         match left {
             oxc::ast::ast::ForStatementLeft::VariableDeclaration(declaration) => {
@@ -3965,24 +3086,15 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// A value reaching `element`: a host element and React's own
-    /// components render it in place, and carry it on with themselves; a
-    /// custom element's attributes are properties its own code sets; a
-    /// context's provider hands its `value` to every consumer; any other
-    /// component receives it, and its record judges it.
     fn element(&mut self, at: usize, element: &JSXElement<'a>, current: Span, value: &Held) -> Place {
         let opening = &element.opening_element;
-        // The element's own tag name is no value it receives.
         if opening.name.span() == current || element.closing_element.as_ref().is_some_and(|closing| closing.name.span() == current) {
             return Place::Kept(InPlace::Discarded);
         }
-        // The climb came through the opening element: which attribute.
         let through = match (self.ancestors.get(at + 1), self.ancestors.get(at + 2)) {
             (Some(AstKind::JSXOpeningElement(_)), Some(kind)) => Some(*kind),
             _ => None,
         };
-        // A custom element (a name with `-`, or a host element given `is`)
-        // takes its props as properties, handing them to its own code.
         let is = opening.attributes.iter().any(|attribute| {
             matches!(attribute, oxc::ast::ast::JSXAttributeItem::Attribute(attribute)
                 if matches!(&attribute.name, oxc::ast::ast::JSXAttributeName::Identifier(name) if name.name == "is"))
@@ -3992,9 +3104,6 @@ impl<'a> Walk<'_, '_, 'a> {
             JSXElementName::NamespacedName(_) => Some(is),
             _ => None,
         };
-        // React converts, iterates or reads what a host element gets, and a
-        // component's code what it does: the hooks of a hookable value run
-        // there, out of its own module's sight.
         if value.hookable {
             return Place::Handed;
         }
@@ -4019,9 +3128,6 @@ impl<'a> Walk<'_, '_, 'a> {
         if provider && in_value {
             return Place::Handed;
         }
-        // The element's own climb reads what its receiver gets
-        // (`visit_jsx_element`).
-        // The prop the value reaches the element through.
         let key = match through {
             Some(AstKind::JSXAttribute(attribute)) => match &attribute.name {
                 oxc::ast::ast::JSXAttributeName::Identifier(name) => WalkProp::Named(self.module.names.id(&name.name)),
@@ -4033,7 +3139,6 @@ impl<'a> Walk<'_, '_, 'a> {
             _ => WalkProp::Children,
         };
         if let Some(receiver) = self.module.receivers.get_mut(&element.span.start) {
-            // Its climb reads only the whole record; `finish` reads each prop's.
             receiver.props.entry(key).or_default().join(value);
             if receiver.reached.held.join(value) {
                 self.module.grew(Key::Receiver(element.span.start));
@@ -4046,13 +3151,10 @@ impl<'a> Walk<'_, '_, 'a> {
             _ => None,
         };
         let Some((tag, root)) = named else { return Place::Handed };
-        // React's own components (`Fragment`, `Suspense`) render what they get.
         if root.is_some_and(|root| self.module.react(root)) {
             return Place::Carry;
         }
         let origin = root.map_or(TagOrigin::Nested, |root| tag_origin(self.module.scoping, root));
-        // An `as` of a static string renders that host element in place,
-        // unless it names a custom element; `is` makes any element one.
         let polymorphic = opening
             .attributes
             .iter()
@@ -4076,7 +3178,6 @@ impl<'a> Walk<'_, '_, 'a> {
         let site = self.site_shape(element);
         let exposed = names_attribute(opening, &["ref"]);
         let reached = Reached { top: Rc::clone(&self.top), held: value.clone() };
-        // An alias element renders each of its tags.
         let (tag, origin, also) = match self.module.aliases.get(&element.span.start) {
             Some(tags) if !tags.is_empty() => (tags[0].0.clone(), tags[0].1, tags[1..].to_vec()),
             _ => (tag, origin, Vec::new()),
@@ -4087,8 +3188,6 @@ impl<'a> Walk<'_, '_, 'a> {
         Place::Kept(InPlace::Received)
     }
 
-    /// What `element`'s attributes and children let an Animus string terminal
-    /// render in its tag's place (`SiteShape`).
     fn site_shape(&self, element: &JSXElement<'a>) -> SiteShape {
         use oxc::ast::ast::{JSXAttributeItem, JSXAttributeName, JSXChild};
         let mut site = SiteShape::default();
@@ -4103,7 +3202,6 @@ impl<'a> Walk<'_, '_, 'a> {
                     }
                     JSXAttributeName::Identifier(name) if name.name == "is" => site.as_open = true,
                     JSXAttributeName::Identifier(name) if name.name == "asChild" => {
-                        // The one element child, as JSX passes children.
                         let child = match super::written_children(&element.children)[..] {
                             [JSXChild::Element(child)] => match &child.opening_element.name {
                                 JSXElementName::Identifier(id) => Some(id.name.to_string()),
@@ -4123,12 +3221,8 @@ impl<'a> Walk<'_, '_, 'a> {
         site
     }
 
-    /// Whether `element`'s children are none, or exactly the `children` the
-    /// enclosing top-level component destructures from its props and never
-    /// reassigns, and it writes no `children` attribute.
     fn own_children(&self, element: &JSXElement<'a>) -> bool {
         use oxc::ast::ast::{JSXAttributeItem, JSXAttributeName, JSXChild, JSXExpression};
-        // A `children` attribute is what the element renders instead.
         let attribute = element.opening_element.attributes.iter().any(|attribute| {
             matches!(attribute, JSXAttributeItem::Attribute(attribute) if matches!(&attribute.name, JSXAttributeName::Identifier(name) if name.name == "children"))
         });
@@ -4152,7 +3246,6 @@ impl<'a> Walk<'_, '_, 'a> {
             })
     }
 
-    /// The first parameter of the top-level function the walk is in.
     fn own_param(&self) -> Option<&'a BindingPattern<'a>> {
         self.ancestors.iter().find_map(|kind| {
             let (scope, params) = match kind {
@@ -4167,10 +3260,6 @@ impl<'a> Walk<'_, '_, 'a> {
         })
     }
 
-    /// What a spread of `argument` can carry: listed literal keys, what a
-    /// call of a top-level function returns (directly, or through a `const`
-    /// nothing changes), the enclosing top-level component's own props or
-    /// rest, or anything.
     fn spread_arg(&self, argument: &Expression<'a>) -> SpreadArg {
         let mut listed = Vec::new();
         if literal_keys(argument, false, &mut listed, &|id| self.module.symbol(id).is_none()) {
@@ -4185,22 +3274,17 @@ impl<'a> Walk<'_, '_, 'a> {
         if let Some(callee) = self.module.call_consts.get(&symbol) {
             return returned(*callee);
         }
-        // The parameter, or its rest, of the top-level function the element
-        // is in.
         let own = self.own_param().and_then(|pattern| match pattern {
             BindingPattern::BindingIdentifier(binding) => binding.symbol_id.get(),
             BindingPattern::ObjectPattern(object) => super::object_rest(object).and_then(|(_, rest)| rest.symbol_id.get()),
             _ => None,
         });
         match (own, self.top.as_ref()) {
-            // Only a binding nothing reassigns, writes through or hands on
-            // holds the props its callers wrote.
             (Some(own), [name]) if own == symbol && !self.module.reshaped.contains(&symbol) => SpreadArg::Props(name.clone()),
             _ => SpreadArg::Other,
         }
     }
 
-    /// A value reaching `call` from `current`, its callee or an argument.
     fn call(&mut self, call: &CallExpression<'a>, current: Span, value: &Held) -> Place {
         if self.module.chain_spans.iter().any(|(start, end)| *start <= call.span.start && call.span.end <= *end) {
             return Place::Kept(InPlace::Builder);
@@ -4210,34 +3294,21 @@ impl<'a> Walk<'_, '_, 'a> {
         }
         let callee = self.callee_of(&call.callee);
         let position = call.arguments.iter().position(|argument| argument.span() == current);
-        // Animus's `renderAsChild` sets its config on the element it clones,
-        // which no usage lists: only a clone of the component's own
-        // `children` with what its caller wrote renders it as the caller's
-        // site writes it, which each site judges (`Records::child_cloners`).
         if self.renders_slot(call) {
             match self.child_clone(call) {
                 Some(gated) => self.clones_children(gated),
                 None => return Place::Handed,
             }
         }
-        // An element's config that sets nothing but what the caller wrote, a
-        // spread of it included, holds no getter: React and `renderAsChild`
-        // read its own keys, and run none of its code.
         let config = position == Some(1)
             && (self.clones(call) || self.creates_element(call))
             && call.arguments.get(1).and_then(|argument| argument.as_expression()).is_some_and(|props| self.clone_props(props));
-        // A built-in reads, iterates or converts what it gets: a hookable
-        // value runs its hooks, and an input those its caller gave it, at
-        // any position the built-in does not call. React reads inputs as it
-        // does at an element, where a hookable value is handed outside.
         if value.hookable
             && !config
             && matches!(callee, Callee::Kept(_) | Callee::PassThrough { .. } | Callee::Converts { .. } | Callee::State(_) | Callee::ClassState)
         {
             return Place::Handed;
         }
-        // React's `Component` keeps its props; the context and the updater
-        // it also takes are code the class hands its instance.
         if matches!(call.callee, Expression::Super(_)) && position.is_some_and(|position| position > 0) {
             return Place::Handed;
         }
@@ -4253,9 +3324,6 @@ impl<'a> Walk<'_, '_, 'a> {
         if converts && value.inputs.any() && !self.react_callee(&call.callee) && !self.renders_slot(call) {
             return Place::Handed;
         }
-        // `cloneElement` with props that may set a `ref` gives the element a
-        // new receiver: whoever the ref reaches reads its props. One that may
-        // set `as`, `asChild` or `is` gives it another target.
         if position == Some(0) && self.clones(call) {
             let literal = call.arguments.get(1).is_none_or(|props| {
                 matches!(props.as_expression().map(unwrap_type_assertions), Some(Expression::ObjectExpression(object)) if plain_object(object))
@@ -4266,7 +3334,6 @@ impl<'a> Walk<'_, '_, 'a> {
                 return Place::Handed;
             }
         }
-        // What a call may give a function as its `this` is handed outside.
         if self.this_position(call).is_some_and(|this| call.arguments.get(this).is_some_and(|argument| argument.span() == current)) {
             return Place::Handed;
         }
@@ -4289,22 +3356,18 @@ impl<'a> Walk<'_, '_, 'a> {
             }
             Callee::PassThrough { calls } => {
                 self.callbacks(call, Some(current), calls, value);
-                // The element built from such a config is no hookable object.
                 if config && value.hookable {
                     Place::Becomes(Held { hookable: false, ..value.clone() })
                 } else {
                     Place::Carry
                 }
             }
-            // React hands what the setter gets back as the state (an updater
-            // it gets sees the state: `visit_call_expression`).
             Callee::State(states) => {
                 for symbol in &states {
                     self.module.hold(*symbol, value);
                 }
                 Place::Kept(InPlace::KeptByReact)
             }
-            // `setState` keeps what it gets as the state.
             Callee::ClassState => Place::Kept(InPlace::KeptByReact),
             Callee::HeldArray { callee, array } => self.array_method(call, current, Some((callee, array)), value),
             Callee::Stores(array) => {
@@ -4316,9 +3379,6 @@ impl<'a> Walk<'_, '_, 'a> {
         }
     }
 
-    /// A built-in array method's call, the value reaching it from
-    /// `current`: its callbacks receive it, and its result carries it on.
-    /// A held array's method is named for the analysis to judge.
     fn array_method(&mut self, call: &CallExpression<'a>, current: Span, held: Option<(String, String)>, value: &Held) -> Place {
         let name = match unwrap_type_assertions(&call.callee) {
             Expression::StaticMemberExpression(member) => member.property.name.as_str(),
@@ -4331,19 +3391,12 @@ impl<'a> Walk<'_, '_, 'a> {
         Place::Carry
     }
 
-    /// The value is the callee of `call`, or what a member of it is read
-    /// from: the receiver the method gets as `this`.
     fn called(&mut self, call: &CallExpression<'a>, value: &Held) -> Place {
         let callee = unwrap_type_assertions(&call.callee);
         let Expression::StaticMemberExpression(member) = callee else {
-            // A computed or private member's call gets the object as
-            // `this`, whatever the key.
             if callee.is_member_expression() {
                 return Place::Handed;
             }
-            // A function value is called: what it gets reaches it as its
-            // arguments, each judged where it is, and the call's result
-            // carries what the value holds (`InPlace::Returned`).
             return Place::Carry;
         };
         let this = matches!(member.object, Expression::ThisExpression(_));
@@ -4351,32 +3404,24 @@ impl<'a> Walk<'_, '_, 'a> {
             "setState" | "forceUpdate" if this && self.class_facts().is_some_and(ClassFacts::react_state) => {
                 return Place::Kept(InPlace::KeptByReact);
             }
-            // A method its own class declares, which nothing replaces: it
-            // reads `this` where it is, and its result through what it
-            // returns.
             name if this && self.class_facts().and_then(|facts| facts.own_method(name)).is_some() => {
                 return Place::Kept(InPlace::Instance);
             }
             _ => {}
         }
-        // An array's conversion converts each element.
         if matches!(member.property.name.as_str(), "join" | "toString" | "toLocaleString") && value.runs_hooks() {
             return Place::Handed;
         }
-        // A method of an array built in place is a built-in's: its callbacks
-        // receive what it holds.
         if self.module.built_array(&member.object) {
             return self.array_method(call, member.object.span(), None, value);
         }
         if let Some(held) = self.held_array_method(member) {
             return self.array_method(call, member.object.span(), Some(held), value);
         }
-        // Any other method gets the value as `this`.
         Place::Handed
     }
 
     fn enter_function(&mut self, scope: Option<ScopeId>) {
-        // A declared function's parameters are its inputs.
         if let Some(scope) = scope.filter(|_| self.declared_root()) {
             if self.module.roots.insert(scope) {
                 self.module.seed_inputs(scope);
@@ -4386,9 +3431,6 @@ impl<'a> Walk<'_, '_, 'a> {
     }
 }
 
-/// Whether `expression` may evaluate to a function: anything but a literal,
-/// a template, an object, array or element literal, an operator's result,
-/// or `undefined`.
 fn may_be_function(expression: &Expression<'_>) -> bool {
     !matches!(
         expression,
@@ -4409,25 +3451,15 @@ fn may_be_function(expression: &Expression<'_>) -> bool {
     ) && !matches!(expression, Expression::Identifier(id) if id.name == "undefined")
 }
 
-/// What a React function does with what it gets, by the name React exports
-/// it under: its signature, with the positions where it calls a function
-/// it gets with what it holds. A name not listed is unknown code, as is
-/// `useImperativeHandle`, whose handle the parent reads through its ref.
 fn react_function(name: &str) -> Callee {
     match name {
         "createPortal" | "render" | "hydrate" | "hydrateRoot" | "renderToString" | "renderToStaticMarkup"
         | "renderToPipeableStream" | "renderToReadableStream" => Callee::Kept(InPlace::KeptByReact),
-        // The reducer gets the state and each action, the initializer the
-        // initial argument.
         "useReducer" => Callee::PassThrough { calls: &[0, 2] },
         "useOptimistic" | "useDebugValue" => Callee::PassThrough { calls: &[1] },
         "useActionState" | "useFormState" => Callee::PassThrough { calls: &[0] },
-        // A component it gets renders with the props.
         "createElement" | "forwardRef" | "lazy" => Callee::PassThrough { calls: &[0] },
-        // `memo` calls its comparison too.
         "memo" => Callee::PassThrough { calls: &[0, 1] },
-        // These call what they get with nothing of the caller's, or call
-        // nothing.
         "useState" | "useRef" | "useContext" | "useMemo" | "useCallback" | "useEffect" | "useLayoutEffect"
         | "useInsertionEffect" | "useId" | "useDeferredValue" | "useTransition" | "useSyncExternalStore"
         | "useFormStatus" | "startTransition" | "flushSync" | "createContext" | "createRef" | "cloneElement"
@@ -4466,15 +3498,11 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
 
     fn visit_class(&mut self, class: &Class<'a>) {
         self.class.push(class.span.start);
-        // A base other than React's receives every instance: its code runs
-        // with the props as `this.props`.
         if self.top_class() {
             if let Some(Base::Other(name)) = self.class_facts().map(|facts| facts.base.clone()) {
                 self.sink(class.span.start, name, &Held::INPUTS);
             }
         }
-        // A decorator receives the class, or a member, whose code runs with
-        // the props.
         if decorated(class) {
             self.sink(class.span.start, None, &Held::INPUTS);
         }
@@ -4483,8 +3511,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
     }
 
     fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {
-        // A declarator of a top-level statement names only its own binding:
-        // a bundle declares thousands in one `var`.
         let top_level = self.ancestors.iter().all(|kind| {
             matches!(kind, AstKind::VariableDeclaration(_) | AstKind::ExportNamedDeclaration(_) | AstKind::ExportDeclaration(_))
         });
@@ -4502,10 +3528,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
     }
 
     fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
-        // An element's tag name is no value it reads: React renders the
-        // component it names. What a context tag gives on (its value, to a
-        // `Consumer`'s function) reaches code only through the element, and a
-        // `Consumer` is no ordinary tag, so the element hands it outside.
         let tag = match self.ancestors.last() {
             Some(AstKind::JSXOpeningElement(opening)) => opening.name.span() == id.span,
             Some(AstKind::JSXClosingElement(_) | AstKind::JSXMemberExpression(_)) => true,
@@ -4519,11 +3541,7 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
             return;
         }
         let value = match super::binding_of(self.module.scoping, reference) {
-            // A record of components the module uses only by identity
-            // (`identity_records`) hands none on.
             Some(symbol) if self.module.identity_records.contains(&symbol) => None,
-            // A function bound to a local carries what it returns to whoever
-            // calls it.
             Some(symbol) => {
                 let mut value = self.module.read(symbol);
                 if let Some(scope) = self.module.functions.get(&symbol).copied() {
@@ -4533,7 +3551,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
                 }
                 Some(value)
             }
-            // `arguments`: what the calls of the function it is in pass it.
             None if id.name == "arguments" => {
                 own_function(&self.ancestors).and_then(|scope| {
                     self.module.note_read(Key::Arguments(scope));
@@ -4556,9 +3573,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
     fn visit_jsx_element(&mut self, element: &JSXElement<'a>) {
         let component = self.module.is_component_tag(&element.opening_element.name);
         oxc::ast_visit::walk::walk_jsx_element(self, element);
-        // The element is a value that holds every component element in it
-        // and whatever reached its children and attributes: whoever gets it
-        // can read and clone them.
         if component {
             if !self.module.element_tags.contains_key(&element.span.start) {
                 let mut tags = ElementTags { module: &*self.module, tags: BTreeSet::new() };
@@ -4577,8 +3591,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         oxc::ast_visit::walk::walk_call_expression(self, call);
-        // A state hook's reducer and initializer, and a setter's updater,
-        // see the state; `setState`'s updater sees the state and the props.
         let (states, calls): (Option<Vec<SymbolId>>, &[usize]) = match unwrap_type_assertions(&call.callee) {
             Expression::Identifier(id) => match self.module.symbol(id) {
                 Some(symbol) if self.module.setters.contains_key(&symbol) && !crate::identity::reassigned(self.module.scoping, symbol) => {
@@ -4596,8 +3608,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
             }
             _ => (None, &[]),
         };
-        // A state hook gets its reducer and initializer at its signature's
-        // positions.
         let (states, calls) = match (states, self.module.hook_states.get(&call.span.start)) {
             (None, Some(states)) => match self.callee_of(&call.callee) {
                 Callee::PassThrough { calls } => (Some(states.clone()), calls),
@@ -4614,9 +3624,6 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
                 self.callbacks(call, None, calls, &state);
             }
         }
-        // A call of a class's own method carries what it returns, inputs
-        // included. (A function's value, which its call carries, holds what
-        // the function returns.)
         let scope = match unwrap_type_assertions(&call.callee) {
             Expression::StaticMemberExpression(member) if matches!(member.object, Expression::ThisExpression(_)) => {
                 self.class_facts().and_then(|facts| facts.own_method(&member.property.name))
@@ -4629,16 +3636,9 @@ impl<'a> Visit<'a> for Walk<'_, '_, 'a> {
     }
 }
 
-/// The arrays whose methods the walk knows, from how every reference uses
-/// them.
 struct Arrays {
-    /// `const`s built as an array literal that the module keeps to itself,
-    /// whose methods are the built-in ones.
     built: FxHashSet<SymbolId>,
-    /// Exported module `const` arrays and imports that every reference
-    /// here reads in place: the analysis judges their methods.
     held: FxHashSet<SymbolId>,
-    /// The exported ones of `held`, and the imports outside it, by name.
     held_names: BTreeSet<String>,
     misused_imports: BTreeSet<String>,
 }
@@ -4653,24 +3653,18 @@ impl Arrays {
         exported: &FxHashSet<&str>,
     ) -> Self {
         let imports: Vec<SymbolId> = sources.keys().copied().filter(|symbol| !namespaces.contains(symbol)).collect();
-        // A direct `eval` leaves no usage proven (`FileFacts::direct_eval`).
         let name = |symbol: &SymbolId| scoping.symbol_name(*symbol).to_string();
         let allowed = |symbol: &SymbolId, kinds: &[Use]| uses[symbol.index()] & !kinds.iter().fold(0, |bits, kind| bits | kind.bit()) == 0;
-        // An exported array a method call builds is as unknown as before.
         let (exported_arrays, private_arrays): (Vec<SymbolId>, Vec<SymbolId>) = declarations
             .module_arrays
             .iter()
             .filter(|symbol| !(declarations.derived_arrays.contains_key(symbol) && exported.contains(scoping.symbol_name(**symbol))))
             .partition(|symbol| exported.contains(scoping.symbol_name(**symbol)));
-        // A module array outlives every call, so only what keeps it where it
-        // is leaves its methods the built-in ones; a function's own array is
-        // also returned before anyone else can change it.
         let mut built: FxHashSet<SymbolId> = private_arrays
             .into_iter()
             .filter(|symbol| allowed(symbol, &[Use::Read, Use::Write, Use::Rendered]))
             .chain(declarations.local_arrays.iter().copied().filter(|symbol| allowed(symbol, &[Use::Read, Use::Write, Use::Rendered, Use::Returned])))
             .collect();
-        // A method of an array that is not built may return anything.
         loop {
             let unbuilt: Vec<SymbolId> = built
                 .iter()
@@ -4684,8 +3678,6 @@ impl Arrays {
                 built.remove(&symbol);
             }
         }
-        // Another module may read an exported array or an import: each must
-        // read it in place, and the analysis checks them all.
         let held: FxHashSet<SymbolId> =
             exported_arrays.iter().chain(&imports).copied().filter(|symbol| allowed(symbol, &[Use::Read])).collect();
         Arrays {
@@ -4697,38 +3689,26 @@ impl Arrays {
     }
 }
 
-/// How a reference uses the array it names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Use {
-    /// A read method's call whose callback cannot see the array, `length`,
-    /// an index, a spread, a `for…of` or an export specifier.
     Read,
-    /// A write method's call (`ARRAY_WRITE_METHODS`): the walk holds what
-    /// it stores.
     Write,
-    /// A child of a host element, which React renders.
     Rendered,
-    /// What a `return` gives back.
     Returned,
-    /// Anything else, which may change its methods.
     Other,
 }
 
 impl Use {
-    /// The use's bit in `Declarations::uses`.
     fn bit(self) -> u8 {
         1 << self as u8
     }
 }
 
-/// How a reference uses the array it names, or the callback-taking
-/// read-method call whose callback decides it (`Declarations::callback_blind`).
 enum ArrayUse<'a> {
     Is(Use),
     Callback(&'a str, &'a CallExpression<'a>),
 }
 
-/// How the reference at `span`, under `ancestors`, uses the array it names.
 fn array_use<'a>(ancestors: &[AstKind<'a>], span: Span) -> ArrayUse<'a> {
     let mut up = ancestors.iter().rev();
     let (current, parent) = super::peel_wrappers(span, &mut up);
@@ -4773,7 +3753,6 @@ fn array_use<'a>(ancestors: &[AstKind<'a>], span: Span) -> ArrayUse<'a> {
     })
 }
 
-/// The component tags of the elements inside an element, its own included.
 struct ElementTags<'m, 's> {
     module: &'m Module<'s>,
     tags: BTreeSet<String>,
@@ -4789,16 +3768,11 @@ impl<'a> Visit<'a> for ElementTags<'_, '_> {
     }
 }
 
-/// React's own modules, whose functions `react_function` lists: React's
-/// runtimes (`REACT_RUNTIMES` in usage_facts.rs), React DOM's entries, and
-/// the automatic JSX runtimes (`AUTOMATIC_RUNTIMES`).
 const REACT_MODULES: [&str; 8] = [
     "react", "preact", "preact/compat", "react-dom", "react-dom/client", "react-dom/server", "react/jsx-runtime",
     "react/jsx-dev-runtime",
 ];
 
-/// The names a top-level statement binds, for parameter forwarding: a
-/// function, class or simple `const`, and `default` for a default export.
 fn top_level_names(statement: &Statement<'_>) -> Vec<String> {
     use oxc::ast::ast::{BindingPattern, Declaration, ExportDefaultDeclarationKind};
     let declaration = match statement {
@@ -4828,30 +3802,17 @@ fn top_level_names(statement: &Statement<'_>) -> Vec<String> {
     }
 }
 
-/// Which input a function's parameter binding holds: its first parameter
-/// is the props object (`Props`), so a binding its destructuring names by a
-/// static key holds that prop and a rest all but the keys named before it;
-/// a second is the `ref` a forwarding component gets; any other binding
-/// holds every input by a route whose members are no props.
 #[derive(Debug, Clone)]
 enum ParamInput {
     Props,
     Every,
-    /// A prop its destructuring names, `bare` where no default fills it.
     Named { key: String, bare: bool },
     Rest(Vec<String>),
-    /// The `as` prop, with no default or a host element's name: an element
-    /// of it renders the caller's `as` or that host element.
     AsType,
-    /// The `asChild` prop, with no default or `false`: true only where the
-    /// caller's site writes it.
     AsChild,
 }
 
 impl ParamInput {
-    /// Whether the binding holds only what the component's caller wrote, and
-    /// never its `asChild`: its rest beside a named `asChild`, or a prop but
-    /// `asChild` named with no default.
     fn caller(&self) -> bool {
         match self {
             ParamInput::Named { key, bare } => *bare && key != "asChild",
@@ -4861,8 +3822,6 @@ impl ParamInput {
     }
 }
 
-/// The bindings of a function's parameters, each with the input it holds
-/// (`ParamInput`).
 fn param_inputs(params: &oxc::ast::ast::FormalParameters<'_>) -> Vec<(SymbolId, ParamInput)> {
     fn first(pattern: &BindingPattern<'_>, into: &mut Vec<(SymbolId, ParamInput)>) {
         match pattern {
@@ -4927,8 +3886,6 @@ fn param_inputs(params: &oxc::ast::ast::FormalParameters<'_>) -> Vec<(SymbolId, 
     inputs
 }
 
-/// Whether the config `call` gives an element, its second argument, is
-/// absent, `null`, or a `plain_object`.
 fn plain_config(call: &CallExpression<'_>) -> bool {
     call.arguments.get(1).is_none_or(|config| match config.as_expression().map(unwrap_type_assertions) {
         Some(Expression::NullLiteral(_)) => true,
@@ -4937,7 +3894,6 @@ fn plain_config(call: &CallExpression<'_>) -> bool {
     })
 }
 
-/// Whether `object` sets only plain props (`plain_key`), by keys it names.
 fn plain_object(object: &oxc::ast::ast::ObjectExpression<'_>) -> bool {
     object.properties.iter().all(|property| {
         matches!(property, ObjectPropertyKind::ObjectProperty(property)
@@ -4945,8 +3901,6 @@ fn plain_object(object: &oxc::ast::ast::ObjectExpression<'_>) -> bool {
     })
 }
 
-/// Whether `opening` may set an attribute among `names`: by name, or by a
-/// spread.
 fn names_attribute(opening: &oxc::ast::ast::JSXOpeningElement<'_>, names: &[&str]) -> bool {
     opening.attributes.iter().any(|attribute| match attribute {
         oxc::ast::ast::JSXAttributeItem::SpreadAttribute(_) => true,
@@ -4956,14 +3910,10 @@ fn names_attribute(opening: &oxc::ast::ast::JSXOpeningElement<'_>, names: &[&str
     })
 }
 
-/// Whether a config's key `name` sets a plain prop: not a `ref`, which
-/// gives the element a new receiver, nor `as`, `asChild` or `is`, which give
-/// it another target.
 fn plain_key(name: &str) -> bool {
     !matches!(name, "ref" | "as" | "asChild" | "is")
 }
 
-/// The bindings a pattern declares.
 fn bindings(pattern: &BindingPattern<'_>) -> Vec<SymbolId> {
     let mut bound = Vec::new();
     super::bound_symbols(pattern, &mut bound);

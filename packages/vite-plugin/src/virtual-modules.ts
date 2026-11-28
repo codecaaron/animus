@@ -26,10 +26,6 @@ import { postProcessCss } from './css';
 import type { PluginContext } from './context';
 import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
-/**
- * Keyed on the whole option record: two instances sharing a key means the
- * later `replaceSync` erases the earlier one's component CSS.
- */
 function sheetRegistryHash(ctx: PluginContext): string {
   return createHash('md5')
     .update(stableStringify(ctx.options))
@@ -50,10 +46,6 @@ export function resolveVirtualId(
   if (id === VIRTUAL_SYSTEM_PROPS_ID) return RESOLVED_SYSTEM_PROPS_ID;
   if (id === VIRTUAL_FONT_PRELOADS_ID) return RESOLVED_FONT_PRELOADS_ID;
 
-  // Redirect external DS package imports to their source entry
-  // so Vite serves .ts files (transformable) instead of .mjs dist files.
-  // A plain path would drop the package's `sideEffects`, so unused code in
-  // the entry could no longer tree-shake out.
   const srcEntry = ctx.externalSourceEntries.get(id);
   if (srcEntry) {
     const moduleSideEffects = ctx.externalSourceSideEffects.get(id);
@@ -85,11 +77,6 @@ function checked(ctx: PluginContext, css: string): string {
   return css;
 }
 
-/**
- * The stylesheet `virtual:animus/styles.css` serves: the variables, then
- * the post-processed body. In development the component layers arrive
- * through the bridge's sheet instead, unminified.
- */
 export function stylesheetSource(ctx: PluginContext): string {
   const bridged = !ctx.isProd && Boolean(ctx.storedManifest);
   const { variables, body } = assembleStylesheet({
@@ -102,7 +89,6 @@ export function stylesheetSource(ctx: PluginContext): string {
   const lcssOpts = lightningOptions(ctx);
   if (bridged) lcssOpts.minify = false;
   const processedBody = postProcessCss(body, lcssOpts);
-  // Only a build's minification lowers again.
   if (ctx.isProd && !ctx.servedDirSelector) {
     ctx.servedDirSelector = processedBody.includes(':dir(');
   }
@@ -114,7 +100,6 @@ export function loadVirtualModule(
   id: string,
   environmentName?: string
 ): string | null {
-  // A split build's pages link the slices where this module's CSS lands.
   if (id === RESOLVED_CSS_ID) {
     return ctx.splitsStylesheet
       ? SPLIT_STYLESHEET_MARKER
@@ -142,8 +127,6 @@ export function loadVirtualModule(
   }
 
   if (id === RESOLVED_BRIDGE_ID) {
-    // A global reference keeps HMR re-execution from appending a duplicate
-    // CSSStyleSheet.
     const sheetHash = sheetRegistryHash(ctx);
     return `
 import css from '${VIRTUAL_COMPONENTS_ID}';
@@ -187,8 +170,6 @@ if (import.meta.hot) {
   }
 
   if (id === RESOLVED_SYSTEM_PROPS_ID) {
-    // The Session's module: the HMR change decision compares the exact bytes
-    // this hook serves, built where every host's are.
     return ctx.systemPropsModule;
   }
 
@@ -197,13 +178,6 @@ if (import.meta.hot) {
   return null;
 }
 
-/**
- * The font-preloads module: each preload at the href index.html preloads it.
- * A build's asset placeholder becomes the emitted file's URL here as it does
- * in the page. A build imports a root-relative file Vite serves with `?url`,
- * so Vite applies its `base` here as it does to the page's preload. Not
- * `fontPreloadsModule`, which reads a `./` href against the module.
- */
 function fontPreloadsSource(ctx: PluginContext): string {
   const imports: string[] = [];
   const entries = ctx.fontPreloads.map(({ href, ...rest }) => {

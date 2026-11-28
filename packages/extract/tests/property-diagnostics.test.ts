@@ -20,14 +20,12 @@ import type { ExtractorEngine } from '../pipeline/engine-adapter';
 
 const NATIVE = join(__dirname, '../extractor.js');
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makeApi(): any {
   let engine: ExtractorEngine | null = null;
   let sentSources: Map<string, string> | null = null;
   let driftWarned = false;
   return createEngineApi({
     label: 'property-diagnostics-test',
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     loadNativeEngine: () => require(NATIVE),
     store: {
       getEngine: () => engine,
@@ -46,8 +44,6 @@ function makeApi(): any {
   })();
 }
 
-/** `tone` registers a typed initial value, `accent` registers as universal,
- *  and `lift`, `cap` and `spare` are declared without a registration. */
 function registeredTheme() {
   return createTheme()
     .addBreakpoints({ sm: 768 })
@@ -79,7 +75,6 @@ function unregisteredTheme() {
     .build();
 }
 
-/** The unregistered theme plus one registration nothing else uses. */
 function unrelatedRegistrationTheme() {
   return createTheme()
     .addBreakpoints({ sm: 768 })
@@ -226,7 +221,6 @@ export const App = () => <><Mover /><Flip /><Behaved /><Speedy /></>;
     expect(informed.join('\n')).not.toContain('--tone');
     expect(informed.join('\n')).not.toContain('--undeclared');
     expect([...informed, ...warned].join('\n')).not.toContain('Speedy');
-    // `allow-discrete` states that a discrete step is intended.
     expect(codesIn(warned)).toEqual([]);
     expect(informed.join('\n')).not.toContain('--spare');
     expect(informed.join('\n')).not.toContain('Flip');
@@ -347,8 +341,6 @@ describe('owner lookup', () => {
 });
 
 describe('checks on emitted CSS alone', () => {
-  // Both the theme's contextual names and their custom-property form, as the
-  // system config carries them.
   const unregistered = {
     variableCss: '',
     contextualVarsJson: null,
@@ -366,16 +358,10 @@ describe('checks on emitted CSS alone', () => {
       manifest: { components: {} },
       componentCss: [
         '.x {\n  --a :var( --a ) ;\n}',
-        // A comment before the declaration separates nothing.
         '.c { /* note; { } */ --a: var(--a); }',
-        // Reads only inside another var()'s fallback: authored, beside a
-        // property reading the same value, and escaped.
         '.authored { --a: var(--b, var(--a)); }',
         '.slot { width: var(--b, var(--a)); --a: var(--b, var(--a)); }',
         String.raw`.escaped { --\61: var(--b, VAR(--a)); }`,
-        // A direct read, inside math or beside its own fallback, is a
-        // self-reference like the bare var(); a read of another name is
-        // neither.
         '.direct { --a: calc(var(--a) + 1px); --c: var(--b, var(--a)); }',
       ].join('\n'),
       globalCss: '',
@@ -393,12 +379,7 @@ describe('checks on emitted CSS alone', () => {
     );
   });
 
-  // Contract: the self-reference search bounds a declaration's value by
-  // tokens, so a `;` or a bracket inside an unquoted url() or a quoted
-  // string ends nothing, and a sheet with no comment or escape, which the
-  // checker otherwise reads only on a textual hint, still reports it.
   it('finds a self-reference past a url() or string that holds a ; or a bracket', () => {
-    // One sheet each: the checker decides per sheet whether to read it.
     const found = (componentCss: string) =>
       checkCustomProperties({
         system: unregistered,
@@ -440,7 +421,6 @@ describe('checks on emitted CSS alone', () => {
       componentCss: [
         String.raw`.s { --\61: VAR( /* c */ --a ); }`,
         '.q { content: "var(--x, 1px)"; width: var(--x, 2px); }',
-        // An escape's hex digits take one following space, so the name ends here.
         String.raw`.t { transition: 1s --\61; }`,
         String.raw`.n { --b: var(--a\62); transition: --a\62 1s, --ab 1s; }`,
       ].join('\n'),

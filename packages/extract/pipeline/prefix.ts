@@ -9,18 +9,9 @@ export interface PrefixedSystemArtifacts {
   themeJson?: string;
   contextualVarsJson?: string;
   declarationScalesJson?: string;
-  /** Each generated name and its final name, without `--`, for the names
-   *  authors write in component styles. */
   generatedNamesJson?: string;
 }
 
-/**
- * The prefix without `prefixContextualVars`: every name Animus generates (a
- * variable the theme's map or variable CSS defines) takes `--${prefix}-`
- * wherever it is defined, registered or read, `var()` fallbacks at any depth
- * included. Every other name stays as written: each declared contextual
- * variable, and any custom property an author writes.
- */
 export function applyPrefix(
   prefix: string,
   variableMapJson: string,
@@ -92,41 +83,25 @@ export interface PropertyNameArtifacts {
   declarationScalesJson: string | null;
 }
 
-/** The theme artifacts with final names, and the custom properties the
- *  contextual variables emit. */
 export interface ResolvedPropertyNames extends PropertyNameArtifacts {
   contextualProperties: string[];
   nameConflicts: PrefixNameConflict[];
-  /** Each name the theme generates and its final name, without `--`. */
   generatedNamesJson: string | null;
 }
 
-/** A final name the prefix cannot give without a collision. */
 export interface PrefixNameConflict {
-  /** The contextual variable, or the theme variable spelled like its final
-   *  name, without `--`. */
   name: string;
   final: string;
   reason: 'transport' | 'theme-variable';
 }
 
-/** The runtime's transport variables are `--animus-<prop>`. */
 const TRANSPORT_NAMESPACE = 'animus-';
 
-/** A contextual variable under `prefixContextualVars`: the name authors
- *  write and the final name Animus emits, both without `--`. */
 export interface ResolvedContextualVar {
   name: string;
   var: string;
 }
 
-/**
- * The prefix applied through one map: every variable the theme defines and
- * every declared contextual variable takes `--${prefix}-${name}`, each
- * reference renamed once. Each contextual entry carries its declared and
- * final name, so lookups run on the declared identity and the extractor
- * emits the final name.
- */
 export function applyPropertyNames(
   prefix: string,
   artifacts: PropertyNameArtifacts
@@ -198,7 +173,6 @@ export function applyPropertyNames(
   };
 }
 
-/** The generated names' final names, for authored component styles. */
 function generatedNamesJson(
   names: readonly string[],
   managed: ReturnType<typeof createPropertyNames>
@@ -212,8 +186,6 @@ function generatedNamesJson(
     : JSON.stringify(Object.fromEntries(entries));
 }
 
-/** The custom properties the theme's CSS declares or `@property` registers,
- *  read as CSS tokenizes it: a name in a string or comment defines nothing. */
 function themeDefinitions(variableCss: string): string[] {
   const tokens = tokenize(variableCss).filter(
     (token) => token.type !== 'whitespace'
@@ -233,7 +205,6 @@ function themeDefinitions(variableCss: string): string[] {
   });
 }
 
-/** Renames inside the token map's values. */
 function renameTokenValues(
   themeJson: string,
   rename: (value: string) => string
@@ -255,9 +226,6 @@ interface DeclarationScaleWire {
   values: Record<string, Record<string, string | number>>;
 }
 
-/** A record value renamed as the CSS it writes. A value the rename leaves
- *  alone keeps its own form, so a number (`WebkitLineClamp: 1`), which
- *  names no property, stays a number. */
 function renameValue(
   value: string | number,
   rename: (value: string) => string
@@ -267,7 +235,6 @@ function renameValue(
   return renamed === css ? value : renamed;
 }
 
-/** Renames inside every declaration-scale record value. */
 function renameDeclarationRecords(
   declarationScalesJson: string,
   rename: (value: string) => string

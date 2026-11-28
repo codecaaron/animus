@@ -4,8 +4,6 @@ import { existsSync, readFileSync, statSync } from 'fs';
 import { join, sep } from 'path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { nativeFunctions } from '../../../extract/tests/native-functions';
-
 const mocks = vi.hoisted(() => ({
   loadSystemModule: vi.fn(),
   analyzeProject: vi.fn(),
@@ -13,21 +11,20 @@ const mocks = vi.hoisted(() => ({
   transformFile: vi.fn(),
 }));
 
-import { setEngineApiOverride } from '../../../extract/session/singleton';
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 
-setEngineApiOverride(() => ({
-  ...nativeFunctions(),
-  extractModuleFacts: () => '{"files":{},"parseCount":0}',
-  loadSystemModule: mocks.loadSystemModule,
-  analyzeProject: mocks.analyzeProject,
-  clearAnalysisCache: mocks.clearAnalysisCache,
-  transformFile: mocks.transformFile,
-}));
+vi.mock('@animus-ui/extract/session', async (importOriginal) => {
+  const { sessionWithEngineDouble } = await import('./engine-double');
+  return sessionWithEngineDouble(
+    await importOriginal<typeof import('@animus-ui/extract/session')>(),
+    mocks
+  );
+});
 
 import { replacementEpochPath } from '../../../extract/session/session-paths';
 import { getSessionArtifactDir } from '../../../extract/session/singleton';
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import { probeFixtureWebpack, WEBPACK_FIXTURES } from './prerequisites';
 import {
@@ -56,6 +53,11 @@ import type {
   WatchState,
 } from './watch-session';
 import type { JsonValue } from '@animus-ui/assertions';
+
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
 
@@ -89,10 +91,8 @@ async function runSession(args: {
   const shimPath = writeLoaderShim(project.root);
   const state = createWatchState();
   installLoaderRecorder(project.root, state, animusLoader);
-  const plugin = new AnimusWebpackPlugin({
-    system: './src/system.ts',
-    loaderPath: shimPath,
-  });
+  vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
+  const plugin = new AnimusWebpackPlugin({ system: './src/system.ts' });
   const records = await runWatchSession({
     webpack: args.webpack,
     root: project.root,
@@ -183,7 +183,6 @@ describe.skipIf(!prereq.ok)(`persistent cache restart [${FIXTURE.id}]`, () => {
     const session1EpochPath = lastSessionEpochPath();
     const artifactAfterSession1 = epochArtifact(session1EpochPath);
 
-    // The sleep clears the watcher's too-new window before the restart.
     await sleep(1100);
     const warm = await runSession({ webpack, project });
     const warmArtifact = epochArtifact(session1EpochPath);

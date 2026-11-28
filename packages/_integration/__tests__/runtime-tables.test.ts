@@ -6,9 +6,6 @@ import { analyzeProject } from './run-pipeline';
 
 import type { ProjectManifest } from '@animus-ui/extract/pipeline';
 
-// Contract: a runtime config references its scale values and keywords from
-// the system-props module's one `animusTables` export, keyed by the scale's
-// and the property's name, and never inlines them.
 test('runtime configs reference shared tables by name, never inline', async () => {
   const theme = createTheme()
     .addColors({ ink: '#111111', paper: '#fefefe' })

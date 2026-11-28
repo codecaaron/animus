@@ -1,9 +1,5 @@
 import { isJsonObject, isJsonString } from '@animus-ui/assertions';
 import { join } from 'node:path';
-/**
- * `ProjectManifest` mirrors a Rust struct with no compile-time link, so the
- * runtime decoding below is what catches a renamed or dropped field.
- */
 import { beforeAll, describe, expect, test } from 'vitest';
 
 import { readFixtureFile, readFixtureFiles } from '../fixtures/read-fixtures';
@@ -45,7 +41,6 @@ function isComponentDescriptor(
     isJsonString(value.replacement) &&
     isJsonString(value.tag) &&
     isJsonString(value.terminal) &&
-    // Emitted as `null` for a root component, never omitted.
     (value.extends_from === null || isJsonString(value.extends_from)) &&
     isStringArray(value.system_prop_names)
   );
@@ -181,8 +176,6 @@ function parseIntegrationManifest(candidate: JsonValue): IntegrationManifest {
   if (!isJsonObject(candidate)) {
     throw new TypeError('pipeline manifest must be an object');
   }
-  // The producer emits every field for every project, empty ones as `{}`, so
-  // an absent field is a contract break rather than something to default.
   return {
     components: parseManifestComponents(candidate.components),
     files: parseStringLists(candidate.files, 'files'),
@@ -206,7 +199,6 @@ describe('component descriptor completeness', () => {
   );
 
   test('manifest.components is a non-empty object', () => {
-    // Vacuity anchor for the descriptor loop in the next test.
     expect(Object.keys(manifest.components).length).toBeGreaterThan(0);
   });
 
@@ -228,7 +220,6 @@ describe('files-to-components consistency', () => {
   );
 
   test('every component_id in manifest.files exists in manifest.components', () => {
-    // Vacuity anchor for the loop below.
     expect(Object.keys(manifest.files).length).toBeGreaterThan(0);
     for (const [filePath, componentIds] of Object.entries(manifest.files)) {
       for (const id of componentIds) {
@@ -287,7 +278,6 @@ describe('fragment consistency', () => {
     const layersWithContent = (sheets: ManifestComponentSheets) =>
       Object.values(sheets).filter((value) => value.trim().length > 0);
 
-    // A fragment record exists only for a component that produced CSS.
     for (const sheets of Object.values(fragments)) {
       expect(layersWithContent(sheets).length).toBeGreaterThan(0);
     }
@@ -325,7 +315,6 @@ describe('system_prop_map validation', () => {
   );
 
   test('system_prop_map is populated for used props', () => {
-    // Vacuity anchor for the class-name loop in the next test.
     expect(manifest.system_prop_map.p).toBeDefined();
   });
 

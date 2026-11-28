@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Privileged parity-oracle refresh. The CLI validates the checked standing
-# journal intent, both modes, exact registered drift, CSS, parse budget, and
-# fresh-process/thread determinism before publishing the mode pair.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

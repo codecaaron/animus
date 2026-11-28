@@ -147,8 +147,6 @@ describe('asChild', () => {
   });
 
   it('forwards parent role, aria-* and data-* to the child element', () => {
-    // Hoisted rather than inlined: an inline object literal in createElement
-    // is freshness-checked, and `data-*` keys are only exempt in JSX position.
     const parentProps = {
       asChild: true,
       role: 'tab',

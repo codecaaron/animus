@@ -1,37 +1,5 @@
 #!/usr/bin/env bun
 
-// verify:bench — the speed gate. Measures a candidate against the pinned
-// last-known-fast release (scripts/bench/releases.json `reference`) on one
-// machine, in paired runs, and gates each row on its own budget:
-//
-//   loader:large-closure  native loadSystemModule, generated issuer-shaped
-//                         closure (fixture.ts)
-//   loader:showcase       native loadSystemModule, the showcase's system
-//   analysis:showcase     native analysis of a fixed captured input
-//   build:vite-app        a full `vite build` of e2e/vite-app
-//
-// Each row runs one unscored warm-up pair, then nine scored pairs in
-// alternating order, every invocation in a fresh process (protocol.ts holds
-// the decision). A failed run, a receipt that differs between runs of one
-// side, a candidate whose output (digests, counts, diagnostics) differs from
-// the reference's without a checked-in explanation (accepted-differences.json),
-// or a fixture that changed during the run fails the gate as invalid, never
-// as fast. Correctness is checked after the warm-up pair, before any scored
-// pair counts.
-//
-// Usage:
-//   bun scripts/bench/run.ts [--candidate <animus checkout>]
-//     [--candidate-release <diagnostic version>] [--row <name>]...
-//     [--confirm <file>]
-// The candidate defaults to this checkout. Its native binary and package
-// dists must be built (release profile); a diagnostic release from
-// releases.json is measured as a labelled candidate, never as the reference.
-// Exits 0 when every row passes; 1 otherwise. The full receipt is written to
-// .bench/receipts/. With --confirm, the rows that failed or are unqualified,
-// whose ratio another runner's CPU may move, are written to <file> (space-
-// separated, empty when every row passes) for a second runner to measure;
-// nothing is written when a row is invalid, which no runner can confirm.
-
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -68,8 +36,6 @@ import {
   score,
 } from './protocol';
 
-/** The Animus packages a side installs, where it has them: `system` before
- *  the package split, `core` and `react` since. */
 const PACKAGES = [
   'properties',
   'system',
@@ -78,14 +44,7 @@ const PACKAGES = [
   'extract',
   'vite-plugin',
 ] as const;
-/** The package a side from before the split installs in place of `core`
- *  and `react`. The reference is from after the split; the 0.1.26
- *  diagnostic is from before it. This, `Side.preSplit`,
- *  `writePreSplitSpecifiers`, `writePreSplitShowcase` and the `system`
- *  entry above go once no pinned release is from before the split. */
 const PRE_SPLIT = 'system';
-/** The non-Animus dependencies of PACKAGES; React and Vite come from the
- *  app. */
 const THIRD_PARTY = ['csstype', 'browserslist', 'lightningcss'] as const;
 const APP = join(REPO, 'e2e/vite-app');
 const APP_COPY_SKIP = new Set([
@@ -99,17 +58,11 @@ const RUNNERS = join(import.meta.dirname, 'runners');
 
 interface Side {
   label: string;
-  /** The vite-app copy whose node_modules hold this side's packages. */
   app: string;
   extract: string;
-  /** Whether the side's Animus is from before the package split: it reads
-   *  `@animus-ui/system` as Animus, and neither `@animus-ui/core` nor
-   *  `@animus-ui/react`. */
   preSplit: boolean;
 }
 
-/** A run's correctness receipt: counts, sizes and digests, and for a build
- *  its diagnostics by code and the host's phase timings. */
 type ReceiptValue = string | number | null | Readonly<Record<string, number>>;
 
 interface Sample {
@@ -119,16 +72,12 @@ interface Sample {
 
 interface Row {
   name: string;
-  /** What the row measures, as accepted-differences.json names it. */
   fixture: string;
   budget: Budget;
   run(side: Side): Sample;
-  /** Receipt fields that vary between runs and are reported only. */
   volatile?: string[];
 }
 
-/** A checked-in explanation of why a candidate's receipt may differ from
- *  the reference's: it covers exactly these two receipt digests. */
 interface AcceptedDifference {
   row: string;
   fixture: string;
@@ -167,8 +116,6 @@ function sh(command: string, args: string[], cwd: string) {
   };
 }
 
-// ── Preconditions ───────────────────────────────────────────────────
-
 function requireIdleRust(): void {
   for (const name of ['rustc', 'cargo']) {
     const found = sh('pgrep', ['-x', name], REPO);
@@ -187,9 +134,6 @@ function requireRelease(version: string): void {
   }
 }
 
-/** A checkout's native binary and package dists, checked by that
- *  checkout's own verify preconditions: present, and newer than their
- *  sources. */
 function requireFreshCheckout(root: string, packages: readonly string[]): void {
   const checks = [
     renamedCheckout(root) ? 'require_fresh_napi' : 'require_fresh_napi_v2',
@@ -206,8 +150,6 @@ function requireFreshCheckout(root: string, packages: readonly string[]): void {
   if (result.status !== 0) fail(`${root}: ${result.output.trim()}`);
 }
 
-// ── Sides ───────────────────────────────────────────────────────────
-
 function extractTarball(tarball: string, target: string): void {
   mkdirSync(target, { recursive: true });
   const result = sh(
@@ -219,7 +161,6 @@ function extractTarball(tarball: string, target: string): void {
     fail(`extracting ${tarball} failed:\n${result.output}`);
 }
 
-/** The PACKAGES `root` has. */
 function checkoutPackages(root: string): string[] {
   return PACKAGES.filter((name) =>
     existsSync(join(root, 'packages', name, 'package.json'))
@@ -248,7 +189,6 @@ function packCheckout(root: string, into: string): Map<string, string> {
   return tarballs;
 }
 
-/** The real directory `name` resolves to from `from`'s package. */
 function resolvedPackage(name: string, from: string): string {
   return realpathSync(
     dirname(
@@ -257,11 +197,6 @@ function resolvedPackage(name: string, from: string): string {
   );
 }
 
-/** A copy of e2e/vite-app whose node_modules hold the side's Animus
- *  packages as real directories, this checkout's test-ds kit, and links to
- *  the app's own third-party packages: the sides differ only in Animus. The
- *  copy sits as deep below the repository as the app, whose tsconfig
- *  extends the root's by a relative path. */
 function installSide(
   label: string,
   tarballs: ReadonlyMap<string, string>
@@ -309,10 +244,6 @@ function installSide(
   return { label, app, extract: join(modules, '@animus-ui/extract'), preSplit };
 }
 
-/** Rewrites every source file under `dir` to import from `@animus-ui/system`,
- *  as it did before the package split: this checkout's app and kit name
- *  `@animus-ui/core` and `@animus-ui/react`, which a release from before the
- *  split neither ships nor reads as Animus. `node_modules` is left alone. */
 function writePreSplitSpecifiers(dir: string): void {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
@@ -333,13 +264,6 @@ function writePreSplitSpecifiers(dir: string): void {
   }
 }
 
-/** A copy under `root` of what a loader reads of the showcase, for a side
- *  from before the package split: the showcase and its test-ds kit, each
- *  package's manifest and sources, importing from `@animus-ui/system`, which
- *  links to this checkout's `@animus-ui/core`. So the side runs the builder
- *  the candidate runs, as the large-closure fixture has it; the React
- *  package, which a system module reads nothing of, it does not load.
- *  Returns the copy's showcase directory. */
 function writePreSplitShowcase(root: string): string {
   rmSync(root, { recursive: true, force: true });
   const core = realpathSync(join(REPO, 'packages/core'));
@@ -359,7 +283,6 @@ function writePreSplitShowcase(root: string): string {
   return join(root, 'packages/showcase');
 }
 
-/** The tarballs of a pinned release: those of PACKAGES it pins. */
 function releaseTarballs(version: string): Map<string, string> {
   const pinned = pins.releases[version] ?? {};
   return new Map(
@@ -370,8 +293,6 @@ function releaseTarballs(version: string): Map<string, string> {
   );
 }
 
-// ── Measurement ─────────────────────────────────────────────────────
-
 function nodeSample(args: string[]): Sample {
   const result = sh('node', args, BENCH);
   const line = result.stdout.trim().split('\n').at(-1) ?? '';
@@ -380,7 +301,6 @@ function nodeSample(args: string[]): Sample {
       `\`node ${basename(args[0])}\` failed:\n${result.output.slice(-2000)}`
     );
   }
-  // SAFETY: the runners print exactly one Sample per invocation.
   return JSON.parse(line) as Sample;
 }
 
@@ -402,7 +322,6 @@ function buildSample(side: Side): Sample {
     recursive: true,
     force: true,
   });
-  // A cold build: the system load is not served from a kept result.
   rmSync(join(side.app, 'node_modules/.cache/animus'), {
     recursive: true,
     force: true,
@@ -451,8 +370,6 @@ function receiptDigest(row: Row, receipt: Sample['receipt']): string {
   return createHash('sha256').update(stableReceipt(row, receipt)).digest('hex');
 }
 
-/** Why the candidate's receipt may not count: it differs from the
- *  reference's and no accepted-differences entry covers the two. */
 function unexplainedDifference(
   row: Row,
   receipts: RowResult['receipts'],
@@ -499,7 +416,6 @@ function measureRow(
     result.receipts[which] ??= sample.receipt;
     return sample.ms;
   };
-  // Pair 0 (the warm-up) runs baseline first; the order alternates after.
   const runPair = (index: number): Pair => {
     if (index % 2 === 0) {
       const baselineMs = take('baseline', baseline);
@@ -511,8 +427,6 @@ function measureRow(
 
   try {
     runPair(0);
-    // Correctness first: no timing counts for output the reference does
-    // not share and nothing explains.
     const unexplained = unexplainedDifference(row, result.receipts, accepted);
     if (unexplained !== null) throw new InvalidRun(unexplained);
     let verdict: ReturnType<typeof decide> | 'fail-fast' = 'inconclusive';
@@ -548,8 +462,6 @@ function measureRow(
   return result;
 }
 
-// ── Report ──────────────────────────────────────────────────────────
-
 function summarize(result: RowResult, budget: Budget) {
   if (result.pairs.length === 0) return null;
   const pairs = result.pairs;
@@ -566,15 +478,10 @@ function summarize(result: RowResult, budget: Budget) {
   };
 }
 
-/** Whether `root` is a checkout from after the v2 naming retired. One from
- *  before keeps its binary in crates/extract-v2, named animus-extract-v2,
- *  and checks it with require_fresh_napi_v2. */
 function renamedCheckout(root: string): boolean {
   return existsSync(join(root, 'packages/extract/crates/extractor/Cargo.toml'));
 }
 
-/** Where the candidate checkout's timed binding came from: its commit and
- *  the bytes of the native binary that was packed. */
 function checkoutProvenance(root: string) {
   const [dir, prefix] = renamedCheckout(root)
     ? [join(root, 'packages/extract/crates/extractor'), 'animus-extractor']
@@ -593,7 +500,6 @@ function checkoutProvenance(root: string) {
 }
 
 function readAccepted(): AcceptedDifference[] {
-  // SAFETY: a committed file this script owns, read whole.
   return JSON.parse(
     readFileSync(join(import.meta.dirname, 'accepted-differences.json'), 'utf8')
   ) as AcceptedDifference[];

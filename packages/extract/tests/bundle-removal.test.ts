@@ -14,8 +14,6 @@ const component = (
   className: string,
   extendsFrom: string | null = null
 ) =>
-  // SAFETY: the functions under test read only `binding` and `class_name` of
-  // a descriptor; `extends_from` is set to show removal ignores it.
   ({
     binding,
     class_name: className,
@@ -23,14 +21,6 @@ const component = (
   }) as ManifestComponentDescriptor;
 
 describe('removeComponentRules', () => {
-  // Contract: a rule goes only where every selector requires an element
-  // carrying a removed component's class, or a class derived from it, outside
-  // a pseudo-class's argument or in an `:is()` or `:where()` every
-  // alternative of which requires one; a class inside `:not()` or `:has()`
-  // requires nothing, and every other rule, keyframes included, stays. A
-  // list keeps its other selectors. A class counts as gone only where one of
-  // its rules or selectors went, and a kept rule naming it says why it
-  // stayed, in a pseudo's argument (`:host()`) too.
   test('removes only the rules every selector of which needs a removed class', () => {
     const css = [
       '@layer anm-base{.dead{color:red}.live{color:blue}:where(.dead){margin:0}}',
@@ -72,16 +62,6 @@ describe('removeComponentRules', () => {
     expect(removeComponentRules(css, new Set(['other'])).css).toBeNull();
   });
 
-  // Contract: a kept selector in a mixed list survives removal byte for
-  // byte. Each selector that needs a removed class goes from its list with
-  // the comma that joins it; the selectors left, their order, spacing and
-  // the declarations stay exactly as written, at the start, middle and end
-  // of a list, past a comma in a string, an attribute or an `:is()`. A
-  // selector some browser may not read stays, since a list is dropped whole
-  // where one selector is unknown and cutting it would apply the rest: an
-  // attribute's `s` flag and a `:lang()` of two ranges among them, which
-  // Lightning CSS reads and Chromium 149 and 156 do not. So does every
-  // selector of a rule holding nested rules, and one with `&`.
   test('a kept selector in a mixed list survives removal byte for byte', () => {
     const dead = new Set(['dead', 'gone']);
     const cut = (css: string) => removeComponentRules(css, dead).css;
@@ -103,7 +83,6 @@ describe('removeComponentRules', () => {
     expect(cut('.dead[data-x=x i],.dead:lang(en),.live{a:1}')).toBe(
       '.live{a:1}'
     );
-    // Selectors some browser may not read, and lists removal leaves whole.
     for (const whole of [
       '.live,.dead:has(.x){a:1}',
       '.live,.dead::-webkit-scrollbar{a:1}',
@@ -125,10 +104,6 @@ describe('removeComponentRules', () => {
     expect(Object.fromEntries(kept)).toEqual({ gone: 'shared-list' });
   });
 
-  // Contract: a `@media`, `@supports` or `@container` rule removal empties
-  // goes with the rules it held; one that keeps a rule stays, and so does an
-  // emptied `@layer` block, which still places its layer in the layer order.
-  // A class whose rules went with an at-rule counts as gone.
   test('drops an at-rule removal empties and keeps @layer blocks', () => {
     const { css: out, went } = removeComponentRules(
       [
@@ -147,15 +122,6 @@ describe('removeComponentRules', () => {
 });
 
 describe('removeComponentRules keeps kept rules', () => {
-  // Contract: removal changes no kept rule. The trimmed sheet is the
-  // original, byte for byte, less each rule that went and each at-rule it
-  // emptied, whatever browser targets printed it: here Safari 16's
-  // `-webkit-` prefixes beside their standard properties. A sheet that
-  // declares its encoding stays whole, since a cut could change how it is
-  // decoded: a misplaced `@charset` a cut would bring to the start, or a
-  // byte-order mark the first rule's range would take. So does a sheet that
-  // reads back as other rules once cut: a nested rule's cut that would join
-  // the declarations after it to the block before it.
   test('removal changes no kept rule', () => {
     const live =
       '.live{-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}.link:hover{-webkit-text-decoration-color:red;text-decoration-color:red}';
@@ -192,12 +158,6 @@ describe('removeComponentRules keeps kept rules', () => {
 });
 
 describe('removeComponentRules over nested rules', () => {
-  // Contract: a style rule goes only with every rule nested in it. A nested
-  // rule's `&` may match outside its parent (`:not(&)`, `:is(&, .live)`),
-  // so it goes only where its own selector needs a removed class, and a
-  // nested `@layer` block never goes, since it places its layer in the
-  // layer order; through a wrapping `@media` too. Every class a rule that
-  // went with its parent needs counts as gone.
   test('a style rule goes only with every rule nested in it', () => {
     const classes = new Set(['dead', 'gone']);
     const keep = [
@@ -226,11 +186,6 @@ describe('removeComponentRules over nested rules', () => {
 });
 
 describe('removeComponentRules over a sheet it reads in part', () => {
-  // Contract: where most rules of a sheet write no removed class, the
-  // visitor reads the rest alone, and the answer is the one a reading of
-  // every rule gives. A grouping rule keeps the rules removal leaves in
-  // it, and a cut after non-ASCII text lands where Lightning CSS locates
-  // the rule, in UTF-16 units.
   const live = Array.from(
     { length: 40 },
     (_, index) => `.live${index}{color:red}`
@@ -245,7 +200,6 @@ describe('removeComponentRules over a sheet it reads in part', () => {
   });
 
   test('a comment between the dot and a removed class hides it from no rule', () => {
-    // Lightning CSS reads `./**/dead` as `.dead`.
     const css = `${live}./**/dead,.live{color:red}./**/dead{color:red}`;
     const { css: out, went } = removeComponentRules(css, dead);
     expect(out).toBe(`${live}.live{color:red}`);
@@ -261,8 +215,6 @@ describe('removeComponentRules over a sheet it reads in part', () => {
 });
 
 describe('unbundledComponents', () => {
-  // Contract: a component is removed only when no output file names its
-  // class, or a class derived from it; `staticCss` keeps one by binding.
   test('keeps what the output names or staticCss declares', () => {
     const components = {
       'a::Shipped': component('Shipped', 'c-shipped'),
@@ -282,8 +234,6 @@ describe('unbundledComponents', () => {
     expect([...removed.keys()]).toEqual(['a::Gone']);
   });
 
-  // Contract: removal drops the CSS of a base used only through .extend()
-  // when no output carries its class, and keeps it when one does.
   test('drops a base used only through .extend() unless the output carries its class', () => {
     const components = {
       'a::Base': component('Base', 'c-base'),
@@ -309,7 +259,6 @@ describe('unbundledComponents', () => {
       removed: ['a::Base', 'a::Leaf'],
       css: '@layer anm-base{.c-deeper{color:red;padding:1px;margin:2px}}@layer anm-variants{.c-deeper--tone-b{color:blue}}',
     });
-    // `asComponent(Base)`: Deeper renders Base, whose definition then ships.
     expect(removal('z("div","c-base",{}); z(Base,"c-deeper",{})')).toEqual({
       removed: ['a::Leaf'],
       css: '@layer anm-base{.c-base{color:red}.c-deeper{color:red;padding:1px;margin:2px}}@layer anm-variants{.c-base--tone-b{color:blue}.c-deeper--tone-b{color:blue}}',
@@ -318,16 +267,12 @@ describe('unbundledComponents', () => {
 });
 
 describe('unbundledComponents by class', () => {
-  // Contract: a class any kept component owns is never removed, though
-  // another id that carries it is unkept: copies of one definition share
-  // their class, and with it their CSS.
   test('a class any kept component owns is never removed', () => {
     const components = {
       'one::Forced': component('Forced', 'c-shared'),
       'two::Copy': component('Copy', 'c-shared'),
       'a::Gone': component('Gone', 'c-gone'),
     };
-    // `staticCss` keeps one id by binding; the other carries its class.
     const removed = unbundledComponents(
       components,
       new Set(),
@@ -338,10 +283,6 @@ describe('unbundledComponents by class', () => {
 });
 
 describe('shippedClasses', () => {
-  // Contract: removal keeps any candidate whose literal it cannot prove
-  // absent: a name found anywhere in the output, even inside a longer
-  // token, and a name with a character an output may escape (`é`, `$`),
-  // found or not.
   test('removal keeps any candidate whose literal it cannot prove absent', () => {
     const names = [
       'animus-Café-a20deb9c',
@@ -364,10 +305,6 @@ describe('shippedClasses', () => {
 });
 
 describe('outputEvidence', () => {
-  // Contract: every output file but the skipped style sheets and media is
-  // evidence, and so is the decoded payload of each data URL in one, nested
-  // too; bytes that are no UTF-8 text, in a file or a data URL, are named
-  // as unreadable, which keeps every component.
   test('every output text and decoded data URL is evidence, and unreadable data keeps everything', () => {
     const inner = Buffer.from('{"className":"c-nested"}').toString('base64');
     const json = Buffer.from(
@@ -393,8 +330,6 @@ describe('outputEvidence', () => {
       new Set(['assets/animus-components.css'])
     );
     expect(unreadable).toBeNull();
-    // A template substitution is no payload: its text is evidence where it
-    // is written.
     expect(
       outputEvidence(
         [

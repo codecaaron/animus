@@ -1,31 +1,3 @@
-//! A function that replaces the `render` of the object one parameter takes
-//! with a wrapper calling the old `render` with the same props, and does
-//! nothing else with that object (`mirrorAuthoredName(owner)`). Rendering
-//! the object afterwards calls the old render with the props its caller
-//! wrote, so it renders the classes, options and children it did before.
-//!
-//! The shape is an allowlist; anything it does not list is refused:
-//!
-//! ```ts
-//! function mirror(owner, only) {
-//!   const target = owner as Rendered;          // `const` aliases, assertions peeled
-//!   const render = target.render;              // one `const` holds the old render
-//!   if (typeof render !== 'function') return;  // `typeof` tests of it
-//!   target.render = function (props, ref) {    // one assignment, a statement of the body
-//!     return render(props, useRef(ref, only)); // props passed once, first, the result returned
-//!   };
-//! }
-//! ```
-//!
-//! The wrapper's other arguments may be anything that cannot reach the
-//! props: the props parameter appears once, and the wrapper holds no
-//! `arguments` or `this`. Its parameters are plain names, and it is an arrow
-//! or a function expression whose own name nothing references, so nothing
-//! can hand the wrapper itself on to be called with other props. Nothing in the function reads `arguments` or
-//! `this` either, or uses the parameter, an alias or the old render in any
-//! other way: storing, returning, passing on, spreading, a computed read, a
-//! write of another member, or a call of the old render elsewhere.
-
 use oxc::ast::ast::{
     AssignmentOperator, AssignmentTarget, BindingPattern, Expression, FunctionBody, IdentifierReference, Statement,
     UnaryOperator, VariableDeclarationKind,
@@ -39,13 +11,7 @@ use rustc_hash::FxHashSet;
 use super::{peel_wrappers, reads_symbol, simple_params, symbol_of, FunctionParts};
 use crate::chain_walk::unwrap_type_assertions;
 
-/// Whether the function whose body is `body` replaces the `render` of the
-/// object its parameter `param` takes only with a wrapper that calls the old
-/// render with the same props (see the module).
 pub(super) fn renders_through(body: &FunctionBody<'_>, param: SymbolId, scoping: &Scoping) -> bool {
-    // The parameter and its `const` aliases, and the references of them the
-    // shape allows: an alias's initializer, the old render's read and the
-    // assignment's target.
     let mut owners = FxHashSet::from_iter([param]);
     let mut allowed: FxHashSet<Span> = FxHashSet::default();
     let mut saved: Option<SymbolId> = None;
@@ -86,8 +52,6 @@ pub(super) fn renders_through(body: &FunctionBody<'_>, param: SymbolId, scoping:
     }
     let (Some(saved), Some(wrapper)) = (saved, wrapper) else { return false };
     let Some(call) = forwarding_call(wrapper, saved, scoping) else { return false };
-    // A function expression's own name hands the wrapper to whatever it
-    // reaches.
     if let Expression::FunctionExpression(func) = unwrap_type_assertions(wrapper) {
         let named = func.id.as_ref().and_then(|id| id.symbol_id.get());
         if named.is_some_and(|symbol| !scoping.get_resolved_reference_ids(symbol).is_empty()) {
@@ -107,7 +71,6 @@ pub(super) fn renders_through(body: &FunctionBody<'_>, param: SymbolId, scoping:
     !scan.refused
 }
 
-/// The span of `expr`, where it reads one of `owners`.
 fn owner_of(expr: &Expression<'_>, owners: &FxHashSet<SymbolId>, scoping: &Scoping) -> Option<Span> {
     match unwrap_type_assertions(expr) {
         Expression::Identifier(ident) => reads_symbol(scoping, ident, owners).then_some(ident.span),
@@ -115,8 +78,6 @@ fn owner_of(expr: &Expression<'_>, owners: &FxHashSet<SymbolId>, scoping: &Scopi
     }
 }
 
-/// The span of the owner `expr` reads `render` from, where it is
-/// `owner.render`.
 fn render_of(expr: &Expression<'_>, owners: &FxHashSet<SymbolId>, scoping: &Scoping) -> Option<Span> {
     match unwrap_type_assertions(expr) {
         Expression::StaticMemberExpression(member) if member.property.name == "render" => {
@@ -126,9 +87,6 @@ fn render_of(expr: &Expression<'_>, owners: &FxHashSet<SymbolId>, scoping: &Scop
     }
 }
 
-/// The span of the callee of the one call `wrapper` makes of `saved`, where
-/// `wrapper` is a function literal whose result is that call, with its
-/// first parameter, used nowhere else, as the call's first argument.
 fn forwarding_call(wrapper: &Expression<'_>, saved: SymbolId, scoping: &Scoping) -> Option<Span> {
     let function = FunctionParts::of_expression(wrapper)?;
     let params = function.params;
@@ -151,9 +109,6 @@ fn forwarding_call(wrapper: &Expression<'_>, saved: SymbolId, scoping: &Scoping)
     (symbol_of(scoping, callee) == Some(saved) && passes_props && !spread).then_some(callee.span)
 }
 
-/// Refuses any reference of an owner the shape does not allow, any use of
-/// the old render but a `typeof` test and the wrapper's call, and any
-/// `this` or `arguments`.
 struct Scan<'s, 'a> {
     scoping: &'s Scoping,
     owners: &'s FxHashSet<SymbolId>,

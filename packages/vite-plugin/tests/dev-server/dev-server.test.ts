@@ -1,9 +1,4 @@
-/**
- * @vitest-environment node
- *
- * Scenarios share one dev server and run in order: each scenario's edits are
- * the next scenario's starting state.
- */
+/** @vitest-environment node */
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
 import { probeEnginePrerequisites } from '../../../extract/tests/engine-prerequisites';
@@ -33,15 +28,12 @@ import { createViteDevAdapter } from './vite-adapter';
 import type { DevFixture } from './fixture';
 import type { DevArtifacts, DevServerAdapter } from './scenario';
 
-// Booting a dev server, loading a system through NAPI and re-analyzing on each
-// edit is orders of magnitude slower than a unit test.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const EDITED_BRAND_HEX = '#ff0000';
 const REPAIRED_BRAND_HEX = '#00ff00';
 const EDITED_BUTTON_PADDING = '24px';
 const RESTYLED_BUTTON_PADDING = '32px';
-/** A `space` scale step the fixture's usage site does not start on. */
 const EDITED_USAGE_STEP = 16;
 
 function exportLine(source: string, name: string): string {
@@ -54,14 +46,8 @@ function exportLine(source: string, name: string): string {
   return line;
 }
 
-/**
- * The NAPI binary and sibling package dists this suite needs are not built by
- * the fast unit tier, so it skips with a reason instead of failing there.
- */
 const prerequisites = probeEnginePrerequisites();
 
-// The skip reason rides both this test's skip note and the suite name, so a
-// reporter that prints only one of them still shows it.
 it('dev-server test prerequisites are materialized', (context) => {
   if (!prerequisites.ok) context.skip(prerequisites.reason);
   expect(prerequisites.reason).toBe('');
@@ -112,8 +98,6 @@ suite(
     });
 
     it('the served document carries the HMR bridge, and the URL resolves', async () => {
-      // Without the bridge the document adopts no component stylesheet at all,
-      // and per-document delivery survives a module-graph invalidation.
       const html = await adapter.indexHtml();
 
       expect(html, `served document:\n${html}`).toContain('data-animus-bridge');
@@ -127,14 +111,10 @@ suite(
       expect(bridgeModule).toContain('adoptedStyleSheets');
       expect(bridgeModule).toContain('virtual:animus/components.js');
 
-      // A head module script evaluates before the body entry module, so the
-      // adopted stylesheet exists before any component module runs.
       expect(html.indexOf('data-animus-bridge')).toBeLessThan(
         html.indexOf('/src/main.ts')
       );
 
-      // Component transforms carry the bridge import too: a re-transform
-      // re-adds it, and SSR hosts that never serve index.html receive it.
       const transformed = await adapter.requestSource('src/Button.ts');
       expect(transformed).toContain('hmr-bridge');
     });
@@ -162,23 +142,17 @@ suite(
       );
 
       expect(after.componentCss).not.toEqual(before.componentCss);
-      // Class names hash filename::binding, never style values — an edit must
-      // not renumber the class or every consumer of it breaks.
       expect(after.componentCss).toContain(buttonClass);
       expect(after.componentRevision).toBeGreaterThan(before.componentRevision);
     });
 
     it('a style-only edit leaves the shared system prop map undelivered', async () => {
       const before = await adapter.read();
-      // Non-vacuity: there IS a map to re-deliver, so a passing negative below
-      // means the gate held, not that the module was empty all along.
       expect(
         before.systemProps,
         `system props module:\n${before.systemProps}`
       ).toContain(`"${INITIAL_USAGE_STEP}"`);
 
-      // A static padding change mints no utility class, and every module that
-      // renders a system prop imports the map — pushing it updates them all.
       fixture.write(
         'src/Button.ts',
         componentSource('Button', 'button', RESTYLED_BUTTON_PADDING)
@@ -193,8 +167,6 @@ suite(
         },
         {
           what: `component CSS picks up padding ${RESTYLED_BUTTON_PADDING}`,
-          // This write targets the file the previous scenario just edited, so
-          // it can land inside the watcher's per-path throttle and be dropped.
           reassert: () =>
             fixture.write(
               'src/Button.ts',
@@ -223,8 +195,6 @@ suite(
 
       fixture.write('src/Usage.tsx', usageSource(EDITED_USAGE_STEP));
 
-      // Match the systemPropMap export line, not the whole module: scale keys
-      // in dynamicPropConfig already carry the bare value at startup.
       const after = await until(
         async () => {
           const served = await adapter.read();
@@ -244,7 +214,6 @@ suite(
       expect(after.systemPropsRevision).toBeGreaterThan(
         before.systemPropsRevision
       );
-      // Dev output tracks the current source, and no usage keeps the old step.
       expect(exportLine(after.systemProps, 'systemPropMap')).not.toContain(
         `"${INITIAL_USAGE_STEP}":`
       );
@@ -265,8 +234,6 @@ suite(
         },
         {
           what: `component CSS serves ${lgClass}`,
-          // Earlier scenarios edited this file, so the write can land inside
-          // the watcher's per-path throttle and be dropped.
           reassert: () =>
             fixture.write(
               'src/Button.ts',
@@ -301,8 +268,6 @@ suite(
     it('widening a component system opt-in re-delivers the module', async () => {
       const before = await adapter.read();
 
-      // Widening the opt-in moves dynamicPropConfig but not the prop map: a
-      // gate keyed on the map strands the client on a config it cannot render.
       fixture.write('src/Box.ts', systemComponentSource(['space', 'surface']));
 
       const after = await until(
@@ -333,8 +298,6 @@ suite(
 
       fixture.write('src/theme.ts', themeSource(EDITED_BRAND_HEX));
 
-      // The theme file is in the loader-reported system module graph, so a
-      // token edit coalesces into a reload and reaches the variable CSS.
       const after = await until(
         async () => {
           const served = await adapter.read();
@@ -355,8 +318,6 @@ suite(
 
       fixture.write('src/ds.ts', systemSource('reset-after-theme-edit'));
 
-      // The theme edit already landed via membership; the entry edit must
-      // still reset on its own — wait on the revision, not the token.
       const after = await until(
         async () => {
           const served = await adapter.read();
@@ -371,7 +332,6 @@ suite(
 
       expect(after.staticCss).toContain(EDITED_BRAND_HEX);
       expect(after.staticCss).not.toContain(INITIAL_BRAND_HEX);
-      // A reset invalidates component CSS too — it must come back, not vanish.
       expect(after.componentCss).toContain(buttonClass);
     });
 
@@ -401,8 +361,6 @@ suite(
       );
       await barrier();
 
-      // Restoration flows through transform-time new-file detection, which
-      // needs the module request a browser makes after the delete's reload.
       await adapter.requestSource('src/Button.ts');
 
       const after = await until(
@@ -423,8 +381,6 @@ suite(
       fixture.write('src/Card.ts', componentSource('Card', 'section', '4px'));
       await barrier();
 
-      // The new-file path is in the transform hook, not the hot-update hook:
-      // nothing happens until the browser actually asks for the module.
       const transformed = await adapter.requestSource('src/Card.ts');
       expect(transformed).toContain('createComponent');
 
@@ -446,8 +402,6 @@ suite(
     });
 
     it('a new imported extension parent recovers mid-session (ANI-035)', async () => {
-      // The consumer edits land before the parent file exists, so their chains
-      // drop; the session must converge to extracted serves without a restart.
       fixture.write(
         'src/Card.ts',
         "import { LedgerParent } from './LedgerParent';\n\n" +
@@ -464,8 +418,6 @@ suite(
       );
       await barrier();
 
-      // A watcher create feeds the same analysis path as an edit, so this
-      // resolves the whole graph and re-delivers the dropped consumers.
       fixture.write(
         'src/LedgerParent.ts',
         "import { ds } from './ds';\n\n" +
@@ -486,8 +438,6 @@ suite(
             `served Card:\n${await adapter.requestSource('src/Card.ts')}${renderTrace(adapter)}`,
         }
       );
-      // The runtime fallback (a raw consumer over an extracted parent) must
-      // never serve.
       expect(card).not.toContain('.extend()');
 
       const button = await adapter.requestSource('src/Button.ts');
@@ -521,8 +471,6 @@ suite(
       fixture.write('src/theme.ts', brokenThemeSource());
       fixture.write('src/ds.ts', systemSource('reset-over-broken-theme'));
 
-      // The reset invalidates the static module even when the system load
-      // fails, so the revision is the observable that it was attempted.
       const after = await until(
         async () => {
           const served = await adapter.read();
@@ -535,7 +483,6 @@ suite(
         }
       );
 
-      // A failed system load warns through Vite's logger in non-strict mode.
       const warnings = adapter.trace!().filter((line) =>
         line.includes('log.warn')
       );
@@ -572,13 +519,9 @@ suite(
     });
 
     it('a two-hop transitive dependency joins the reset set after a reload', async () => {
-      // The loader reports every module it evaluated, so membership must reach
-      // a dependency two hops from the entry, not only direct imports.
       const TRANSITIVE_HEX = '#123456';
       const before = await adapter.read();
 
-      // Introduce the second hop at the current hex: the theme file is already
-      // a member, so this write re-reports a graph that includes palette.ts.
       fixture.write('src/palette.ts', paletteSource(REPAIRED_BRAND_HEX));
       fixture.write('src/theme.ts', themeViaPaletteSource());
       await until(
@@ -593,8 +536,6 @@ suite(
         }
       );
 
-      // Editing only the two-hop module: if membership stopped at the first
-      // hop this is a plain component event and the variable CSS never moves.
       fixture.write('src/palette.ts', paletteSource(TRANSITIVE_HEX));
       const after = await until(
         async () => {
@@ -642,7 +583,6 @@ suite(
     let fixture: DevFixture;
     let adapter: DevServerAdapter;
 
-    /** Paddings distinct from the fixture's initial 8px and from each other. */
     const STYLE_ONLY_PADDING = '11px';
     const MIXED_EDIT_PADDING = '13px';
     const FOLLOWUP_PADDING = '17px';
@@ -654,8 +594,6 @@ suite(
       fixture = createDevFixture();
       adapter = createViteDevAdapter();
       await adapter.start(fixture.root);
-      // The bridge request registers acceptance of the components module;
-      // without it every components.js update dead-ends in a full reload.
       await adapter.read();
       await adapter.requestSource('src/main.ts');
       await adapter.requestSource('src/Button.ts');
@@ -689,14 +627,10 @@ suite(
         }
       );
 
-      // The edited module receives no update at all, so a browser holding
-      // React state in its subtree keeps it.
       const paths = updatesSince(mark);
       expect(paths.filter((p) => p.includes('Button.ts'))).toEqual([]);
       expect(paths).not.toContain('full-reload');
 
-      // The plugin re-warms the suppressed module so a later unrelated
-      // propagation cannot observe an invalidated node.
       await until(async () => adapter.isModuleWarm!('src/Button.ts') || false, {
         what: 'suppressed module re-warmed (transformResult present)',
         describe: async () => renderTrace(adapter),
@@ -723,8 +657,6 @@ suite(
         },
         {
           what: `revert to ${INITIAL_BUTTON_PADDING} delivered with suppression`,
-          // Consecutive writes to the same path can land inside chokidar's
-          // 50ms per-path throttle and be dropped outright — re-assert.
           reassert: revert,
           describe: async () =>
             `payloads since mark: ${JSON.stringify(updatesSince(mark))}\ncomponent CSS:\n${(await adapter.read()).componentCss}${renderTrace(adapter)}`,
@@ -746,8 +678,6 @@ suite(
         );
       writeMixed();
 
-      // Button has no self-accepting boundary in this JSX-free fixture, so
-      // genuine delivery surfaces as a full reload, not a module update.
       await until(
         async () => {
           const served = await adapter.read();
@@ -772,8 +702,6 @@ suite(
     });
 
     it('suppression state survives a later unrelated update', async () => {
-      // Re-adding buttonMeta keeps this edit style-only relative to the mixed
-      // edit above, so Button is suppressed again before the unrelated edit.
       const styleOnly = (): void =>
         fixture.write(
           'src/Button.ts',
@@ -797,8 +725,6 @@ suite(
         updatesSince(markA).filter((p) => p.includes('Button.ts'))
       ).toEqual([]);
 
-      // The sentinel edit is style-only too, so the window stays free of
-      // reloads and any Button payload would be the gate leaking.
       const markB = adapter.hotUpdatePaths!().length;
       fixture.writeSentinel('41px');
       await until(

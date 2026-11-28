@@ -29,7 +29,6 @@ import type { ClassResolverConfig } from './runtime/resolveClasses';
 import type { BuilderClassProps } from './types/class-props';
 import type { StylingNames, SystemPicks } from './types/styling-names';
 
-/** The option shape of `.variant(...)`, for every binding. */
 export interface VariantMethodOptions<
   PropRegistry extends Record<string, SystemProp>,
   Keys extends keyof Props,
@@ -44,7 +43,6 @@ export interface VariantMethodOptions<
   variants: ThemedCSSInputPropMap<Props, PropRegistry>;
 }
 
-/** The condition shape of `.compound(...)`, for every binding. */
 export type CompoundCondition<Variants extends Record<string, VariantConfig>> =
   {
     [K in keyof Variants]?:
@@ -65,12 +63,6 @@ interface ChainSnapshot {
 
 type ChainPatch = Partial<ChainSnapshot>;
 
-/**
- * Single runtime implementation of the cascade-ordered Animus definition chain.
- * Both `@animus-ui/core` (`AnimusCore`) and the React binding (`Animus`)
- * inherit every chain step, `.asClass()`, and `_buildComponentConfig()` from
- * this class so builder semantics live in exactly one place.
- */
 export class AnimusChain {
   propRegistry: Record<string, SystemProp>;
   groupRegistry: Record<string, string[]>;
@@ -102,8 +94,6 @@ export class AnimusChain {
   }
 
   protected spawn(patch: ChainPatch): AnimusChain {
-    // SAFETY: `this.constructor` is either `AnimusChain` or a subclass (such as
-    // `ReactAnimusRuntime`) sharing the same constructor parameter order.
     const Ctor = this.constructor as typeof AnimusChain;
     return new Ctor(
       patch.propRegistry ?? this.propRegistry,
@@ -158,8 +148,6 @@ export class AnimusChain {
     return createClassResolver('', config);
   }
 
-  // The inferred return prints `variants: … | undefined`, which fails
-  // `asClass()`'s receiver under `exactOptionalPropertyTypes`.
   _buildComponentConfig(): ClassResolverConfig {
     assertDisjointStylingNames(
       this.variants,
@@ -196,10 +184,6 @@ export class AnimusChain {
   }
 }
 
-/**
- * Framework-neutral terminal stage of the Animus definition builder.
- * Exposes `.asClass()` and imports nothing from `react`.
- */
 export interface AnimusCoreWithAll<
   PropRegistry extends Record<string, SystemProp>,
   GroupRegistry extends Record<string, (keyof PropRegistry)[]>,
@@ -226,11 +210,6 @@ export interface AnimusCoreWithAll<
 type AnyBaseStyles = CSSProps<AbstractProps, SystemProps<AbstractParser>>;
 type AnyStates = CSSPropMap<AbstractProps, SystemProps<AbstractParser>>;
 
-/**
- * The terminal stage each binding exposes, keyed by binding name. Every stage
- * of the chain carries its binding's terminals, so a binding adds one key here
- * by module augmentation and takes the whole cascade ladder below as written.
- */
 export interface ChainTerminals<
   PropRegistry extends Record<string, SystemProp>,
   GroupRegistry extends Record<string, (keyof PropRegistry)[]>,
@@ -251,7 +230,6 @@ export interface ChainTerminals<
   >;
 }
 
-/** A binding name registered in `ChainTerminals`. */
 export type ChainBinding = keyof ChainTerminals<
   Record<string, SystemProp>,
   Record<string, string[]>,
@@ -354,7 +332,6 @@ interface StylesStep<
   ): ChainWithBase<B, PR, GR, ThemedCSSProps<Props, PR>>;
 }
 
-/** After `.props()`: the binding's terminals only. */
 export type ChainWithAll<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
@@ -366,7 +343,6 @@ export type ChainWithAll<
   CP extends Record<string, SystemProp>,
 > = ChainTerminals<PR, GR, BS, V, S, AG, CP>[B];
 
-/** After `.system()`: `.props()` or a terminal. */
 export type ChainWithSystem<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
@@ -378,7 +354,6 @@ export type ChainWithSystem<
 > = ChainWithAll<B, PR, GR, BS, V, S, AG, {}> &
   PropsStep<B, PR, GR, BS, V, S, AG>;
 
-/** After `.states()`: `.system()` onward. */
 export type ChainWithStates<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
@@ -388,7 +363,6 @@ export type ChainWithStates<
   S extends AnyStates,
 > = ChainWithSystem<B, PR, GR, BS, V, S, {}> & SystemStep<B, PR, GR, BS, V, S>;
 
-/** After `.compound()`: more compounds, or `.states()` onward. */
 export type ChainWithCompounds<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
@@ -399,7 +373,6 @@ export type ChainWithCompounds<
   StatesStep<B, PR, GR, BS, V> &
   CompoundStep<B, PR, GR, BS, V>;
 
-/** After `.variant()`: more variants, or `.compound()` onward. */
 export type ChainWithVariants<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
@@ -408,7 +381,6 @@ export type ChainWithVariants<
   V extends Record<string, VariantConfig>,
 > = ChainWithCompounds<B, PR, GR, BS, V> & VariantStep<B, PR, GR, BS, V>;
 
-/** After `.styles()`: `.variant()` onward. */
 export type ChainWithBase<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
@@ -416,17 +388,12 @@ export type ChainWithBase<
   BS extends AnyBaseStyles,
 > = ChainWithVariants<B, PR, GR, BS, {}>;
 
-/** A binding's chain root: `.styles()`, or any later stage's step. */
 export type ChainRoot<
   B extends ChainBinding,
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
 > = ChainWithBase<B, PR, GR, {}> & StylesStep<B, PR, GR>;
 
-/**
- * Framework-neutral Animus definition root: full cascade-ordered styling API
- * terminating in `.asClass()`, with zero React dependency.
- */
 export type AnimusCore<
   PropRegistry extends Record<string, SystemProp>,
   GroupRegistry extends Record<string, (keyof PropRegistry)[]>,
@@ -449,8 +416,6 @@ export interface AnimusCoreConstructor {
 function asCoreConstructor(ctor: {
   readonly prototype: object;
 }): AnimusCoreConstructor {
-  // SAFETY: `AnimusChain` implements every `AnimusCore` cascade method and
-  // terminal (`asClass`, `_buildComponentConfig`) without touching React.
   return ctor as AnimusCoreConstructor;
 }
 

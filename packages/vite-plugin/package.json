@@ -48,7 +48,6 @@
     "lightningcss": "^1.33.0"
   },
   "devDependencies": {
-    "@animus-ui/assertions": "workspace:*",
     "@animus-ui/layergate": "workspace:*"
   },
   "peerDependencies": {

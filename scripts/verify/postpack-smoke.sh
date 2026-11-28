@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# verify: postpack smoke (G3, engine-release-packaging).
-# Packs @animus-ui/extract and proves the extractor (the package's only
-# engine and root entry since retire-extract-v1) loads from the extracted
-# tarball via the package root entry.
-# --expect-full-matrix additionally asserts all three targets' binaries are
-# present (release-job mode).
-# Fail-loud contract (root AGENTS.md): name the missing artifact and the
-# repairing command; never rebuild silently.
-
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 

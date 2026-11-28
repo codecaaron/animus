@@ -21,9 +21,7 @@ const theme = tokens.serialize();
 interface Case {
   id: string;
   files: Array<{ path: string; source: string }>;
-  /** Extra propConfig entries merged over the test-system config. */
   configOverride?: JsonObject;
-  /** Configured sources for the override's definitions, by `transformId`. */
   transformSources?: Record<string, string>;
 }
 
@@ -79,9 +77,6 @@ const CASES: Case[] = [
       },
     ],
   },
-  // Two project declarations share the readable name of a configured
-  // binding; in either file order, the configured callback alone owns the
-  // system prop and the component prop that names it.
   ...(
     [
       ['named-transform-cross-file-collision', ['one', 'two', 'use']],
@@ -119,8 +114,6 @@ const CASES: Case[] = [
       },
     ],
   },
-  // A registered transform returning each invalid shape: the expectation is
-  // an error diagnostic and no declaration, never coerced text.
   ...(
     [
       ['reject-object', '(v) => ({ a: 1 })'],
@@ -154,8 +147,6 @@ const CASES: Case[] = [
       ],
     };
   }),
-  // A known value evaluates through an admitted inline callback, so the
-  // build-time result gate fires as it does for a configured transform.
   {
     id: 'reject-inline-object',
     files: [
@@ -185,7 +176,6 @@ function runExtractor(c: Case): SeamCaseResult {
     transformSourcesJson: c.transformSources
       ? JSON.stringify(c.transformSources)
       : undefined,
-    // Every case imports the test system, as a host declares it.
     analysisContextJson: JSON.stringify({
       systemModules: ['../test-system.ts'],
     }),

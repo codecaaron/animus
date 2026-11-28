@@ -1,7 +1,5 @@
 import { ds } from '../../ds';
 
-// ─── Styled Elements ────────────────────────────────────────────
-
 const BundleGroup = ds
   .styles({
     display: 'flex',
@@ -59,8 +57,6 @@ const BundleFill = ds
     },
   })
   .asElement('div');
-
-// ─── Component ──────────────────────────────────────────────────
 
 interface BundleItem {
   label: string;

@@ -11,8 +11,6 @@ function loadNative() {
   for (const name of candidates) {
     const p = join(__dirname, 'crates/extractor', name);
     if (existsSync(p)) {
-      // What require does for a .node file. A computed require(p) is a
-      // module Turbopack traces in a loader and reports as not found.
       const addon = { exports: {} };
       process.dlopen(addon, toNamespacedPath(p));
       return addon.exports;

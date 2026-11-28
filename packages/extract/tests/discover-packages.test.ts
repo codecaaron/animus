@@ -29,7 +29,6 @@ import type { CollectedExternalPackages } from '../pipeline/discover-packages';
 import type { ManifestDiagnostic } from '../pipeline/manifest-diagnostics';
 import type { JsonValue } from '../pipeline/tsconfig-paths';
 
-/** The native engine, whose own parse reads a system file's membership. */
 const ENGINE = {
   systemMembership: (inputsJson: string): string =>
     createRequire(import.meta.url)('../extractor.js').systemMembership(
@@ -482,8 +481,6 @@ describe('extractSystemFilePackages', () => {
   });
 });
 
-/** A scanner that stops at ordinary trivia drops kits silently: outcomes
- *  derive only from the returned specifiers, so a missing kit is invisible. */
 describe('extractSystemFilePackages chain-scan tolerance', () => {
   const expectDiscovered = async (
     contents: string,
@@ -501,8 +498,6 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
     }
   };
 
-  // The lexer's spellings the engine read keeps, each a successful build
-  // with no CSS where membership drops it.
   test('a system stored in an object property keeps its later links', async () => {
     await expectDiscovered(
       `
@@ -694,12 +689,7 @@ describe('extractSystemFilePackages chain-scan tolerance', () => {
   });
 });
 
-/** Contract: system membership is transitive and indirect. A kit another
- *  kit's system extends, a member re-exported through local modules, and a
- *  root held in an object literal are each members; a builder membership
- *  cannot follow is a finding, never a silent empty membership. */
 describe('extractSystemFilePackages transitive membership', () => {
-  /** An installed kit whose `definition` is `source`, under `nodeModules`. */
   const kit = (nodeModules: string, name: string, source: string): void => {
     const root = join(nodeModules, name);
     mkdirSync(join(root, 'dist'), { recursive: true });
@@ -712,7 +702,6 @@ describe('extractSystemFilePackages transitive membership', () => {
     );
     writeFileSync(join(root, 'dist', 'definition.js'), source);
   };
-  /** Each package from the `node_modules` beside or above `importer`. */
   const resolvePackage = (specifier: string, importer: string) => {
     const [name] = specifier.split('/');
     for (
@@ -850,7 +839,6 @@ export const ds = base.extend(kit).build().seal();`
     expect(codes).toEqual(['animus.discovery.unfollowed-system-builder']);
   });
 
-  /** The membership of `system` beside the installed `kit` and `nested`. */
   const readWithKits = async (
     kitSource: string,
     system: string,
@@ -947,7 +935,6 @@ describe('extractSystemFilePackages root bindings', () => {
         `export const b = createSystem().extend(kitB);`,
         `export const c = cs().extend(kitC).build();`,
       ].join('\n'),
-      // No import and no local binding: undefined where the loader runs.
       'bare.ts': [
         `import { ds as kitD } from '@acme/d';`,
         `export const d = createSystem().extend(kitD).build();`,
@@ -968,8 +955,6 @@ describe('extractSystemFilePackages root bindings', () => {
 
     try {
       const pkgs = await discover('ds.ts');
-      // The lookalike is shown to be another function; the unresolved
-      // package cannot be followed, so its import keeps spelling's root.
       expect(pkgs).toEqual(['@acme/a', '@acme/c']);
       expect(diagnostics).toMatchObject([
         {
@@ -988,7 +973,6 @@ describe('extractSystemFilePackages root bindings', () => {
         },
       ]);
 
-      // A bare call is no root, and it is reported once at the call.
       diagnostics.length = 0;
       expect(await discover('bare.ts')).toEqual([]);
       expect(diagnostics).toMatchObject([
@@ -1008,12 +992,7 @@ describe('extractSystemFilePackages root bindings', () => {
 
 const SOURCES = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
 
-// Contract: extraction opens the file the host resolver opens, as the
-// system loader's `one_extension_policy_answers_system_and_analysis_alike`
-// does for its lanes. Each row: a webpack-like host's resolve options, the
-// files present, the specifier, the file it names (spec §2.2 A2).
 test.each([
-  // An exhausted alias ends resolution: no appended or index try.
   [
     { extensions: ['.js', '.ts'], extensionAlias: { '.js': ['.ts'] } },
     ['a.js.ts'],
@@ -1021,14 +1000,12 @@ test.each([
     null,
   ],
   [{ extensionAlias: { '.js': ['.ts'] } }, ['a.js/index.js'], 'a.js', null],
-  // An alias key is the configured suffix, however many dots.
   [
     { extensions: ['.js', '.tsx'], extensionAlias: { '.view.js': ['.tsx'] } },
     ['x.tsx', 'x.view.js'],
     'x.view.js',
     'x.tsx',
   ],
-  // A captured order is all the host tries: no analysis source past it.
   [{ extensions: ['.js'] }, ['only.ts'], 'only', null],
 ])('%j with %j: %s names %s', (options, present, specifier, named) => {
   const root = mkdtempSync(join(tmpdir(), 'discover-packages-'));
@@ -1065,7 +1042,6 @@ describe('external-package outcome messages', () => {
         { specifier: '@x/empty', outcome: 'empty', fileCount: 0 },
       ])
     ).toBeNull();
-    // The resolver's reason, and the system file that includes the package.
     expect(
       unresolvableIncludesDiagnostic(
         [
@@ -1105,8 +1081,6 @@ describe('external-package outcome messages', () => {
   });
 });
 
-/** The collector's output for kits under `/r/packages` with no source
- *  condition, as it records them: each specifier, its package, its files. */
 function collectedKits(
   specifiers: Array<[specifier: string, pkg: 'a' | 'b', files: string[]]>
 ): CollectedExternalPackages {
@@ -1176,12 +1150,10 @@ describe('excludeCollectedPackages', () => {
     });
     expect(admitted.dirOwnerSets).toEqual({ '/r/packages/a/src': ['@x/a'] });
     expect(admitted.fileOwners).toEqual({ 'packages/a/src/index.ts': '@x/a' });
-    // Outcome records are reporting inputs, not membership — untouched.
     expect(admitted.outcomes).toEqual(collected.outcomes);
   });
 
   test('a derived root alias under a rejected dir is excised too', () => {
-    // Nothing may keep resolving into an excluded package.
     const collected = collectedKits([
       ['@x/b/Card', 'b', ['Card.tsx', 'index.ts']],
     ]);
@@ -1197,9 +1169,6 @@ describe('excludeCollectedPackages', () => {
   });
 });
 
-// Contract: an imported kit the application's system does not include is an
-// error; a kit the system includes, a package with no source condition, and
-// a non-kit import are not.
 test('an imported kit the system does not include is an error', () => {
   const root = mkdtempSync(join(tmpdir(), 'discover-packages-'));
   const pkg = (name: string, exports?: JsonValue): void => {
@@ -1214,10 +1183,8 @@ test('an imported kit the system does not include is an error', () => {
   pkg('@acme/stray', source);
   const imports = ['@acme/included', '@acme/legacy', '@acme/stray', 'react'];
   const engine = {
-    // The stand-in table: a kit declares `animus` in its `exports`.
     declaresKitSource: (dir: string) =>
       readFileSync(join(dir, 'package.json'), 'utf-8').includes('"animus"'),
-    // The stand-in locator: the fixture installs every kit at the root.
     locatePackage: (name: string) => {
       const dir = join(root, 'node_modules', ...name.split('/'));
       return existsSync(dir) ? dir : null;
@@ -1259,19 +1226,16 @@ describe('kitSourceModuleSideEffects', () => {
     try {
       const manifest = join(root, 'package.json');
       writeFileSync(manifest, JSON.stringify({ sideEffects: ['./dist/*'] }));
-      // Written long enough ago that a successful answer would be kept.
       const past = new Date(Date.now() - 3_600_000);
       utimesSync(manifest, past, past);
       mkdirSync(join(root, 'src'));
       const source = join(root, 'src', 'effect.ts');
       writeFileSync(source, 'export {};\n');
 
-      // A read can fail (EMFILE) while the manifest's stat is unchanged.
       const failing = (): JsonValue | null => null;
       const reading = (pkgRoot: string): JsonValue | null =>
         JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8'));
       expect(kitSourceModuleSideEffects(source, failing)).toBeUndefined();
-      // Its list names shipped code.
       expect(kitSourceModuleSideEffects(source, reading)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -12,10 +12,6 @@ import { expect, test } from 'vitest';
 
 import { analyzeProject, transformFile } from './run-pipeline';
 
-// Contract: a config references the system's one `supersededBy` table, and
-// the runtime narrows it to the system props the component lists and does
-// not own, so a prop the component does not apply never supersedes one it
-// does.
 test('a component narrows the system supersession table to its own system props', async () => {
   const theme = createTheme().build().serialize();
   const config = createSystem()
@@ -74,17 +70,13 @@ export const App = ({ n }) => (
     )(...Object.values(scope));
     return renderToStaticMarkup(createElement(Component, props));
   };
-  // A transform-bound prop keys its classes by the typed value.
   const hClass = manifest.system_prop_map.h['"24px"'];
   const heightClass = manifest.system_prop_map.height['"12px"'];
   expect(hClass).toBeDefined();
 
-  // `Listed` does not apply `rawH`, so it supersedes nothing there.
   expect(render('Listed', { h: '24px', rawH: '5px' })).toContain(hClass);
-  // `h` still supersedes `height` where the component lists both.
   const both = render('Listed', { height: '12px', h: '24px' });
   expect(both).toContain(hClass);
   expect(both).not.toContain(heightClass);
-  // `Owned` owns `rawH`, so its own prop supersedes no system prop.
   expect(render('Owned', { h: '24px', rawH: '5px' })).toContain(hClass);
 });

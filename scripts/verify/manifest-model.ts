@@ -21,16 +21,5 @@ export type RootManifest = PackageManifest & {
 };
 
 export function readManifest(path: string): PackageManifest {
-  // SAFETY: JSON.parse yields the declared field subset, and every field is
-  // optional, so no key is asserted present.
   return JSON.parse(readFileSync(path, 'utf8')) as PackageManifest;
 }
-
-export type RootTask = {
-  command?: string;
-  dependsOn?: string[];
-};
-
-export type TaskGraphConfig = {
-  run?: { tasks?: Record<string, RootTask> };
-};

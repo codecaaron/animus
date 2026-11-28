@@ -1,24 +1,23 @@
+import { engineHandle } from '@animus-ui/extract/session';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createLogger } from 'vite';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { fakeEngineApi } from '../../extract/tests/native-functions';
 import {
   createKitWorkspace,
   disposeTempRoots,
   KIT_SYSTEM_SOURCE,
+  makeManifest,
 } from '../../extract/tests/session/session-fixtures';
-import {
-  emptyFacts,
-  factsExtractor,
-  systemImportFacts,
-} from '../../extract/tests/source-ingestion-fixtures';
+import { systemFactsEngine } from '../../extract/tests/source-ingestion-fixtures';
 import { runBuildStart } from '../src/build-start';
 import { PluginContext } from '../src/context';
-import { makeManifest } from './manifest-fixture';
 
-import type { AnalyzeProjectInputs } from '@animus-ui/extract/pipeline';
+vi.mock('@animus-ui/extract/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@animus-ui/extract/session')>()),
+  engineHandle: vi.fn(),
+}));
 
 const UNREADABLE = 'animus.ingestion.unreadable-source-file';
 
@@ -29,8 +28,6 @@ afterEach(() => {
   disposeTempRoots();
 });
 
-/** An app whose system extends a kit package; `lock` names the file, under
- *  the app or the kit, that cannot be read. */
 function workspace(lock?: (dirs: { app: string; kit: string }) => string) {
   const dirs = createKitWorkspace();
   writeFileSync(join(dirs.app, 'src', 'Local.tsx'), 'export const L = 1;\n');
@@ -38,7 +35,6 @@ function workspace(lock?: (dirs: { app: string; kit: string }) => string) {
     const file = lock(dirs);
     chmodSync(file, 0o000);
     lockedFiles.push(file);
-    // A root user can read a 0o000 file; then every check below is vacuous.
     expect(() => readFileSync(file, 'utf-8')).toThrow();
   }
   return dirs;
@@ -47,37 +43,18 @@ function workspace(lock?: (dirs: { app: string; kit: string }) => string) {
 async function productionBuild(app: string, strict: boolean) {
   const prunes: boolean[] = [];
   const warnings: string[] = [];
-  const ctx = new PluginContext({ system: './src/system.ts', strict }, () => ({
-    ...fakeEngineApi(),
-    loadSystemModule: () => ({
-      propConfig: '{}',
-      groupRegistry: '{}',
-      scalesJson: '{}',
-      variableMapJson: '{}',
-      variableCss: '',
-      contextualVarsJson: '',
-      dependencies: [],
-    }),
-    extractModuleFacts: factsExtractor({
-      [join(app, 'src', 'system.ts')]: {
-        ...emptyFacts(join(app, 'src', 'system.ts')),
-        imports: systemImportFacts(KIT_SYSTEM_SOURCE),
-      },
-    }),
-    analyzeProject: (inputs: AnalyzeProjectInputs) => {
-      // SAFETY: the context holds the host's own JSON.stringify output,
-      // or nothing when the host knows of no unseen source.
-      const json = inputs.analysisContextJson;
-      // SAFETY: as above, the context's wire shape.
-      const skipped = JSON.parse(json ?? '{}') as {
+  vi.mocked(engineHandle).mockReturnValue(
+    systemFactsEngine(app, KIT_SYSTEM_SOURCE, (inputs) => {
+      const skipped = JSON.parse(inputs.analysisContextJson ?? '{}') as {
         skippedSources?: string[];
       };
       prunes.push(
         inputs.devMode === false && (skipped.skippedSources ?? []).length === 0
       );
       return JSON.stringify(makeManifest());
-    },
-  }));
+    })
+  );
+  const ctx = new PluginContext({ system: './src/system.ts', strict });
   ctx.rootDir = app;
   ctx.isProd = true;
   ctx.emissionProd = true;

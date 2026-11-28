@@ -1,10 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Everything compiled into the engine that its behaviour can depend on: both
-/// crates' sources (data files included), manifests, lockfiles and
-/// toolchains, as `require_fresh_napi` (scripts/verify/_preconditions.sh)
-/// lists the engine's inputs.
 const INPUTS: &[&str] = &[
     "src",
     "Cargo.toml",
@@ -20,8 +16,6 @@ const INPUTS: &[&str] = &[
 fn main() {
     napi_build::setup();
 
-    // The engine build id: a digest of every input, so a rebuild from other
-    // sources, the system loader's included, names itself differently.
     let mut files = Vec::new();
     for input in INPUTS {
         println!("cargo:rerun-if-changed={input}");

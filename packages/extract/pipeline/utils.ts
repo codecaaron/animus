@@ -16,17 +16,6 @@ export function stableStringify<Value>(value: Value): string {
   return JSON.stringify(value);
 }
 
-/** Decided by an intrinsic only functions accept, so a spoofed
- *  `Symbol.toStringTag` cannot pass a plain object off as a function. */
-function isCallable<Value>(value: Value): boolean {
-  try {
-    Function.prototype.toString.call(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function isKeyedReference<Value>(value: Value): value is Value & object {
-  return Object(value) === value && !isCallable(value);
+  return Object(value) === value && typeof value !== 'function';
 }

@@ -1,16 +1,7 @@
-// verify:bench's decision protocol, as adopted: per row, scored
-// baseline/candidate pairs, each scored against the row's budget, and a
-// verdict from order statistics of the scores. A row's noise beyond its
-// limits makes it inconclusive whatever the scores say.
-
 export interface Budget {
-  /** The candidate may be this fraction slower… */
   relative: number;
-  /** …or this many ms, whichever is greater. */
   absolute: number;
-  /** MAD/median limit of the baseline samples. */
   baselineNoise: number;
-  /** MAD/median limit of the paired candidate/baseline ratios. */
   pairedNoise: number;
 }
 
@@ -50,14 +41,11 @@ export function median(values: readonly number[]): number {
     : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** Median absolute deviation over the median. */
 export function relativeMad(values: readonly number[]): number {
   const center = median(values);
   return median(values.map((value) => Math.abs(value - center))) / center;
 }
 
-/** Over 1 when the candidate exceeds both the relative and the absolute
- *  allowance over its paired baseline. */
 export function score(pair: Pair, budget: Budget): number {
   return (
     (pair.candidate - pair.baseline) /
@@ -68,7 +56,6 @@ export function score(pair: Pair, budget: Budget): number {
 export interface Noise {
   baseline: number;
   paired: number;
-  /** Reported only: candidate-only instability. */
   candidate: number;
   exceeded: boolean;
 }
@@ -86,8 +73,6 @@ export function noise(pairs: readonly Pair[], budget: Budget): Noise {
   };
 }
 
-/** The verdict of one block (9 pairs) or two (18): pass when the 8th (14th)
- *  sorted score is at most 1, fail when the 2nd (5th) exceeds 1. */
 export function decide(pairs: readonly Pair[], budget: Budget): Verdict {
   if (pairs.length !== BLOCK && pairs.length !== 2 * BLOCK) {
     throw new Error(`a verdict reads ${BLOCK} or ${2 * BLOCK} pairs`);
@@ -100,8 +85,6 @@ export function decide(pairs: readonly Pair[], budget: Budget): Verdict {
   return 'inconclusive';
 }
 
-/** The first three scored pairs each over twice the baseline and over a
- *  second slower: a clear regression, so the row stops there. */
 export function clearRegression(pairs: readonly Pair[]): boolean {
   return (
     pairs.length === 3 &&

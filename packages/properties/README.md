@@ -1,14 +1,23 @@
 # @animus-ui/properties
 
-CSS property classification data for the Animus extraction pipeline. Provides the unitless property set, shorthand-to-longhand mappings, and CSS type re-exports.
+CSS property data and a CSS tokenizer used by `@animus-ui/core`, `@animus-ui/extract` and `@animus-ui/cli`, which depend on it.
 
-This is a transitive dependency of `@animus-ui/react`. You don't need to install it directly.
+## Install
 
-## What It Provides
+```bash
+npm install @animus-ui/properties
+```
 
-- **Unitless properties**: Set of CSS properties that don't need `px` suffix (e.g., `lineHeight`, `opacity`, `zIndex`)
-- **Shorthand list**: Maps shorthand properties to their longhand expansions for cascade ordering
-- **Type re-exports**: Shared CSS type definitions
+## Usage
+
+```ts
+import { isUnitlessProperty } from '@animus-ui/properties';
+
+isUnitlessProperty('opacity'); // true
+isUnitlessProperty('width'); // false
+```
+
+Source: https://github.com/codecaaron/animus
 
 ## License
 

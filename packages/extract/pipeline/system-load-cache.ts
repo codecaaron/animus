@@ -12,26 +12,14 @@ import { contentHash } from './content-hash';
 import { declareToolCache } from './task-runner';
 import { writeAtomically } from './write-atomically';
 
-/** The states one key keeps, the least recently used going first: each of a
- *  build's participants (Next's client, server and edge compilers) loads
- *  under its own key, so a state is one entry per participant. */
 export const SYSTEM_LOAD_CACHE_ENTRIES_PER_KEY = 4;
 
-/** The entries one cache folder keeps across its keys. */
 const SYSTEM_LOAD_CACHE_ENTRIES = 32;
 
-/** Bumped when an entry's shape changes: it is part of every key, so an
- *  entry of another shape never matches and ages out. */
 const ENTRY_FORMAT = 3;
 
-/** A path written this close to a load, or during it, may have been read in
- *  another state than the one recorded after it: the margin covers file
- *  systems that keep whole-second times. */
 export const SYSTEM_LOAD_SETTLE_MS = 2000;
 
-/** What a cached load needs from the loader's result: the files it read,
- *  the paths it found missing, each link its resolution passed through, and
- *  what it read that varies per load. */
 interface LoaderResult {
   dependencies?: string[];
   missing?: string[];
@@ -40,15 +28,10 @@ interface LoaderResult {
 }
 
 interface Entry {
-  /** What each path the load read or found missing held after it: `none`,
-   *  `directory`, or `file:` and the file's content digest; for each path
-   *  a resolution reached through a link, `link:` and where it led. */
   paths: Record<string, string>;
   result: LoaderResult;
 }
 
-/** What `path` holds: a missing candidate may be a directory where the
- *  loader looked for a file, and a dependency may be a directory. */
 function observe(path: string): string {
   const stats = statSync(path, { throwIfNoEntry: false });
   if (!stats) return 'none';
@@ -60,7 +43,6 @@ function observe(path: string): string {
   }
 }
 
-/** Where the links on `path` lead, as the loader's real path reads it. */
 function observeLink(path: string): string {
   try {
     return `link:${realpathSync.native(path)}`;
@@ -69,8 +51,6 @@ function observeLink(path: string): string {
   }
 }
 
-/** A part of a cache key: the loader's arguments are strings, lists of
- *  them and string records (workspaces, instances). */
 type KeyPart =
   | string
   | number
@@ -78,8 +58,6 @@ type KeyPart =
   | readonly string[]
   | Readonly<Record<string, string>>;
 
-/** The key's JSON with each record's entries sorted: equal arguments built
- *  in another order make the same key. */
 function canonicalJson(parts: readonly KeyPart[]): string {
   return JSON.stringify(
     parts.map((part) =>
@@ -90,9 +68,6 @@ function canonicalJson(parts: readonly KeyPart[]): string {
   );
 }
 
-/** The project's cache directory, under the nearest `node_modules` a
- *  package manager made, as a monorepo hoists it; one directory per project
- *  root, so each keeps its own entries. None outside any `node_modules`. */
 function cacheDirectory(rootDir: string): string | null {
   for (let dir = rootDir; ; dir = dirname(dir)) {
     const modules = join(dir, 'node_modules');
@@ -109,9 +84,6 @@ function cacheDirectory(rootDir: string): string | null {
   }
 }
 
-/** The entries among `names` (all, or those of `key`), most recently used
- *  first, each with its key. One another process evicts meanwhile is left
- *  out. */
 function entriesOf(
   directory: string,
   names: readonly string[],
@@ -129,11 +101,7 @@ function entriesOf(
   return entries.sort((a, b) => b.used - a.used);
 }
 
-/** The entry for `key` still current: every path the load read or found
- *  missing holds what it held. Each path is observed once. */
 function lookup(directory: string, key: string): LoaderResult | null {
-  // By kind and path: one path can be a link in one entry and a file in
-  // another.
   const observed = new Map<string, string>();
   const holds = ([path, recorded]: [string, string]) => {
     const link = recorded.startsWith('link:');
@@ -148,30 +116,20 @@ function lookup(directory: string, key: string): LoaderResult | null {
   for (const { path } of entriesOf(directory, readdirSync(directory), key)) {
     let entry: Entry;
     try {
-      // SAFETY: `store` writes every entry in this shape, under a key that
-      // names the shape; anything else throws below and misses.
       entry = JSON.parse(readFileSync(path, 'utf8')) as Entry;
     } catch {
-      // A partial or corrupt entry, or one evicted meanwhile, is a miss.
       continue;
     }
     if (!Object.entries(entry.paths).every(holds)) continue;
     try {
       const now = new Date();
       utimesSync(path, now, now);
-    } catch {
-      // Recency only orders eviction; a read-only cache still serves.
-    }
+    } catch {}
     return entry.result;
   }
   return null;
 }
 
-/** Keeps `result`, or returns why not: it read something that varies per
- *  load, or what it read moved while it ran (a file it read changed shortly
- *  before or while it ran, a file appeared where it found none, a link it
- *  passed through now leads elsewhere). A directory's own time is no file's
- *  content, and git touches `.git`'s on every command. */
 function store(
   directory: string,
   key: string,
@@ -211,10 +169,6 @@ function store(
   return null;
 }
 
-/** Keeps each key's most recently used states and the folder's most
- *  recently used entries, and drops what a writer that stopped between write
- *  and rename left an hour ago or more. One another process removed
- *  meanwhile is gone already. */
 function evict(directory: string): void {
   const remove = (path: string) => rmSync(path, { force: true });
   const names = readdirSync(directory);
@@ -241,28 +195,11 @@ function evict(directory: string): void {
   }
 }
 
-/** Where a system load's results are kept. */
 export interface SystemLoadCacheOptions {
-  /** A host-owned cache folder (Vite's cacheDir, Next's distDir cache, the
-   *  CLI's `.animus/cache`): the entries live in its `system-load` folder.
-   *  Absent, the nearest `node_modules`'s `.cache/animus`. */
   directory?: string;
-  /** Says what became of each load: a hit, or a miss and whether it was
-   *  kept, and why not. */
   report?: (outcome: string) => void;
 }
 
-/**
- * The loader's result for these arguments: a kept result while every path
- * the load read or found missing holds what it held, else a fresh load,
- * kept for next time unless a path it read changed just before or while it
- * ran. The key is the engine build, which names the loader's code, every
- * argument the loader takes, and the host's time zone, which a local-time
- * date reads. Nothing is kept for an engine without a build id, without a
- * cache folder, or for a load that read the clock or `Math.random`; a
- * failed load throws as it would. The cache never fails a load: an
- * unreadable or unwritable cache only loads.
- */
 export function cachedSystemLoad<Result extends LoaderResult>(
   buildId: string | undefined,
   rootDir: string,
@@ -275,8 +212,6 @@ export function cachedSystemLoad<Result extends LoaderResult>(
     report('off: the engine names no build');
     return load();
   }
-  // The host's time zone, as a local-time date reads it, in winter and in
-  // summer; `Intl` would cost more than a hit.
   const zone = `${new Date(0)}|${new Date(15552000000)}`;
   const key = contentHash(
     canonicalJson([ENTRY_FORMAT, buildId, zone, ...args])
@@ -290,20 +225,15 @@ export function cachedSystemLoad<Result extends LoaderResult>(
     const kept = directory && lookup(directory, key);
     if (kept) {
       report(`hit in ${directory}`);
-      // SAFETY: an entry under this key holds what `load` returned for the
-      // same engine build and arguments.
       return kept as Result;
     }
-  } catch {
-    // Load as if nothing were kept.
-  }
+  } catch {}
   const startedMs = Date.now();
   const result = load();
   if (!directory) {
     report('off: no cache folder');
     return result;
   }
-  // Keeping it is only an optimisation.
   let notKept: string | null;
   try {
     notKept = store(directory, key, result, startedMs);

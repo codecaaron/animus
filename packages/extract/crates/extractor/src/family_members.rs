@@ -1,9 +1,3 @@
-//! Compose family member tags (`<Card.Body>`) resolved through the
-//! consuming file's own bindings: the families it declares, the names it
-//! imports (aliased, default or through re-exports and barrels) and its
-//! namespace imports. Two families that share a name in different modules
-//! stay apart.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -16,39 +10,19 @@ use crate::facts::{FacadeEntry, FileFacts};
 use crate::flow::{AbsenceQuery, ChangeKind, Coverage, FlowBuilder, ObjectId, ReasonId, Region, RegionAtom, ValueEffects};
 use animus_system_loader::module_table::{ExportLookup, ImportName, OpeningReason, Request, Terminal};
 
-/// Every compose family, keyed by the names its module gives it.
 pub(crate) struct FamilyIndex {
-    /// (module, local binding) → position in `members`, for the module's own
-    /// member tags.
     locals: FxHashMap<(String, String), usize>,
-    /// (module, exported name) → position in `members`, for importers; an
-    /// export alias never renames the family inside its own module.
     exports: FxHashMap<(String, String), usize>,
-    /// Binding name → every family bound to it. Imports the analysis cannot
-    /// resolve fall back to it, and to `by_export`.
     by_binding: FxHashMap<String, Vec<usize>>,
-    /// Exported name → every family some analysed module exports under it,
-    /// through aliases, barrels and default exports: built at the first
-    /// import the analysis cannot resolve.
     by_export: std::cell::OnceCell<FxHashMap<String, Vec<usize>>>,
-    /// Per family, each slot name with the component it renders.
     members: Vec<Vec<(String, String)>>,
-    /// Per family, whether it may hold members `members` does not list.
     open: Vec<bool>,
-    /// Per family, the members an `Object.assign` adds, each with the
-    /// binding it holds in the family's module (`ComposeFamilyInfo::extras`).
     extras: Vec<Vec<(String, String)>>,
-    /// Per family, its declaration: the module and the binding that holds
-    /// it, or the module's default cell for `export default compose(…)`.
     declarations: Vec<(String, String)>,
-    /// Per family, whether it was created by `composeKit(…)` rather than
-    /// `compose(…)`.
     is_kit: Vec<bool>,
 }
 
 impl FamilyIndex {
-    /// `slot_component` names the component a slot binding renders, read in
-    /// the module that composed the family.
     pub(crate) fn build(
         files: &BTreeMap<String, FileFacts>,
         mut slot_component: impl FnMut(&str, &str) -> String,
@@ -69,8 +43,6 @@ impl FamilyIndex {
                 let id = index.members.len();
                 let mut members: Vec<(String, String)> =
                     family.slots.iter().map(|(slot, binding)| (slot.clone(), slot_component(file, binding))).collect();
-                // An added member that is an Animus component renders it; an
-                // ordinary one is `ObjectMembers::ordinary_member`'s.
                 for (member, binding) in &family.extras {
                     let component = slot_component(file, binding);
                     if component != *binding {
@@ -81,8 +53,6 @@ impl FamilyIndex {
                 index.open.push(family.open);
                 index.extras.push(family.extras.clone());
                 index.is_kit.push(false);
-                // A family no binding holds and no default export names is
-                // keyed by its position, apart from any binding.
                 let declared = match (&family.family_binding, family.default_export) {
                     (Some(binding), _) => binding.clone(),
                     (None, true) => "default".to_string(),
@@ -137,10 +107,6 @@ impl FamilyIndex {
         index
     }
 
-    /// The member tags `file` can write, as written there (`Panel.Body`,
-    /// `ui.Card.Body`), each mapped to the component its slot renders. A tag
-    /// an unresolved import may give several families maps to the first,
-    /// with every candidate in `ambiguous`.
     pub(crate) fn members_for(
         &self,
         file: &str,
@@ -175,7 +141,6 @@ impl FamilyIndex {
         for import in &ff.imports {
             let ids = match resolve_import_source(file, &import.source, files, inputs) {
                 Some(module) => self.exported(&module, import.imported.clone(), files, links).into_iter().collect(),
-                // A default import is named by its local binding too.
                 None if import.imported == "default" => self.candidates(&["default", &import.local], files, links),
                 None => self.candidates(&[&import.imported], files, links),
             };
@@ -198,10 +163,6 @@ impl FamilyIndex {
         members
     }
 
-    /// Whether `name` as written in `file` (`StyledCollapsible` or
-    /// `UI.StyledCollapsible`) resolves cleanly to a `composeKit` family.
-    /// Returns `false` for plain `compose()` families, ordinary functions,
-    /// ambiguous/open exports, and unresolved external imports.
     pub(crate) fn is_kit_family(
         &self,
         file: &str,
@@ -238,28 +199,22 @@ impl FamilyIndex {
             .is_some_and(|id| self.is_kit[id])
     }
 
-    /// The family `module` binds as `name`.
     fn local_family(&self, module: &str, name: &str) -> Option<usize> {
         self.locals.get(&(module.to_string(), name.to_string())).copied()
     }
 
-    /// The family `module` exports as `name`.
     fn exported_family(&self, module: String, name: String) -> Option<usize> {
         self.exports.get(&(module, name)).copied()
     }
 
-    /// `family`'s declaration: its module and the binding that holds it.
     fn declaration(&self, family: usize) -> &(String, String) {
         &self.declarations[family]
     }
 
-    /// The binding `family`'s member `member` holds, where an `Object.assign`
-    /// adds it.
     fn extra(&self, family: usize, member: &str) -> Option<&str> {
         self.extras[family].iter().find(|(key, _)| key == member).map(|(_, binding)| binding.as_str())
     }
 
-    /// `family`'s own members as a table: each slot's component, stable.
     fn table(&self, family: usize) -> MemberTable {
         MemberTable {
             members: self.members[family]
@@ -270,9 +225,6 @@ impl FamilyIndex {
         }
     }
 
-    /// Every family an import the analysis cannot resolve may name by
-    /// `names`: those bound to one, and those an analysed module exports
-    /// under one.
     fn candidates(&self, names: &[&str], files: &BTreeMap<String, FileFacts>, links: &crate::link::ProjectLinks) -> Vec<usize> {
         let exported = self.exported_names(files, links);
         let ids: BTreeSet<usize> = names
@@ -283,7 +235,6 @@ impl FamilyIndex {
         ids.into_iter().collect()
     }
 
-    /// See `by_export`.
     fn exported_names(&self, files: &BTreeMap<String, FileFacts>, links: &crate::link::ProjectLinks) -> &FxHashMap<String, Vec<usize>> {
         self.by_export.get_or_init(|| {
             let mut by_export: FxHashMap<String, Vec<usize>> = FxHashMap::default();
@@ -298,10 +249,6 @@ impl FamilyIndex {
         })
     }
 
-    /// The family `module` exports as `name`, following re-exports and
-    /// barrels.
-    /// The family `module`'s export `name` declares, as the module table
-    /// resolves it: an ambiguous or open export declares none.
     fn exported(
         &self,
         module: &str,
@@ -314,8 +261,6 @@ impl FamilyIndex {
     }
 }
 
-/// The objects a use reaches, and the openings through which it may reach
-/// more.
 #[derive(Default)]
 struct Reach {
     objects: Vec<Object>,
@@ -327,7 +272,6 @@ impl Reach {
         Self { objects, openings: Vec::new() }
     }
 
-    /// Every exported object, through an opening for `reason`.
     fn anywhere(reason: ReasonId) -> Self {
         Self { objects: Vec::new(), openings: vec![(reason, Region::of(RegionAtom::AllExports))] }
     }
@@ -337,8 +281,6 @@ impl Reach {
         self.openings.extend(more.openings);
     }
 
-    /// Records the use as a change to each object it reaches and to the
-    /// facades built on it, then each of its openings, said as `reason`.
     fn record(self, flow: &mut FlowBuilder, families: &FamilyIndex, facades: Vec<Object>, reason: &str) {
         for object in self.objects.into_iter().chain(facades) {
             flow.change(object_id(&object, families), Vec::new(), ChangeKind::Escape, reason.to_string());
@@ -349,8 +291,6 @@ impl Reach {
     }
 }
 
-/// An object as the changed relation names it: by its declaration, the
-/// module and binding that hold it.
 fn object_id(object: &Object, families: &FamilyIndex) -> ObjectId {
     match object {
         Object::Facade(module, binding) | Object::Context(module, binding) => ObjectId::new(module, binding),
@@ -361,37 +301,23 @@ fn object_id(object: &Object, families: &FamilyIndex) -> ObjectId {
     }
 }
 
-/// A namespace import of a module the analysis does not read.
 enum UnreadNamespace {
     Missing,
-    /// A package, by the identity the analysis names it with.
     Package(String),
 }
 
-/// An object whose members a member tag reads.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Object {
     Family(usize),
-    /// A facade: (module, binding) of its declaration.
     Facade(String, String),
-    /// A context React's `createContext` builds, whose `Provider` a tag
-    /// reads: (module, binding) of its declaration. Its member table is open.
     Context(String, String),
 }
 
-/// What one member of an object holds once the object is built.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Member {
-    /// A value that names no component.
     Other,
-    /// A binding of a module, as written there, that names no component,
-    /// such as a function component that forwards its props.
     Bound { module: String, binding: String },
-    /// The component the member names; nothing the analysis sees can have
-    /// changed the object since.
     Stable(String),
-    /// The component the member named when the object was built, and the
-    /// use that may have changed the object since, as a clause.
     Unstable(String, String),
 }
 
@@ -404,43 +330,27 @@ impl Member {
     }
 }
 
-/// Whether `binding` is a private spread wrapper that object members hold.
 fn is_held_wrapper(ff: &FileFacts, binding: &str) -> bool {
     ff.spread_wrappers.get(binding).is_some_and(|wrapper| wrapper.held > 0)
 }
 
-/// An object's members once it is built. An open table may also hold
-/// members no write the analysis reads names.
 #[derive(Default)]
 struct MemberTable {
     members: BTreeMap<String, Member>,
     open: bool,
 }
 
-/// Member tags written through an object the family index does not resolve
-/// through: an object of components, a facade copying a compose family
-/// (`const Nav = { ...Family, Item }`), or an alias of a family or facade.
-/// Each member is a snapshot of what the object held when built, stable
-/// while nothing in the analysed modules can have changed that object or a
-/// source it copied since: no member write, method call or hand-off to code
-/// the analysis does not follow, through any binding of it, and no runtime
-/// load or namespace re-export of a module exporting it.
 pub(crate) struct ObjectMembers<'f> {
     files: &'f BTreeMap<String, FileFacts>,
     inputs: &'f CssInputs,
     links: &'f crate::link::ProjectLinks,
     families: &'f FamilyIndex,
-    /// The one component a binding of a module names, if any.
     component: &'f dyn Fn(&str, &str) -> Option<String>,
-    /// The components the analysis extracts.
     evaluated: &'f FxHashSet<String>,
     objects: FxHashMap<(String, String), Option<Object>>,
     tables: FxHashMap<Object, Rc<MemberTable>>,
     building: FxHashSet<Object>,
-    /// What the uses in the analysed modules may change, closed once, on
-    /// the first question.
     changed: Option<ValueEffects>,
-    /// See `this_free_calls`.
     this_free_calls: Option<Rc<FxHashSet<(String, String, String)>>>,
 }
 
@@ -468,25 +378,16 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// What `tag`, written in `file`, reads: `Nav.Root` through a binding of
-    /// the file, `ui.Nav.Root` and `ui.sub.Nav.Root` through a namespace.
     pub(crate) fn member(&mut self, file: &str, tag: &str) -> Option<Member> {
         let (path, slot) = tag.rsplit_once('.')?;
         let object = self.object_at(file, path)?;
         self.table(&object).members.get(slot).cloned()
     }
 
-    /// What `tag`, written in `file`, renders: as a member tag (`member`),
-    /// or as a facade's own tag.
     pub(crate) fn of_tag(&mut self, file: &str, tag: &str, member: bool) -> Option<Member> {
         if member { self.member(file, tag) } else { self.root(file, tag) }
     }
 
-    /// What `tag`, written in `file`, renders when it names a facade built
-    /// with `Object.assign(T, …)`. The call returns the object `T` holds, so
-    /// `<X>` renders it whatever is written onto it later: `T`'s component,
-    /// stable unless `T` is a member of an object that may have changed
-    /// before the facade was built.
     pub(crate) fn root(&mut self, file: &str, tag: &str) -> Option<Member> {
         let Object::Facade(module, binding) = self.object_at(file, tag)? else { return None };
         let target = self.files.get(&module)?.assigned_targets.get(&binding)?.clone();
@@ -496,9 +397,6 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// The assigned facades built onto what `name`, used in `module`, names:
-    /// a binding or member path of the module (`Root`, `Fam.Root`), or one it
-    /// imports.
     fn facades_on(&self, module: &str, ff: &FileFacts, name: &str) -> Vec<Object> {
         let (root, rest) = name.split_once('.').map_or((name, None), |(root, rest)| (root, Some(rest)));
         let declared = match ff.import_of(root) {
@@ -522,18 +420,11 @@ impl<'f> ObjectMembers<'f> {
         })
     }
 
-    /// The private spread wrapper `tag`, written in `file`, renders, with
-    /// the module declaring it: the object's own initializer holds it at that
-    /// key, nothing later sets the key, and nothing may have changed the
-    /// object since.
     pub(crate) fn held_wrapper(&mut self, file: &str, tag: &str) -> Option<(String, String)> {
         let (module, wrapper, None) = self.member_entry(file, tag)? else { return None };
         is_held_wrapper(self.files.get(&module)?, &wrapper).then_some((module, wrapper))
     }
 
-    /// What `object` holds at `key`, as its last write of the key set it: the
-    /// module that names the value, the binding, and the member read from it
-    /// (`Trigger: ArkMenu.Trigger`).
     fn member_read(&self, object: &Object, key: &str) -> Option<(String, String, Option<String>)> {
         let Object::Facade(module, binding) = object else { return None };
         let last = self.files.get(module)?.facades.get(binding)?.iter().rev().find(|entry| match entry {
@@ -549,8 +440,6 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// The binding `object` holds at `key` as a whole, with the module that
-    /// names it.
     fn member_binding(&self, object: &Object, key: &str) -> Option<(String, String)> {
         match self.member_read(object, key)? {
             (module, binding, None) => Some((module, binding)),
@@ -558,24 +447,16 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// The wrapper `object` holds at `key`, as its last write of the key set
-    /// it.
     fn holds(&self, object: &Object, key: &str) -> Option<(String, String)> {
         let (module, wrapper) = self.member_binding(object, key)?;
         let held = is_held_wrapper(self.files.get(&module)?, &wrapper);
         held.then_some((module, wrapper))
     }
 
-    /// The ordinary function component `tag`, written in `file`, renders as
-    /// a member of an object (`<Dialog.Root>` for `const Dialog = { Root }`):
-    /// its declaring module and binding. The object's last write of the key
-    /// names it, through an import too, and nothing may have changed the
-    /// object since.
     pub(crate) fn ordinary_member(&mut self, file: &str, tag: &str) -> Option<(String, String)> {
         let (module, binding) = match self.member_entry(file, tag) {
             Some((module, binding, None)) => (module, binding),
             Some(_) => return None,
-            // A member an `Object.assign` adds to a family holds its binding.
             None => {
                 let (path, key) = tag.rsplit_once('.')?;
                 let family = self.object_at(file, path)?;
@@ -592,7 +473,6 @@ impl<'f> ObjectMembers<'f> {
         crate::analyze_css::ordinary_declaration(&declaring, &declared, self.files, self.inputs, self.links)
     }
 
-    /// Every wrapper `object`'s initializer holds, whatever came later.
     fn wrappers_of(&self, object: &Object) -> Vec<(String, String)> {
         let Object::Facade(module, binding) = object else { return Vec::new() };
         let Some(ff) = self.files.get(module) else { return Vec::new() };
@@ -607,8 +487,6 @@ impl<'f> ObjectMembers<'f> {
         ff.facades.get(binding).into_iter().flatten().filter_map(held).collect()
     }
 
-    /// The held wrappers an escaping `name` hands over: each one the object
-    /// it names holds, or the one member it reads.
     pub(crate) fn escaped_wrappers(&mut self, file: &str, name: &str) -> Vec<(String, String)> {
         if let Some(object) = self.object_at(file, name) {
             return self.wrappers_of(&object);
@@ -617,7 +495,6 @@ impl<'f> ObjectMembers<'f> {
         self.object_at(file, path).and_then(|object| self.holds(&object, key)).into_iter().collect()
     }
 
-    /// The facade `name`, written in `file`, names: its module and binding.
     pub(crate) fn facade_at(&mut self, file: &str, name: &str) -> Option<(String, String)> {
         match self.object_at(file, name)? {
             Object::Facade(module, binding) => Some((module, binding)),
@@ -625,16 +502,11 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// Whether nothing may have changed the facade `binding` of `module`
-    /// since it was built.
     pub(crate) fn facade_stable(&mut self, module: &str, binding: &str) -> bool {
         let object = Object::Facade(module.to_string(), binding.to_string());
         !self.table(&object).open && self.instability(&object).is_none()
     }
 
-    /// The held wrappers some render of which no member tag shows: those of
-    /// an object something may have changed, and of an object another one
-    /// copies (`{ ...Code }`), whose members render them too.
     pub(crate) fn unproven_wrappers(&mut self) -> Vec<(String, String)> {
         let files = self.files;
         let mut found = Vec::new();
@@ -657,10 +529,6 @@ impl<'f> ObjectMembers<'f> {
         found
     }
 
-    /// What `tag`, written in `file`, reads from an object nothing may have
-    /// changed since it was built: the module naming the value, the binding
-    /// the object's last write of the key names, and the member read from it
-    /// (`Trigger: ArkMenu.Trigger`).
     pub(crate) fn member_entry(&mut self, file: &str, tag: &str) -> Option<(String, String, Option<String>)> {
         let (path, key) = tag.rsplit_once('.')?;
         let object = self.object_at(file, path)?;
@@ -671,9 +539,6 @@ impl<'f> ObjectMembers<'f> {
         Some(entry)
     }
 
-    /// The components an escaping `name` hands over: every component the
-    /// object it names holds, or the one member it reads, followed through
-    /// members that hold objects (`outer.inner.Root`).
     pub(crate) fn escaped_components(&mut self, file: &str, name: &str) -> Vec<String> {
         let mut prefix = name;
         let mut rest = Vec::new();
@@ -698,8 +563,6 @@ impl<'f> ObjectMembers<'f> {
         self.held_components(object)
     }
 
-    /// Every component `object` holds, through members that hold other
-    /// objects (`{ inner: box }`) too.
     fn held_components(&mut self, object: Object) -> Vec<String> {
         let mut held = Vec::new();
         let mut seen = FxHashSet::default();
@@ -719,20 +582,9 @@ impl<'f> ObjectMembers<'f> {
         held
     }
 
-    /// Whether every read the facade literal `holder` of `module` holds once
-    /// built (`FollowedReads`), each copy and member read, names a family or
-    /// facade whose table is closed and holds only components the analysis
-    /// extracts: then the escape scan's reads of it (`Deferral::FacadeRead`)
-    /// hand nothing over. One read that is not leaves the facade's table
-    /// without what the others read, so none of them is proven.
     pub(crate) fn facade_proven(&mut self, module: &str, holder: &str) -> bool {
         let files = self.files;
         let Some(entries) = files.get(module).and_then(|ff| ff.facades.get(holder)) else { return false };
-        // The facade itself holds plain data: members and copies only. A
-        // method, accessor or function value runs with it as `this` and can
-        // hand a member anywhere; a value no binding names (a call's) may be
-        // such a function; a computed key, an expression's spread or a
-        // later write may set any member.
         let plain = entries.iter().all(|entry| matches!(entry, FacadeEntry::Member { .. } | FacadeEntry::Copy(_)));
         if !plain || !self.facade_stable(module, holder) {
             return false;
@@ -744,9 +596,6 @@ impl<'f> ObjectMembers<'f> {
         members.chain(copies).all(|(source, member)| self.proven_read(module, &own, source, member))
     }
 
-    /// Whether `member` of what `source` names in `module`, or every member
-    /// of it, is a component the analysis extracts, read from a family or
-    /// facade other than `own` whose table is closed.
     fn proven_read(&mut self, module: &str, own: &Object, source: &str, member: Option<&str>) -> bool {
         let Some(object) = self.local_object(module, source) else { return false };
         if object == *own || matches!(object, Object::Context(..)) {
@@ -761,9 +610,6 @@ impl<'f> ObjectMembers<'f> {
             }
     }
 
-    /// The components a compose family's slots render, where `name` (a
-    /// binding of `file` or a namespace path) names one, through `const`
-    /// aliases, imports and re-exports; empty for anything else.
     pub(crate) fn family_slots(&mut self, file: &str, name: &str) -> Vec<String> {
         match self.object_at(file, name) {
             Some(family @ Object::Family(_)) => {
@@ -773,7 +619,6 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// The object a binding of `file` or a namespace path names.
     fn object_at(&mut self, file: &str, path: &str) -> Option<Object> {
         let files = self.files;
         match path.rsplit_once('.') {
@@ -785,14 +630,11 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// The object `name` holds in `module`: a family, facade or context it
-    /// declares, one a `const` alias names, or one it imports.
     fn local_object(&mut self, module: &str, name: &str) -> Option<Object> {
         let key = (module.to_string(), name.to_string());
         if let Some(found) = self.objects.get(&key) {
             return found.clone();
         }
-        // A cycle of aliases and imports holds nothing.
         self.objects.insert(key.clone(), None);
         let found = self.resolve_local(module, name);
         self.objects.insert(key, found.clone());
@@ -819,8 +661,6 @@ impl<'f> ObjectMembers<'f> {
         self.exported_object(&source, &import.imported)
     }
 
-    /// The object `module` exports as `name`, followed through re-exports
-    /// and barrels.
     fn exported_object(&mut self, module: &str, name: &str) -> Option<Object> {
         let (declaring, exported, declared) =
             declared_export(module, name.to_string(), self.files, self.links)?;
@@ -842,10 +682,8 @@ impl<'f> ObjectMembers<'f> {
                 self.building.remove(object);
                 table
             }
-            // Nothing proves which members a context holds.
             Object::Context(..) => MemberTable { open: true, ..MemberTable::default() },
         };
-        // What changed the object may also have added members.
         if let Some(reason) = self.instability(object) {
             table.open = true;
             for member in table.members.values_mut() {
@@ -859,9 +697,6 @@ impl<'f> ObjectMembers<'f> {
         table
     }
 
-    /// A facade's members after each of its writes in source order: a later
-    /// write replaces an earlier one, and one that may set any member leaves
-    /// none known. A copied member keeps its source's verdict.
     fn build(&mut self, module: &str, binding: &str) -> MemberTable {
         let files = self.files;
         let mut table = MemberTable::default();
@@ -878,8 +713,6 @@ impl<'f> ObjectMembers<'f> {
                         }
                         table.members.extend(source.members.iter().map(|(k, v)| (k.clone(), v.clone())));
                     }
-                    // A source the analysis cannot read, or one that copies
-                    // this object back, may set any member.
                     _ => table = MemberTable { open: true, ..MemberTable::default() },
                 },
                 FacadeEntry::Member { key, binding, member } => {
@@ -897,8 +730,6 @@ impl<'f> ObjectMembers<'f> {
                     };
                     table.members.insert(key.clone(), value.unwrap_or(Member::Other));
                 }
-                // A component function the literal holds forwards as a
-                // binding does, under the key `X.key` (`collect_props_forwarding`).
                 FacadeEntry::Other(key) => {
                     let held = format!("{binding}.{key}");
                     let value = if files.get(module).is_some_and(|ff| ff.props_forwarding.contains_key(&held)) {
@@ -911,8 +742,6 @@ impl<'f> ObjectMembers<'f> {
                 FacadeEntry::Code(Some(key)) => {
                     table.members.insert(key.clone(), Member::Other);
                 }
-                // The write replaces a component the member named with a value
-                // the analysis does not follow.
                 FacadeEntry::Written { key, line } => {
                     let written = match table.members.get(key).and_then(Member::component) {
                         Some(component) => Member::Unstable(
@@ -931,12 +760,6 @@ impl<'f> ObjectMembers<'f> {
         table
     }
 
-    /// The method calls of the analysed modules (`FileFacts::method_calls`)
-    /// that hand their object nowhere, by module, binding and member: calls
-    /// of a member an `Object.assign` adds to a compose family, which
-    /// `compose` admits only when no such member can run with the family as
-    /// `this` (`ComposeFamilyInfo::extras`). A later write of the member is a
-    /// change of the family's own.
     pub(crate) fn this_free_calls(&mut self) -> Rc<FxHashSet<(String, String, String)>> {
         if let Some(calls) = &self.this_free_calls {
             return Rc::clone(calls);
@@ -957,8 +780,6 @@ impl<'f> ObjectMembers<'f> {
         calls
     }
 
-    /// What the uses in the analysed modules may change, closed once, on
-    /// the first question.
     pub(crate) fn changes(&mut self) -> &ValueEffects {
         if self.changed.is_none() {
             let changed = self.changed();
@@ -967,16 +788,12 @@ impl<'f> ObjectMembers<'f> {
         self.changed.as_ref().expect("closed above")
     }
 
-    /// The first use in the analysed modules that may change `object`, said
-    /// as a clause, or `None` when there is none.
     fn instability(&mut self, object: &Object) -> Option<String> {
         let query = AbsenceQuery::SlotsNotWritten(object_id(object, self.families));
         if let Coverage::Exposed(exposures) = self.changes().covers(&query) {
             return Some(exposures[0].cause().to_string());
         }
         let Object::Facade(module, binding) = object else { return None };
-        // A facade built onto an object (`Object.assign(Root, …)`) is that
-        // object, which another write may change.
         let ff = &self.files[module];
         if let Some(target) = ff.assigned_targets.get(binding) {
             let root = target.split('.').next().unwrap_or(target);
@@ -995,23 +812,14 @@ impl<'f> ObjectMembers<'f> {
         })
     }
 
-    /// The changes a use in the analysed modules may make to an object, in
-    /// module and source order: a use of a binding that holds it, a use that
-    /// may write through a package's namespace, a namespace re-export of a
-    /// module exporting it, a runtime load of one, or code run from a
-    /// string. Every such use may rebind any member. The objects are facades,
-    /// families and the contexts React's `createContext` builds, whose
-    /// `Provider` a tag reads.
     fn changed(&mut self) -> ValueEffects {
         let files = self.files;
         let inputs = self.inputs;
         let mut flow = FlowBuilder::new();
         crate::analyze_css::note_build_chunks(files, inputs);
-        // Each object a module exports, under each name it exports it as.
         let modules: Vec<String> = files.keys().cloned().collect();
         for module in &modules {
             let mut names = module_export_names(module, self.links);
-            // `export default compose(…)` binds no name to list.
             names.insert("default".to_string());
             for name in &names {
                 if let Some(object) = self.exported_object(module, name) {
@@ -1020,7 +828,6 @@ impl<'f> ObjectMembers<'f> {
             }
         }
         let mut by_name: Option<FxHashMap<String, Vec<Object>>> = None;
-        // A config file runs in its tool, never in the app (`config_files`).
         let config_files = crate::analyze_css::config_files(files, inputs);
         let this_free = self.this_free_calls();
         for (module, ff) in files.iter().filter(|(module, _)| !config_files.contains(*module)) {
@@ -1028,11 +835,6 @@ impl<'f> ObjectMembers<'f> {
             for (name, used) in ff.changing_uses(module, self.evaluated, &settled) {
                 let reason = used.said(name, module);
                 let reach: Reach = match name.split_once('.') {
-                    // A member of a namespace import.
-                    // A module the analysis cannot find may re-export any
-                    // object under any name: a write through a member of its
-                    // namespace may reach any of them. A package's namespace
-                    // is followed below.
                     Some((namespace, member)) => match self.unread_namespace(module, ff, namespace) {
                         Some(UnreadNamespace::Missing) => Reach::anywhere(ReasonId::UnresolvedSpecifier),
                         Some(UnreadNamespace::Package(_)) => Reach::default(),
@@ -1057,8 +859,6 @@ impl<'f> ObjectMembers<'f> {
                                 .unwrap_or_default(),
                         },
                         None => match self.unresolved_import(module, ff, name) {
-                            // An import the analysis cannot follow may be any
-                            // object its name names.
                             Some(imported) => Reach::of(
                                 by_name
                                     .get_or_insert_with(|| self.objects_by_name())
@@ -1073,13 +873,9 @@ impl<'f> ObjectMembers<'f> {
                         },
                     },
                 };
-                // A write to an assigned facade's target changes the facade.
                 let facades = self.facades_on(module, ff, name);
                 reach.record(&mut flow, self.families, facades, &reason);
             }
-            // A package may re-export our objects (a linked workspace
-            // package) under any name: a use that may write through its
-            // namespace may reach any of them.
             for (namespace, (subject, used)) in &ff.written_namespaces {
                 let Some(UnreadNamespace::Package(identity)) = self.unread_namespace(module, ff, namespace) else {
                     continue;
@@ -1097,15 +893,9 @@ impl<'f> ObjectMembers<'f> {
                 self.namespace_reach(target).record(flow, self.families, Vec::new(), reason)
             });
         }
-        let changed = flow.close();
-        #[cfg(test)]
-        crate::engine::note_openings("member tables", &changed);
-        changed
+        flow.close()
     }
 
-    /// What `module`'s namespace may hold: each object it exports and,
-    /// where an open route leaves an export or the module's names
-    /// incomplete, every exported object.
     fn namespace_reach(&mut self, module: &str) -> Reach {
         let mut reach = Reach::default();
         let Some(index) = self.links.module(module) else { return reach };
@@ -1120,8 +910,6 @@ impl<'f> ObjectMembers<'f> {
         reach
     }
 
-    /// What an import binding of `module` may hold when an open route
-    /// leaves the export it imports incomplete.
     fn opened_import(&mut self, module: &str, ff: &FileFacts, local: &str) -> Reach {
         let Some(import) = ff.import_of(local) else { return Reach::default() };
         let Some(source) = resolve_import_source(module, &import.source, self.files, self.inputs) else {
@@ -1130,11 +918,6 @@ impl<'f> ObjectMembers<'f> {
         self.opened_export(&source, &import.imported)
     }
 
-    /// What `module`'s export `name` may hold when an open route leaves the
-    /// answer incomplete: each object the answer knows, and every exported
-    /// object, since the module the route passes is one the analysis does
-    /// not read and may re-export any object under any name. Nothing for a
-    /// complete answer.
     fn opened_export(&mut self, module: &str, name: &str) -> Reach {
         let mut reach = Reach::default();
         let Some(ExportLookup::Incomplete { known, openings }) = self.links.resolve_export(module, name) else {
@@ -1156,8 +939,6 @@ impl<'f> ObjectMembers<'f> {
         reach
     }
 
-    /// Whether `module` imports `local` as the namespace of a module the
-    /// analysis does not read: one it cannot find, or a package.
     fn unread_namespace(&self, module: &str, ff: &FileFacts, local: &str) -> Option<UnreadNamespace> {
         let (index, binding) = (self.links.module(module)?, ff.bindings.module_binding(local)?);
         let record = self.links.record(index);
@@ -1173,8 +954,6 @@ impl<'f> ObjectMembers<'f> {
         }
     }
 
-    /// The name an import binding of `module` imports, when its source is
-    /// no analysed module; a default import is named by its local binding.
     fn unresolved_import<'n>(&self, module: &str, ff: &'n FileFacts, local: &str) -> Option<&'n str> {
         let import = ff.import_of(local)?;
         if resolve_import_source(module, &import.source, self.files, self.inputs).is_some() {
@@ -1183,7 +962,6 @@ impl<'f> ObjectMembers<'f> {
         Some(if import.imported == "default" { &import.local } else { &import.imported })
     }
 
-    /// Every object, keyed by each name a module declares or exports it as.
     fn objects_by_name(&mut self) -> FxHashMap<String, Vec<Object>> {
         let files = self.files;
         let mut by_name: FxHashMap<String, Vec<Object>> = FxHashMap::default();
@@ -1208,10 +986,6 @@ impl<'f> ObjectMembers<'f> {
     }
 }
 
-/// The module `module` exports as the namespace `name`, as the module
-/// table resolves it: a module namespace, or a binding that holds one
-/// (`import * as ns …; export default ns`). An absent, ambiguous or open
-/// answer, and any other binding, are no namespace.
 pub(crate) fn namespace_export(
     module: String,
     name: String,
@@ -1229,7 +1003,6 @@ pub(crate) fn namespace_export(
     }
 }
 
-/// The module the binding `binding` of `file` holds as a namespace import.
 pub(crate) fn held_namespace(
     file: &str,
     ff: &FileFacts,
@@ -1240,10 +1013,6 @@ pub(crate) fn held_namespace(
     resolve_import_source(file, ff.namespace_imports.get(binding)?, files, inputs)
 }
 
-/// The module a local binding of `file` holds as a namespace: a namespace
-/// import, or a named import of a namespace another module exports, as the
-/// module table resolves it, directly or through top-level `const` aliases
-/// (`const r = ui`).
 pub(crate) fn local_namespace(
     file: &str,
     ff: &FileFacts,
@@ -1255,7 +1024,6 @@ pub(crate) fn local_namespace(
     let mut local = local;
     let mut seen = BTreeSet::new();
     while let Some(target) = ff.aliases.get(local) {
-        // A cycle of aliases holds nothing.
         if !seen.insert(local) {
             return None;
         }
@@ -1268,8 +1036,6 @@ pub(crate) fn local_namespace(
     imported_namespace(file, import, files, inputs, links)
 }
 
-/// The module the named import `import` of `file` binds as a namespace
-/// another module exports, as `local_namespace` finds it for that import.
 pub(crate) fn imported_namespace(
     file: &str,
     import: &crate::usage_facts::ImportFact,
@@ -1281,9 +1047,6 @@ pub(crate) fn imported_namespace(
     namespace_export(module, import.imported.clone(), files, inputs, links)
 }
 
-/// Every name `module` exports, including through its `export *` sources,
-/// which never carry a default export.
 pub(crate) fn module_export_names(module: &str, links: &crate::link::ProjectLinks) -> BTreeSet<String> {
-    // A module outside the analysis exports nothing it can name.
     links.module(module).map_or_else(BTreeSet::new, |index| links.exported_names(index).names.into_iter().collect())
 }

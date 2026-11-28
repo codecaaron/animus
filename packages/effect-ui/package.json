@@ -12,7 +12,6 @@
     "typescript",
     "zero-runtime"
   ],
-  "homepage": "https://github.com/codecaaron/animus/tree/main/packages/effect-ui#readme",
   "license": "MIT",
   "author": "codecaaron <airrobb@gmail.com>",
   "repository": {

@@ -1,7 +1,7 @@
 {
   "name": "@animus-ui/next16-app",
   "private": true,
-  "description": "Next 16 and React 19 consumer lane with its TypeScript 5 config loader",
+  "description": "Next 16 and React 19 consumer lane",
   "type": "module",
   "scripts": {
     "dev": "next dev",

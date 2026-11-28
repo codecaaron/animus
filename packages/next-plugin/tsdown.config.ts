@@ -9,7 +9,6 @@ export default createConfig({
     './src/turbopack-loader.ts',
     './src/font-preloads.ts',
   ],
-  // The app's React, and the session's module `withAnimus` aliases.
   deps: {
     neverBundle: ['react', 'react-dom', 'virtual:animus/font-preloads'],
   },

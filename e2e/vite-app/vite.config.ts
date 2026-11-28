@@ -6,8 +6,6 @@ import { defineConfig } from 'vite';
 
 import { theme } from './src/ds';
 
-// Config-time only: nothing under `src/` may import
-// `@animus-ui/core/bootstrap` — its snippet must not reach a client bundle.
 const appearanceBootstrap = createAppearanceBootstrap(theme);
 
 export default defineConfig({
@@ -18,8 +16,6 @@ export default defineConfig({
       appearanceBootstrap,
       verify: true,
       strict: true,
-      // REPLACEABLE_DEFAULT_EXCLUDE (extract/pipeline/core-options.ts), plus
-      // the prefixed variant, which builds on its own.
       exclude: ['dist', '.test.', '.spec.', 'prefixed-variant'],
     }),
     cloudflare(),

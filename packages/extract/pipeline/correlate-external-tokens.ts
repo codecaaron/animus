@@ -14,21 +14,10 @@ import type {
   ManifestDiagnostic,
 } from './manifest-diagnostics';
 
-/**
- * A candidate token becomes a finding only when the SOURCE package's own
- * manifest defines it — the witness that keeps plain CSS literals silent.
- */
-
-/** Loader capture shape: `{ modulePath: { exportName: [token paths] } }`. */
 type SourceThemeManifests = Record<string, Record<string, string[]>>;
 
-/**
- * Index the loader-captured theme manifests by owning specifier. An
- * unparseable capture throws: an empty index reads as "no source defines it".
- */
-export function buildSourceTokenIndex(opts: {
+function buildSourceTokenIndex(opts: {
   sourceThemeManifestsJson: string | null | undefined;
-  /** Absolute package dir → owning specifier. */
   dirOwners: Record<string, string>;
 }): Map<string, Set<string>> {
   const index = new Map<string, Set<string>>();
@@ -49,15 +38,9 @@ export function buildSourceTokenIndex(opts: {
     let real = dir;
     try {
       real = realpathSync(dir);
-    } catch {
-      // Keep the declared path — prefix matching simply may not hit.
-    }
+    } catch {}
     addOwnerDir(real, specifier);
 
-    // Ownership is keyed by src/ dirs while the loader's module paths live
-    // under dist/, so join at the nearest root a `package.json` witnesses.
-    // That witness is the real exit condition: a dir with none above it walks
-    // to the filesystem root, and admitting it claims every evaluated module.
     let packageRoot = real;
     while (
       packageRoot !== dirname(packageRoot) &&
@@ -88,15 +71,9 @@ export function buildSourceTokenIndex(opts: {
   return index;
 }
 
-/**
- * One finding per distinct (component, token, specifier) whose source
- * defines the token. Severity routing stays at the caller.
- */
-export function correlateExternalTokenDiagnostics(opts: {
+function correlateExternalTokenDiagnostics(opts: {
   diagnostics: ManifestDiagnostic[] | undefined;
-  /** rootDir-relative file path → owning specifier. */
   fileOwners: Record<string, string>;
-  /** specifier → token paths the source itself defines. */
   sourceTokens: Map<string, Set<string>>;
 }): ManifestDiagnostic[] {
   const findings: ManifestDiagnostic[] = [];
@@ -124,7 +101,6 @@ export function correlateExternalTokenDiagnostics(opts: {
           `tokens with createTheme().extend(...) using the tokens (or bundle) ` +
           `export of '${specifier}'`
       ),
-      // Where the engine located the reference.
       line: diagnostic.line,
       column: diagnostic.column,
     });
@@ -133,29 +109,19 @@ export function correlateExternalTokenDiagnostics(opts: {
   return findings;
 }
 
-// Memoized per `dirOwners` identity (hosts allocate a fresh one per
-// collection) and revalidated against the manifests JSON.
 const indexCache = new WeakMap<
   object,
   { manifestsJson: string; index: Map<string, Set<string>> }
 >();
 
-/**
- * The one cross-source token-contract gate both plugins share, so the hosts
- * cannot drift on wiring or severity.
- */
 export function enforceExternalTokenContracts(
   opts: {
     diagnostics: ManifestDiagnostic[] | undefined;
-    /** rootDir-relative file path → owning specifier. */
     fileOwners: Record<string, string>;
-    /** Absolute package dir → owning specifier. */
     dirOwners: Record<string, string>;
     sourceThemeManifestsJson: string | null | undefined;
   },
   warn: (message: string) => void,
-  /** The host's diagnostics policy: an undefined token fails a strict
-   *  build, and a level can change that. */
   policy: DiagnosticPolicy
 ): void {
   const manifestsJson = opts.sourceThemeManifestsJson ?? '';

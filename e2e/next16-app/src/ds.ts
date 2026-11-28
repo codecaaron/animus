@@ -157,8 +157,6 @@ declare module '@animus-ui/react' {
   interface Theme extends TestTheme {}
 }
 
-// The kit supplies every other group; `shadows` is registered locally
-// because test-ds does not carry it.
 const bundle = createSystem().extend(testDs).addProps(shadows).build();
 
 export const { createGlobalStyles, createKeyframes } = bundle;

@@ -19,26 +19,11 @@ import type { PluginContext } from './context';
 import type { KeptRuleReason, RuleRemoval } from '@animus-ui/extract/pipeline';
 import type { Rolldown } from 'vite';
 
-/** What a build that removes unbundled components does to its slices. */
 export interface BundleRemoval {
-  /** Emits `file` without the removed components' rules, beside it under a
-   *  name its new content hashes, and returns that name; `null` keeps it. */
   replace(file: Rolldown.OutputAsset): string | null;
-  /** Points Vite's manifests and chunk metadata at each replacement where
-   *  they named the file replaced, then reports. */
   finish(): void;
 }
 
-/**
- * The removal of every component no output file of this client build
- * includes, or `null` where the build keeps every component: it bundles
- * another environment beside the client (`otherEnvironments`), whose output
- * may render what the client's does not; it leaves a module external; it
- * carries data the scan cannot read as text; or an output file other than
- * Vite's `manifests` names a stylesheet slice, which a replacement would
- * leave naming a deleted file. Every output file but the slices
- * (`sliceIds`) and media is evidence, data URLs decoded.
- */
 export function bundleRemoval(
   ctx: PluginContext,
   bundle: Rolldown.OutputBundle,
@@ -51,8 +36,6 @@ export function bundleRemoval(
 ): BundleRemoval | null {
   const manifest = ctx.storedManifest;
   if (!manifest) return null;
-  // The removal's own lines are info-severity findings, printed at every
-  // verbosity as before, and set or silenced by a diagnostics level.
   const inform = (code: string, file: string, message: string) =>
     surfaceManifestDiagnostics(
       {
@@ -87,8 +70,6 @@ export function bundleRemoval(
       `${unreadable} holds data the scan cannot read as text, which may name a class`
     );
   }
-  // A replaced slice is relinked from pages and Vite's manifests only, and a
-  // manifest only where it names the slice's whole file name.
   for (const { fileName, text } of texts) {
     for (const slice of slices) {
       const named = occurrences(text, posix.basename(slice));
@@ -114,8 +95,6 @@ export function bundleRemoval(
   const classes = new Set(removed.values());
   let characters = 0;
   const renamed = new Map<string, string>();
-  // A component counts as removed once one of its rules went; one a kept
-  // rule names, or one in a file removal leaves whole, is kept whole.
   const went = new Set<string>();
   const kept = new Map<string, KeptRuleReason>();
   const wholeFiles = new Set<string>();
@@ -155,8 +134,6 @@ export function bundleRemoval(
       const { css: pruned } = removal;
       if (pruned === null) return null;
       characters += css.length - pruned.length;
-      // Beside the file it replaces, so each relative url() still resolves,
-      // whatever an `assetFileNames` callback would choose.
       const extension = posix.extname(file.fileName);
       const fileName = `${file.fileName.slice(0, -extension.length)}-${contentHash(pruned).slice(0, 8)}${extension}`;
       context.emit({
@@ -222,10 +199,8 @@ export function bundleRemoval(
   };
 }
 
-/** Why the rules of a component no output file includes all stayed. */
 type KeptReason = KeptRuleReason | 'whole-file';
 
-/** Each reason, as the trace and the build's report print it. */
 const KEPT_WHOLE = {
   'shared-list': 'shares a selector list with a kept component',
   nested: 'a rule naming it holds nested rules removal cannot prove unused',
@@ -234,7 +209,6 @@ const KEPT_WHOLE = {
   'whole-file': 'in a stylesheet removal kept whole',
 } satisfies Record<KeptReason, string>;
 
-/** How many times `needle` occurs in `text`. */
 function occurrences(text: string, needle: string): number {
   let count = 0;
   for (
@@ -247,7 +221,6 @@ function occurrences(text: string, needle: string): number {
   return count;
 }
 
-/** Why a client build keeps every component, or `null`. */
 function removalBlocker(
   bundle: Rolldown.OutputBundle,
   otherEnvironments: readonly string[]
@@ -255,7 +228,6 @@ function removalBlocker(
   if (otherEnvironments.length > 0) {
     return `this build also bundles ${otherEnvironments.join(', ')}, whose output may render what the client's does not`;
   }
-  // A chunk's import that names no output file is external.
   for (const file of Object.values(bundle)) {
     if (file.type !== 'chunk') continue;
     const external = [...file.imports, ...file.dynamicImports].find(

@@ -1,10 +1,3 @@
-//! CSS tokens as CSS Syntax Level 3 reads them, with their byte offsets: the
-//! reader behind the prefix pass and the `currentVar` predicate, kept in step
-//! with the TypeScript one in `@animus-ui/properties`. Comments are trivia and
-//! make no token. Identifiers and function names are decoded, escapes
-//! included. A quoted string and an unquoted `url()` are each one opaque
-//! token, so nothing inside them reads as a name or a function.
-
 use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +10,6 @@ pub enum Kind {
     String,
     Url,
     Numeric,
-    /// Any other single code point or punctuation, `(` and `)` included.
     Delim(u8),
 }
 
@@ -26,8 +18,6 @@ pub struct Token<'a> {
     pub kind: Kind,
     pub start: usize,
     pub end: usize,
-    /// The decoded name of an ident, function, at-keyword or hash; otherwise
-    /// empty.
     pub value: Cow<'a, str>,
 }
 
@@ -47,8 +37,6 @@ fn is_digit(b: Option<u8>) -> bool {
     b.is_some_and(|b| b.is_ascii_digit())
 }
 
-/// Every byte of a non-ASCII code point is 0x80 or above, so a run of them
-/// ends on a character boundary.
 fn is_ident_start(b: Option<u8>) -> bool {
     b.is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b >= 0x80)
 }
@@ -71,8 +59,6 @@ fn starts_identifier(css: &str, at: usize) -> bool {
     }
 }
 
-/// Whether `word` is an identifier written plainly, with no escape: one a
-/// printer can write bare without changing what it reads as.
 pub fn is_plain_identifier(word: &str) -> bool {
     let bytes = word.as_bytes();
     let rest = match bytes {
@@ -89,9 +75,6 @@ fn starts_number(css: &str, at: usize) -> bool {
     is_digit(byte(css, at + signed)) || (byte(css, at + signed) == Some(b'.') && is_digit(byte(css, at + signed + 1)))
 }
 
-/// The code point the escape at `at` (a `\`) stands for, and the index after
-/// it: up to six hex digits and one following whitespace, or any other code
-/// point.
 fn read_escape(css: &str, at: usize) -> (char, usize) {
     let rest = &css[at + 1..];
     let Some(first) = rest.chars().next() else {
@@ -112,7 +95,6 @@ fn read_escape(css: &str, at: usize) -> (char, usize) {
     (code_point, end)
 }
 
-/// The identifier sequence at `at`, decoded, and the index after it.
 fn read_name(css: &str, at: usize) -> (Cow<'_, str>, usize) {
     let mut decoded: Option<String> = None;
     let mut from = at;
@@ -141,13 +123,10 @@ fn read_name(css: &str, at: usize) -> (Cow<'_, str>, usize) {
     (name, end)
 }
 
-/// The identifier starting at `at`, decoded, and the index after it; `None`
-/// when none starts there.
 pub fn identifier_at(css: &str, at: usize) -> Option<(Cow<'_, str>, usize)> {
     starts_identifier(css, at).then(|| read_name(css, at))
 }
 
-/// `name` decoded when it is one whole identifier, else as written.
 pub fn decoded_identifier(name: &str) -> Cow<'_, str> {
     match identifier_at(name, 0) {
         Some((decoded, end)) if end == name.len() => decoded,
@@ -190,7 +169,6 @@ fn bad_url_end(css: &str, at: usize) -> usize {
     }
 }
 
-/// The end of an unquoted `url(` body starting at `at`.
 fn url_end(css: &str, at: usize) -> usize {
     let mut i = at;
     while is_whitespace(byte(css, i)) {
@@ -241,7 +219,6 @@ fn number_end(css: &str, at: usize) -> usize {
     i
 }
 
-/// Every token of `css`, in order.
 pub fn tokenize(css: &str) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
     let mut at = 0;
@@ -304,9 +281,6 @@ pub fn tokenize(css: &str) -> Vec<Token<'_>> {
     tokens
 }
 
-/// The decoded names `var()` reads in `css` at any depth, fallbacks
-/// included: a function token whose decoded name is `var` in any case,
-/// whose first argument is a custom-property name.
 pub fn variable_reads<'t>(tokens: &'t [Token<'_>]) -> impl Iterator<Item = &'t str> + 't {
     tokens.iter().enumerate().filter_map(|(at, token)| {
         if token.kind != Kind::Function || !token.value.eq_ignore_ascii_case("var") {
@@ -317,19 +291,12 @@ pub fn variable_reads<'t>(tokens: &'t [Token<'_>]) -> impl Iterator<Item = &'t s
     })
 }
 
-/// How a value spells the `!important` it ends with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportantSpelling {
-    /// `hidden !important`, any case and spacing.
     Important,
-    /// `hidden!`: one `!` written right after the value.
     Shorthand,
 }
 
-/// The `!important` `css` ends with, and where the value before it ends; kept
-/// in step with `importantPriority` in `@animus-ui/properties`. The value has
-/// one `!`, a delim token, so a `!` inside a string, a `url()` or an escape is
-/// no priority, and neither is a lone `!` or `!important`.
 pub fn important_priority(css: &str) -> Option<(ImportantSpelling, usize)> {
     let trimmed = css.trim_end().as_bytes();
     let ends_important = trimmed.len() >= 9 && trimmed[trimmed.len() - 9..].eq_ignore_ascii_case(b"important");

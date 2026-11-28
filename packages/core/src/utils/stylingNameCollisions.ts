@@ -1,10 +1,5 @@
 import type { SystemProp, VariantConfig } from '../types/config';
 
-/**
- * A variant or state named after an admitted system prop would be driven by
- * the same value as that prop, so the builder rejects the pair. Extracted
- * chains never run the builder, so extraction needs a check of its own.
- */
 export function assertDisjointStylingNames(
   variants: Record<string, VariantConfig>,
   states: readonly string[],

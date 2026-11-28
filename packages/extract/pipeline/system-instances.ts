@@ -1,12 +1,3 @@
-/**
- * The system and the analysis read one instance of each kit (spec §2.2
- * A4). Discovery asks the host which instance a kit specifier names, and
- * the system loader takes those instances (C8). This is a self-check: a kit
- * whose analysed instance still differs from the one the system evaluated
- * is refused, since its components would be extracted against another
- * instance's vocabulary.
- */
-
 import { realpathSync } from 'fs';
 import { relative, sep } from 'path';
 
@@ -27,21 +18,11 @@ function realPath(path: string): string {
   }
 }
 
-/**
- * One error for each system-file kit specifier whose analysed package
- * instance is not the one the system load evaluated: the file the loader's
- * own resolution names must be among the files the load read, and lie in
- * another package root than the instance discovery read for its package.
- */
 export function systemInstanceMismatches(input: {
   rootDir: string;
-  /** The system file's kit specifiers, as discovery read them. */
   specifiers: readonly string[];
-  /** Package name → the real root of the instance discovery read. */
   instances: Readonly<Record<string, string>>;
-  /** The files the system load read. */
   evaluated: readonly string[];
-  /** The system loader's resolution of a specifier, from the system file. */
   loaderResolve: (specifier: string) => string | null;
 }): ManifestDiagnostic[] {
   const evaluated = new Set(input.evaluated.map(realPath));
@@ -49,7 +30,6 @@ export function systemInstanceMismatches(input: {
     relative(input.rootDir, path).split(sep).join('/');
   const diagnostics: ManifestDiagnostic[] = [];
   for (const specifier of input.specifiers) {
-    // A local include is a path, which both sides read as written.
     if (!isPackageSpecifier(specifier)) continue;
     const analysed = input.instances[bareSpecifierPackageName(specifier)];
     if (analysed === undefined) continue;

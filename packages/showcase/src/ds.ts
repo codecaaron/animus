@@ -200,8 +200,6 @@ export const theme = createTheme()
         secondary: 'fire.400',
         accent: 'gold.300',
         bg: { _: 'gray.950', muted: 'gray.900', inverse: 'warm.100' },
-        // @animus-ui/test-ds components resolve `background` and `danger`
-        // against the consumer theme, so every mode must alias both.
         background: 'gray.950',
         danger: 'fire.600',
         surface: { _: 'gray.800', hover: 'gray.700' },
@@ -505,11 +503,7 @@ export const theme = createTheme()
       },
     },
     {
-      // OS preference → declared mode. The attribute stays absent while the
-      // OS drives the choice, so a live OS flip needs no script.
       systemPreference: { light: 'light', dark: 'dark' },
-      // Every declared mode needs an entry: a mode missing here emits no
-      // `color-scheme` for it, leaving browser UI at the default.
       browserColorScheme: {
         dark: 'dark',
         light: 'light',
@@ -660,8 +654,6 @@ export const theme = createTheme()
     {
       'current-bg': {
         syntax: '<color>',
-        // Card footers and container-card media read the background their
-        // ancestor wrote, so the value must inherit.
         inherits: true,
         initialValue: 'transparent',
       },
@@ -694,26 +686,19 @@ const bundle = createSystem({
   .addGroup('motion', { ...transitions })
   .addGroup('space', space)
   .addGroup('positioning', positioning)
-  // testDs's own aliases: `includes` carries none, and its GroupItem uses both.
   .addSelectors({
     _emphasized: '&[data-emphasis]',
     _groupHover: '.group:hover &',
     _dark: '[data-color-mode="dark"] &',
   })
-  // Same threshold as the theme's `sm` breakpoint.
   .addConditions({ _wideViewport: '@media (min-width: 768px)' })
   .build();
 
-// Aliases come from `bundle.system`, before registration: the sealed `ds`
-// would make alias inference depend on globals typed by those aliases.
 type ShowcaseSystem = typeof bundle.system;
 
 declare module '@animus-ui/react' {
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Theme extends ShowcaseTheme {}
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Selectors extends Record<SelectorsOf<ShowcaseSystem>, true> {}
-  // eslint-disable-next-line @typescript-eslint/no-empty-interface
   interface Conditions extends Record<ConditionsOf<ShowcaseSystem>, true> {}
 }
 
@@ -734,7 +719,6 @@ export const animations = createKeyframes({
   },
 });
 
-// Referenced only by the Examples tooltip specimen's emphasized state.
 export const specimenMotion = createKeyframes({
   specimenGlow: {
     '0%, 100%': { boxShadow: '{shadows.glow-edge}' },

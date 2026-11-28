@@ -4,6 +4,8 @@ import {
   type ForwardRefExoticComponent,
 } from 'react';
 
+import { createClassResolver } from '@animus-ui/core';
+import { flex, grid } from '@animus-ui/core/groups';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -45,7 +47,6 @@ describe('consumer className and style callbacks on a component target', () => {
   it('reach the target, run with its state and merge as plain values do', () => {
     type State = { open: boolean };
     type Style = CSSProperties & { [name: `--${string}`]: string };
-    // Calls both callbacks with its own state, as Base UI's components do.
     function CallbackTarget(props: {
       className: (state: State) => string;
       style: (state: State) => Style;
@@ -82,7 +83,6 @@ describe('consumer className and style callbacks on a component target', () => {
       dynamicPropConfig
     );
 
-    // The caller's style sets the slot's own variable: Animus's value wins.
     const html =
       '<div class="animus-Chip animus-dyn-max-w is-open" style="opacity:1;--max-w:120px"></div>';
     expect(
@@ -106,5 +106,33 @@ describe('consumer className and style callbacks on a component target', () => {
         })
       )
     ).toBe(html);
+  });
+});
+
+describe('admitted props', () => {
+  it('applies a prop two admitted groups share once, at its first position', () => {
+    const config = {
+      systemPropNames: [...Object.keys(flex), ...Object.keys(grid)],
+    };
+    const systemPropMap = {
+      alignItems: { center: 'animus-u-items' },
+      gap: { '8': 'animus-u-gap' },
+      cols: { '2': 'animus-u-cols' },
+    };
+    const props = { cols: 2, gap: 8, alignItems: 'center' };
+    const classes = 'animus-Box animus-u-items animus-u-gap animus-u-cols';
+
+    const AdmittedBox: ForwardRefExoticComponent<any> = createComponent(
+      'div',
+      'animus-Box',
+      config,
+      systemPropMap
+    );
+    expect(renderToStaticMarkup(createElement(AdmittedBox, props))).toBe(
+      `<div class="${classes}"></div>`
+    );
+    expect(
+      createClassResolver('animus-Box', config, systemPropMap)(props)
+    ).toBe(classes);
   });
 });

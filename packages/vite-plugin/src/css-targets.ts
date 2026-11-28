@@ -1,8 +1,5 @@
 import type { LightningTargets } from './css';
 
-// Vite's conversion of `build.cssTarget` into the targets its own Lightning
-// CSS minification uses (convertTargets, packages/vite/src/node/plugins/
-// css.ts, vite v8.3.4): each browser at the lowest version any entry names.
 const BROWSERS = new Map<string, keyof LightningTargets | false>([
   ['chrome', 'chrome'],
   ['edge', 'edge'],
@@ -51,9 +48,6 @@ const ES_YEARS = new Map<number, string[]>([
   ],
 ]);
 
-/** The Lightning CSS targets Vite's minification uses for `cssTarget`:
- *  none for `false` or `esnext`, which lowers nothing, and `undefined`
- *  where Vite rejects an entry as unsupported. */
 export function viteCssTargets(
   cssTarget: string | string[] | false
 ): LightningTargets | undefined {

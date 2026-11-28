@@ -102,7 +102,6 @@ interface HarnessWebpackConfig {
 }
 
 type FixtureWebpack = ((config: HarnessWebpackConfig) => HarnessCompiler) & {
-  /** Both Next fixture bundles expose it on the factory. */
   HotModuleReplacementPlugin: new () => object;
 };
 
@@ -115,27 +114,18 @@ function initializeFixtureWebpackModule(
   candidate: FixtureWebpackModuleCandidate
 ): void {
   if (candidate.init === undefined) return;
-  if (Object.prototype.toString.call(candidate.init) !== '[object Function]') {
+  if (typeof candidate.init !== 'function') {
     throw new TypeError('fixture webpack module has an invalid init export');
   }
-  // SAFETY: The function tag validates the optional init method; calling it
-  // through the module keeps the receiver its lazy webpack export needs.
-  (candidate as FixtureWebpackModuleCandidate & { init(): void }).init();
+  candidate.init();
 }
 
 export function loadFixtureWebpack(webpackPath: string): FixtureWebpack {
   const webpackModule: FixtureWebpackModuleCandidate = requireCjs(webpackPath);
-  // Next 15 ships `{ init, webpack }` (init required before use); Next 16's
-  // compiled bundle exposes the same surface via lazy getters with no init.
   initializeFixtureWebpackModule(webpackModule);
-  if (
-    Object.prototype.toString.call(webpackModule.webpack) !==
-    '[object Function]'
-  ) {
+  if (typeof webpackModule.webpack !== 'function') {
     throw new TypeError('fixture webpack module has an invalid webpack export');
   }
-  // SAFETY: The post-init function tag establishes the callable webpack
-  // factory both supported Next fixture module surfaces return.
   return webpackModule.webpack as FixtureWebpack;
 }
 
@@ -145,8 +135,6 @@ export {
   SYSTEM_CONFIG,
 } from '../../../extract/tests/session/session-fixtures';
 
-/** Key the on-disk shim delegates to: webpack requires loaders from disk and
- *  cannot load TS, so the real loader stays inside the vitest process. */
 export const LOADER_IMPL_KEY = '__ANIMUS_HARNESS_LOADER_IMPL__';
 
 export function writeLoaderShim(root: string): string {
@@ -189,8 +177,6 @@ export interface HarnessProject {
   root: string;
   write(relPath: string, content: string): void;
   read(relPath: string): string;
-  /** Valid only before a project's first session: later calls perturb the
-   *  mtimes persistent-cache snapshots depend on. */
   backdateAll(): void;
   dispose(): void;
 }
@@ -211,8 +197,6 @@ export function createHarnessProject(opts?: {
   write('src/system.ts', 'export const system = {};\n');
   write(PARENT_REL, parentSource('G0', 'S0'));
   write(CHILD_REL, childSource());
-  // Creating these mid-session would bump the watched root's mtime (webpack
-  // watches it via resolution probes) and fire a phantom compilation.
   mkdirSync(join(root, '.animus'), { recursive: true });
   mkdirSync(join(root, 'out'), { recursive: true });
   return {
@@ -224,15 +208,11 @@ export function createHarnessProject(opts?: {
   };
 }
 
-/** Backdate files and directories 10s: watchpack treats a too-new mtime as a
- *  change and fires a phantom compilation on a newly watched tree. */
 export function backdateTree(dir: string): void {
   const stamp = new Date(Date.now() - 10_000);
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const abs = join(dir, entry.name);
     if (entry.isSymbolicLink()) {
-      // Stamp the LINK, never its target: utimesSync follows links, and
-      // fixtures symlink real packages whose mtimes must not move.
       lutimesSync(abs, stamp, stamp);
       continue;
     }
@@ -411,7 +391,6 @@ export function installLoaderRecorder(
     source: string
   ): string {
     const file = relative(root, this.resourcePath).split(sep).join('/');
-    // The build the rule's options name, as the loader reads it.
     const options = this.getOptions?.() ?? {};
     const epoch =
       options.build === undefined
@@ -475,10 +454,6 @@ interface VirtualResolveCompiler {
   };
 }
 
-/** `withAnimus` resolves the transforms' `virtual:animus/system-props`
- *  import to the plugin session's module. The harness installs the plugin
- *  alone, so it resolves the id the same way, once the plugin's session has
- *  its root. */
 function resolveVirtualSystemProps(plugin: AnimusWebpackPlugin) {
   return {
     apply(compiler: VirtualResolveCompiler) {
@@ -499,9 +474,6 @@ export function buildHarnessWebpackConfig(
   const animus = args.plugins.find(
     (plugin) => plugin instanceof AnimusWebpackPlugin
   );
-  // The harness observes the plugin's build as a participant of its own, so
-  // the build outlives the compiler's close while a test reads what it
-  // published.
   if (animus instanceof AnimusWebpackPlugin) {
     joinSession(
       sessionKey(animus.sessionId, args.root),
@@ -520,7 +492,6 @@ export function buildHarnessWebpackConfig(
       rules: [
         {
           test: args.rulesTest ?? /src[\\/].*\.js$/,
-          // The build and root `withAnimus` gives its loader rule.
           use: [
             {
               loader: args.shimPath,
@@ -542,8 +513,6 @@ export function buildHarnessWebpackConfig(
   return config;
 }
 
-/** Ignores directory paths and everything outside the project: a busy tmpdir
- *  makes watchpack report ancestor dirs changed with no write inside. */
 function scopeWatcherToProjectFiles(
   root: string,
   base: WatchIgnored,
@@ -557,10 +526,8 @@ function scopeWatcherToProjectFiles(
         entry instanceof RegExp ? entry.test(path) : path === entry
       );
     }
-    if (Object.prototype.toString.call(base) === '[object Function]') {
-      // SAFETY: WatchIgnored admits one callable variant, and the function tag
-      // distinguishes it once null, RegExp, and array are excluded.
-      return Boolean((base as WatchIgnoreMatcher)(path));
+    if (typeof base === 'function') {
+      return Boolean(base(path));
     }
     return path === base;
   };
@@ -573,9 +540,7 @@ function scopeWatcherToProjectFiles(
     if (path === root || !path.startsWith(root + sep)) return true;
     try {
       if (statSync(path).isDirectory()) return true;
-    } catch {
-      // Absent path = a missing-dep probe inside the project — keep it.
-    }
+    } catch {}
     return baseMatches(path);
   };
 }
@@ -590,12 +555,9 @@ export interface CompilationRecord {
   invalidations: Array<{ file: string | null; changeTime: number | null }>;
   hasErrors: boolean;
   errors: string[];
-  /** src-module resource (project-relative) → buildInfo.fileDependencies. */
   moduleFileDependencies: Map<string, string[]>;
 }
 
-/** Serializable per-turn evidence: vitest truncates nested objects in a
- *  failure preview, so pass a JSON.stringify of this as the message. */
 export function turnEvidence(records: CompilationRecord[]): Array<{
   n: number;
   turn: number;
@@ -616,8 +578,6 @@ export function turnEvidence(records: CompilationRecord[]): Array<{
   }));
 }
 
-/** Steps are deferred while a compilation is in flight: a mid-build write
- *  makes the loader read newer source than the published analysis. */
 export function runWatchSession(opts: {
   webpack: FixtureWebpack;
   root: string;
@@ -625,8 +585,6 @@ export function runWatchSession(opts: {
   state: WatchState;
   steps?: Array<(record: CompilationRecord) => void>;
   settleMs?: number;
-  /** Watch surfaces outside the project root that the scope must not
-   *  filter. */
   watchRoots?: readonly string[];
 }): Promise<CompilationRecord[]> {
   const { webpack, root, config, state } = opts;
@@ -638,8 +596,6 @@ export function runWatchSession(opts: {
 
     let building = false;
 
-    // Registered after the plugin's own taps (config.plugins apply first) so
-    // the turn number is stable by the time loaders run.
     compiler.hooks.watchRun.tapPromise(
       'coherence-recorder',
       async (c: HarnessWatchCompilerState) => {
@@ -692,8 +648,6 @@ export function runWatchSession(opts: {
       return true;
     };
 
-    // Reuse the compiler's watchOptions so the plugin's epoch `ignored` entry
-    // governs the live watcher; webpack's config schema rejects a function.
     const baseWatchOptions = compiler.options?.watchOptions ?? {};
     const watching = compiler.watch(
       {
@@ -713,17 +667,13 @@ export function runWatchSession(opts: {
         let bundle = '';
         try {
           bundle = readFileSync(join(root, 'out', 'bundle.js'), 'utf-8');
-        } catch {
-          // an errored compilation may emit nothing
-        }
+        } catch {}
         const moduleFileDependencies = new Map<string, string[]>();
         try {
           for (const compiledModule of stats.compilation.modules) {
             const resource: string | undefined = compiledModule.resource;
             if (!resource || !resource.startsWith(root)) continue;
             const deps = new Set<string>();
-            // Live builds expose fileDependencies until the snapshot is taken;
-            // restored modules expose the same set via the snapshot instead.
             const direct = compiledModule.buildInfo?.fileDependencies;
             if (direct) for (const dep of direct) deps.add(dep);
             const snapshot = compiledModule.buildInfo?.snapshot;
@@ -758,8 +708,6 @@ export function runWatchSession(opts: {
           stepPending ||
           nextStep < steps.length
         ) {
-          // A pending step that triggers no compilation must not hang the
-          // session, so the settle window is extended instead.
           settleTimer = setTimeout(finish, settleMs + 4000);
         } else {
           settleTimer = setTimeout(finish, settleMs);

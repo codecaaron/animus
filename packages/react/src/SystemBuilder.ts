@@ -42,8 +42,6 @@ class ReactSystemBuilderRuntime extends CoreSystemBuilder {
 
   static create(config?: CreateSystemConfig): SystemBuilder {
     const created: unknown = this.createFromConfig(config);
-    // SAFETY: `ReactSystemBuilderRuntime` subclasses `CoreSystemBuilder` with
-    // `mintReactRoot`, so every built/sealed instance is an `Animus` React root.
     return created as SystemBuilder;
   }
 }
@@ -53,24 +51,13 @@ export type SystemInstance<
   GroupReg extends Record<string, (keyof PropReg)[]>,
   Conds extends string = never,
   Sels extends string = never,
-  // Unknown by default, so the four-axis annotation accepts any built system.
   Vocab extends string = string,
 > = Animus<PropReg, GroupReg> & {
   toConfig(): SerializedConfig;
-  /**
-   * Frozen registry state captured at `build()` — what `extend()` merges
-   * from. Optional only for systems built by an older @animus-ui/core.
-   */
   getRegistrySnapshot?(): RegistrySnapshot;
 } & RegistryBrand<Conds, Sels> &
   ExtendSource<PropReg, GroupReg, Conds, Sels, Vocab>;
 
-/**
- * What `seal()` returns. The registered names ride as phantom type state so
- * `.extend()` can make a collision a compile error in a consumer's chain.
- * They ride in a one-element tuple: inferring from a bare optional `never`
- * yields `string`, which made an empty system's vocabulary every name.
- */
 export type SealedSystemInstance<
   PropReg extends Record<string, SystemProp>,
   GroupReg extends Record<string, (keyof PropReg)[]>,
@@ -82,10 +69,6 @@ export type SealedSystemInstance<
   readonly [VOCABULARY_BRAND]?: [Vocab];
 };
 
-/**
- * The `build()` return. Registration is linear — chain the returned bundle;
- * one `seal()` per bundle, and later registering or re-sealing throws.
- */
 export interface SystemBundle<
   PropReg extends Record<string, SystemProp>,
   GroupReg extends Record<string, (keyof PropReg)[]>,
@@ -98,31 +81,18 @@ export interface SystemBundle<
   createKeyframes: CreateKeyframesFactory<PropReg>;
   createPositionTry: CreatePositionTryFactory;
   createViewTransitions: CreateViewTransitionsFactory<PropReg>;
-  /**
-   * The registration key must equal the collection's module-scope export
-   * name — references resolve by export name. Registration is linear.
-   */
   registerKeyframes<M extends Record<string, RegisterableKeyframes>>(
     map: M &
       LiteralKeyMap<M> & {
         [K in Extract<keyof M, Vocab>]: VocabularyNameCollision<K & string>;
       }
   ): SystemBundle<PropReg, GroupReg, Conds, Sels, Vocab | (keyof M & string)>;
-  /**
-   * Keys equal the collection's module-scope export name, as for
-   * keyframes; each fallback position emits one `@position-try` rule.
-   */
   registerPositionTry<M extends Record<string, RegisterablePositionTries>>(
     map: M &
       LiteralKeyMap<M> & {
         [K in Extract<keyof M, Vocab>]: VocabularyNameCollision<K & string>;
       }
   ): SystemBundle<PropReg, GroupReg, Conds, Sels, Vocab | (keyof M & string)>;
-  /**
-   * Keys equal the collection's module-scope export name, as for
-   * keyframes; each transition's slots emit view-transition pseudo-element
-   * rules scoped to its class.
-   */
   registerViewTransitions<
     M extends Record<string, RegisterableViewTransitions>,
   >(
@@ -131,12 +101,6 @@ export interface SystemBundle<
         [K in Extract<keyof M, Vocab>]: VocabularyNameCollision<K & string>;
       }
   ): SystemBundle<PropReg, GroupReg, Conds, Sels, Vocab | (keyof M & string)>;
-  /**
-   * Keys equal the block's module-scope export name. Blocks and keyframes
-   * collections share ONE vocabulary name-space. Blocks marked `unlayered`
-   * emit after `@layer anm-global`, outside every layer, in registration
-   * order.
-   */
   registerGlobalStyles<M extends Record<string, RegisterableGlobalStyles>>(
     map: M &
       LiteralKeyMap<M> & {
@@ -154,14 +118,9 @@ export interface SystemBuilder<
   Stage extends SystemBuilderStage = 'inherit',
   Vocab extends string = never,
 > {
-  // Without a member referencing Stage, 'inherit' and 'extend' builders stay
-  // mutually assignable and the `this`-typed `from()` gate never fires.
   readonly [STAGE_BRAND]?: Stage;
 
-  /**
-   * @deprecated Use `extend(source)`, which merges the source's registries.
-   * `from()` admits types and discovery membership only — no merge.
-   */
+  /** @deprecated Use `extend(source)`, which merges the source's registries. */
   from<
     SrcProps extends Record<string, SystemProp>,
     SrcGroups extends Record<string, (keyof SrcProps)[]>,
@@ -190,19 +149,12 @@ export interface SystemBuilder<
     'inherit',
     Vocab
   >;
-  /**
-   * @deprecated Use `extend(source)`. A `LibraryBundle` annotation has
-   * already erased the system half's generics — no type surface to admit.
-   */
+  /** @deprecated Use `extend(source)`. */
   from(
     this: SystemBuilder<PropReg, GroupReg, Conds, Sels, 'inherit', Vocab>,
     source: LibraryBundle<string>
   ): SystemBuilder<PropReg, GroupReg, Conds, Sels, 'inherit', Vocab>;
 
-  /**
-   * Merges the source's prop, group, selector, and condition registries;
-   * identical entries coalesce, divergent ones throw naming both origins.
-   */
   extend<
     SrcProps extends Record<string, SystemProp>,
     SrcGroups extends Record<string, (keyof SrcProps)[]>,
@@ -230,23 +182,13 @@ export interface SystemBuilder<
     Conds | SrcConds,
     Sels | SrcSels,
     'inherit',
-    // A source typed through the four-axis `SystemInstance` annotation has
-    // vocabulary `string`: unknown, so treated as erased, not as every name.
     Vocab | (string extends SrcVocab ? never : SrcVocab)
   >;
-  /**
-   * A `LibraryBundle` annotation has erased the system half's generics: the
-   * runtime merge is identical, but no source types are admitted.
-   */
   extend<SrcVocab extends string = never>(
     this: SystemBuilder<PropReg, GroupReg, Conds, Sels, 'inherit', Vocab>,
     source: LibraryBundle<SrcVocab>
   ): SystemBuilder<PropReg, GroupReg, Conds, Sels, 'inherit', Vocab | SrcVocab>;
 
-  /**
-   * Registers `_` aliases → `&`-relative selectors. The cross-registry clash
-   * is checked in VALUE position: `Exclude` on a `_${string}` key is a no-op.
-   */
   addSelectors<S extends Record<`_${string}`, string>>(
     selectors: S & {
       [K in keyof S]: K extends BuiltInConditionAlias | NarrowedAliases<Conds>
@@ -262,10 +204,6 @@ export interface SystemBuilder<
     Vocab
   >;
 
-  /**
-   * Registers `_` aliases → at-rule strings; user aliases override built-ins
-   * of the same name. A selector-owned key maps to the branded rejection.
-   */
   addConditions<C extends Record<`_${string}`, AtRuleValue>>(
     conditions: C & {
       [K in keyof C]: K extends BuiltInSelectorAlias | NarrowedAliases<Sels>
@@ -318,9 +256,6 @@ export interface SystemBuilderConstructor {
 function asReactBuilderConstructor(ctor: {
   readonly prototype: object;
 }): SystemBuilderConstructor {
-  // SAFETY: `ReactSystemBuilderRuntime` subclasses `CoreSystemBuilder` with
-  // `mintReactRoot`, so every built/sealed instance is an `Animus` React root and
-  // `instanceof SystemBuilder` holds across every chained return.
   return ctor as SystemBuilderConstructor;
 }
 

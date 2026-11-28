@@ -21,7 +21,6 @@ interface EnvironmentBuild {
   };
 }
 
-/** Fails the client build while `failing.client` is set. */
 const failing = { client: false };
 const failClient = {
   name: 'fail-client',
@@ -33,7 +32,6 @@ const failClient = {
   },
 };
 
-/** Delays every SSR transform, so the client environment ends first. */
 const slowSsr = {
   name: 'slow-ssr',
   enforce: 'pre' as const,
@@ -68,18 +66,11 @@ function filesUnder(dir: string): string[] {
   );
 }
 
-/**
- * A custom Vite `buildApp` builds environments in parallel on one plugin
- * instance: they share one pipeline and one Session, never claiming the
- * build twice.
- */
 describe('unplugin under Vite with environments built in parallel', () => {
   it('both environments build from one shared analysis', async () => {
     const fixture = createDevFixture();
     try {
       const input = join(fixture.root, 'src', 'main.ts');
-      // SAFETY: vite-plus runs Vite's builder and consumes the same plugin
-      // hooks; only the nominal declarations differ, and tsc overflows on them.
       const startParallelBuild = createBuilder as StartParallelBuild;
       const builder = await startParallelBuild({
         root: fixture.root,
@@ -121,7 +112,6 @@ describe('unplugin under Vite with environments built in parallel', () => {
   it('a builder reused while an earlier build still runs keeps that build its assets', async () => {
     const fixture = createDevFixture();
     try {
-      // A copied asset: an image scale value the Badge background reads.
       fixture.write(
         'assets/badge.svg',
         '<svg xmlns="http://www.w3.org/2000/svg"/>\n'
@@ -151,9 +141,7 @@ describe('unplugin under Vite with environments built in parallel', () => {
         "import { Badge } from './Badge';\nimport { Button } from './Button';\n\nexport const roots = [Badge, Button];\n"
       );
       const input = join(fixture.root, 'src', 'main.ts');
-      // Every environment build either app starts, in order.
       const builds: Array<Promise<object | void>> = [];
-      // SAFETY: as above.
       const startParallelBuild = createBuilder as StartParallelBuild;
       const builder = await startParallelBuild({
         root: fixture.root,
@@ -168,7 +156,6 @@ describe('unplugin under Vite with environments built in parallel', () => {
           client: {
             build: { outDir: 'dist/client', rollupOptions: { input } },
           },
-          // SSR emits assets too, so its stylesheet's asset must be there.
           ssr: {
             build: {
               outDir: 'dist/ssr',
@@ -189,8 +176,6 @@ describe('unplugin under Vite with environments built in parallel', () => {
           },
         },
       });
-      // The client fails at once; the slow SSR build is still running when
-      // the builder is reused.
       failing.client = true;
       await expect(builder.buildApp()).rejects.toThrow(
         'planned client failure'

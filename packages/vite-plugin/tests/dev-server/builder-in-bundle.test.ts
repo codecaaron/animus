@@ -17,8 +17,6 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const SHIPPED = 'animus.bundle.system-builder-shipped';
 
-/** A client import guard: the builder roots are for the build, never the
- *  client, which needs only the runtime subpaths. */
 const forbidBuilderRoot = {
   name: 'forbid-runtime-builder-root',
   enforce: 'pre' as const,
@@ -42,8 +40,6 @@ interface LoggedBuildConfig {
 }
 
 interface BuildCase {
-  /** main.ts's runtime read; an app build drops an entry's exports, so a
-   *  read needs an effect. */
   runtimeRead?: string;
   verbose?: boolean;
   guard?: boolean;
@@ -51,17 +47,13 @@ interface BuildCase {
   setup?: (fixture: DevFixture) => void;
 }
 
-/** The lines a production client build of the fixture logs. */
 async function buildLog(build: BuildCase = {}): Promise<string[]> {
   const fixture = createDevFixture();
   try {
-    // Truthful sideEffects: a system module nothing reads is dropped.
     fixture.write(
       'package.json',
       '{"name":"animus-builder-fixture","private":true,"type":"module","sideEffects":false}\n'
     );
-    // Every bundle keeps the components, and so the runtime, through an
-    // effect: only the runtime read differs.
     fixture.write(
       'src/main.ts',
       `import { Button } from './Button';\nimport { Sentinel } from './Sentinel';\n${build.runtimeRead ?? ''}\n\nObject.assign(globalThis, { roots: [Button, Sentinel] });\n`
@@ -71,8 +63,6 @@ async function buildLog(build: BuildCase = {}): Promise<string[]> {
     const record = (message: string) => {
       lines.push(message);
     };
-    // SAFETY: vite-plus runs Vite's builder and consumes the same plugin
-    // hooks; only the nominal declarations differ, and tsc overflows on them.
     const startBuild = createBuilder as (
       config: LoggedBuildConfig
     ) => Promise<{ buildApp(): Promise<void> }>;
@@ -112,8 +102,6 @@ async function buildLog(build: BuildCase = {}): Promise<string[]> {
   }
 }
 
-/** A kit under src/kit with its own installed copy of the system package,
- *  building a theme from that copy. */
 function withKitCopy(fixture: DevFixture): void {
   const copy = join(fixture.root, 'src/kit/node_modules/@animus-ui/core');
   const system = join(REPO_ROOT, 'packages/core');
@@ -133,11 +121,6 @@ const READS_SYSTEM =
 const prerequisites = probeEnginePrerequisites();
 const suite = prerequisites.ok ? describe : describe.skip;
 
-// Contract: a client bundle that ships the system builder reports it at
-// info, naming the chunk and the import chain that keeps it, from any
-// installed copy of the system package, its dist entry or its source; one
-// that drops it reports nothing. Where the record would not print, nothing
-// runs, so a client import guard on the builder root fails no build.
 suite('a production client build and the system builder', () => {
   it('reports a bundle that ships the builder, at info, with its import chain', async () => {
     const lines = await buildLog({ runtimeRead: READS_SYSTEM });
@@ -146,8 +129,6 @@ suite('a production client build and the system builder', () => {
     expect(lines[0]).toMatch(
       /ℹ \S+\.js: bundle: ships the system builder \(Animus's createSystem\)\. It is reached through src\/main\.ts → src\/ds\.ts: /
     );
-    // The fix for each mechanism: a runtime read, and the statements that
-    // keep a builder nothing reads.
     expect(lines[0]).toContain(
       'Where runtime code reads a value it builds, the builder ships with it; to drop it, import what runtime code reads from a module that holds the values as data. Where nothing reads one, a module\'s statements keep it: a package without "sideEffects" (false, or a list of the files that have side effects), a system built through a `let` rather than one `const`, `.asClass()` resolvers or components in the module that builds the system, or an import of that module that `verbatimModuleSyntax` keeps after extraction has replaced every read of it'
     );
@@ -192,13 +173,9 @@ suite('a production client build and the system builder', () => {
     );
   });
 
-  // Contract: the chain passes through modules the chunk renders where such
-  // a path exists, not through an importer the bundle tree-shook.
   it('a chain skips an importer the bundle tree-shook', async () => {
     const lines = await buildLog({
       runtimeRead:
-        // `dead` keeps the import past the TypeScript transform; an app
-        // build drops an entry's exports, so the bundle shakes `shaken.ts`.
         "import { unused } from './shaken';\nimport { read } from './reader';\n\nexport const dead = () => unused;\nObject.assign(globalThis, { read });",
       setup: (fixture) => {
         fixture.write(
@@ -222,8 +199,6 @@ suite('a production client build and the system builder', () => {
     );
   });
 
-  // Contract: the record names the builders the chunk renders: the system
-  // builder, the theme builder, or both.
   it('names the theme builder alone where only a theme is read', async () => {
     const themeOnly = await buildLog({
       runtimeRead:
@@ -243,9 +218,6 @@ suite('a production client build and the system builder', () => {
     );
   });
 
-  // Contract: where both builders ship, each gets its own chain, to a module
-  // that holds that builder: the system builder to the module calling
-  // createSystem, the theme builder to the one calling createTheme.
   it('gives each shipped builder its own chain', async () => {
     const lines = await buildLog({
       runtimeRead:
@@ -263,9 +235,6 @@ suite('a production client build and the system builder', () => {
     );
   });
 
-  // Contract: a chain ends at a holder only where the bundle renders it and
-  // its runtime import reaches the package instance rendering the builder
-  // in that chunk; else it ends at that instance's own module.
   it("keeps each chunk's chain with its own package copy", async () => {
     const lines = await buildLog({
       runtimeRead:
@@ -290,7 +259,6 @@ suite('a production client build and the system builder', () => {
         "import { unusedTheme } from './shaken-builder';\nimport { kitTheme } from './kit/index';\n\nexport const dead = () => unusedTheme;\nObject.assign(globalThis, { kitTheme });",
       setup: (fixture) => {
         withKitCopy(fixture);
-        // Through a namespace, so the kit holds no named import of its own.
         fixture.write(
           'src/kit/index.ts',
           "import * as animus from '@animus-ui/react';\n\nexport const kitTheme = animus.createTheme().addColors({ foreign: 'purple' }).build();\n"

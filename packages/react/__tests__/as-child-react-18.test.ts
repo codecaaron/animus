@@ -9,9 +9,6 @@ import type * as ReactDomClientModule from 'react-dom/client';
 
 const require = createRequire(import.meta.url);
 
-// The package's own React is 19, and the store links react-dom 18's `react`
-// to it too. Resolving React 19's entry to React 18's for this file gives the
-// runtime and the renderer one React 18 instance.
 const react19Url = pathToFileURL(require.resolve('react')).href;
 const react18Url = pathToFileURL(require.resolve('react-18')).href;
 const resolveHooks = registerHooks({

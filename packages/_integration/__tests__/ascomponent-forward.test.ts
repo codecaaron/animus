@@ -27,9 +27,6 @@ export const App = () => <><Listed size="large" error /><All /><Plain /><Opaque 
 `,
 };
 
-// Contract: an asComponent() terminal's static `forward` reaches its
-// extracted runtime config as written, and any other second argument leaves
-// the declaration untransformed with a classified error.
 describe('asComponent forward extraction', () => {
   let code: string;
   let diagnostics: ManifestDiagnostic[];

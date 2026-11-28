@@ -40,8 +40,6 @@ import type { JsonValue } from '../pipeline/tsconfig-paths';
 
 const native = require('../extractor.js');
 
-/** The native table's kit source roots, as a session with no host
- *  conditions and the built-in order reads them. */
 const kitSourceRoot = (rootDir: string, conditions: readonly string[] = []) =>
   nativeKitSourceRoot(
     native,
@@ -78,8 +76,6 @@ function makePackage(base: string, files: Record<string, string>): string {
 
 const EXTENSIONS: ReadonlySet<string> = new Set(['.ts', '.tsx', '.mdx']);
 
-/** A result's findings less those about its `sideEffects` field, which
- *  these fixtures leave out. */
 function sourceFindings(result: {
   diagnostics: ReadonlyArray<{ file: string; code?: string }>;
 }) {
@@ -162,8 +158,6 @@ describe('collectExternalPackageSources', () => {
       '@x/ds/definition': join(pkg, 'dist', 'definition.mjs'),
     });
 
-    // App code imports the package root; without the root key those imports
-    // bypass the src redirect and ship untransformed dist chains.
     expect(result.packageMap).toEqual({
       '@x/ds/definition': 'packages/ds/src/definition.ts',
       '@x/ds': 'packages/ds/src/index.ts',
@@ -174,8 +168,6 @@ describe('collectExternalPackageSources', () => {
     expect(result.sourceEntries.get('@x/ds/definition')).toBe(
       join(pkg, 'src', 'definition.ts')
     );
-    // The root alias is derived, not declared, so only the declared specifier
-    // records an outcome.
     expect(result.outcomes).toEqual([
       { specifier: '@x/ds/definition', outcome: 'resolved', fileCount: 2 },
     ]);
@@ -251,8 +243,6 @@ describe('collectExternalPackageSources', () => {
   });
 
   test('a derived root alias keeps its module-resolution redirect', async () => {
-    // The derived root alias is resolution-only: it redirects root imports to
-    // src, and nothing evaluates the root entry.
     const root = makeRoot();
     const pkg = makePackage(join(root, 'packages', 'kit'), {
       'src/index.ts': 'export const kitMotion = 1;',
@@ -311,8 +301,6 @@ describe('collectExternalPackageSources', () => {
       'src/index.ts': 'export * from "./Card";',
       'src/Card.tsx': 'export const Card = 1;',
     });
-    // Extensionless, the way a relative `includes` specifier is written:
-    // Node's resolver refuses it, so the collector's own probe must answer.
     const specifier = join(pkg, 'src', 'index');
 
     const result = await collect(root, { [specifier]: null });
@@ -382,7 +370,6 @@ describe('collectExternalPackageSources', () => {
   test('records an empty outcome when a resolved package contributes no sources', async () => {
     const root = makeRoot();
     const pkg = makePackage(join(root, 'packages', 'ds'), {
-      // Everything under src/ is filtered out by the package-scoped excludes.
       'src/Button.test.tsx': 'test file',
       'main.ts': 'export {};',
     });
@@ -407,8 +394,6 @@ describe('collectExternalPackageSources', () => {
       { hasEntry: () => true }
     );
 
-    // Nothing new to add, but the sources are in the analysis set: not the
-    // silent "discovered nothing" failure the outcome exists to catch.
     expect(result.entries).toEqual([]);
     expect(result.outcomes).toEqual([
       { specifier: '@x/ds', outcome: 'resolved', fileCount: 1 },
@@ -433,8 +418,6 @@ describe('collectExternalPackageSources', () => {
       }
     );
 
-    // Discovery never rewrites or skips; adaptation happens later in
-    // ingestSourceEntries.
     expect(observed.sort()).toEqual([
       ['packages/ds/src/Doc.mdx', '# doc'],
       ['packages/ds/src/index.ts', 'export {};'],
@@ -595,7 +578,6 @@ describe('collectExternalPackageSources', () => {
         'dist/system.mjs': 'export const system = 2;',
       }
     );
-    // Linked from outside node_modules, with no runtime build to resolve.
     const linked = kit(
       join(root, 'kits', 'linked'),
       { '.': { animus: './src/index.ts' } },
@@ -605,7 +587,6 @@ describe('collectExternalPackageSources', () => {
     const legacy = makePackage(join(root, 'node_modules', '@acme', 'legacy'), {
       'src/index.ts': 'export const Old = 1;',
     });
-    // Every exports target is already source, so no condition is needed.
     const sourceOnly = kit(
       join(root, 'node_modules', '@acme', 'source'),
       {
@@ -620,8 +601,6 @@ describe('collectExternalPackageSources', () => {
         'src/parts/card.tsx': 'export const Card = 3;',
       }
     );
-    // An exact entry only `require` or `types` reaches is not source, but
-    // the entry the specifier selects is, so it is read as source.
     const requireOnly = kit(
       join(root, 'node_modules', '@acme', 'require-only'),
       {
@@ -684,17 +663,12 @@ describe('collectExternalPackageSources', () => {
       'resolved',
       'resolved',
     ]);
-    // The entry each specifier selects targets source, so a `require`- or
-    // `types`-only sibling loses it no fidelity: only the guessed kit warns.
     expect(sourceFindings(result).map((d) => [d.file, d.code])).toEqual([
       ['@acme/legacy', KIT_WITHOUT_SOURCE_CONDITION],
     ]);
   });
 });
 
-// Contract: a kit's root is the package Node locates for its name. A
-// manifest nested below it, as `@bcoe/v8-coverage` publishes
-// `dist/lib/package.json` with its own name, is part of the package.
 test('a manifest nested below the package is no package root', async () => {
   const root = makeRoot();
   const pkg = join(root, 'node_modules', 'nested');
@@ -723,8 +697,6 @@ test('a manifest nested below the package is no package root', async () => {
   ]);
 });
 
-// An entry linked out of the package is not the package's file, so its
-// nested manifest stays the root, as before.
 test.skipIf(process.platform === 'win32')(
   'an entry linked out of the package keeps its nested root',
   async () => {
@@ -755,10 +727,6 @@ test.skipIf(process.platform === 'win32')(
   }
 );
 
-// Contract: a path the filesystem opens under a spelling no directory lists
-// is never read as that file, and an entry read from its runtime target in
-// its place is analysed (exact spelling, spec §2.2 A2). Where the filesystem
-// does not open the misspelling, the host finds nothing there either.
 describe('collectExternalPackageSources under exact case', () => {
   test('an absolute include the host answers through a case variant is unresolvable', async () => {
     const root = makeRoot();
@@ -766,8 +734,6 @@ describe('collectExternalPackageSources under exact case', () => {
       'src/Token.ts': 'export const t = 1;',
     });
     const specifier = join(pkg, 'src', 'token.ts');
-    // A case-insensitive host opens the file under the include's spelling;
-    // a case-sensitive one finds nothing.
     const opens = existsSync(specifier);
     const result = await collect(root, {
       [specifier]: opens ? specifier : null,
@@ -788,8 +754,6 @@ describe('collectExternalPackageSources under exact case', () => {
       'token.ts': 'export const t = 1;',
     });
     const specifier = join(pkg, 'Token.ts');
-    // A case-insensitive host opens the include and answers with the
-    // file's canonical spelling; a case-sensitive one finds nothing.
     const opens = existsSync(specifier);
     const result = await collect(root, {
       [specifier]: opens ? join(pkg, 'token.ts') : null,
@@ -812,13 +776,10 @@ describe('collectExternalPackageSources under exact case', () => {
       'other/sub/x.ts': 'export const x = 1;',
     });
     symlinkSync(join(pkg, 'other', 'sub'), join(pkg, 'link'));
-    // Spelled raw: `join` would take the `..` back itself.
     const specifier = `${pkg}/link/../token.ts`;
 
     const result = await collect(root, { [specifier]: null });
 
-    // The entry read is the package's own `token.ts`, not the file the link's
-    // parent holds.
     expect(result.packageMap[specifier]).toBe('packages/kit/token.ts');
     expect(
       result.entries.find((entry) => entry.path === 'packages/kit/token.ts')
@@ -866,13 +827,6 @@ describe('collectExternalPackageSources under exact case', () => {
   });
 });
 
-// Contract: discovery reads each kit entry from the file the system loader
-// evaluates (spec §2.2 A3, A5): the same `animus` selection (arrays, nested
-// conditions, a backslash read as `/`), the same source-targeting exports,
-// and the loader's loud refusal of a selected percent-escaped target. Each
-// row: the package's `exports`, its files, the host's runtime entry, the
-// participant's conditions, and the file both read (or the refusal).
-// spike-codex's fixtures from the #331 re-check, and wc's nested condition.
 const JS_FILES = {
   'src/index.js': 1,
   'src\\index.js': 5,
@@ -1176,11 +1130,6 @@ test.skipIf(process.platform === 'win32').each([
   }
 );
 
-// Contract: AQ-3. A kit's source root comes with the rule that chose it: a
-// valid `animus` condition gives its source root and no finding; a kit with
-// none falls back to `src/` and reports kit-without-source-condition; a
-// target outside the package falls back to the runtime entry and reports
-// invalid-source-condition.
 test.each([
   [
     { '.': { animus: './src/index.ts', import: './dist/index.js' } },
@@ -1226,9 +1175,6 @@ test.each([
   }
 );
 
-// Contract: a pattern entry's source facet is read as the loader reads it:
-// `kit/foo` through `./*`'s `animus` target is `src/entries/foo.ts`, never a
-// `src/` guess.
 test('a wildcard entry is read through its animus target', async () => {
   const root = realpathSync(makeRoot());
   const pkg = join(root, 'node_modules', 'wild-kit');
@@ -1257,11 +1203,6 @@ test('a wildcard entry is read through its animus target', async () => {
   }).toEqual({ discovery: 'src/entries/foo.ts', loader: 'src/entries/foo.ts' });
 });
 
-// Contract: a package is a kit when its manifest declares an `animus`
-// condition anywhere in its `exports` (any entry, subpath or pattern, under
-// any condition, valid or not), as the loader's table reads it. The app's
-// declared source kits and the imported-kit check both read it so, whether
-// or not the package's root entry resolves.
 test.each([
   ['array', { '.': { animus: ['./src/index.ts'], import: './dist/index.js' } }],
   [
@@ -1322,10 +1263,6 @@ test.each([
   });
 });
 
-// Contract: a pattern entry whose runtime target is already source is that
-// source, as the loader evaluates it: `kit/foo` through `./*` reads
-// `src/entries/foo.ts`, never a `src/` guess, and a source-targeting export
-// loses no source fidelity, so it reports no kit-without-source-condition.
 test('a source-targeting wildcard entry is read as its source, with no finding', async () => {
   const root = realpathSync(makeRoot());
   const pkg = join(root, 'node_modules', 'source-wild');
@@ -1361,8 +1298,6 @@ test('a source-targeting wildcard entry is read as its source, with no finding',
   });
 });
 
-// Contract: a refused percent entry is reported whichever of its package's
-// specifiers the system includes first.
 test.each([[['pct', 'pct/a%20b']], [['pct/a%20b', 'pct']]])(
   'a refused percent entry is reported for includes %j',
   async (order) => {
@@ -1406,8 +1341,6 @@ test.each([[['pct', 'pct/a%20b']], [['pct/a%20b', 'pct']]])(
   }
 );
 
-// Contract: the source-targeting inference reads the entry the specifier
-// selects; an unrelated entry whose target is compiled output vetoes nothing.
 test('a source pattern beside a compiled root entry is read as its source', async () => {
   const root = realpathSync(makeRoot());
   const pkg = join(root, 'node_modules', 'mixed-root');
@@ -1443,8 +1376,6 @@ test('a source pattern beside a compiled root entry is read as its source', asyn
   });
 });
 
-// Contract: two copies of one package report their own findings, each
-// naming its own target.
 test('two copies of a kit report their own percent findings', async () => {
   const root = realpathSync(makeRoot());
   const copy = (dir: string, escaped: string): string => {
@@ -1488,9 +1419,6 @@ test('two copies of a kit report their own percent findings', async () => {
   ).toEqual(['a%20b', 'c%20d']);
 });
 
-// Contract: discovery locates a package as the system loader does: the first
-// `node_modules/<name>` up the tree, before a declared workspace of that
-// name, at its real path; null where neither holds it.
 test('locatePackage reads node_modules before the workspaces, at the real path', () => {
   const root = realpathSync(makeRoot());
   const linked = makePackage(join(root, 'packages', 'linked'), {});
@@ -1513,11 +1441,6 @@ test('locatePackage reads node_modules before the workspaces, at the real path',
   ).toEqual([linked, unlinked, installed, null]);
 });
 
-// Contract: locating an unlinked workspace package admits nothing the host
-// cannot load (spec §2.2 A2). Where only the system loader resolves it, a kit
-// is admitted only where a source entry redirects the import: with only
-// compiled output it is located but unresolvable; with an `animus` source
-// condition it is admitted.
 test.each([
   [undefined, false],
   [{ '.': { animus: './src/index.ts', default: './dist/index.js' } }, true],
@@ -1544,7 +1467,6 @@ test.each([
       {},
       {
         specifiers: ['@x/kit'],
-        // The host resolves nothing; the system loader's answer is all.
         resolveSpecifier: (spec) =>
           native.resolveSpecifier(spec, root, [], workspaces).path ?? null,
         requireSourceEntry: () => true,
@@ -1574,12 +1496,7 @@ test.each([
 );
 
 describe('a host-resolved package', () => {
-  /** Contract: extraction reads the package the host resolves (spec §2.2
-   *  A4), where a host alias resolves one package to another. An answer
-   *  in no package of its own is read from the installed package, and is
-   *  reported unless it lies under node_modules (a dependency cache). */
   test('extraction reads the package the host resolves', async () => {
-    // Real, as the locator answers: macOS links /var.
     const root = realpathSync(makeRoot());
     writeFileSync(join(root, 'package.json'), '{"name":"app"}');
     const kit = (name: string, component: string): string => {
@@ -1618,7 +1535,6 @@ describe('a host-resolved package', () => {
       'node_modules/alt-kit/src/Aliased.tsx',
       'node_modules/alt-kit/src/index.ts',
     ]);
-    // The host hands its plugins the aliased name.
     expect(alias.redirects).toEqual({
       kit: join(aliased, 'src', 'index.ts'),
       'alt-kit': join(aliased, 'src', 'index.ts'),
@@ -1648,9 +1564,6 @@ describe('a host-resolved package', () => {
 });
 
 describe('a kit the system evaluates', () => {
-  /** Contract: the system and the analysis read one instance of each kit
-   *  (spec §2.2 A4). A system-file kit whose analysed instance is not the
-   *  one the system load evaluated fails, naming both. */
   test('is the instance extraction analyses', () => {
     const root = realpathSync(makeRoot());
     const installed = join(root, 'node_modules', 'kit');
@@ -1677,14 +1590,10 @@ describe('a kit the system evaluates', () => {
         ),
       ],
     ]);
-    // A file the load never read is no evaluated instance.
     expect(check(aliased, [])).toEqual([]);
   });
 });
 
-// Contract: each kit Animus redirects to its source, and only such a kit,
-// reports once a `sideEffects` field that gives no answer: one absent, one
-// neither a boolean nor a list, or a glob the matcher cannot read.
 test('a redirected kit reports a sideEffects field that gives no answer', async () => {
   const root = makeRoot();
   const kit = (name: string, manifest: Record<string, JsonValue>) => {
@@ -1700,7 +1609,6 @@ test('a redirected kit reports a sideEffects field that gives no answer', async 
     return join(pkg, 'dist', 'index.js');
   };
   const result = await collect(root, {
-    // Two entries of one kit, reported once.
     absent: kit('absent', {
       exports: {
         '.': { animus: './src/index.ts', import: './dist/index.js' },

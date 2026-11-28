@@ -4,8 +4,6 @@ export function parseInternalWire<Decoded>(
 ): Decoded {
   let parsed: Decoded;
   try {
-    // SAFETY: `Decoded` is the declared output shape of the encoder named by
-    // `wire`; a payload that parses but mismatches is caught by its consumer.
     parsed = JSON.parse(json) as Decoded;
   } catch (error) {
     throw new TypeError(

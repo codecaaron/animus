@@ -2,7 +2,6 @@ import {
   AnimusConfigError,
   ARTIFACTS_NOT_IGNORED,
   assembleStylesheet,
-  assertSupportedEngine,
   assertKnownOptionKeys,
   fontPreloadsModule,
   hostFinding,
@@ -83,7 +82,6 @@ interface WebpackRule {
 
 interface WebpackConfig {
   plugins?: WebpackPluginEntry[];
-  /** Next's watcher reads these, not the compiler's normalized copy. */
   watchOptions?: WatchOptions;
   resolve?: {
     alias?: Record<string, string>;
@@ -101,7 +99,6 @@ interface NextWebpackContext {
   dir?: string;
   dev?: boolean;
   isServer?: boolean;
-  /** The server compiler's runtime; absent on the client compiler. */
   nextRuntime?: 'nodejs' | 'edge';
   webpack?: {
     DefinePlugin?: DefinePluginConstructor;
@@ -116,9 +113,6 @@ type NextWebpackHook = (
 interface NextConfigBoundary {
   webpack?: NextWebpackHook | null;
   turbopack?: TurbopackOptions;
-  /** The legacy home of Turbopack's options, which Next still merges into
-   *  `turbopack` for a config written before the key moved, and the
-   *  Lightning CSS pass's switches. */
   experimental?: {
     turbo?: { resolveExtensions?: string[] };
     useLightningcss?: boolean;
@@ -130,8 +124,6 @@ type CallableNextConfig = (
   ...args: never[]
 ) => NextOwnedConfig | Promise<NextOwnedConfig>;
 
-// Exported so a consumer's inferred config type stays nameable: private
-// aliases expand into this package's nested `next` copy and fail with TS2742.
 export type { NextConfigBoundary as AnimusNextConfigBoundary };
 
 export type NextConfigInput<Config extends NextOwnedConfig> =
@@ -151,18 +143,11 @@ export type TurbopackNextConfigObject<Config extends NextOwnedConfig> = Omit<
   turbopack: TurbopackOptions;
 };
 
-/** Next calls a function config with its phase, the one signal that tells
- *  `next dev` from `next build` while the config loads: `NODE_ENV` can be
- *  set either way, and `NEXT_PHASE` is set only after compiling. A config
- *  that wraps this one awaits it instead, and it then resolves in the
- *  `phase` option's phase, or by `NODE_ENV` without one. */
 export type TurbopackNextConfig<Config extends NextOwnedConfig> = ((
   phase: string
 ) => Promise<TurbopackNextConfigObject<Config>>) &
   PromiseLike<TurbopackNextConfigObject<Config>>;
 
-/** `PHASE_DEVELOPMENT_SERVER` and `PHASE_PRODUCTION_BUILD` in
- *  `next/constants`. */
 const PHASE_DEVELOPMENT_SERVER = 'phase-development-server';
 const PHASE_PRODUCTION_BUILD = 'phase-production-build';
 
@@ -175,8 +160,6 @@ export function withAnimus(
 ): <Config extends NextOwnedConfig>(
   nextConfig: NextConfigInput<Config>
 ) => WebpackNextConfig<Config> | TurbopackNextConfig<Config> {
-  // Before anything loads the native module (SA2).
-  assertSupportedEngine(options.engine);
   if (!options.system) {
     throw new Error(
       '[animus-extract] Missing required option `system`. ' +
@@ -184,15 +167,12 @@ export function withAnimus(
     );
   }
 
-  // Unknown top-level keys warn rather than throw, so a consumer upgrade
-  // cannot die at config load; invalid `mode` values still throw.
   assertKnownOptionKeys(
     { ...options },
     [
       'cssImportTarget',
       'turbopack',
       'unstable_turbopack',
-      'loaderPath',
       'phase',
       'quarantine',
     ],
@@ -203,8 +183,6 @@ export function withAnimus(
     }
   );
 
-  // Next decides its own CSS chunks and their order, so it links one
-  // sheet, as Vite's dev server does: the output is the same cascade.
   if ('stylesheets' in options && options.stylesheets === 'split') {
     reportFindings(options, [
       hostFinding(
@@ -232,17 +210,9 @@ export function withAnimus(
     ]);
   }
 
-  // One build per config load: every compiler, the loaders and the
-  // Turbopack workers take part in it, and another `next` process of the
-  // same root is another build.
   const build = createBuildId();
-  // The plugins of the latest config round, by compiler: the next round
-  // retires those no compiler took (retireUnapplied).
   let round = new Map<string, AnimusWebpackPlugin>();
 
-  // The app's root: the one authority for its source kits and both arms'
-  // sessions. Next passes no dir to a config module, so without `root` it
-  // is the cwd, which webpack checks against Next's dir below.
   const appRoot =
     options.root === undefined ? process.cwd() : resolve(options.root);
 
@@ -256,10 +226,6 @@ export function withAnimus(
       turbopack || 'TURBOPACK' in process.env,
       appRoot
     );
-    // Refused whenever Turbopack runs, whatever Animus's own mode: Next
-    // then never calls the webpack hook, so vendor CSS would ship
-    // unlayered. Next sets TURBOPACK, possibly empty, so its presence
-    // counts.
     if (options.quarantine && (turbopack || 'TURBOPACK' in process.env)) {
       throw new AnimusConfigError(QUARANTINE_TURBOPACK_MESSAGE);
     }
@@ -277,9 +243,6 @@ export function withAnimus(
           config = existingWebpack(config, context);
         }
 
-        // Next's dir is the app webpack builds: the kits were read from
-        // `appRoot`, so a disagreement fails rather than build with another
-        // app's kits.
         if (context.dir?.length && !sameDirectory(context.dir, appRoot)) {
           throw new AnimusConfigError(
             `[animus-extract] Next builds ${context.dir}, but Animus read the ` +
@@ -289,13 +252,9 @@ export function withAnimus(
         }
         const rootDir = appRoot;
 
-        // The session takes the host's mode, so `next dev`'s first full pass
-        // keeps unrendered CSS like every later dev pass.
         const { mode } = resolveMode(options.mode, () =>
           context.dev === true ? 'development' : 'production'
         );
-        // `quarantine` puts `anm-vendor` first in the layer order Animus's
-        // stylesheet declares.
         const vendorOrder = options.quarantine
           ? withVendorLayer(options.layers)
           : undefined;
@@ -332,7 +291,6 @@ export function withAnimus(
           });
           writeFileSync(stubCssPath, declaration);
         }
-        // Resolvable before the first publication writes it.
         const sessionFontPreloadsPath = fontPreloadsPath(sessionDir);
         if (!existsSync(sessionFontPreloadsPath)) {
           writeFileSync(sessionFontPreloadsPath, fontPreloadsModule([]));
@@ -365,14 +323,8 @@ export function withAnimus(
 
         config.plugins = config.plugins || [];
         config.plugins.push(plugin);
-        // Next's watcher reads this config's watch options, not the
-        // compiler's: the plugin rewrites them once webpack has validated
-        // the config, whose schema takes no matcher.
         plugin.watchConfig(config);
 
-        // Only the client compiler builds stylesheets. Animus's stylesheet
-        // delivers the declared sheets, and Animus's watch matcher watches
-        // what layergate reads.
         if (options.quarantine && vendorOrder && context.isServer !== true) {
           const gate = quarantinePlugin(
             options.quarantine,
@@ -395,12 +347,6 @@ export function withAnimus(
         config.resolve = config.resolve || {};
         config.resolve.alias = config.resolve.alias || {};
         config.resolve.alias[ANIMUS_CSS_MODULE_ID] = stylesPath(sessionDir);
-        // `resolve.alias` does not handle URI schemes, so `virtual:` requests
-        // are rewritten here; external packages redirect to source entries.
-        // The stylesheet id is rewritten too: a persistent resolve cache keys
-        // a request without its alias target, so the alias alone resolves to
-        // an earlier build's session stylesheet. The alias stays for resolves
-        // that bypass the module factory.
         const sessionSystemPropsPath = systemPropsPath(sessionDir);
         const redirectSideEffects = new WeakMap<KitResolveData, boolean>();
         config.plugins.push({
@@ -460,19 +406,12 @@ export function withAnimus(
                     }
                   }
                 );
-                // Webpack would classify the source entry by its own path
-                // against the package's `sideEffects`, so the classification
-                // of the entry it replaces is set as a rule's would be. A
-                // kit's other source modules stay side-effectful when that
-                // reading could drop a listed effect.
                 nmf.hooks.afterResolve.tap(
                   'AnimusVirtualResolve',
                   (resolveData) => {
                     const issuer = resolveData.contextInfo?.issuer;
                     const resolved = resolveData.createData?.resource;
                     if (issuer && resolved !== undefined) {
-                      // A redirected request is pinned to the instance read;
-                      // another resolves with its importer's rule options.
                       plugin.reportHostResolution(
                         issuer,
                         resolveData.request,
@@ -533,14 +472,13 @@ export function withAnimus(
   };
 }
 
-/** The part of webpack's resolve data the kit redirect reads and writes. */
 interface KitResolveData {
   request: string;
   contextInfo?: { issuer?: string };
   createData?: { resource?: string; settings?: { sideEffects?: boolean } };
 }
 
-export function bindTurbopackWatchDeathReport(
+function bindTurbopackWatchDeathReport(
   outcome: TurbopackWatchOutcome,
   rootDir: string
 ): void {
@@ -558,7 +496,6 @@ const NEXT_PLUGIN_PACKAGE = '@animus-ui/next-plugin';
 
 let warnedTurbopackCwd = false;
 
-/** Reports the plugin's own findings under the `diagnostics` levels. */
 function reportFindings(
   options: AnimusNextOptions,
   diagnostics: ManifestDiagnostic[]
@@ -569,7 +506,6 @@ function reportFindings(
     {
       levels: options.diagnostics,
       strict: options.strict,
-      // At the verbose tier, as the session's info lines print.
       info: (line) => {
         if (
           resolveVerbosity(options.verbose, process.env.ANIMUS_DEBUG) !==
@@ -582,9 +518,6 @@ function reportFindings(
   );
 }
 
-/** Turbopack's loaders get no app dir either, so a cwd that is not the app
- *  cannot be detected later: warn at startup when the cwd holds no Next
- *  config and no `root` names the app. */
 function warnTurbopackCwdRoot(
   options: AnimusNextOptions,
   appRoot: string
@@ -607,9 +540,6 @@ function warnTurbopackCwdRoot(
   ]);
 }
 
-/** The config with `packages` added to `transpilePackages`. Next's server
- *  keeps an installed package external, and so loads its runtime entry,
- *  unless the package is transpiled. */
 function withTranspiled<Config extends NextOwnedConfig>(
   nextConfig: NextConfigInput<Config>,
   packages: readonly string[]
@@ -620,14 +550,6 @@ function withTranspiled<Config extends NextOwnedConfig>(
   return { ...nextConfig, transpilePackages: [...declared, ...added] };
 }
 
-/**
- * The config with Next's own Lightning CSS pass told to keep `:dir()`, as
- * `keepDirSelector` keeps it in Animus's sheet: that pass, Turbopack's and
- * webpack's under `experimental.useLightningcss`, lowers it again for the
- * app's browserslist. The caller's other features stay. A Next whose
- * `experimental.lightningCssFeatures` cannot name the feature is told, when
- * its pass runs, rather than given a key it rejects.
- */
 function withKeptDirSelector<Config extends NextOwnedConfig>(
   nextConfig: NextConfigInput<Config>,
   options: AnimusNextOptions,
@@ -665,11 +587,8 @@ function withKeptDirSelector<Config extends NextOwnedConfig>(
   };
 }
 
-/** Next's name for the Lightning CSS feature that lowers `:dir()`. */
 const DIR_SELECTOR = 'dir-selector';
 
-/** Whether the app's Next takes `feature` in
- *  `experimental.lightningCssFeatures`: its config module lists the names. */
 function nextNamesLightningCssFeature(
   appRoot: string,
   feature: string
@@ -685,13 +604,7 @@ function nextNamesLightningCssFeature(
   }
 }
 
-/** The packages Next must transpile: the source kits the app depends on,
- *  since the kit redirect points both bundles at a kit's TypeScript source,
- *  and this package, whose font-preloads entry imports the session module
- *  only the bundle's alias resolves. */
 function transpiledPackages(rootDir: string): string[] {
-  // The native module answers the kit source table directly; the build's
-  // session engine is not created at config time.
   return [
     ...sourceKitDependencies(rootDir, requireEngine()).map((kit) => kit.name),
     NEXT_PLUGIN_PACKAGE,
@@ -704,8 +617,6 @@ function turbopackConfig<Config extends NextOwnedConfig>(
   build: string,
   appRoot: string
 ): TurbopackNextConfig<Config> {
-  // Turbopack's extension order as Next merges it: `turbopack`, else the
-  // legacy `experimental.turbo`; its documented default without either.
   const resolveExtensions =
     nextConfig.turbopack?.resolveExtensions ??
     nextConfig.experimental?.turbo?.resolveExtensions;
@@ -741,25 +652,16 @@ function turbopackConfig<Config extends NextOwnedConfig>(
     return load(phase).then(onResolved, onRejected);
   }
   const config = Object.assign(load, { then });
-  // A wrapper that copies this config's keys into an object would otherwise
-  // copy `then`, and Next would await Animus's config in place of its own.
   Object.defineProperty(config, 'then', { enumerable: false });
   return config;
 }
 
-/** One config wrapper's live Turbopack session, its watcher, and the load
- *  it came from. Next loads the config again after Ready
- *  (validateTurboNextConfig), and a user config may await this one besides:
- *  the same phase and root share one analysis and keep the watcher. A
- *  rejected load is dropped, so a repaired source loads again. */
 interface TurbopackOwner {
   session: ExtractionSession | null;
   watcher: TurbopackWatcherHandle | null;
   load: { key: string; fragment: Promise<TurbopackConfigFragment> } | null;
 }
 
-/** Each wrapper's owner, by the build it created: another wrapper of the
- *  same root is another build and never shares or closes this one's. */
 const turbopackOwners = new Map<string, TurbopackOwner>();
 
 function turbopackOwner(build: string): TurbopackOwner {
@@ -771,14 +673,10 @@ function turbopackOwner(build: string): TurbopackOwner {
   return owner;
 }
 
-/** Animus's folder in Next's build cache, which Vercel and Netlify keep
- *  between deploys. */
-export function nextCacheDir(
+function nextCacheDir(
   rootDir: string,
   { distDir, output }: Pick<NextOwnedConfig, 'distDir' | 'output'>
 ): string {
-  // Next's rule: with `output: 'export'` a distDir names the export folder,
-  // which each build deletes, and Next builds into `.next`.
   const buildDir = output === 'export' ? '.next' : (distDir ?? '.next');
   return resolve(rootDir, buildDir, 'cache', 'animus');
 }
@@ -793,7 +691,6 @@ function loadTurbopackFragment(
   rootDir: string,
   cacheDir: string
 ): Promise<TurbopackConfigFragment> {
-  // The extension order is part of the analysis a load shares.
   const key = JSON.stringify([
     phase,
     rootDir,
@@ -834,22 +731,16 @@ async function analyzeForTurbopack(
   const { mode } = resolveMode(options.mode, () =>
     development ? 'development' : 'production'
   );
-  // Turbopack leaves an `import(expr)` it cannot read unbundled.
-  // Each phase Next loads the config in is a host operation of its own,
-  // with its own mode, so it is a build of its own.
   const session = new ExtractionSession(
     { ...options, mode },
     { unbundledComputedImports: true, build: `${build}-${phase}` }
   );
   session.writesFontPreloadsModule = true;
-  // A replaced session's watcher would keep the root claimed for it.
   const owner = turbopackOwner(build);
   owner.session?.close();
   owner.watcher?.close();
   owner.watcher = null;
   owner.session = session;
-  // The dev server's phase, not the emission mode: an error-level
-  // diagnostic reports there and the session keeps publishing.
   session.development = development;
   session.rootDir = rootDir;
   session.systemLoadCacheDir = cacheDir;
@@ -859,15 +750,9 @@ async function analyzeForTurbopack(
     rootDir,
     disableStaticImages
   );
-  // Each full pass re-reads the tsconfig aliases.
   session.aliasesFromTsconfig = true;
-  // Under next dev the watcher starts before the first pass and holds what
-  // it sees until that pass publishes, so an edit made while it runs is
-  // analyzed after it rather than lost.
   if (development) {
-    const outcome = startTurbopackWatcher(session, rootDir, {
-      holdEvents: true,
-    });
+    const outcome = startTurbopackWatcher(session, rootDir);
     bindTurbopackWatchDeathReport(outcome, rootDir);
     if (outcome.kind === 'started') owner.watcher = outcome.handle;
   }
@@ -882,8 +767,6 @@ async function analyzeForTurbopack(
     throw err;
   }
 
-  // A load that started while this one analyzed has replaced its session,
-  // and closed this watcher.
   if (owner.session === session) void watcher?.deliverHeldEvents();
 
   reportFindings(

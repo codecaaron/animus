@@ -5,16 +5,12 @@ import type { AST } from 'svelte/compiler';
 export type SvelteScriptScope = 'module' | 'instance';
 
 export interface SourceSpan {
-  /** Inclusive UTF-8 byte offset. */
   start: number;
-  /** Exclusive UTF-8 byte offset. */
   end: number;
 }
 
 export interface SourcePosition {
-  /** One-based, matching Svelte compiler locations. */
   line: number;
-  /** Zero-based UTF-16 column, matching Svelte compiler locations. */
   column: number;
 }
 
@@ -38,7 +34,6 @@ export interface SvelteOriginMapping {
 
 export interface SvelteVirtualEntry {
   scope: SvelteScriptScope;
-  /** Parser-only identity; the original source stays authoritative. */
   path: string;
   source: string;
   mappings: SvelteOriginMapping[];
@@ -58,9 +53,7 @@ export interface SvelteAdapterDiagnostic {
     | 'SVELTE_ATTRS_VALUE_UNSUPPORTED';
   message: string;
   originalPath: string;
-  /** Present only when the parser supplied an exact original-source node. */
   span?: SourceSpan;
-  /** Present with every exact diagnostic span. */
   location?: SourceLocation;
 }
 
@@ -94,7 +87,6 @@ export type SvelteResolverAttribution =
   | 'other';
 
 export interface AdaptSvelteSourceOptions {
-  /** Classify an import access using caller-owned extraction metadata. */
   attributeResolver(
     request: SvelteResolverAttributionRequest
   ): SvelteResolverAttribution;
@@ -150,8 +142,6 @@ interface ScriptNode extends AstNode {
 interface SvelteAst {
   module?: ScriptNode | null;
   instance?: ScriptNode | null;
-  /** Template markup AST; scanned so resolver calls written in markup fail
-   *  closed rather than contributing no usage witness. */
   fragment: SvelteCompilerRecord;
 }
 
@@ -196,46 +186,16 @@ interface ParsedCompilerError {
   positions: readonly SvelteCompilerValue[];
 }
 
-const isCompilerReference = <Value>(
-  value: Value
-): value is Value & (SvelteCompilerRecord | Function) =>
-  Object(value) === value;
-
-const isCompilerCallable = <Value>(value: Value): value is Value & Function => {
-  if (!isCompilerReference(value)) return false;
-  try {
-    Function.prototype.toString.call(value);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const isCompilerRecord = <Value>(
   value: Value
 ): value is Value & SvelteCompilerRecord =>
-  isCompilerReference(value) && !isCompilerCallable(value);
-
-type ReadCompilerPrimitive = () => SvelteCompilerValue;
-
-const acceptsCompilerPrimitive = <Value>(
-  value: Value,
-  read: ReadCompilerPrimitive
-): boolean => {
-  if (isCompilerReference(value)) return false;
-  try {
-    read();
-    return true;
-  } catch {
-    return false;
-  }
-};
+  typeof value === 'object' && value !== null;
 
 const isCompilerString = <Value>(value: Value): value is Value & string =>
-  acceptsCompilerPrimitive(value, () => String.prototype.valueOf.call(value));
+  typeof value === 'string';
 
 const isCompilerNumber = <Value>(value: Value): value is Value & number =>
-  acceptsCompilerPrimitive(value, () => Number.prototype.valueOf.call(value));
+  typeof value === 'number';
 
 function isNode<Value>(value: Value): value is Value & AstNode {
   return (
@@ -293,8 +253,6 @@ function nodeName(node: AstNode | null): string | null {
     : null;
 }
 
-/** Adaptation touches one source at a time, so a last-value memo runs the
- *  all-ASCII check once per file rather than per span endpoint. */
 let asciiMemoSource: string | null = null;
 let asciiMemoValue = false;
 function isAsciiOnly(source: string): boolean {
@@ -306,7 +264,6 @@ function isAsciiOnly(source: string): boolean {
 }
 
 function byteOffset(source: string, characterOffset: number): number {
-  // ASCII fast path: character offsets ARE byte offsets.
   if (isAsciiOnly(source)) return characterOffset;
   return Buffer.byteLength(source.slice(0, characterOffset));
 }
@@ -395,10 +352,6 @@ function walk(
   }
 }
 
-/**
- * Svelte `Fragment` containers carry no `start`/`end`, so the `isNode` gate
- * would stop at each one: descend plain objects, visit span-carrying nodes.
- */
 function walkFragment(
   value: SvelteCompilerValue,
   visit: (node: AstNode) => void
@@ -658,8 +611,6 @@ function isSupportedResolverAccess(access: ResolverImportAccess): boolean {
 
 interface ResolverCallSite {
   access: ResolverImportAccess;
-  /** `badge.attrs({…})` and the callable form `badge({…})` carry identical
-   *  usage semantics, so both must witness or fail closed. */
   form: 'attrs' | 'callable';
   computed: boolean;
   optional: boolean;
@@ -683,8 +634,6 @@ function resolverCallSite(
   }
   const callee = childNode(node.callee);
   if (!callee) return null;
-  // Direct and namespace-member callables both classify here; the namespace
-  // form then fails closed through the shared access gate.
   const access = resolverImportAccess(callee, bindings);
   if (!access) return null;
   return {
@@ -889,8 +838,6 @@ function renderImport(
     : null;
 }
 
-/** Memoizes success only: a missing optional peer retries per file, so
- *  installing `svelte` mid-session recovers without a restart. */
 let compilerMemo: SvelteCompiler | null = null;
 async function loadCompiler(): Promise<SvelteCompiler | null> {
   if (compilerMemo) return compilerMemo;
@@ -898,8 +845,6 @@ async function loadCompiler(): Promise<SvelteCompiler | null> {
   return compilerMemo;
 }
 
-/** Svelte places `<script module>` bindings in scope for the instance
- *  script, so an instance projection inherits them. */
 interface InheritedModuleScope {
   bindings: ReadonlyMap<string, ImportBinding>;
   importDeclarations: readonly AstNode[];
@@ -915,16 +860,12 @@ function projectScope(
   precomputedOwnBindings?: ReadonlyMap<string, ImportBinding>
 ): ScopeProjection {
   const ownBindings = precomputedOwnBindings ?? importBindings(script.content);
-  // Own imports shadow inherited module-script bindings, matching Svelte
-  // scoping: a module-imported resolver called in the instance must witness.
   const bindings = inherited
     ? new Map([...inherited.bindings, ...ownBindings])
     : ownBindings;
   const witnesses: Witness[] = [];
   const diagnostics: SvelteAdapterDiagnostic[] = [];
 
-  // No import binding, no possible call site: the walk (the scan's dominant
-  // cost) is skipped for a component that imports no resolver.
   if (bindings.size > 0)
     walk(script.content, (node, nestedScopeDepth) => {
       const site = resolverCallSite(node, bindings);
@@ -1030,8 +971,6 @@ function projectScope(
       for (const local of rendered.locals) pendingNames.delete(local);
     }
   };
-  // Own declarations first (they shadow), then inherited ones for witnessed
-  // names the instance did not import itself.
   renderDeclarations(script.content.body);
   if (inherited) renderDeclarations(inherited.importDeclarations);
   for (const witness of witnesses) {
@@ -1063,10 +1002,6 @@ function projectScope(
   };
 }
 
-/**
- * Project Svelte script scopes into parser-only TSX witnesses from SOURCE,
- * never compiler output. Unsupported call shapes fail the whole source closed.
- */
 export async function adaptSvelteSource(
   source: string,
   originalPath: string,
@@ -1149,8 +1084,6 @@ export async function adaptSvelteSource(
     (projection) => projection.diagnostics
   );
 
-  // A resolver called in the template contributes no usage witness, so
-  // reconciliation could prune the very variant it renders. Fail closed.
   if (ast.fragment) {
     const scriptBindings = instanceBindings ?? new Map<string, ImportBinding>();
     const fragmentBindings = moduleScope

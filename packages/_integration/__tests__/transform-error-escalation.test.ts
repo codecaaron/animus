@@ -1,10 +1,6 @@
 import { assertNoErrorDiagnostics } from '@animus-ui/extract/pipeline';
 import { createSystem, createTransform } from '@animus-ui/react';
 import { join } from 'node:path';
-/**
- * Both bundler plugins escalate error diagnostics through the one shared
- * gate, so the failure proven here is the failure each of them raises.
- */
 import { describe, expect, test } from 'vitest';
 
 import { readFixtureFile } from '../fixtures/read-fixtures';
@@ -15,7 +11,6 @@ import type { CssDiagnosticLike } from '@animus-ui/extract/pipeline';
 
 const COMPONENTS = join(__dirname, '..', 'fixtures', 'components');
 
-/** The configured `width` binding returns an object for every value. */
 const objectSystem = createSystem()
   .addProps({
     width: {
@@ -37,7 +32,6 @@ const invalidTransformFile = {
   source: `import { ds } from './setup';\n\nexport const Broken = ds.styles({ width: 4 }).asElement('div');\n\nexport function BrokenExample() {\n  return <Broken />;\n}\n`,
 };
 
-/** A second consumer of the same configured binding. */
 const secondConsumerFile = {
   path: 'fixtures/also-broken.tsx',
   source: `import { ds } from './setup';\n\nexport const AlsoBroken = ds.styles({ width: 8 }).asElement('span');\n\nexport function AlsoBrokenExample() {\n  return <AlsoBroken />;\n}\n`,
@@ -112,7 +106,6 @@ describe('valid transform results stay unaffected', () => {
       inputs: { transformSourcesJson: config.transformSources },
     });
     expect(() => assertNoErrorDiagnostics(manifest.diagnostics)).not.toThrow();
-    // Before unit fallback, which would also turn a raw `4` into `4px`.
     expect(manifest.css).toContain('width: 4px');
   });
 });

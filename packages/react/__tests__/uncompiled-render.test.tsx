@@ -10,12 +10,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/**
- * A component definition Animus did not compile reports itself in
- * development when it renders, once, naming what it renders and the module
- * that declared it. Defining one without rendering it, and rendering a
- * compiled component, report nothing.
- */
 test('an uncompiled definition reports its first render, and nothing else does', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const Button = ds.styles({ color: 'red' }).asElement('button');

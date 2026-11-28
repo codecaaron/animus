@@ -5,12 +5,6 @@ export function toWatchKeys(input: string): string[] {
   return watchKeysThrough(input, new Map());
 }
 
-/**
- * The watch keys of `paths`, resolved on the first lookup: a build that
- * never watches never pays for them. Each path's key is its lexical form
- * and its canonical one, as `toWatchKeys` gives them, read when first
- * asked rather than when the paths were recorded.
- */
 export class LazyWatchKeys {
   private keys: Set<string> | undefined;
 
@@ -21,14 +15,11 @@ export class LazyWatchKeys {
     return this.keys.has(key);
   }
 
-  /** These keys' paths and `other`'s, resolved together on first use. */
   union(other: LazyWatchKeys): LazyWatchKeys {
     return new LazyWatchKeys([...this.paths, ...other.paths]);
   }
 }
 
-/** Every path's watch keys, with each ancestor directory resolved at most
- *  once for the whole set: absent paths under one directory share its walk. */
 function watchKeySet(paths: readonly string[]): Set<string> {
   const resolved = new Map<string, string | null>();
   const keys = new Set<string>();
@@ -47,8 +38,6 @@ function watchKeysThrough(
   return canonical === lexical ? [lexical] : [lexical, canonical];
 }
 
-/** `path`'s real path, or `null` where it does not resolve, read once per
- *  `resolved`. */
 function realpathOnce(
   path: string,
   resolved: Map<string, string | null>
@@ -65,10 +54,6 @@ function realpathOnce(
   return real;
 }
 
-/** Canonicalizes a path that may not exist, through its nearest existing
- *  ancestor, as the disk stands when asked. `LazyWatchKeys` asks at its
- *  first lookup, so a link retargeted before then resolves to its new
- *  target, and a link whose target is gone resolves to where it sits. */
 function realpathThroughNearestExistingAncestor(
   path: string,
   resolved: Map<string, string | null>

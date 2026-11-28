@@ -29,10 +29,6 @@ export type GroupProps<
     | undefined;
 };
 
-/**
- * Named alias so group props and selector-alias values share one mapped type;
- * inlining it re-derives the type instead of hitting the structural cache.
- */
 export type ResolvedGroupProps<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -45,12 +41,6 @@ export type CustomPropValues<CP extends Record<string, SystemProp>> = {
     | undefined;
 };
 
-/**
- * Each axis's options, read from its `variants` table alone. A declaration
- * build without `exactOptionalPropertyTypes` prints a config's optional fields
- * as `?: X | undefined`, so testing the whole config against `VariantConfig`
- * fails in a consumer that sets it, and the axis would widen to `string`.
- */
 export type VariantProps<V> = {
   [K in keyof StripIndex<V>]?: StripIndex<V>[K] extends {
     variants: infer Options;
@@ -63,7 +53,6 @@ export type StateProps<S> = {
   [K in keyof StripIndex<S>]?: boolean | undefined;
 };
 
-/** An `asClass()` resolver's input: exactly the props the builder admitted. */
 export type AnimusClassProps<
   PR extends Record<string, SystemProp>,
   GR extends Record<string, (keyof PR)[]>,
@@ -77,11 +66,6 @@ export type AnimusClassProps<
   CustomPropValues<CP> &
   SelectorAliasProps<ResolvedGroupProps<PR, GR, AG>>;
 
-/**
- * The `asClass()` input of the builder `B`, read from the registries its
- * public fields carry. Resolved from the receiver at the call, so the
- * builder classes' own type parameters never carry it.
- */
 export type BuilderClassProps<B> = B extends {
   propRegistry: infer PR extends Record<string, SystemProp>;
 }

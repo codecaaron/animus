@@ -66,35 +66,22 @@ interface SerializedValuePropEntry {
   property: string;
   properties?: string[];
   scale?: string | Record<string, string | number> | (string | number)[];
-  /** The transform's readable name, for diagnostics only. */
   transform?: string;
-  /** The definition this prop is bound to; see `transformDefinitionId`. */
   transformId?: string;
   currentVar?: string;
   negative?: boolean;
-  /** Present only when values are limited to the scale; an older reader
-   *  ignores it and keeps raw values. */
   strict?: true;
 }
 
 export type GlobalStyleMap = Record<string, Record<string, any>>;
 
-/** A font the browser loads: rendered as `url('…') format('…') tech(…)`. */
 export interface FontFaceUrlSrc {
-  /**
-   * A literal string is emitted as written, escaped inside its quotes; an
-   * `AssetRef` emits its placeholder string, which the host plugin
-   * substitutes after extraction.
-   */
   url: string | AssetRef;
-  /** Format hint (`woff2`, `woff`, …), rendered as `format('…')`. */
   format?: string;
-  /** Technology hint (`variations`, `color-COLRv1`, …), rendered as `tech(…)`. */
   tech?: string;
   local?: never;
 }
 
-/** A font installed on the device, by its full name: rendered as `local(…)`. */
 export interface FontFaceLocalSrc {
   local: string;
   url?: never;
@@ -104,13 +91,6 @@ export interface FontFaceLocalSrc {
 
 export type FontFaceSrc = FontFaceUrlSrc | FontFaceLocalSrc;
 
-/**
- * `family` names one font: a name (`'Mona Sans'`) or a font-scale token
- * reference (`{fonts.brand}`) that resolves to one name. A token that
- * resolves to a stack (`Inter, sans-serif`) or to a `var()` reports
- * `animus.style.font-face-dropped`, and the face is not emitted. The other
- * descriptors take CSS literals only, written as strings.
- */
 export interface FontFace {
   family: string;
   src: FontFaceSrc[];
@@ -125,52 +105,19 @@ export interface FontFace {
   lineGapOverride?: string;
   fontFeatureSettings?: string;
   fontVariationSettings?: string;
-  /**
-   * Ask the document to start loading the face's file before its
-   * stylesheet applies: the file the browser's `@font-face` loads, its
-   * first `url` source in a format browsers load (an EOT or SVG font is
-   * skipped). Order `src` as the browser should prefer it, WOFF2 first.
-   * That source must be an `asset()` file or a root-relative or absolute
-   * URL. The host delivers the `<link rel="preload">`: Vite injects it
-   * into `index.html`; Next renders it through `AnimusFontPreloads`;
-   * Rollup, webpack and the CLI emit a manifest for `renderFontPreloads`.
-   * A host's `fontPreloads` option (family names, or `{ family, weight?,
-   * style?, unicodeRange?, fetchpriority? }`) decides instead of this flag,
-   * for an app that renders only some of a system's faces.
-   *
-   * A preload competes with the critical CSS and JavaScript for the
-   * connection: it trades first paint for no font swap. In consumer apps a
-   * WOFF2 face delayed first paint by about 40–140 ms (one 219 KB variable
-   * WOFF2: about 140 ms on a fast link, 1.1 s on a slow one), while an
-   * 877 KB TrueType face removed the swap but delayed first paint by about
-   * 5 s on slow 4G. Preload WOFF2, subset a large font, and preload only the
-   * faces the first screen needs. A preloaded file that is not WOFF2 or
-   * WOFF, or an `asset()` file over 150 KB, reports
-   * `animus.style.font-face-preload-costly`.
-   *
-   * `preload` is a source-level flag: the system module ships to the
-   * browser, so changing it changes that module's chunk hash, and the hashes
-   * of the chunks that import it.
-   */
   preload?: boolean;
 }
 
 export interface GlobalStyleBlock {
   __brand: 'GlobalStyleBlock';
   styles: GlobalStyleMap;
-  /** Rendered ahead of the block's selector rules. */
   fontFaces?: FontFace[];
-  /**
-   * Emitted outside every cascade layer, after `@layer anm-global`, so its
-   * rules can win over unlayered vendor CSS; otherwise in `anm-global`.
-   */
   unlayered?: true;
 }
 
 export type GlobalStylesFactory<
   PropReg extends Record<string, SystemProp> = Record<string, SystemProp>,
 > = {
-  /** A block of font faces alone: `createGlobalStyles({}, { fontFaces })`. */
   (fontFaces: readonly FontFace[]): GlobalStyleBlock;
   <Map extends Record<string, AbstractProps>>(
     styles: {
@@ -190,21 +137,16 @@ export type CreateKeyframesFactory<
   readonly [N in keyof Frames]: KeyframeFrameMap;
 }>;
 
-/** Fallback positions for anchor positioning, each an `@position-try` rule
- *  named from its descriptors. */
 export type CreatePositionTryFactory = <
   Map extends Record<string, PositionTryDescriptors>,
 >(
   tries: Map & {
-    // Exact keys: a descriptor beside the accepted ones is a type error.
     readonly [N in keyof Map]: {
       readonly [K in Exclude<keyof Map[N], PositionTryDescriptor>]: never;
     };
   }
 ) => PositionTries<Map>;
 
-/** View transitions, each a class whose `group`, `imagePair`, `old` and
- *  `new` slots style its view-transition pseudo-elements. */
 export type CreateViewTransitionsFactory<
   PropReg extends Record<string, SystemProp> = Record<string, SystemProp>,
 > = <
@@ -219,7 +161,6 @@ export type CreateViewTransitionsFactory<
       PropReg
     >;
   } & {
-    // Exact keys: a slot beside the four is a type error.
     readonly [S in Exclude<keyof Transitions[N], ViewTransitionSlot>]: never;
   };
 }) => ViewTransitions<{
@@ -228,17 +169,9 @@ export type CreateViewTransitionsFactory<
 
 type IncludableSystem = {
   toConfig(): SerializedConfig;
-  /**
-   * Optional only so systems built by an older @animus-ui/core stay
-   * structurally acceptable; `extend()` throws when it is absent.
-   */
   getRegistrySnapshot?(): RegistrySnapshot;
 };
 
-/**
- * Frozen at `build()`: `toConfig()` serializes and `extend()` merges from
- * it, so post-build mutation of the public registries reaches neither.
- */
 export interface RegistrySnapshot {
   props: Record<string, SystemProp>;
   groups: Record<string, readonly string[]>;
@@ -246,22 +179,16 @@ export interface RegistrySnapshot {
   conditions: ConditionAliasMap;
 }
 
-/**
- * The shape `registerKeyframes` accepts. The brand is structural: a
- * hand-rolled object carrying it is admitted; provenance is not checked.
- */
 export interface RegisterableKeyframes {
   readonly __brand: 'Keyframes';
   readonly __frames: object;
 }
 
-/** The shape `registerPositionTry` accepts; the brand is structural. */
 export interface RegisterablePositionTries {
   readonly __brand: 'PositionTries';
   readonly __tries: object;
 }
 
-/** The shape `registerViewTransitions` accepts; the brand is structural. */
 export interface RegisterableViewTransitions {
   readonly __brand: 'ViewTransitions';
   readonly __transitions: object;
@@ -310,50 +237,29 @@ export interface VocabularyGlobalStyleEntry {
 }
 
 export interface VocabularyCollisionEntry {
-  /** Stable machine code — the record, not the console, is the witness
-   * channel (the loader's evaluation host shims `console` to a no-op). */
   readonly code: 'animus.vocabulary.collision';
   readonly name: string;
   readonly winner: string;
   readonly loser: string;
 }
 
-/**
- * Names a sealed source's registered vocabulary that `from()` / `includes:`
- * did not deliver — those verbs merge no registries; `.extend()` does.
- */
 export interface VocabularyLegacyVerbEntry {
   readonly code: 'animus.vocabulary.legacy-verb';
   readonly verb: 'from' | 'includes';
-  /** Positional label (`includes source #1`) — a source has no knowable
-   *  export name at this seam. */
   readonly source: string;
   readonly names: readonly string[];
 }
 
-/**
- * The registration record a sealed system carries, in declaration order.
- * The loader reads registered collections exclusively from here. Version 2
- * marks a record that a loader reading only version 1 would misread: one
- * holding a kind version 1 lacks (position tries or view transitions), or a
- * `firstThatWorks` value in a keyframes collection or a global-style block.
- * That loader then fails loud instead of dropping what it cannot read; any
- * other record stays version 1.
- */
 export interface VocabularyRecord {
   readonly version: 1 | 2;
   readonly keyframes: readonly VocabularyKeyframesEntry[];
-  /** Absent from a version 1 record. */
   readonly positionTries?: readonly VocabularyPositionTryEntry[];
-  /** Absent from a version 1 record. */
   readonly viewTransitions?: readonly VocabularyViewTransitionEntry[];
   readonly globalStyles: readonly VocabularyGlobalStyleEntry[];
   readonly collisions: readonly VocabularyCollisionEntry[];
   readonly legacyVerbs: readonly VocabularyLegacyVerbEntry[];
 }
 
-/** ONE name-space across every kind: no two registered collections or
- *  global-style blocks share a name, whatever their kinds. */
 type VocabularyEntryInput =
   | { kind: 'keyframes'; name: string; frames: KeyframesFrameData }
   | { kind: 'positionTry'; name: string; tries: PositionTryData }
@@ -370,20 +276,13 @@ type VocabularyEntryInput =
       unlayered?: true;
     };
 
-/** An entry as the registry holds it, with where it was declared. */
 type VocabularyEntryState = VocabularyEntryInput & { origin: string };
 
-/** The definition each witnessed name stood for in its source's record (its
- *  frames, tries, transitions or styles): a name counts as delivered only
- *  where the kept entry of that name is that same definition, arrived through
- *  `.extend()`, not another one that merely shares its name. */
 const witnessedDefinitions = new WeakMap<
   VocabularyLegacyVerbEntry,
   ReadonlyMap<string, object>
 >();
 
-/** The definition a registry entry holds, the object `.extend()` carries
- *  over from a sealed source's record as it is. */
 function definitionOf(entry: VocabularyEntryInput): object {
   switch (entry.kind) {
     case 'keyframes':
@@ -397,10 +296,6 @@ function definitionOf(entry: VocabularyEntryInput): object {
   }
 }
 
-/**
- * No console output: a warn here would ship in production consumer bundles,
- * and the extraction host shims `console`. The record is the witness.
- */
 function legacyVerbWitness(
   source: IncludableSystem,
   verb: 'from' | 'includes',
@@ -431,7 +326,6 @@ function legacyVerbWitness(
   return witness;
 }
 
-/** `blocks`, and each block, frozen; deeper values alias. */
 const freezeBlocks = <Block extends object>(
   blocks: Readonly<Record<string, Block>>
 ): Readonly<Record<string, Block>> =>
@@ -444,10 +338,6 @@ const freezeBlocks = <Block extends object>(
     )
   );
 
-/**
- * A registered collection's entries copied by `copy` and frozen, so later
- * mutation of the caller's collection cannot reach a sealed record.
- */
 const snapshotEntries = <Entry extends { readonly name: string }>(
   entries: Readonly<Record<string, Entry>>,
   copy: (entry: Entry) => Entry
@@ -461,11 +351,6 @@ const snapshotEntries = <Entry extends { readonly name: string }>(
     )
   );
 
-/**
- * Each registered value's `field`, once the value is checked to be what
- * `factory` returns: an object branded `brand` that holds `field`. The brand
- * is structural; provenance is not checked.
- */
 function registeredPayloads<Payload>(
   method: string,
   factory: string,
@@ -485,16 +370,10 @@ function registeredPayloads<Payload>(
           'the factory return value itself.'
       );
     }
-    // SAFETY: the brand names the factory, whose `field` is this payload.
     return [name, branded[field] as Payload];
   });
 }
 
-/**
- * Whether a value holds a `firstThatWorks` value at any depth, which a
- * version 1 record cannot carry: a loader reading only version 1 would
- * keep its preferred member alone.
- */
 function holdsFallbacks(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return false;
   return (
@@ -503,11 +382,6 @@ function holdsFallbacks(value: unknown): boolean {
   );
 }
 
-/**
- * Throws where two different registered bodies take one generated name:
- * both would emit a rule under it, and the later would apply to both.
- * Identical bodies share their name, wherever they are registered.
- */
 function assertOneBodyPerName(entries: readonly VocabularyEntryState[]): void {
   const bodies = new Map<string, { identity: string; at: string }>();
   const claim = (name: string, body: AbstractProps, at: string) => {
@@ -540,10 +414,6 @@ function assertOneBodyPerName(entries: readonly VocabularyEntryState[]): void {
   }
 }
 
-/**
- * A name collision resolves to the incoming side, and the winner takes the
- * incoming declaration position so record order stays declaration order.
- */
 function mergeVocabularyEntries(
   existingEntries: readonly VocabularyEntryState[],
   existingCollisions: readonly VocabularyCollisionEntry[],
@@ -567,7 +437,7 @@ function mergeVocabularyEntries(
         winner: incomingOrigin,
         loser: loser.origin,
       });
-      // oxlint-disable-next-line no-console -- intentional runtime diagnostic
+      // oxlint-disable-next-line no-console
       console.warn(
         `animus: vocabulary "${input.name}" is registered by both ` +
           `${loser.origin} and ${incomingOrigin} — ${incomingOrigin} wins; ` +
@@ -582,20 +452,12 @@ function mergeVocabularyEntries(
 
 declare const VOCABULARY_COLLISION_BRAND: unique symbol;
 
-/**
- * Impossible-to-satisfy marker so a colliding registration site reports the
- * offending vocabulary name instead of a bare structural mismatch.
- */
 export interface VocabularyNameCollision<Name extends string> {
   readonly [VOCABULARY_COLLISION_BRAND]: `Vocabulary name "${Name}" is already registered on this system`;
 }
 
 declare const VOCABULARY_INDEX_SIGNATURE: unique symbol;
 
-/**
- * Rejects index-signature maps: they bypass the collision mapping
- * (`Extract<string, Vocab>` is `never`) and widen the axis to `string`.
- */
 export interface VocabularyIndexSignatureRejected {
   readonly [VOCABULARY_INDEX_SIGNATURE]: 'vocabulary registration requires literal keys — an index-signature map cannot prove its names';
 }
@@ -604,15 +466,8 @@ export type LiteralKeyMap<M> = string extends keyof M
   ? VocabularyIndexSignatureRejected
   : unknown;
 
-// Exported for binding packages (`./binding`), whose bundle types read the
-// vocabulary a bundle seals with.
 export declare const VOCABULARY_BRAND: unique symbol;
 
-/**
- * What `seal()` returns for a framework-neutral core system. The registered
- * names ride as phantom type state so `.extend()` can make a collision a
- * compile error in a consumer's chain.
- */
 export type SealedCoreSystemInstance<
   PropReg extends Record<string, SystemProp>,
   GroupReg extends Record<string, (keyof PropReg)[]>,
@@ -630,11 +485,6 @@ export type VocabularyOf<S> = S extends {
   ? Extract<V, string>
   : never;
 
-/**
- * The `build()` return for a framework-neutral core system. Registration is
- * linear — chain the returned bundle; one `seal()` per bundle, and later
- * registering or re-sealing throws.
- */
 export interface CoreSystemBundle<
   PropReg extends Record<string, SystemProp>,
   GroupReg extends Record<string, (keyof PropReg)[]>,
@@ -647,10 +497,6 @@ export interface CoreSystemBundle<
   createKeyframes: CreateKeyframesFactory<PropReg>;
   createPositionTry: CreatePositionTryFactory;
   createViewTransitions: CreateViewTransitionsFactory<PropReg>;
-  /**
-   * The registration key must equal the collection's module-scope export
-   * name — references resolve by export name. Registration is linear.
-   */
   registerKeyframes<M extends Record<string, RegisterableKeyframes>>(
     map: M &
       LiteralKeyMap<M> & {
@@ -663,10 +509,6 @@ export interface CoreSystemBundle<
     Sels,
     Vocab | (keyof M & string)
   >;
-  /**
-   * Keys equal the collection's module-scope export name, as for
-   * keyframes; each fallback position emits one `@position-try` rule.
-   */
   registerPositionTry<M extends Record<string, RegisterablePositionTries>>(
     map: M &
       LiteralKeyMap<M> & {
@@ -679,11 +521,6 @@ export interface CoreSystemBundle<
     Sels,
     Vocab | (keyof M & string)
   >;
-  /**
-   * Keys equal the collection's module-scope export name, as for
-   * keyframes; each transition's slots emit view-transition pseudo-element
-   * rules scoped to its class.
-   */
   registerViewTransitions<
     M extends Record<string, RegisterableViewTransitions>,
   >(
@@ -698,12 +535,6 @@ export interface CoreSystemBundle<
     Sels,
     Vocab | (keyof M & string)
   >;
-  /**
-   * Keys equal the block's module-scope export name. Blocks and keyframes
-   * collections share ONE vocabulary name-space. Blocks marked `unlayered`
-   * emit after `@layer anm-global`, outside every layer, in registration
-   * order.
-   */
   registerGlobalStyles<M extends Record<string, RegisterableGlobalStyles>>(
     map: M &
       LiteralKeyMap<M> & {
@@ -719,19 +550,11 @@ export interface CoreSystemBundle<
   seal(): SealedCoreSystemInstance<PropReg, GroupReg, Conds, Sels, Vocab>;
 }
 
-/**
- * Publishable bundle type whose vocabulary axis is read off the sealed
- * system; a hand-written `LibraryBundle<'…'>` axis is unchecked.
- */
 export type LibraryBundleFor<S> = LibraryBundle<VocabularyOf<S>>;
 
 const snapshotTransformBySource = new WeakMap<TransformFn, TransformFn>();
 const snapshotTransforms = new WeakSet<TransformFn>();
 
-/**
- * A snapshot is already frozen, so re-snapshotting it across `extend()`
- * returns it: the callable keeps one identity however often it is inherited.
- */
 function snapshotTransform(source: TransformFn): TransformFn {
   if (snapshotTransforms.has(source)) return source;
   const cached = snapshotTransformBySource.get(source);
@@ -741,8 +564,6 @@ function snapshotTransform(source: TransformFn): TransformFn {
     source(value, property, props);
   Object.defineProperty(wrapper, 'name', { value: source.name });
   linkAuthoredCallable(wrapper, source);
-  // The forwarder body is byte-identical for every transform, so the wrapper
-  // presents `source.toString()` — else anonymous transforms compare equal.
   const sourceText = source.toString();
   Object.defineProperty(wrapper, 'toString', {
     value: () => sourceText,
@@ -766,24 +587,13 @@ function snapshotTransform(source: TransformFn): TransformFn {
   return wrapper;
 }
 
-/**
- * One export for both builders: `createSystem().extend()` takes the system
- * half, `createTheme().extend()` the theme half (`tokens` is accepted too).
- */
 export interface LibraryBundle<Vocab extends string = never> {
   system: IncludableSystem;
   theme?: unknown;
   tokens?: unknown;
-  /** Phantom vocabulary axis — never present at runtime. */
   readonly __vocabulary?: Vocab;
 }
 
-/**
- * A built system also carries a `.system()` chain method, so only
- * `system.toConfig` being callable discriminates a bundle from an instance.
- * The QuickJS capture script in the Rust system-loader reimplements the same
- * discriminator — it cannot import this file, so change both together.
- */
 export function isLibraryBundle(value: unknown): value is LibraryBundle {
   const system = (value as { system?: { toConfig?: unknown } } | null)?.system;
   return Boolean(system) && typeof system?.toConfig === 'function';
@@ -791,22 +601,10 @@ export function isLibraryBundle(value: unknown): value is LibraryBundle {
 
 declare const EXTEND_SOURCE_BRAND: unique symbol;
 
-/**
- * Present only on systems Animus built. A private member is dropped from an
- * object spread's type, so a hand-assembled object cannot carry it.
- */
 declare class SourceOrigin {
   private readonly __animusSourceOrigin: void;
 }
 
-/**
- * What typed `extend()` reads from its source: the registry axes as one
- * record, plus the methods the runtime merge calls. Comparing a whole
- * `SystemInstance` instead expands every component type it can author, so
- * extending a kit cost millions of instantiations; this record keeps the cost
- * near the kit's own. The private origin keeps a forged record, whose
- * snapshot carries none of the registries it claims, out.
- */
 export interface ExtendSource<
   PropReg extends Record<string, SystemProp>,
   GroupReg extends Record<string, (keyof PropReg)[]>,
@@ -829,16 +627,12 @@ export interface ExtendSource<
 }
 
 export interface CreateSystemConfig {
-  /**
-   * @deprecated Use `createSystem().extend(source)`, which merges the
-   * source's registries. `includes` adds discovery membership only.
-   */
+  /** @deprecated Use `createSystem().extend(source)`, which merges the source's registries. */
   includes?: readonly IncludableSystem[];
 }
 
 export declare const STAGE_BRAND: unique symbol;
 
-/** Factory minting the framework-specific definition root on `build()` / `seal()`. */
 export type RootFactory = (
   props: Record<string, SystemProp>,
   groups: Record<string, string[]>
@@ -847,19 +641,8 @@ export type RootFactory = (
 const defaultMintCoreRoot: RootFactory = (props, groups) =>
   new AnimusCore(props, groups);
 
-/**
- * Phantom type-state: `extend()` / `from()` are callable only in
- * `'inherit'`, and every `add*` call advances the builder to `'extend'`.
- */
 export type SystemBuilderStage = 'inherit' | 'extend';
 
-/**
- * A group's entry in the group registry: the names of the props it adds,
- * given as the keys of `Props`. `addGroup` passes an object type, so an
- * emitted declaration lists them in the group's own order. A `keyof` union
- * would print in the type checker's order, which changes with the order it
- * checked files in, and so from one declaration build to the next.
- */
 export type PropGroup<Name extends string, Props> = Record<
   Name,
   (keyof Props)[]
@@ -965,7 +748,6 @@ function divergentPropError(
   );
 }
 
-/** Declaration props with canonical members; value props unchanged. */
 function normalizePropConfig<Conf extends Record<string, SystemProp>>(
   config: Conf
 ): Conf {
@@ -986,14 +768,10 @@ export class CoreSystemBuilder<
   Stage extends SystemBuilderStage = 'inherit',
   Vocab extends string = never,
 > {
-  // Without a member referencing Stage, 'inherit' and 'extend' builders stay
-  // mutually assignable and the `this`-typed `from()` gate never fires.
   declare readonly [STAGE_BRAND]?: Stage;
 
-  /** Subclasses (such as the React binding) override this to mint their own definition root. */
   protected static defaultMintRoot: RootFactory = defaultMintCoreRoot;
 
-  /** @internal */
   static createFromConfig(config?: CreateSystemConfig): CoreSystemBuilder {
     const includes = config?.includes ?? [];
     const witnesses: VocabularyLegacyVerbEntry[] = [];
@@ -1020,14 +798,8 @@ export class CoreSystemBuilder<
   #selectorRegistry: SelectorAliasMap;
   #includesRegistry: readonly IncludableSystem[];
   #conditionRegistry: ConditionAliasMap;
-  // `prop:gap` / `group:space` / `selector:_hover` / `condition:_cardSm` →
-  // 1-based index of the `extend()` call; absent means builder state.
   #extendProvenance: ReadonlyMap<string, number>;
-  // Count of `extend()` calls — the label index for the next source. An
-  // extend whose entries all coalesce still consumes an index.
   #extendCount: number;
-  // Vocabulary inherited from sealed sources, in extension order; inherited
-  // entries precede local registrations in the sealed record.
   #vocabularyRegistry: readonly VocabularyEntryState[];
   #vocabularyCollisions: readonly VocabularyCollisionEntry[];
   #legacyVerbWitnesses: readonly VocabularyLegacyVerbEntry[];
@@ -1116,10 +888,7 @@ export class CoreSystemBuilder<
     return index === undefined ? 'builder state' : `extended source #${index}`;
   }
 
-  /**
-   * @deprecated Use `extend(source)`, which merges the source's registries.
-   * `from()` admits types and discovery membership only — no merge.
-   */
+  /** @deprecated Use `extend(source)`, which merges the source's registries. */
   from<
     SrcProps extends Record<string, SystemProp>,
     SrcGroups extends Record<string, (keyof SrcProps)[]>,
@@ -1148,10 +917,7 @@ export class CoreSystemBuilder<
     'inherit',
     Vocab
   >;
-  /**
-   * @deprecated Use `extend(source)`. A `LibraryBundle` annotation has
-   * already erased the system half's generics — no type surface to admit.
-   */
+  /** @deprecated Use `extend(source)`. */
   from(
     this: CoreSystemBuilder<PropReg, GroupReg, Conds, Sels, 'inherit', Vocab>,
     source: LibraryBundle<string>
@@ -1183,10 +949,6 @@ export class CoreSystemBuilder<
     );
   }
 
-  /**
-   * Merges the source's prop, group, selector, and condition registries;
-   * identical entries coalesce, divergent ones throw naming both origins.
-   */
   extend<
     SrcProps extends Record<string, SystemProp>,
     SrcGroups extends Record<string, (keyof SrcProps)[]>,
@@ -1214,14 +976,8 @@ export class CoreSystemBuilder<
     Conds | SrcConds,
     Sels | SrcSels,
     'inherit',
-    // A source typed through the four-axis `SystemInstance` annotation has
-    // vocabulary `string`: unknown, so treated as erased, not as every name.
     Vocab | (string extends SrcVocab ? never : SrcVocab)
   >;
-  /**
-   * A `LibraryBundle` annotation has erased the system half's generics: the
-   * runtime merge is identical, but no source types are admitted.
-   */
   extend<SrcVocab extends string = never>(
     this: CoreSystemBuilder<PropReg, GroupReg, Conds, Sels, 'inherit', Vocab>,
     source: LibraryBundle<SrcVocab>
@@ -1253,8 +1009,6 @@ export class CoreSystemBuilder<
     const incomingOrigin = `extended source #${sourceIndex}`;
     const provenance = new Map(this.#extendProvenance);
 
-    // A group may be named after one of its own props, as the stock `color`
-    // group is; `addGroup` builds it, so extending it must accept it too.
     const groupsByName = this.#groupRegistry as Record<
       string,
       readonly string[]
@@ -1308,8 +1062,6 @@ export class CoreSystemBuilder<
       }
     }
 
-    // Every source carries the seeded built-ins, so an entry identical to its
-    // built-in default is inert; a pristine built-in yields to an override.
     const selectorOverrides: SelectorAliasMap = {};
     const newSelectors: Record<string, string> = {};
     for (const [name, incoming] of Object.entries(snapshot.selectors)) {
@@ -1332,8 +1084,6 @@ export class CoreSystemBuilder<
       } else if (existing.selector !== incoming.selector) {
         const existingIndex = provenance.get(`selector:${name}`);
         if (existingIndex === undefined) {
-          // No provenance means a pristine built-in: the source's override
-          // wins and keeps the built-in order.
           selectorOverrides[name] = {
             selector: incoming.selector,
             order: existing.order,
@@ -1354,7 +1104,6 @@ export class CoreSystemBuilder<
       newSelectors
     );
 
-    // Equality is keyed on `value`; `order` is a per-registry accident.
     const conditionOverrides: ConditionAliasMap = {};
     const newConditions: Record<string, string> = {};
     for (const [name, incoming] of Object.entries(snapshot.conditions)) {
@@ -1461,10 +1210,6 @@ export class CoreSystemBuilder<
     );
   }
 
-  /**
-   * Registers `_` aliases → `&`-relative selectors. The cross-registry clash
-   * is checked in VALUE position: `Exclude` on a `_${string}` key is a no-op.
-   */
   addSelectors<S extends Record<`_${string}`, string>>(
     selectors: S & {
       [K in keyof S]: K extends BuiltInConditionAlias | NarrowedAliases<Conds>
@@ -1479,8 +1224,6 @@ export class CoreSystemBuilder<
     'extend',
     Vocab
   > {
-    // Rust dispatch prefers selector aliases, so re-registering a condition
-    // name as a selector would make the condition silently never resolve.
     for (const name of Object.keys(selectors)) {
       if (name in this.#conditionRegistry) {
         throw new Error(
@@ -1511,10 +1254,6 @@ export class CoreSystemBuilder<
     );
   }
 
-  /**
-   * Registers `_` aliases → at-rule strings; user aliases override built-ins
-   * of the same name. A selector-owned key maps to the branded rejection.
-   */
   addConditions<C extends Record<`_${string}`, AtRuleValue>>(
     conditions: C & {
       [K in keyof C]: K extends BuiltInSelectorAlias | NarrowedAliases<Sels>
@@ -1580,8 +1319,6 @@ export class CoreSystemBuilder<
           key
         ];
         const incoming = config[key];
-        // Extended entries carry a frozen COPY of their scale, so identity
-        // comparison would false-conflict a byte-identical re-registration.
         const viaExtend = this.#extendProvenance.has(`prop:${key}`);
         if (!arePropDefinitionsEqual(existing, incoming, viaExtend)) {
           if (this.#extendProvenance.has(`prop:${key}`)) {
@@ -1685,8 +1422,6 @@ export class CoreSystemBuilder<
   }
 
   build(): CoreSystemBundle<PropReg, GroupReg, Conds, Sels, Vocab> {
-    // Captured ONCE here — re-reading builder or caller state at seal time
-    // opens a build→seal divergence; minted instances get their own copies.
     const propSource = Object.fromEntries(
       Object.entries(this.#propRegistry).map(([key, entry]) => [
         key,
@@ -1736,8 +1471,6 @@ export class CoreSystemBuilder<
         },
       }) as CoreSystemInstance<PropReg, GroupReg, Conds, Sels, never>;
 
-      // Non-enumerable: the QuickJS capture script's discriminators walk
-      // enumerable keys only.
       Object.defineProperty(instance, 'getRegistrySnapshot', {
         value: (): RegistrySnapshot => snapshot,
         enumerable: false,
@@ -1753,7 +1486,6 @@ export class CoreSystemBuilder<
       styles: GlobalStyleMap | readonly FontFace[],
       options?: { fontFaces?: readonly FontFace[]; unlayered?: boolean }
     ): GlobalStyleBlock => {
-      // An array of faces alone is a block of those faces and no rules.
       const [map, fontFaces] = Array.isArray(styles)
         ? [{}, styles as readonly FontFace[]]
         : [styles as GlobalStyleMap, options?.fontFaces];
@@ -1856,8 +1588,6 @@ export class CoreSystemBuilder<
       const registerViewTransitions = (
         map: Record<string, RegisterableViewTransitions>
       ): CoreSystemBundle<PropReg, GroupReg, Conds, Sels, Vocab> => {
-        // Each slot's block is frozen; deeper blocks alias, as a
-        // global-style block's do.
         const incoming = registeredPayloads<ViewTransitionData>(
           'registerViewTransitions',
           'createViewTransitions',
@@ -1891,8 +1621,6 @@ export class CoreSystemBuilder<
             );
           }
           const blockValue = block as unknown as GlobalStyleBlock;
-          // Copied and frozen two levels deep; deeper selector bodies stay
-          // aliased.
           const styles = Object.freeze(
             Object.fromEntries(
               Object.entries(blockValue.styles).map(([selector, body]) => [
@@ -1950,8 +1678,6 @@ export class CoreSystemBuilder<
           .map((entry) =>
             Object.freeze({ name: entry.name, transitions: entry.transitions })
           );
-        // Version 2 for any record a version 1 reader would misread: a kind
-        // it lacks, or a fallback value it would cut to the preferred member.
         const needsVersion2 =
           positionTries.length > 0 ||
           viewTransitions.length > 0 ||
@@ -1972,8 +1698,6 @@ export class CoreSystemBuilder<
             entries
               .filter((entry) => entry.kind === 'keyframes')
               .map((entry) =>
-                // Frames arrive deep-copied and frozen, from registration or
-                // from a sealed source's record.
                 Object.freeze({ name: entry.name, frames: entry.frames })
               )
           ),
@@ -1994,10 +1718,6 @@ export class CoreSystemBuilder<
           ),
           legacyVerbs: Object.freeze(
             legacyVerbWitnessRecord
-              // A name whose definition DID arrive through a separate
-              // `.extend()` must not be claimed undelivered — keep only
-              // refused names. A kept entry that only shares the name (the
-              // system's own, or another source's) delivers nothing.
               .map((entry) => ({
                 ...entry,
                 names: entry.names.filter(
@@ -2027,14 +1747,10 @@ export class CoreSystemBuilder<
           Sels,
           Vocab
         >;
-        // Non-enumerable: the QuickJS capture script's discriminators walk
-        // enumerable keys only.
         Object.defineProperty(sealed, 'getVocabularyRecord', {
           value: (): VocabularyRecord => record,
           enumerable: false,
         });
-        // Runtime-only stub, absent from the sealed TYPE: registering on a
-        // sealed instance names the sealed state, not "not a function".
         for (const member of [
           'registerKeyframes',
           'registerPositionTry',
@@ -2082,14 +1798,9 @@ export type CoreSystemInstance<
   GroupReg extends Record<string, (keyof PropReg)[]>,
   Conds extends string = never,
   Sels extends string = never,
-  // Unknown by default, so the four-axis annotation accepts any built system.
   Vocab extends string = string,
 > = AnimusCore<PropReg, GroupReg> & {
   toConfig(): SerializedConfig;
-  /**
-   * Frozen registry state captured at `build()` — what `extend()` merges
-   * from. Optional only for systems built by an older @animus-ui/core.
-   */
   getRegistrySnapshot?(): RegistrySnapshot;
 } & RegistryBrand<Conds, Sels> &
   ExtendSource<PropReg, GroupReg, Conds, Sels, Vocab>;
@@ -2097,22 +1808,12 @@ export type CoreSystemInstance<
 export interface SerializedConfig {
   propConfig: string;
   groupRegistry: string;
-  /** Bound callables by definition id. */
   transforms: Record<string, NamedTransform>;
-  /**
-   * `{ definitionId: sourceText }` — the only channel by which transforms
-   * shipped inside a package reach the build-time evaluator.
-   */
   transformSources: string;
   selectorAliases: string;
-  /** Condition alias map JSON: `alias → { value, order, kind }`. */
   conditionAliases: string;
 }
 
-/**
- * Copies and freezes containers, entries, and the mutable values inside a
- * prop, so later mutation reaches neither serialized nor merged output.
- */
 function createRegistrySnapshot(
   propRegistry: Record<string, SystemProp>,
   groupRegistry: Record<string, readonly string[]>,
@@ -2164,12 +1865,6 @@ function createRegistrySnapshot(
   });
 }
 
-/**
- * A configured definition's identity: its system provenance is the first of
- * its bound props in sorted order, so registration order, unrelated props and
- * callback edits leave it unchanged. The readable name is carried for
- * legibility; the prop alone keeps two same-named definitions apart.
- */
 function transformDefinitionId(name: string, props: readonly string[]): string {
   const [owner] = [...props].sort();
   return `${name}@system.${owner}`;
@@ -2185,8 +1880,6 @@ function serializeInstance<
   conditionRegistry: ConditionAliasMap
 ): SerializedConfig {
   const serialized: Record<string, SerializedPropEntry> = {};
-  // Keyed by callable identity: equal names or equal source text never make
-  // two callables one definition.
   const definitions = new Map<TransformFn, { name: string; props: string[] }>();
 
   for (const [propName, entry] of Object.entries(propRegistry)) {
@@ -2241,8 +1934,6 @@ function serializeInstance<
   const conditions = serializeConditionMap(conditionRegistry);
 
   const transforms: Record<string, NamedTransform> = {};
-  // Extraction evaluates transforms in a sandbox seeded only from source
-  // text; without these a packaged transform silently falls back to raw values.
   const transformSources: Record<string, string> = {};
   for (const [fn, { name, props }] of definitions) {
     const id = transformDefinitionId(name, props);
@@ -2251,8 +1942,6 @@ function serializeInstance<
     }
     transforms[id] = fn as NamedTransform;
     const source = (fn as Partial<NamedTransform>).transformSource;
-    // Absent only on instances built by an older @animus-ui/core; skipping
-    // leaves the raw-value fallback instead of the forwarder body.
     if (source !== undefined) transformSources[id] = source;
   }
 

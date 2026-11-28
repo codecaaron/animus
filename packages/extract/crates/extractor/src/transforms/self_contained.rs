@@ -1,6 +1,3 @@
-//! Self-containment validation for `createTransform` callbacks: every
-//! runtime identifier must resolve inside the callback or to a global.
-
 use std::collections::BTreeSet;
 
 use rustc_hash::FxHashSet;
@@ -39,7 +36,6 @@ const ALLOWED_GLOBALS: &[&str] = &[
     "globalThis",
 ];
 
-/// True when the callback references nothing declared outside itself.
 pub(super) fn validate_self_contained(
     callback: &Expression<'_>,
     transform_name: &str,
@@ -47,7 +43,6 @@ pub(super) fn validate_self_contained(
     scoping: &Scoping,
     source: &str,
 ) -> bool {
-    // A concise arrow's body is its result expression.
     let (statements, result, callback_span) = match callback {
         Expression::ArrowFunctionExpression(arrow) => match arrow.get_function_body() {
             Some(body) => (&body.statements[..], None, arrow.span),
@@ -67,8 +62,6 @@ struct ReferenceValidation<'s> {
     scoping: &'s Scoping,
     callback_span: Span,
     invalid_names: FxHashSet<String>,
-    /// The file's text: an element the parse lowered from a `createElement`
-    /// call still references the function it calls.
     source: &'s str,
 }
 
@@ -178,8 +171,6 @@ fn collect_references_from_expr(
     expr: &Expression<'_>,
     validation: &mut ReferenceValidation<'_>,
 ) {
-    // Runtime-erased TypeScript wrappers and parentheses, as value
-    // evaluation peels them, so a reference under one is still checked.
     match crate::chain_walk::unwrap_type_assertions(expr) {
         Expression::Identifier(ident) => {
             validation.collect_identifier(ident);
@@ -254,8 +245,6 @@ fn collect_references_from_expr(
             }
         }
         Expression::ArrowFunctionExpression(_) => {
-            // Nested arrows are not descended into; the top-level check
-            // is what the self-contained constraint rests on.
         }
         Expression::SequenceExpression(seq) => {
             for e in &seq.expressions {
@@ -263,11 +252,7 @@ fn collect_references_from_expr(
             }
         }
         Expression::UpdateExpression(_) => {
-            // The operand is a SimpleAssignmentTarget, not an Expression;
-            // an `i++` target is already a local binding.
         }
-        // An element names its component and holds expressions; the parse
-        // also reads a `createElement` call as the element it creates.
         Expression::JSXElement(element) => collect_references_from_element(element, validation),
         Expression::JSXFragment(fragment) => {
             collect_references_from_children(&fragment.children, validation);
@@ -281,9 +266,6 @@ fn collect_references_from_element(
     validation: &mut ReferenceValidation<'_>,
 ) {
     use oxc::ast::ast::{JSXAttributeItem, JSXAttributeValue, JSXElementName, JSXMemberExpressionObject};
-    // Written as a call, its `createElement` (or `React`) is a reference the
-    // parse took out: the lowering only reads calls of a function from
-    // outside, which the delivered source still makes.
     let start = element.span.start as usize;
     if crate::lower_create_element::written_as_call(validation.source, element.span.start) {
         let callee = validation.source[start..].split('(').next().unwrap_or_default();
@@ -367,17 +349,6 @@ pub(super) fn external_symbol_diagnostic(transform_name: &str, symbol: &str) -> 
     )
 }
 
-/// The self-containment rule for a configured source, over the complete
-/// semantic model of its standalone wrapper program: unresolved references
-/// are globals and must be in the project list, or a standard global or
-/// shared host function the evaluator supplies (both the build-time
-/// evaluator and the runtime ES module must be able to resolve them);
-/// resolved ones must bind to a symbol declared in `callback_scope` or
-/// below, which excludes the wrapper's own binding. `this` and `arguments`
-/// bind to the nearest non-arrow function: `arguments` may bind to the
-/// callback or a function inside it, `this` only to a function strictly
-/// inside it, because the evaluator calls the callback with `globalThis` as
-/// `this` and the runtime with the slot config.
 pub(super) fn configured_reference_rejections(
     semantic: &Semantic<'_>,
     callback_scope: ScopeId,

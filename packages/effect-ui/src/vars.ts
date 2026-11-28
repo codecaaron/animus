@@ -1,9 +1,3 @@
-/**
- * Typed CSS custom properties for `@animus-ui/effect-ui`:
- * - `defineVars(scope, defs)` for family-scoped design-system CSS variables
- * - `kitVars` for all 46 runtime CSS custom properties written by `@effect/ui-kit`
- */
-
 export type CssVarSyntax =
   | '<length>'
   | '<length-percentage>'
@@ -102,8 +96,6 @@ function kitVar<
   inherits?: Inherits,
   initialValue?: string
 ): CssVarDescriptor<Name, Syntax, Inherits, true> {
-  // SAFETY: when `inherits` is omitted, `Inherits` defaults to `true`,
-  // matching `inherits ?? true`.
   const resolvedInherits = (inherits ?? true) as Inherits;
   return makeVarRef(name, syntax, resolvedInherits, true, initialValue);
 }
@@ -142,13 +134,6 @@ export type DefinedVars<
   $propertyDescriptors(): Readonly<Record<string, CssPropertyDescriptor>>;
 };
 
-/**
- * Declares typed, family-scoped CSS custom properties (`--{scope}-{name}`).
- *
- * Each property carries `.name` (declaration key), `.ref` (`var(--...)`),
- * `.fallback(...)`, and `@property` syntax/inheritance metadata so writers
- * and readers across a `compose()` family stay in sync without React Context.
- */
 export function defineVars<
   const Scope extends string,
   const Defs extends Readonly<Record<string, CssVarDefinitionInput>>,
@@ -158,7 +143,6 @@ export function defineVars<
   const descriptors: Record<string, CssPropertyDescriptor> = {};
 
   for (const [key, def] of Object.entries(defs)) {
-    // SAFETY: template literal always begins with `--`.
     const cssName = `--${scope}-${toKebabCase(key)}` as `--${string}`;
     names.push(cssName);
     entries[key] = makeVarRef(
@@ -179,8 +163,6 @@ export function defineVars<
   const frozenNames = Object.freeze(names);
   const frozenDescriptors = Object.freeze(descriptors);
 
-  // SAFETY: `entries` populates every key of `Defs` with the exact
-  // `CssVarDescriptor` shape, plus `$scope`, `$names`, and `$propertyDescriptors`.
   return Object.freeze({
     ...entries,
     $scope: scope,
@@ -189,12 +171,6 @@ export function defineVars<
   }) as DefinedVars<Scope, Defs>;
 }
 
-/**
- * Typed manifest of all runtime CSS custom properties emitted by `@effect/ui-kit`,
- * organized by component and part, with CSS `@property` syntax & inheritance metadata.
- *
- * All entries are marked `external: true` (host-written by `@effect/ui-kit`).
- */
 export const kitVars = Object.freeze({
   accordion: Object.freeze({
     panel: Object.freeze({
@@ -335,15 +311,10 @@ const ALL_KIT_VAR_DESCRIPTORS: readonly CssVarDescriptor[] = (() => {
   return Object.freeze(list);
 })();
 
-/** Every CSS custom property name written by `@effect/ui-kit` (unprefixed `--*`). */
 export const effectUiKitVarNames: readonly string[] = Object.freeze(
   ALL_KIT_VAR_DESCRIPTORS.map((entry) => entry.name)
 );
 
-/**
- * `@property` descriptors for `@effect/ui-kit` CSS variables (keyed by bare name
- * without `--`), suitable for `createTheme().declareContextualVars(...)`.
- */
 export const effectUiKitPropertyDescriptors: Readonly<
   Record<string, CssPropertyDescriptor>
 > = Object.freeze(

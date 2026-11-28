@@ -16,17 +16,8 @@ import type {
   SharedConfig,
 } from './types/component';
 
-// Module-local so reading the token never widens a global (see is-dev.ts).
 declare const __ANIMUS_DEV__: boolean | undefined;
 
-/**
- * Whether this is a development build, where no host defines the token: the
- * fallback runtime/is-dev.ts computes, kept here rather than imported. A
- * second entry importing `IS_DEV` splits it into a chunk of its own, and a
- * runtime chunk that starts with that import leaves every gate reading it
- * unfolded in a consumer's production bundle (the uncompiled report among
- * them). Read only as the token's fallback, so a host's define drops it.
- */
 function devFallback(): boolean {
   try {
     if (typeof process !== 'undefined' && typeof process.env === 'undefined') {
@@ -38,15 +29,6 @@ function devFallback(): boolean {
   }
 }
 
-/**
- * Context transport for shared variants, for children rendered in portals,
- * where the CSS descendant selectors `compose` relies on cannot reach.
- *
- * With `requireRoot: true`, a member rendered outside its family's Root
- * throws in development (`<Tabs.Panel> must be inside <Tabs.Root>`), as
- * extracted code does. A member a portal renders is still inside: React
- * context crosses portals. Production builds skip the check.
- */
 export function composeWithContext<
   Slots extends { Root: AnyBrandedComponent } & Record<
     string,
@@ -65,10 +47,6 @@ export function composeWithContext<
   }) as ComposedFamily<Slots>;
 }
 
-/**
- * The extraction emitter rewrites `composeWithContext()` calls to this form
- * and adds the `'use client'` directive its context hooks require.
- */
 export function createComposedFamilyWithContext(
   slots: Record<string, ForwardRefExoticComponent<any>>,
   config: { name: string; sharedKeys: string[]; requireRoot?: boolean }
@@ -80,10 +58,8 @@ export function createComposedFamilyWithContext(
   });
 }
 
-/** The value a member reads where no Root provides one. */
 const NO_ROOT: Readonly<Record<string, unknown>> = Object.freeze({});
 
-/** The family both factories build, so authored and extracted code agree. */
 function contextFamily(
   slots: Record<string, unknown>,
   config: { name: string; sharedKeys: string[]; requireRoot: boolean }
@@ -98,8 +74,6 @@ function contextFamily(
     let Wrapper: ForwardRefExoticComponent<any>;
 
     if (name === 'Root') {
-      // Context carries effective values — the explicit prop, else the Root's
-      // default — so portaled children inherit what the CSS transport gives.
       const rootDefaults = (
         SourceComponent as {
           variantDefaults?: Readonly<Record<string, string>>;
@@ -111,8 +85,6 @@ function contextFamily(
           const value = props[key] ?? rootDefaults?.[key];
           if (value != null) shared[key] = value;
         }
-        // The Provider wraps the Root's own render, so an `asChild` Root
-        // clones its real child, not the Provider.
         return createElement(
           FamilyCtx.Provider,
           { value: shared },
@@ -121,12 +93,8 @@ function contextFamily(
       });
     } else {
       const member = `${familyName}.${name}`;
-      // A nullish direct prop on a shared key yields to the inherited value:
-      // `prop={undefined}` must not erase what a DOM child keeps via CSS.
       Wrapper = forwardRef<unknown, Record<string, unknown>>((props, ref) => {
         const inherited = useContext(FamilyCtx);
-        // The define token tested in place lets a minifier drop the check
-        // from a production bundle.
         if (
           requireRoot &&
           inherited === NO_ROOT &&
@@ -141,7 +109,7 @@ function contextFamily(
           if (props[key] == null && key in inherited)
             merged[key] = inherited[key];
         }
-        // oxlint-disable-next-line react/refs -- the ref is forwarded, not read
+        // oxlint-disable-next-line react/refs
         return createElement(Source, { ...merged, ref });
       });
     }

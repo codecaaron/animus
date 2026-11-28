@@ -1,14 +1,3 @@
-//! Every module a file loads at run time, read once: its `import`
-//! declarations and re-exports, `import()`, and the load calls
-//! (`require(…)`, `require.context(…)`, `import.meta.glob(…)`,
-//! `import.meta.webpackContext(…)`), each with what it names and how its
-//! specifier is written.
-//!
-//! Known limit: a loader reached under another name is not listed, so
-//! what it loads is never probed and stops no pruning: `require` held in a
-//! binding (`const req = require; req('./x')`), the function
-//! `createRequire(import.meta.url)` returns, and `System.import(…)`.
-
 use oxc::ast::ast::{
     Argument, CallExpression, ExportFromDeclaration, Expression, ImportDeclarationSpecifier, ImportExpression,
     ImportOrExportKind, Program, Statement,
@@ -16,47 +5,31 @@ use oxc::ast::ast::{
 use oxc::ast_visit::Visit;
 use oxc::span::Span;
 
-/// What a load is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadKind {
-    /// An `import` declaration; `runtime` unless type stripping erases it,
-    /// and `bindingless` for `import './x'` or `import {} from './x'`.
     Import { runtime: bool, bindingless: bool },
-    /// `export … from` or `export * from`; `runtime` likewise.
     Reexport { runtime: bool },
-    /// `import(…)`.
     DynamicImport,
-    /// A load call; `require` for `require(…)` itself, through parentheses,
-    /// a type assertion or an optional call too (`(require)(x)`,
-    /// `require!(x)`, `require?.(x)`).
     Call { require: bool },
 }
 
-/// How a load's specifier is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spelling {
-    /// A string literal, as written.
     String,
-    /// A template literal with no expressions, as written.
     Template,
     Other,
 }
 
-/// One module load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Load {
     pub kind: LoadKind,
     pub target: LoadTarget,
     pub spelling: Spelling,
     pub span: Span,
-    /// The innermost named function the load is written in: a declaration's
-    /// name, or the binding a `const` gives a function or arrow; None at
-    /// module level or in anonymous functions only.
     pub enclosing_function: Option<String>,
 }
 
 impl Load {
-    /// The module the load names by one specifier, if it does.
     pub fn specifier(&self) -> Option<&str> {
         match &self.target {
             LoadTarget::Specifier(specifier) => Some(specifier),
@@ -64,8 +37,6 @@ impl Load {
         }
     }
 
-    /// The declaration as `FileFacts::runtime_imports` records it: an
-    /// `import` or `export … from` the compiler keeps, bindings or not.
     pub fn runtime_import(&self, source: &str) -> Option<ModuleLoad> {
         matches!(self.kind, LoadKind::Import { runtime: true, .. } | LoadKind::Reexport { runtime: true })
             .then(|| self.recorded(source, false))
@@ -83,8 +54,6 @@ impl Load {
         }
     }
 
-    /// The load as `FileFacts::module_loads` records it, for a load that
-    /// is no declaration.
     pub fn module_load(&self, source: &str) -> Option<ModuleLoad> {
         let dynamic_import = match self.kind {
             LoadKind::DynamicImport => true,
@@ -95,15 +64,10 @@ impl Load {
     }
 }
 
-/// Every load of `program`: its declarations in source order, then its
-/// `import()` and load calls in source order.
 pub fn collect(program: &Program<'_>) -> Vec<Load> {
     collect_listed(program).0
 }
 
-/// Every load of `program`, and the computed ones a host expands: each
-/// load call or `import()` that names no single specifier, read in the
-/// same pass, so the two always agree on which calls are loads.
 pub fn collect_listed(program: &Program<'_>) -> (Vec<Load>, Vec<HostLoad>) {
     let mut loads = Vec::new();
     for stmt in &program.body {
@@ -112,7 +76,6 @@ pub fn collect_listed(program: &Program<'_>) -> (Vec<Load>, Vec<HostLoad>) {
                 let bindingless = import.specifiers.as_ref().is_none_or(|specifiers| specifiers.is_empty());
                 let runtime = import.import_kind != ImportOrExportKind::Type
                     && match &import.specifiers {
-                        // A side-effect import, or `import {} from`, still loads.
                         None => true,
                         Some(specifiers) if specifiers.is_empty() => true,
                         Some(specifiers) => specifiers.iter().any(|spec| match spec {
@@ -146,8 +109,6 @@ pub fn collect_listed(program: &Program<'_>) -> (Vec<Load>, Vec<HostLoad>) {
     (calls.loads, calls.listed)
 }
 
-/// A type-only re-export, or one whose every named specifier is a type, is
-/// erased before anything loads.
 fn reexport_needs_runtime(export: &ExportFromDeclaration<'_>) -> bool {
     export.export_kind != ImportOrExportKind::Type
         && (export.specifiers.is_empty()
@@ -166,20 +127,15 @@ struct Calls<'p, 'a> {
     loads: Vec<Load>,
     listed: Vec<HostLoad>,
     program: &'p Program<'a>,
-    /// The functions being walked, innermost last, with their names.
     functions: Vec<Option<String>>,
-    /// The name a `const` gives the function its initialiser is.
     naming: Option<String>,
 }
 
 impl Calls<'_, '_> {
-    /// The innermost named function being walked.
     fn enclosing_function(&self) -> Option<String> {
         self.functions.iter().rev().flatten().next().cloned()
     }
 
-    /// The comments written inside `span`, delimiters included: webpack's
-    /// magic comments and Vite's `@vite-ignore` steer a host's expansion.
     fn comments_in(&self, span: Span) -> Vec<String> {
         self.program
             .comments
@@ -189,7 +145,6 @@ impl Calls<'_, '_> {
             .collect()
     }
 
-    /// Lists the call at `span` once, when any load it makes is computed.
     fn list(&mut self, span: Span, kind: HostLoadKind, args: impl FnOnce(&Self) -> Option<HostArgs>) {
         let computed = self
             .loads
@@ -223,8 +178,6 @@ impl<'a> Visit<'a> for Calls<'_, 'a> {
     }
 
     fn visit_function(&mut self, function: &oxc::ast::ast::Function<'a>, flags: oxc::syntax::scope::ScopeFlags) {
-        // A `const` names the function it holds only where it has no name
-        // of its own; either way the name is spent here.
         let given = self.naming.take();
         let name = function.id.as_ref().map(|id| id.name.to_string()).or(given);
         self.functions.push(name);
@@ -250,7 +203,6 @@ impl<'a> Visit<'a> for Calls<'_, 'a> {
                 enclosing_function,
             });
             self.list(import.span, HostLoadKind::Import, |calls| {
-                // A phase (`import.source(…)`, `import.defer(…)`) is not read.
                 if import.phase.is_some() {
                     return None;
                 }
@@ -262,8 +214,6 @@ impl<'a> Visit<'a> for Calls<'_, 'a> {
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         let require = matches!(loader(&call.callee), Loader::Require);
-        // The specifier as written: a string, or a template with no
-        // substitution.
         let first = call.arguments.first().and_then(Argument::as_expression);
         let written = spelling(first);
         let literal = match (written, first.map(load_of)) {
@@ -282,50 +232,29 @@ impl<'a> Visit<'a> for Calls<'_, 'a> {
     }
 }
 
-/// A module a file loads at runtime, outside its `import` declarations:
-/// `import()`, `require()`, `require.context()`, `import.meta.glob()`.
-/// Whatever the loaded module exports renders where usage cannot follow. A
-/// glob array gives one load per pattern, all from one call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleLoad {
     pub target: LoadTarget,
-    /// An `import()`: some hosts leave an unreadable one unbundled.
     pub dynamic_import: bool,
-    /// The call's line and spelling, for the warning when it opens many
-    /// components.
     pub line: usize,
     pub call: String,
-    /// The call's byte offset in its file, which a host expansion record
-    /// names it by.
     pub start: u32,
-    /// The innermost named function the call is written in.
     pub enclosing_function: Option<String>,
 }
 
-/// What a module load names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadTarget {
-    /// One specifier: `import('./r')`, `require('./r')`.
     Specifier(String),
-    /// Every module whose specifier starts with this: a template literal
-    /// (`import(`./pages/${name}`)`) or a concatenation.
     Prefix(String),
-    /// `require.context(dir, recursive, filter)` and
-    /// `import.meta.webpackContext(dir, { recursive, regExp })`: modules
-    /// under `dir`, at any depth when `recursive`, whose `./`-relative path
-    /// `filter` (a regular expression) matches; `None` matches any.
     Context {
         dir: String,
         recursive: bool,
         filter: Option<String>,
     },
-    /// One `import.meta.glob` pattern.
     Glob(String),
-    /// A specifier usage cannot read.
     Unknown,
 }
 
-/// The modules a specifier expression can name.
 pub(crate) fn load_of(specifier: &Expression<'_>) -> LoadTarget {
     match specifier.get_inner_expression() {
         Expression::StringLiteral(literal) => {
@@ -351,8 +280,6 @@ pub(crate) fn load_of(specifier: &Expression<'_>) -> LoadTarget {
     }
 }
 
-/// A regular expression literal as a pattern for the `regex` crate, its
-/// flags folded in; `None` for anything else.
 fn regex_of(expression: Option<&Expression<'_>>) -> Option<String> {
     let Expression::RegExpLiteral(literal) = expression?.get_inner_expression() else {
         return None;
@@ -363,8 +290,6 @@ fn regex_of(expression: Option<&Expression<'_>>) -> Option<String> {
     Some(if inline.is_empty() { pattern } else { format!("(?{inline}){pattern}") })
 }
 
-/// A context's modules: `dir`, how deep, and which paths. An argument
-/// usage cannot read keeps the widest reading: any depth, any path.
 fn context_of(
     dir: Option<&Expression<'_>>,
     recursive: Option<&Expression<'_>>,
@@ -388,7 +313,6 @@ fn context_of(
     }
 }
 
-/// `import.meta.webpackContext(dir, { recursive, regExp })`.
 fn webpack_context_of(call: &CallExpression<'_>) -> LoadTarget {
     let options = call.arguments.get(1).and_then(Argument::as_expression);
     let option = |name: &str| match options.map(Expression::get_inner_expression) {
@@ -408,8 +332,6 @@ fn webpack_context_of(call: &CallExpression<'_>) -> LoadTarget {
     context_of(first, option("recursive"), option("regExp"))
 }
 
-/// The patterns one glob argument names: a pattern, or an array of them; a
-/// negated pattern only narrows, so it is skipped.
 fn glob_loads(argument: Option<&Argument<'_>>) -> Vec<LoadTarget> {
     let pattern = |expression: &Expression<'_>| match expression.get_inner_expression() {
         Expression::StringLiteral(literal) if literal.value.starts_with('!') => None,
@@ -432,15 +354,10 @@ fn glob_loads(argument: Option<&Argument<'_>>) -> Vec<LoadTarget> {
     }
 }
 
-/// Whether a query loads the file as a string, whatever it holds: a `raw`
-/// or `url` parameter (Vite's `rawRE` and `urlRE`). Such a load reaches no
-/// module code.
 pub(crate) fn text_query(query: &str) -> bool {
     query.trim_start_matches('?').split('&').any(|param| matches!(param.split('=').next(), Some("raw" | "url")))
 }
 
-/// Whether a glob's options import each file with a text query: a `query`
-/// written as a string, in options written statically.
 fn glob_loads_text(options: Option<&Expression<'_>>) -> bool {
     options
         .and_then(object_json)
@@ -450,10 +367,6 @@ fn glob_loads_text(options: Option<&Expression<'_>>) -> bool {
         .is_some_and(text_query)
 }
 
-/// Whether a template `import()` with substitutions names a text query in
-/// its last static text, where Vite's dynamic-import-vars splits the query
-/// off (`requestQuerySplitRE`: at a `?` no `/`, `|` or `}` follows). A
-/// literal specifier is probed with its query instead.
 fn template_loads_text(source: &Expression<'_>) -> bool {
     let Expression::TemplateLiteral(template) = source.get_inner_expression() else {
         return false;
@@ -464,10 +377,6 @@ fn template_loads_text(source: &Expression<'_>) -> bool {
         })
 }
 
-/// What a call loads: `require(…)`, `require.context(…)`,
-/// `import.meta.webpackContext(…)` and `import.meta.glob(…)` (also the
-/// older `globEager`). `require.resolve` loads nothing, nor does a glob
-/// whose query loads text.
 fn call_loads(call: &CallExpression<'_>) -> Vec<LoadTarget> {
     let argument = |index: usize| call.arguments.get(index).and_then(Argument::as_expression);
     match loader(&call.callee) {
@@ -482,9 +391,6 @@ fn call_loads(call: &CallExpression<'_>) -> Vec<LoadTarget> {
     }
 }
 
-/// What a call's callee names, read through parentheses and type
-/// assertions (`(require)`, `require!`), with a constant computed member
-/// (`require['context']`) as the member it names.
 enum Loader {
     Require,
     RequireMember(String),
@@ -519,50 +425,29 @@ fn loader(callee: &Expression<'_>) -> Loader {
     }
 }
 
-/// A computed load as its host reads it, for the host to expand it as its
-/// bundler does (spec §6.3). `args` is `None` where an argument is not
-/// written statically: the host then lists no expansion.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostLoad {
-    /// The call's byte offset, as `ModuleLoad::start` keys it.
     pub start: u32,
     pub kind: HostLoadKind,
     pub args: Option<HostArgs>,
 }
 
-/// Which loader a computed load calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HostLoadKind {
-    /// `import(…)`.
     Import,
-    /// `require(…)`.
     Require,
-    /// `require.context(…)`.
     Context,
-    /// `import.meta.webpackContext(…)`.
     WebpackContext,
-    /// `import.meta.glob(…)`.
     Glob,
-    /// The older `import.meta.globEager(…)`.
     GlobEager,
 }
 
-/// A computed load's arguments as written.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(untagged)]
 pub enum HostArgs {
-    /// `import(…)` or `require(…)` of a template literal or a string
-    /// concatenation: the specifier's static text between its substitutions
-    /// (one more than the substitutions), whether it is a template literal
-    /// (some hosts expand only those), `import()`'s options object as
-    /// written (its attributes), and the comments inside the call.
     Specifier { quasis: Vec<String>, template: bool, options: Option<serde_json::Value>, comments: Vec<String> },
-    /// `require.context(dir, recursive, regExp, mode)`, or
-    /// `import.meta.webpackContext(dir, { recursive, regExp, include,
-    /// exclude, mode })`; an argument left out is `None`, for the host's
-    /// default.
     #[serde(rename_all = "camelCase")]
     Context {
         dir: String,
@@ -572,12 +457,9 @@ pub enum HostArgs {
         exclude: Option<RegexLiteral>,
         mode: Option<String>,
     },
-    /// `import.meta.glob(patterns, options)`: every pattern, negated ones
-    /// included, and the options object as written.
     Glob { patterns: Vec<String>, options: Option<serde_json::Value> },
 }
 
-/// A regular expression literal as written.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct RegexLiteral {
     pub source: String,
@@ -620,9 +502,6 @@ fn host_args(kind: HostLoadKind, call: &CallExpression<'_>, comments: Vec<String
                     .collect::<Option<Vec<_>>>()?,
                 expression => vec![literal_text(expression)?],
             };
-            // Rolldown's glob plugin skips an option written as a template
-            // (a `query` of `?raw` imports no query), which its value would
-            // not show: such options are not read.
             let options = optional(argument(1), |options| match options.get_inner_expression() {
                 Expression::ObjectExpression(_) => json_of(options, false),
                 _ => None,
@@ -632,8 +511,6 @@ fn host_args(kind: HostLoadKind, call: &CallExpression<'_>, comments: Vec<String
     }
 }
 
-/// `import.meta.webpackContext(dir, options)`'s options; a key webpack
-/// does not expand by (a chunk name) is skipped.
 fn webpack_context_args(dir: String, options: Option<Option<&Expression<'_>>>) -> Option<HostArgs> {
     let (mut recursive, mut reg_exp, mut include, mut exclude, mut mode) = (None, None, None, None, None);
     if let Some(options) = options {
@@ -660,9 +537,6 @@ fn webpack_context_args(dir: String, options: Option<Option<&Expression<'_>>>) -
     Some(HostArgs::Context { dir, recursive, reg_exp, include, exclude, mode })
 }
 
-/// An optional argument as `read` reads it: `Some(None)` when left out,
-/// and `None` when it is a spread or not static, which leaves the call
-/// unlisted.
 fn optional<T>(
     argument: Option<Option<&Expression<'_>>>,
     read: impl Fn(&Expression<'_>) -> Option<T>,
@@ -687,7 +561,6 @@ fn bool_literal(expression: &Expression<'_>) -> Option<bool> {
     }
 }
 
-/// A string literal, or a template with no substitution, as its value.
 fn literal_text(expression: &Expression<'_>) -> Option<String> {
     match expression.get_inner_expression() {
         Expression::StringLiteral(literal) => crate::eval::literal_string(literal).map(str::to_string),
@@ -698,10 +571,6 @@ fn literal_text(expression: &Expression<'_>) -> Option<String> {
     }
 }
 
-/// A specifier's arguments, for a template literal or a string
-/// concatenation only: hosts read a bare variable or another expression
-/// another way (webpack, an expression context). `options`, `import()`'s
-/// second argument, must be an object literal written statically.
 fn specifier_args(
     specifier: &Expression<'_>,
     options: Option<Option<&Expression<'_>>>,
@@ -718,23 +587,15 @@ fn specifier_args(
     })
 }
 
-/// A specifier's static text between its substitutions: a template's
-/// quasis, a concatenation's strings, any other expression one
-/// substitution. `None` where a template's text has no cooked value or a
-/// substitution is text itself.
 fn quasis_of(expression: &Expression<'_>) -> Option<Vec<String>> {
     match expression.get_inner_expression() {
         Expression::StringLiteral(literal) => Some(vec![crate::eval::literal_string(literal)?.to_string()]),
-        // A substitution with string structure of its own (a nested
-        // template, a concatenation with a string) adds path text a host
-        // reads, which the quasis would not show.
         Expression::TemplateLiteral(template) if !template.expressions.iter().any(is_text) => template
             .quasis
             .iter()
             .map(|quasi| crate::eval::cooked_text(quasi).map(str::to_string))
             .collect(),
         Expression::TemplateLiteral(_) => None,
-        // `+` concatenates when either side is text; numbers it adds.
         Expression::BinaryExpression(binary)
             if binary.operator == oxc::syntax::operator::BinaryOperator::Addition
                 && (is_text(&binary.left) || is_text(&binary.right)) =>
@@ -764,8 +625,6 @@ fn is_text(expression: &Expression<'_>) -> bool {
     }
 }
 
-/// An object literal as JSON, where every value in it is written
-/// statically.
 fn object_json(expression: &Expression<'_>) -> Option<serde_json::Value> {
     match expression.get_inner_expression() {
         Expression::ObjectExpression(_) => static_json(expression),
@@ -773,16 +632,10 @@ fn object_json(expression: &Expression<'_>) -> Option<serde_json::Value> {
     }
 }
 
-/// An options object as JSON, where every value in it is written
-/// statically, each key once and as an identifier: hosts read a quoted key
-/// differently (webpack's import attributes read identifiers only), and
-/// disagree on which of a repeated key wins.
 fn static_json(expression: &Expression<'_>) -> Option<serde_json::Value> {
     json_of(expression, true)
 }
 
-/// `static_json`, reading a template with no substitution as its text only
-/// where `templates`.
 fn json_of(expression: &Expression<'_>, templates: bool) -> Option<serde_json::Value> {
     use serde_json::Value;
     Some(match expression.get_inner_expression() {

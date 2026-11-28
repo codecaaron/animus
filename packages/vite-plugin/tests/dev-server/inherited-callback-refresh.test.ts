@@ -1,12 +1,4 @@
-/**
- * @vitest-environment node
- *
- * An extension's extracted config reads the callbacks it inherits from its
- * parent component when the extending module runs. An edit to state private to
- * the parent's module changes no served plan, so every module defining an
- * extension of it must be delivered again with the parent, published edits
- * held behind a failed parse included.
- */
+/** @vitest-environment node */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { probeEnginePrerequisites } from '../../../extract/tests/engine-prerequisites';
@@ -19,7 +11,6 @@ import type { DevServerAdapter } from './scenario';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-/** Each module accepts its own update, as a React Refresh boundary does. */
 const ACCEPT = 'import.meta.hot?.accept();\n';
 
 function parentsSource(step: number): string {
@@ -47,11 +38,9 @@ ${ACCEPT}`;
 
 const EXTENDING = ['src/children.ts', 'src/grand.ts'];
 
-/** Whether a hot payload path names the project file. */
 const names = (sent: string, path: string): boolean =>
   sent.endsWith(path.slice('src'.length));
 
-/** The unrelated module whose broken edit holds publication. */
 const sentinelSource = (): string =>
   componentSource('Sentinel', 'aside', '2px') + ACCEPT;
 
@@ -75,7 +64,6 @@ suite('a parent edit that changes no served plan', () => {
   const updatesSince = (mark: number): string[] =>
     adapter.hotUpdatePaths!().slice(mark);
 
-  /** Writes `parents.ts` and resolves with the hot updates up to its own. */
   async function editParents(step: number): Promise<string[]> {
     const mark = adapter.hotUpdatePaths!().length;
     const write = () => fixture.write('src/parents.ts', parentsSource(step));
@@ -104,8 +92,6 @@ suite('a parent edit that changes no served plan', () => {
     fixture.write('src/Sentinel.ts', sentinelSource());
     adapter = createViteDevAdapter();
     await adapter.start(fixture.root);
-    // The bridge request registers acceptance of the components module, and
-    // each request records its module's own acceptance.
     await adapter.read();
     await adapter.requestUrl('/@id/__x00__virtual:animus/hmr-bridge.js');
     await adapter.requestSource('src/main.ts');
@@ -128,8 +114,6 @@ suite('a parent edit that changes no served plan', () => {
         paths.filter((sent) => names(sent, path)),
         path
       ).toHaveLength(1);
-      // Nothing about the extension's own replacement changed; only Vite's
-      // import timestamps differ.
       expect(withoutTimestamps(await adapter.requestSource(path))).toEqual(
         withoutTimestamps(served[path])
       );
@@ -162,7 +146,6 @@ suite('a parent edit that changes no served plan', () => {
       }
     );
 
-    // Held: the parent's valid edit is kept for the repair to publish.
     const held = adapter.hotUpdatePaths!().length;
     const parentEvents = () =>
       adapter.trace!().filter((line) =>

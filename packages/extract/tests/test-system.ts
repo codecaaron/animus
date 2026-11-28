@@ -109,8 +109,6 @@ declare module '@animus-ui/react' {
   interface Theme extends TestTheme {}
 }
 
-// The loader consumes sealed instances only; a vocabulary-free fixture
-// seals with an empty record.
 export const ds = createSystem()
   .addGroup('flex', flex)
   .addGroup('grid', grid)

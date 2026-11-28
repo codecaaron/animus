@@ -1,41 +1,5 @@
 #!/usr/bin/env bun
 
-// measure:consumers — what a change does to real consumers.
-// A measurement, not a gate: it fails only when a build cannot run.
-//
-// Builds Animus at two refs, then runs each consumer app's own build script
-// (`build` by default) against each ref and reports, per consumer: the
-// emitted CSS bytes (raw, gzip and per @layer) and JS bytes, the
-// diagnostics by code, the components and options pruned, and whether the
-// build passed. The difference between the refs is the headline.
-//
-// Nothing is written inside a consumer checkout. Each checkout is copied to
-// the work directory without `node_modules` or `.git`; its `node_modules`
-// are rebuilt there as links to the originals' packages, binaries and
-// stores, with `@animus-ui/*` pointing at the ref's built packages. Cache
-// and temp directories are not linked, so a build creates its own in the
-// copy. Builds run in the copy with ANIMUS_DEBUG=1, so the host logs its
-// reconciliation report. Only Vite apps are measured, and each `&&` step of
-// the script runs even after an earlier one fails, so a failing type check
-// still lets the bundle be measured.
-//
-// Usage:
-//   bun scripts/consumers/measure.ts --base <ref> --head <ref>
-//     [--consumer <app dir>]... [--script <name>] [--config <file>]
-//     [--retention] [--work <dir>] [--json <file>]
-// --retention adds which Animus authoring modules each app's client bundle
-// keeps, builder modules (theme and system construction) apart from the
-// runtime, with rendered bytes. It costs one extra bundling run per app and
-// ref: the script's last step, after the measured build, with the app's
-// Vite config wrapped in the copy so the authoring packages resolve to the
-// ref's sources and a plugin records each module's rendered length.
-// Consumers may also come from a local config file,
-// scripts/consumers/consumers.local.json by default (gitignored):
-//   { "consumers": [{ "app": "<dir>", "outDir": "dist" }] }
-// An app's output directory is read from its Vite config (`outDir`), else
-// `dist`. Built refs are cached in the work directory, keyed by commit; the
-// work directory defaults to a folder in the OS temp directory.
-
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -71,9 +35,6 @@ const COPY_SKIP = new Set([
   '.next',
   '.turbo',
 ]);
-/** The dot-entries of a node_modules directory that are linked: binaries,
- *  package stores and install metadata. Every other dot-entry is a cache or
- *  temp directory a build writes to, so the copy starts without it. */
 const LINKED_DOT_ENTRIES = new Set([
   '.bin',
   '.bun',
@@ -89,11 +50,8 @@ interface ConsumerSpec {
 
 interface Consumer {
   name: string;
-  /** The app directory, absolute. */
   app: string;
-  /** The checkout the app belongs to, absolute. */
   checkout: string;
-  /** The app's build output directory, relative to the app. */
   outDir: string;
 }
 
@@ -104,22 +62,18 @@ interface StepOutcome {
 }
 
 interface Measurement {
-  /** Every step of the build script passed. */
   passed: boolean;
   steps: StepOutcome[];
   seconds: number;
   cssRaw?: number;
   cssGzip?: number;
   jsRaw?: number;
-  /** Bytes per top-level `@layer`, plus `(unlayered)`. */
   layers?: Map<string, number>;
   diagnostics?: Map<string, number>;
   componentsTotal?: number;
   componentsExtracted?: number;
   variantsPruned?: number;
   statesPruned?: number;
-  /** Rendered bytes per retained authoring-package source module, from the
-   *  retention run; absent without --retention or when it failed. */
   systemModules?: Map<string, number>;
   retentionFailure?: string;
 }
@@ -155,7 +109,6 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** Builds Animus at `ref` into the work directory once per commit. */
 function buildRef(ref: string, work: string): BuiltRef {
   const parsed = run('git', ['rev-parse', '--verify', `${ref}^{commit}`], REPO);
   if (parsed.status !== 0) fail(`unknown ref ${ref}`);
@@ -172,7 +125,6 @@ function buildRef(ref: string, work: string): BuiltRef {
   const steps: Array<[string, string[]]> = [
     ['sh', ['-c', `git -C "${REPO}" archive ${sha} | tar -x -C "${dir}"`]],
     ['bun', ['install', '--frozen-lockfile']],
-    // A ref from before the v2 naming retired names its task build:extract-v2.
     [
       'sh',
       [
@@ -194,7 +146,6 @@ function buildRef(ref: string, work: string): BuiltRef {
   return { sha, dir };
 }
 
-/** The `outDir` literal in the app's Vite config, else `dist`. */
 function readOutDir(app: string): string {
   for (const file of readdirSync(app)) {
     if (!/^vite\.config\.m?[jt]s$/.test(file)) continue;
@@ -220,7 +171,6 @@ function resolveConsumer(spec: ConsumerSpec): Consumer {
   };
 }
 
-/** Every top-level `node_modules` directory in the checkout. */
 function nodeModulesDirs(root: string, at = root): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(at, { withFileTypes: true })) {
@@ -232,14 +182,12 @@ function nodeModulesDirs(root: string, at = root): string[] {
   return found;
 }
 
-/** The ref's built `@animus-ui/*` packages, by package name. */
 function refPackages(build: string): Map<string, string> {
   const packages = new Map<string, string>();
   const packagesDir = join(build, 'packages');
   for (const name of readdirSync(packagesDir)) {
     const manifest = join(packagesDir, name, 'package.json');
     if (!existsSync(manifest)) continue;
-    // SAFETY: a workspace package.json; only its `name` string is read.
     const { name: packageName } = JSON.parse(
       readFileSync(manifest, 'utf8')
     ) as {
@@ -252,9 +200,6 @@ function refPackages(build: string): Map<string, string> {
   return packages;
 }
 
-/** Links one node_modules entry into the copy: a relative link inside the
- *  checkout keeps its relative target, so it lands in the copy; anything
- *  else points at the original. */
 function linkEntry(
   source: string,
   target: string,
@@ -277,16 +222,12 @@ function linkEntry(
   symlinkSync(source, target);
 }
 
-/** Removes a previous copy, which may hold read-only directories copied
- *  from the checkout. */
 function removeTree(path: string): void {
   if (!existsSync(path)) return;
   run('chmod', ['-R', 'u+w', path], dirname(path));
   rmSync(path, { recursive: true, force: true });
 }
 
-/** Copies the checkout's sources and rebuilds its node_modules as links,
- *  with `@animus-ui/*` swapped for the ref's packages. */
 function prepareCopy(consumer: Consumer, build: string, copy: string): void {
   removeTree(copy);
   cpSync(consumer.checkout, copy, {
@@ -332,8 +273,6 @@ function prepareCopy(consumer: Consumer, build: string, copy: string): void {
   }
 }
 
-/** Bytes of each top-level `@layer name { … }` block; the rest is
- *  reported as `(unlayered)`. */
 function layerBytes(css: string) {
   const layers = new Map<string, number>();
   let unlayered = 0;
@@ -361,7 +300,6 @@ function layerBytes(css: string) {
   return layers;
 }
 
-/** Every file under `dir` whose name ends with `extension`. */
 function filesUnder(dir: string, extension: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
@@ -372,8 +310,6 @@ function filesUnder(dir: string, extension: string): string[] {
 
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 
-/** Diagnostic codes, and the host's uncoded warning kinds, in the build
- *  output; a line counts once per code it names. */
 export function diagnosticCounts(lines: readonly string[]) {
   const counts = new Map<string, number>();
   const add = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -395,7 +331,6 @@ export function diagnosticCounts(lines: readonly string[]) {
   return counts;
 }
 
-/** The `.bin` directories a package script sees, nearest first. */
 function binPath(app: string, copy: string): string {
   const dirs: string[] = [];
   for (let dir = app; ; dir = dirname(dir)) {
@@ -406,8 +341,6 @@ function binPath(app: string, copy: string): string {
   return [...dirs, process.env.PATH ?? ''].join(':');
 }
 
-/** Authoring-package source modules the runtime needs; every other retained
- *  module of those packages is builder code. */
 const RUNTIME_MODULE =
   /^(runtime\/|runtime-entry\.|class-resolver\.|compose\.|composeWithContext\.|appearance[/.]|bootstrap\/)/;
 
@@ -432,8 +365,6 @@ export function animusMeasureRetention(outFile, sourceRoots) {
 }
 `;
 
-/** The app's Vite config, wrapped: the original is imported unchanged, and
- *  only the retention run's environment adds the plugin and aliases. */
 function retentionWrapper(original: string, pluginPath: string): string {
   return `// @ts-nocheck
 import original from './${original.replace(/\.[mc]?[jt]s$/, '')}';
@@ -457,22 +388,13 @@ export default async (env) => {
 `;
 }
 
-/** The ref's authoring packages: `system` before it was split, `core` and
- *  `react` since. Modules are reported by their path under `src`, so a
- *  module keeps its row across the split and the two packages' same-named
- *  modules share one. */
 function authoringPackageDirs(build: string): string[] {
   return ['system', 'core', 'react']
     .map((name) => join(build, 'packages', name))
     .filter((dir) => existsSync(join(dir, 'package.json')));
 }
 
-/** A package and each of its subpath exports, mapped to the ref's source
- *  module: `./dist/x.js` names `./src/x.ts` (or `.tsx`). */
 function packageSourceAliases(packageDir: string): Array<[string, string]> {
-  // SAFETY: the ref's own package manifest; only its name, `exports` keys
-  // and their `import` strings are read, and a missing source file drops
-  // the entry.
   const { name, exports } = JSON.parse(
     readFileSync(join(packageDir, 'package.json'), 'utf8')
   ) as { name: string; exports?: Record<string, { import?: string }> };
@@ -491,8 +413,6 @@ function packageSourceAliases(packageDir: string): Array<[string, string]> {
   return aliases;
 }
 
-/** Which authoring-package source modules the app's client bundle keeps:
- *  one more run of the script's last step, with the config wrapped. */
 function retentionRun(
   app: string,
   build: string,
@@ -537,7 +457,6 @@ function retentionRun(
   if (existsSync(out)) {
     for (const line of readFileSync(out, 'utf8').split('\n')) {
       if (!line) continue;
-      // SAFETY: lines the plugin above wrote, each [module path, bytes].
       const [path, bytes] = JSON.parse(line) as [string, number];
       modules.set(path, (modules.get(path) ?? 0) + bytes);
     }
@@ -545,8 +464,6 @@ function retentionRun(
   return { modules };
 }
 
-/** The most telling line of a failed step: a thrown error, else a
- *  compiler error, else any error or failure line. */
 function failureLine(text: string, status: number | null): string {
   const lines = text.split('\n').map((line) => line.trim());
   const line =
@@ -566,14 +483,11 @@ function measure(
   const copy = join(runDir, 'checkout');
   prepareCopy(consumer, build, copy);
   const app = join(copy, relative(consumer.checkout, consumer.app));
-  // SAFETY: the consumer's own package.json; only `scripts` is read.
   const { scripts } = JSON.parse(
     readFileSync(join(app, 'package.json'), 'utf8')
   ) as { scripts?: Record<string, string> };
   const command = scripts?.[script];
   if (!command) fail(`${consumer.name} has no "${script}" script`);
-  // Each `&&` step runs even after an earlier one fails, so a failing type
-  // check still lets the bundling step be measured.
   const env = {
     ...process.env,
     PATH: binPath(app, copy),
@@ -619,7 +533,6 @@ function measure(
   const reconciled = output.match(
     /Reconciliation: \d+ kept, (\d+) variants pruned, (\d+) states pruned/
   );
-  // After the measured output is read, since the run rewrites it.
   const retained = retention
     ? retentionRun(app, build, runDir, steps[steps.length - 1].command, env)
     : null;
@@ -781,7 +694,6 @@ function main(): void {
   const specs: ConsumerSpec[] = (values.consumer ?? []).map((app) => ({ app }));
   const configFile = values.config ?? LOCAL_CONFIG;
   if (existsSync(configFile)) {
-    // SAFETY: the user's own local config; each entry is validated below.
     const config = JSON.parse(readFileSync(configFile, 'utf8')) as {
       consumers?: ConsumerSpec[];
     };
@@ -836,7 +748,6 @@ function main(): void {
     ].join('\n')
   );
   if (values.json) {
-    // A Map serializes as `{}`, so layer counts become plain objects here.
     const toPlain = (
       _key: string,
       value:
@@ -850,7 +761,6 @@ function main(): void {
       `${JSON.stringify({ refs, results }, toPlain, 2)}\n`
     );
   }
-  // Unmeasurable: the bundling step, the last, failed at both refs.
   const bundled = (m: Measurement) => m.steps[m.steps.length - 1]?.passed;
   const unrunnable = Object.values(results).some(
     (r) => !bundled(r.base) && !bundled(r.head)

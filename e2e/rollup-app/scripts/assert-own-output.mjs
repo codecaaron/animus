@@ -1,9 +1,3 @@
-// Contract: a build never silently analyses its own previous output. This
-// lane's `exclude` list replaces the default `dist` exclusion, and a `.js`
-// entry name puts the bundle in the discovered extensions. Rollup names its
-// output directory only after analysis: a watch's later builds exclude it,
-// and a new process that read it fails under `strict`, naming the files.
-// An output file written beside sources names only itself.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -28,11 +22,9 @@ const editedSource = readFileSync(editedPath, 'utf-8');
 const build = () =>
   spawnSync(rollup, outputArgs, { cwd: lane, encoding: 'utf-8' });
 
-// One output file inside `src/`, through a config that names it.
 const srcFile = join(lane, 'src', `own-bundle-${process.pid}.js`);
 const srcFileRel = relative(lane, srcFile);
 const fileConfig = join(lane, `.own-file-${process.pid}.config.mjs`);
-// What the file build writes beside the bundle, removed only if new.
 const besideSrcFile = [
   join(lane, 'src', 'animus.css'),
   join(lane, 'src', 'assets'),
@@ -51,7 +43,6 @@ const cleanup = () => {
 };
 
 try {
-  // A new process over the previous build's output.
   rmSync(outDir, { recursive: true, force: true });
   const first = build();
   check('a first build succeeds', first.status === 0, first.stderr);
@@ -68,8 +59,6 @@ try {
     second.stderr.slice(-600)
   );
 
-  // An output file beside sources: the first build reads only sources, and
-  // a new build that read the earlier bundle names that file alone.
   writeFileSync(
     fileConfig,
     `import config from './rollup.config.mjs';\n` +
@@ -90,7 +79,6 @@ try {
     secondFile.stderr.slice(-600)
   );
 
-  // One watch process: its later builds exclude the output it wrote.
   rmSync(outDir, { recursive: true, force: true });
   let stderr = '';
   watchRun = spawn(rollup, [...outputArgs, '--watch'], {

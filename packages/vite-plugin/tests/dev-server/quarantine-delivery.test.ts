@@ -15,11 +15,6 @@ import { createDevFixture } from './fixture';
 
 import type { ViteDevServer } from 'vite-plus';
 
-/** A fixture whose entry imports Animus's stylesheet and nothing with a
- *  component, with one declared vendor sheet inside the root and one
- *  outside it, each with an image; the outside sheet's image lies in
- *  another directory. An app sheet an HTML link would load reaches the
- *  declared vendor sheet through another sheet and a supports condition. */
 function globalOnlyFixture() {
   const fixture = createDevFixture();
   const outside = realpathSync(mkdtempSync(join(tmpdir(), 'animus-outside-')));
@@ -62,11 +57,6 @@ function globalOnlyFixture() {
 }
 
 describe('quarantine delivers declared sheets with Animus stylesheet', () => {
-  // Contract: the declared sheets arrive wherever Animus's stylesheet does,
-  // at its head in `anm-vendor`, so an entry with no component, only
-  // Animus's stylesheet, delivers them too, once even when a module also
-  // imports one. Their URLs resolve to emitted assets, a file outside the
-  // root included.
   it('delivers them through a global-only entry in a build', async () => {
     const app = globalOnlyFixture();
     try {
@@ -74,9 +64,6 @@ describe('quarantine delivers declared sheets with Animus stylesheet', () => {
         'src/main.ts',
         "import 'virtual:animus/styles.css';\nimport '../vendor/vendor.css';\n"
       );
-      // SAFETY: vite-plus runs Vite's build and consumes the same plugin hooks;
-      // only the nominal declarations differ, and tsc overflows on them. A
-      // build with no watcher and one environment returns one output.
       const runBuild = build as (config: {
         root: string;
         configFile: false;
@@ -117,15 +104,8 @@ describe('quarantine delivers declared sheets with Animus stylesheet', () => {
     }
   });
 
-  // Contract: in development, a declared sheet's directory outside the
-  // root is allowed when the server starts, beside Vite's default workspace
-  // root; an asset it references elsewhere is served through `/@fs/` too.
-  // A stylesheet an HTML link loads (`?direct`) is finished: what it
-  // reaches of a declared sheet is layered.
   it('serves files outside the root and finishes linked stylesheets in development', async () => {
     const app = globalOnlyFixture();
-    // SAFETY: vite-plus runs Vite's server and consumes the same plugin hooks;
-    // only the nominal declarations differ, and tsc overflows on them.
     const startServer = createServer as (config: {
       root: string;
       configFile: false;

@@ -33,8 +33,6 @@ export const theme = createTheme()
     },
     {
       systemPreference: { light: 'light', dark: 'dark' },
-      // Empty on purpose: both modes are mapping-named, so classifications
-      // default to light/dark and emission matches spelling them out.
       browserColorScheme: {},
     }
   )
@@ -60,16 +58,12 @@ export const theme = createTheme()
       24: '1.5rem',
     },
   })
-  // asset() inside a scale value resolves like the @font-face asset below;
-  // `Textured` inlines it into component CSS.
   .addScale({
     name: 'images',
     values: {
       texture: `url("${asset('@animus-ui/test-ds/assets/test-font.woff2')}")`,
     },
   })
-  // An emitted scale declares asset() on `:root`, through the theme's
-  // variable CSS; `Grained` reads it as a variable.
   .addScale({
     name: 'patterns',
     emit: true,
@@ -87,19 +81,12 @@ declare module '@animus-ui/react' {
 
 const bundle = createSystem()
   .extend(testDs)
-  // The kit already carries `_motionReduce`; re-asserting it with an
-  // identical value keeps a local witness (post-extend calls override).
   .addConditions({
     _motionReduce: '@media (prefers-reduced-motion: reduce)',
   })
   .build();
 
-export const {
-  createGlobalStyles,
-  createKeyframes,
-  // Every group the components use arrives through `.extend(testDs)`; this
-  // app registers no groups of its own.
-} = bundle;
+export const { createGlobalStyles, createKeyframes } = bundle;
 
 export const globalStyles = createGlobalStyles(
   {

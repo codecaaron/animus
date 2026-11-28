@@ -1,5 +1,3 @@
-// `ds` here is type-only and has no runtime binding: extraction must replace
-// every chain below, so this pattern requires `strict: true`.
 import type { ds as configuredSystem } from './ds';
 
 declare const ds: typeof configuredSystem;

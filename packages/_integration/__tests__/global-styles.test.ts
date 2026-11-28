@@ -44,7 +44,6 @@ test('a global emits its selector and condition keys in authored order, like a c
   const cursors = [...manifest.sheets.global.matchAll(/cursor: (\w+);/g)].map(
     ([, cursor]) => cursor
   );
-  // A block nested on its parent's own selector follows the parent's rule.
   expect(cursors).toEqual([
     'default',
     'help',

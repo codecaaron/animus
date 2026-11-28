@@ -1,5 +1,3 @@
-// Both runs go over one scratch copy of the fixture, so a hash difference
-// between the two commit records is a divergence, not a source difference.
 import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,8 +16,6 @@ import {
 } from './watch-harness.mjs';
 
 const scratch = join(lane, 'fixtures', `.parity-scratch-${process.pid}`);
-// Outside the root on purpose: the build phase must not discover it, and a
-// build over the same directory would prune the watch's asset set.
 const watchTree = join(lane, 'fixtures', `.parity-watch-tree-${process.pid}`);
 const outDir = join(scratch, '.animus');
 const assetPath = join(scratch, 'assets', 'brand.woff2');
@@ -74,8 +70,6 @@ try {
     stylesAtReady.slice(0, 200)
   );
 
-  // A new revision of the asset mints a new content-hashed copy; the copies
-  // are never overwritten, so the superseded one has to be deleted.
   await mutateUntil(
     () => writeFileSync(assetPath, ASSET_REVISION_TWO),
     () => {
@@ -85,8 +79,6 @@ try {
     'republication after the asset revision'
   );
 
-  // Alpha sorts first in a discovery walk but is added last, so an ordering
-  // difference would show up as a differing hash.
   await mutateUntil(
     () => writeFileSync(alphaPath, ALPHA_SOURCE),
     () => readStyles(outDir).includes(ALPHA_COLOR),
@@ -124,8 +116,6 @@ try {
   );
   check(
     'the build stylesheet carries both components and the font face',
-    // Class names, not the authored colors: the CSS lowering shortens
-    // `#8899aa` to `#89a`, so a literal-color probe would be vacuous.
     buildStyles.includes('animus-Alpha-') &&
       buildStyles.includes('animus-Widget-') &&
       buildStyles.includes('AnimusParityFont'),

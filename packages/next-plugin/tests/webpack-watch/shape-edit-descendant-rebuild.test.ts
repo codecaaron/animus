@@ -3,8 +3,6 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join, relative, sep } from 'path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { nativeFunctions } from '../../../extract/tests/native-functions';
-
 const mocks = vi.hoisted(() => ({
   loadSystemModule: vi.fn(),
   analyzeProject: vi.fn(),
@@ -12,21 +10,20 @@ const mocks = vi.hoisted(() => ({
   transformFile: vi.fn(),
 }));
 
-import { setEngineApiOverride } from '../../../extract/session/singleton';
 import { latestSessionKey } from '../../../extract/tests/session/session-fixtures';
 
-setEngineApiOverride(() => ({
-  ...nativeFunctions(),
-  extractModuleFacts: () => '{"files":{},"parseCount":0}',
-  loadSystemModule: mocks.loadSystemModule,
-  analyzeProject: mocks.analyzeProject,
-  clearAnalysisCache: mocks.clearAnalysisCache,
-  transformFile: mocks.transformFile,
-}));
+vi.mock('@animus-ui/extract/session', async (importOriginal) => {
+  const { sessionWithEngineDouble } = await import('./engine-double');
+  return sessionWithEngineDouble(
+    await importOriginal<typeof import('@animus-ui/extract/session')>(),
+    mocks
+  );
+});
 
 import { replacementEpochPath } from '../../../extract/session/session-paths';
 import { getSessionArtifactDir } from '../../../extract/session/singleton';
 import animusLoader from '../../src/loader';
+import { resolveAnimusLoaderPath } from '../../src/loader-path';
 import { AnimusWebpackPlugin } from '../../src/plugin';
 import { probeFixtureWebpack, WEBPACK_FIXTURES } from './prerequisites';
 import {
@@ -55,6 +52,11 @@ import {
 
 import type { HarnessProject, WatchState } from './watch-session';
 
+vi.mock('../../src/loader-path', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/loader-path')>()),
+  resolveAnimusLoaderPath: vi.fn(),
+}));
+
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const disposers: Array<() => void> = [];
@@ -81,10 +83,8 @@ function setUpProject(entryModules?: string[]): DifferentialProjectSetup {
   const shimPath = writeLoaderShim(project.root);
   const state = createWatchState();
   disposers.push(installLoaderRecorder(project.root, state, animusLoader));
-  const plugin = new AnimusWebpackPlugin({
-    system: './src/system.ts',
-    loaderPath: shimPath,
-  });
+  vi.mocked(resolveAnimusLoaderPath).mockReturnValue(shimPath);
+  const plugin = new AnimusWebpackPlugin({ system: './src/system.ts' });
   return { project, state, plugin, shimPath };
 }
 
@@ -133,8 +133,6 @@ for (const fixture of WEBPACK_FIXTURES) {
         const { project, state, plugin, shimPath } = setUpProject();
         project.backdateAll();
 
-        // Webpack snapshots the freshly created epoch artifact "too new", so
-        // the first edit rebuilds every animus module; c2 absorbs that.
         const records = await runWatchSession({
           webpack,
           root: project.root,
@@ -252,15 +250,12 @@ for (const fixture of WEBPACK_FIXTURES) {
 
         const arm = { lateWrite: false };
         const lateEpochWriter = {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           apply(compiler: any) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             compiler.hooks.compilation.tap(
               'control-late',
               (compilation: any) => {
                 compilation.hooks.finishModules.tapAsync(
                   'control-late',
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   (_modules: any, callback: () => void) => {
                     if (arm.lateWrite) {
                       arm.lateWrite = false;
@@ -316,11 +311,8 @@ for (const fixture of WEBPACK_FIXTURES) {
           entrySource([PARENT_REL, CHILD_REL, NEWCOMER_REL])
         );
 
-        // Registered after the animus plugin: on the armed turn it rewrites
-        // the newcomer after analysis commits, so the loader sees new bytes.
         const arm = { midEdit: false };
         const midCompilationEditor = {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           apply(compiler: any) {
             compiler.hooks.watchRun.tapPromise('mid-edit-probe', async () => {
               if (arm.midEdit) {

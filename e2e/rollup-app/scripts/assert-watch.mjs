@@ -63,8 +63,6 @@ const readStatus = () => {
 };
 
 try {
-  // The held-events window is not asserted here: whether an edit lands inside
-  // the first analysis depends on FSEvents delivery latency.
   const ready = await until(
     () => run.stderr.match(/watch ready components=(\d+) files=(\d+)/),
     'the ready line'
@@ -103,8 +101,6 @@ try {
 
   const commitLastGood = readCommit();
   const stylesLastGood = readFileSync(join(outDir, 'styles.css'), 'utf-8');
-  // A system that throws while it loads fails the cycle in every mode; an
-  // error-level diagnostic would only be reported, since this is a watch.
   const systemSource = readFileSync(systemPath, 'utf-8');
   await mutateUntil(
     () =>
@@ -147,10 +143,6 @@ try {
   );
   check('recovered publication self-verifies', selfVerifies(outDir));
 
-  // One SIGINT, sent while a cycle is in flight, drains it before the claims
-  // go. A second signal is not sent: once the drain finishes the listeners
-  // are gone, and a second SIGINT ends the process by the signal itself. The
-  // CLI's unit test of the shutdown signals pins the abandoned drain.
   writeFileSync(widgetPath, widgetSource('#0ff0ff'));
   try {
     await until(
@@ -161,10 +153,7 @@ try {
       'a cycle to enter analysis',
       5_000
     );
-  } catch {
-    // The cycle finished first: the drain is short. Every assertion still
-    // holds.
-  }
+  } catch {}
   run.signal('SIGINT');
   await until(
     () => run.stderr.includes('watch shutdown starting reason=SIGINT'),
@@ -198,9 +187,6 @@ try {
   cleanup();
 }
 
-// The Rollup host's own watch, through the plugin rather than `animus
-// watch`: an edit rebuilds and the emitted sheet takes it. Without this leg
-// nothing drove a plugin watch rebuild, so a rebuild that throws passed.
 const hostScratch = join(lane, 'fixtures', `.watch-host-${process.pid}`);
 const hostConfig = join(lane, `.watch-host-${process.pid}.config.mjs`);
 const hostWidget = join(hostScratch, 'src', 'Widget.tsx');

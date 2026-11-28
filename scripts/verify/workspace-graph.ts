@@ -45,10 +45,6 @@ type EntryPointValue =
   | EntryPointValue[]
   | { [condition: string]: EntryPointValue };
 
-function isEntryPointText(value: EntryPointValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
-}
-
 function isConditionBlock(
   value: EntryPointValue
 ): value is { [condition: string]: EntryPointValue } {
@@ -60,7 +56,7 @@ function collectStringLeaves(
   entries: string[]
 ): void {
   if (value === undefined) return;
-  if (isEntryPointText(value)) {
+  if (typeof value === 'string') {
     entries.push(value);
     return;
   }
@@ -80,17 +76,13 @@ function distEntries(manifest: PackageManifest): string[] {
   collectStringLeaves(manifest.main, candidates);
   collectStringLeaves(manifest.module, candidates);
   collectStringLeaves(manifest.types, candidates);
-  // SAFETY: `readManifest` produces every manifest by `JSON.parse`, so
-  // `exports`, declared `unknown`, holds only what `EntryPointValue` names.
   collectStringLeaves(manifest.exports as EntryPointValue, candidates);
   return [
     ...new Set(candidates.filter((entry) => /(^|\/)dist(\/|$)/.test(entry))),
   ];
 }
 
-export function discoverWorkspaceManifests(
-  root: string
-): Map<string, WorkspaceEntry> {
+function discoverWorkspaceManifests(root: string): Map<string, WorkspaceEntry> {
   const absoluteRoot = resolve(root);
   const rootManifest: RootManifest = readManifest(
     join(absoluteRoot, 'package.json')
@@ -133,7 +125,7 @@ function productionWorkspaceEdges(entry: WorkspaceEntry): string[] {
     .map(([name]) => name);
 }
 
-export function resolveDistDependencyClosure(
+function resolveDistDependencyClosure(
   workspace: ReadonlyMap<string, WorkspaceEntry>,
   ownerName: string
 ): WorkspaceEntry[] {
@@ -192,8 +184,6 @@ function main(args: readonly string[]): number {
     }
     return 0;
   } catch (error) {
-    // SAFETY: every throw reachable here is an Error — the explicit throws in
-    // this file plus `readManifest`'s `node:fs` and `JSON.parse` failures.
     console.error(`ERROR: ${(error as Error).message}`);
     return 1;
   }

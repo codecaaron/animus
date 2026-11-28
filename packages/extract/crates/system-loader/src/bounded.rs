@@ -1,14 +1,3 @@
-//! Bounded loading: a load reads and runs only the modules the exported
-//! system value reaches (the owner's contract for the system loader).
-//!
-//! A module is acquired at the level a question needs. It is *resolved* when
-//! a request names it, *routed* when an export name's route passes through it
-//! (read and parsed once, never run), and *retained* when it declares a
-//! binding the system reaches (stripped, linked whole and run). A retained
-//! module reaches the imports its body references; a bare import, or one its
-//! body never reads, is not followed. The system is the entry export a
-//! static classification names, or the export the host selects.
-
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -30,28 +19,15 @@ use crate::{
     type_only_export_names, LoadReads, RelativeMiss, ResolutionContext,
 };
 
-/// What a load selected: the modules to run and the routes their imports
-/// take.
 pub(crate) struct Selection<'c> {
-    /// Each retained module's linked source, parsed and analysed once, in
-    /// the load's arena: linking reads it rather than parsing it again.
     pub analyses: FxHashMap<String, Analysis<'c>>,
     pub entry: String,
-    /// The system's export name on the entry.
     pub root: String,
-    /// Each retained module's source as linked: stripped for TypeScript.
     pub retained: FxHashMap<String, String>,
-    /// Each routed module's record, its requests resolved to module keys:
-    /// read for its routes and its place in evaluation order, never run.
     pub routed: FxHashMap<String, ModuleRecord<String, String>>,
     pub specifier_map: FxHashMap<(String, String), String>,
     pub stub_exports: FxHashMap<String, FxHashSet<String>>,
-    /// The names of each retained module asked beyond its local exports: the
-    /// entry's system and companions, and every name of a namespace the
-    /// system uses whole.
     pub asked: FxHashMap<String, FxHashSet<String>>,
-    /// Each global style registration's declaring module and export, by its
-    /// registered name, where the registration names a binding.
     pub global_origins: FxHashMap<String, (String, String)>,
 }
 
@@ -61,77 +37,52 @@ impl std::fmt::Debug for Selection<'_> {
     }
 }
 
-/// A module's linked source, parsed, with its semantic analysis.
 pub(crate) struct Analysis<'c> {
     pub source: &'c str,
     pub program: &'c Program<'c>,
     pub semantic: oxc::semantic::Semantic<'c>,
 }
 
-/// What a request resolved to.
 #[derive(Clone)]
 enum Target {
     Module(String),
     Stub(String),
-    /// Resolved to nothing usable, with why: fatal only for a reached import.
     Failed(String),
 }
 
 struct Module<'c> {
     retained: bool,
-    /// The source as read.
     raw: String,
-    /// The source as linked: stripped once retained.
     source: String,
     record: ModuleRecord<String, String>,
-    /// What its body reads of its imports, once read from what runs: at once
-    /// for plain JavaScript, on retaining for TypeScript.
     usage: Option<Usage>,
-    /// What runs, parsed and analysed, once read.
     analysis: Option<Analysis<'c>>,
 }
 
-/// What a module's body reads of its imports, by request, and the first
-/// construction the loader cannot run as selected, if any.
 #[derive(Clone)]
 struct Usage {
     reads: Vec<(String, Read)>,
     refused: Option<String>,
 }
 
-/// How a body reads one import binding.
 #[derive(Clone)]
 enum Read {
-    /// A named or default import, by the name its module exports.
     Name(String),
-    /// A namespace read only through these static members.
     Members(Vec<String>),
-    /// A namespace used whole.
     Whole,
 }
 
-/// One unit of work: a module to retain, an export to resolve and retain
-/// the binding of, or a namespace to build whole.
 enum Need {
     Retain(String),
-    /// The theme companions of a module another package's import names: its
-    /// `theme` and `tokens`, the token-ownership evidence of the package
-    /// whose system the lineage reads.
     Companions(String),
     Ask { importer: String, module: String, name: String },
     Namespace(String),
 }
 
-/// A value export's class, for root inference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Class {
-    /// A system, by the declaration that creates it (`module#binding`), so
-    /// `const` aliases of one system are one candidate.
     System(String),
     NotSystem,
-    /// A value that holds no system as written (an object, array, function,
-    /// class or element): not a system unless something writes the protocol
-    /// onto it, through its binding or an alias.
     Value,
     Unknown(String),
 }
@@ -141,36 +92,24 @@ const FAILED: &str = "\u{0}failed:";
 
 pub(crate) struct Loader<'c> {
     context: &'c ResolutionContext,
-    /// The load's arena: each module's source as read is parsed into it once.
     arena: &'c Allocator,
     programs: FxHashMap<String, &'c Program<'c>>,
     reads: LoadReads,
     modules: FxHashMap<String, Module<'c>>,
     targets: FxHashMap<(String, String), Target>,
-    /// Each module a bare specifier outside Animus resolved to, by that
-    /// specifier: a CommonJS one is refused.
     external: FxHashMap<String, String>,
     stub_exports: FxHashMap<String, FxHashSet<String>>,
     type_exports: FxHashMap<String, FxHashSet<String>>,
     asked: FxHashMap<String, FxHashSet<String>>,
     table: Option<Linked>,
-    /// The nearest `package.json` of each directory asked: its directory and
-    /// name.
     packages: FxHashMap<std::path::PathBuf, (Option<std::path::PathBuf>, Option<String>)>,
-    /// The owner package directories, once the audit has found them.
     owners: FxHashSet<std::path::PathBuf>,
-    /// The root of the monorepo the entry's package belongs to, at its real
-    /// path: every module below it outside `node_modules` is owned too.
     workspace: Option<std::path::PathBuf>,
-    /// Whether the audit is running: it reads no third-party package.
     auditing: bool,
-    /// Each binding's class, as root inference found it.
     classes: FxHashMap<(String, String), Class>,
-    /// Whether each binding holds an Animus value, as traced.
     traced: FxHashMap<(String, String), bool>,
 }
 
-/// The table over every acquired module, with its key order.
 struct Linked {
     table: ModuleTable<String>,
     keys: Vec<String>,
@@ -200,16 +139,12 @@ impl<'c> Loader<'c> {
         }
     }
 
-    /// What the load read and looked for, whether or not it succeeded.
     pub fn into_reads(self) -> LoadReads {
         self.reads
     }
 
-    /// Selects what the system exported from `entry` reaches: `export_name`,
-    /// or the export root inference names.
     pub fn select(&mut self, entry: &str, export_name: Option<&str>) -> Result<Selection<'c>, String> {
         let selected = self.select_reached(entry, export_name);
-        // A failed load still reports what it found in the owned code it read.
         if selected.is_err() {
             self.audit(entry, export_name.unwrap_or("the system"));
         }
@@ -239,9 +174,6 @@ impl<'c> Loader<'c> {
         self.selection(entry, root)
     }
 
-    /// Answers every need: retains what is due, then answers every waiting
-    /// question against one table, then reads every module an answer waits
-    /// on, together, in rounds: one round per depth of route, not per module.
     fn run(&mut self, mut work: VecDeque<Need>) -> Result<(), String> {
         let mut namespaces: FxHashSet<String> = FxHashSet::default();
         let mut companions: FxHashSet<String> = FxHashSet::default();
@@ -316,8 +248,6 @@ impl<'c> Loader<'c> {
         Ok(())
     }
 
-    /// Everything the entry's own imports reach, with no system root: the
-    /// selection a module graph's tests read.
     #[cfg(test)]
     pub(crate) fn reach_all(&mut self, entry: &str) -> Result<Selection<'c>, String> {
         self.retain(entry)?;
@@ -326,8 +256,6 @@ impl<'c> Loader<'c> {
         self.selection(entry, String::new())
     }
 
-    /// The selection, with every request of every acquired module resolved
-    /// to the key the linker registers it by.
     fn selection(&mut self, entry: &str, root: String) -> Result<Selection<'c>, String> {
         let mut specifier_map = FxHashMap::default();
         let mut retained = FxHashMap::default();
@@ -366,17 +294,11 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// Where each registered global style block is declared: for every
-    /// `registerGlobalStyles({ name: binding })` a retained module makes on an
-    /// Animus value, the module that declares the binding and its export of
-    /// it (the one named like the registration, else the first). A name two
-    /// registrations give different origins is left to content.
     fn global_origins(&mut self) -> Result<FxHashMap<String, (String, String)>, String> {
         let mut origins: FxHashMap<String, Option<(String, String)>> = FxHashMap::default();
         let mut retained: Vec<String> = self.modules.iter().filter(|(_, module)| module.retained).map(|(path, _)| path.clone()).collect();
         retained.sort();
         for path in retained {
-            // A module that never names the method makes no registration.
             if !self.modules[&path].raw.contains("registerGlobalStyles") {
                 continue;
             }
@@ -417,8 +339,6 @@ impl<'c> Loader<'c> {
         Ok(origins.into_iter().filter_map(|(name, origin)| origin.map(|origin| (name, origin))).collect())
     }
 
-    /// The module that declares `local` of `module`, through imports, and its
-    /// export of that binding: the one named `prefer`, else the first.
     fn declared_export(&mut self, module: &str, program: &Program<'_>, local: &str, prefer: &str) -> Result<Option<(String, String)>, String> {
         let (declaring, binding) = match declaration(program, local) {
             Some(Decl::Import { spec, name: Some(name) }) => match self.imported(module, &spec, &name)? {
@@ -437,13 +357,8 @@ impl<'c> Loader<'c> {
         Ok(export.map(|export| (declaring, export)))
     }
 
-    /// Fails a reached import or export that links to nothing, as Node
-    /// fails to link it.
     fn unlinked(&mut self, importer: &str, module: &str, name: &str, lookup: ExportLookup<String>) -> Result<(), String> {
         use crate::module_table::{LINK_ABSENT_IMPORT, LINK_AMBIGUOUS_IMPORT};
-        // A type a TypeScript module exports, imported without `type`: the
-        // strip erases it, so it links to nothing and fails nothing. Its
-        // types are read from its source as written.
         if matches!(lookup, ExportLookup::Absent) && is_typescript(module) {
             if !self.type_exports.contains_key(module) {
                 let types = type_only_export_names(&self.modules[module].raw, module);
@@ -456,7 +371,6 @@ impl<'c> Loader<'c> {
         let (code, problem) = match lookup {
             ExportLookup::Ambiguous(_) => (LINK_AMBIGUOUS_IMPORT, "which resolves it ambiguously through `export *`"),
             ExportLookup::Incomplete { openings, .. } => {
-                // A request that resolved to nothing usable: its own reason.
                 if let Some(reason) = openings.iter().find_map(|opening| match &opening.reason {
                     OpeningReason::UnresolvedRequest(marker) => marker.strip_prefix(FAILED),
                     OpeningReason::OutsideStar(_) => None,
@@ -467,8 +381,6 @@ impl<'c> Loader<'c> {
             }
             _ => (LINK_ABSENT_IMPORT, "which does not export it"),
         };
-        // A name the module re-exports fails at that re-export, as Node
-        // names it.
         if self.modules[module].record.indirect_exports.iter().any(|(exported, ..)| exported == name) {
             let problem = if code == LINK_ABSENT_IMPORT { "which resolves to no binding" } else { problem };
             return Err(format!(
@@ -486,7 +398,6 @@ impl<'c> Loader<'c> {
         self.table.as_ref().map(|linked| linked.keys[at].clone()).expect("a lookup built the table")
     }
 
-    /// What `spec`, written in `importer`, resolves to; recorded once.
     fn target(&mut self, importer: &str, spec: &str) -> Target {
         let key = (importer.to_string(), spec.to_string());
         if let Some(target) = self.targets.get(&key) {
@@ -499,8 +410,6 @@ impl<'c> Loader<'c> {
 
     fn resolve(&mut self, importer: &str, spec: &str) -> Target {
         let dir = Path::new(importer).parent().unwrap_or_else(|| Path::new("."));
-        // Crawling an asset import yields an exports-less module whose
-        // `.default` is undefined — the least debuggable failure there is.
         if let Some(reason) = asset_import_reason(spec) {
             return Target::Failed(format!(
                 "asset import '{spec}' in '{importer}' cannot traverse system evaluation ({reason}); reference \
@@ -553,8 +462,6 @@ impl<'c> Loader<'c> {
         }
     }
 
-    /// The real path of `resolved`, recording the resolution when a link
-    /// led elsewhere.
     fn through_links(&mut self, resolved: String) -> String {
         let real = real_path_string(resolved.clone().into());
         if real != resolved {
@@ -563,7 +470,6 @@ impl<'c> Loader<'c> {
         real
     }
 
-    /// Reads `path` for its routes: parsed once, never run.
     fn acquire(&mut self, path: &str) -> Result<(), String> {
         if self.modules.contains_key(path) {
             return Ok(());
@@ -578,8 +484,6 @@ impl<'c> Loader<'c> {
                 ));
             }
         }
-        // Plain JavaScript runs as read, so one reading serves its routes and
-        // its reach.
         let (record, usage, analysis) =
             if is_typescript(path) { (record_of(&raw, path), None, None) } else { self.analyse(&raw, path) };
         self.modules.insert(path.to_string(), Module { retained: false, source: raw.clone(), raw, record, usage, analysis });
@@ -587,14 +491,11 @@ impl<'c> Loader<'c> {
         Ok(())
     }
 
-    /// Reads `path` whole, to run it: stripped, its record taken from what
-    /// runs.
     fn retain(&mut self, path: &str) -> Result<(), String> {
         self.acquire(path)?;
         if self.modules[path].retained {
             return Ok(());
         }
-        // Plain JavaScript runs as read, so its record stands.
         if is_typescript(path) {
             let source = strip_typescript_module(&self.modules[path].raw, path)?;
             let (record, usage, analysis) = self.analyse(&source, path);
@@ -609,11 +510,6 @@ impl<'c> Loader<'c> {
         Ok(())
     }
 
-    /// The imports a retained module's body reads: each named or default
-    /// import it references, and each namespace import by the members it
-    /// reads, or whole when it uses the namespace otherwise. A reached import
-    /// that resolves to nothing usable fails the load; a bare import and an
-    /// import the body never reads are not followed.
     fn reached_imports(&mut self, path: &str) -> Result<Vec<Need>, String> {
         let usage = self.modules[path].usage.clone().expect("a retained module's usage is read");
         if let Some(refused) = usage.refused {
@@ -646,7 +542,6 @@ impl<'c> Loader<'c> {
         Ok(needs)
     }
 
-    /// The table over every acquired module, rebuilt when a module was read.
     fn linked(&mut self) -> &Linked {
         if self.table.is_none() {
             let mut keys: Vec<String> = self.modules.keys().cloned().collect();
@@ -670,15 +565,10 @@ impl<'c> Loader<'c> {
         self.table.as_ref().expect("built above")
     }
 
-    /// Export `name` of `module`, reading each module the answer waits on
-    /// until no route is pending. A star of a stub supplies the name when no
-    /// analysed branch does.
     fn lookup(&mut self, module: &str, name: &str) -> Result<ExportLookup<String>, String> {
         self.settle(|loader| loader.lookup_now(module, name))
     }
 
-    /// `answer`, asked again after reading each module it waits on, until it
-    /// waits on none.
     fn settle<T>(&mut self, mut answer: impl FnMut(&mut Self) -> Result<T, Vec<String>>) -> Result<T, String> {
         loop {
             match answer(self) {
@@ -692,8 +582,6 @@ impl<'c> Loader<'c> {
         }
     }
 
-    /// Export `name` of `module` against the table as read so far, or the
-    /// modules the answer waits on.
     fn lookup_now(&mut self, module: &str, name: &str) -> Result<ExportLookup<String>, Vec<String>> {
         let linked = self.linked();
         let lookup = linked.table.resolve_export(linked.index[module], name);
@@ -705,14 +593,10 @@ impl<'c> Loader<'c> {
         Err(pending)
     }
 
-    /// Every export name of `module`, reading star targets until the list is
-    /// closed.
     fn exported_names(&mut self, module: &str) -> Result<Vec<String>, String> {
         self.settle(|loader| loader.names_now(module))
     }
 
-    /// Every export name of `module` against the table as read so far, or
-    /// the modules the list waits on.
     fn names_now(&mut self, module: &str) -> Result<Vec<String>, Vec<String>> {
         let linked = self.linked();
         let names = linked.table.exported_names(linked.index[module]);
@@ -720,8 +604,6 @@ impl<'c> Loader<'c> {
         if pending.is_empty() { Ok(names.names) } else { Err(pending) }
     }
 
-    /// The (module, binding) export `name` of `module` declares, if it
-    /// resolves to a local binding.
     fn terminal(&mut self, module: &str, name: &str) -> Result<Option<(String, String)>, String> {
         Ok(match self.lookup(module, name)? {
             ExportLookup::Resolved(Terminal::Local { module: at, binding }) => Some((self.key(at), binding)),
@@ -729,9 +611,6 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// The entry's system export: the one export whose terminal is an Animus
-    /// `.seal()`, when every other value export is provably not a system.
-    /// Any other outcome is a located error asking for the export by name.
     fn infer_root(&mut self, entry: &str) -> Result<String, String> {
         let names = self.exported_names(entry)?;
         let mut candidates: Vec<(String, Vec<String>)> = Vec::new();
@@ -763,7 +642,6 @@ impl<'c> Loader<'c> {
         ))
     }
 
-    /// The class of export `name` of `module`.
     fn class_of_export(&mut self, module: &str, name: &str, depth: usize) -> Result<Class, String> {
         if depth > 64 {
             return Ok(Class::Unknown("too deep a route".to_string()));
@@ -779,7 +657,6 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// The class of binding `local` declared in `module`, once per load.
     fn class_of_binding(&mut self, module: &str, local: &str, depth: usize) -> Result<Class, String> {
         let key = (module.to_string(), local.to_string());
         if let Some(class) = self.classes.get(&key) {
@@ -819,9 +696,6 @@ impl<'c> Loader<'c> {
                 Target::Failed(_) => Class::Unknown(format!("'{local}' is imported from an unresolved module")),
             },
         };
-        // A value is no system only when nothing writes the protocol onto it:
-        // no member write or `Object.assign`-like call through its binding
-        // or a `const` alias of it.
         if class == Class::Value {
             return Ok(if written_after(program, local) {
                 Class::Unknown(format!("'{local}' is written after its declaration, directly or through an alias"))
@@ -829,8 +703,6 @@ impl<'c> Loader<'c> {
                 Class::NotSystem
             });
         }
-        // A system created here is known by this declaration; one an alias
-        // reads keeps the declaration that created it.
         Ok(match class {
             Class::System(origin) if origin.is_empty() => Class::System(format!("{module}#{local}")),
             class => class,
@@ -876,8 +748,6 @@ impl<'c> Loader<'c> {
                                 _ => {}
                             }
                         }
-                        // A spread brings no protocol key when its source is an
-                        // Animus non-sealing value.
                         ObjectPropertyKind::SpreadProperty(spread) => {
                             if self.class_of_value(module, program, &spread.argument, depth + 1)? != Class::NotSystem {
                                 return Ok(Class::Unknown("an object spreading a value not traced to Animus".to_string()));
@@ -889,7 +759,6 @@ impl<'c> Loader<'c> {
             }
             Expression::Identifier(identifier) => self.class_of_binding(module, &identifier.name, depth + 1)?,
             Expression::CallExpression(call) => match call.callee.get_inner_expression() {
-                // `(() => expr)()`, as an IIFE builds a value.
                 Expression::ArrowFunctionExpression(arrow) if call.arguments.is_empty() => match arrow.get_expression() {
                     Some(body) => self.class_of_expression(module, program, body, depth + 1)?,
                     None => Class::Unknown("a function call".to_string()),
@@ -928,16 +797,11 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// The class of a value spread into an object: an identifier's binding,
-    /// or the expression itself.
     fn class_of_value(&mut self, module: &str, program: &Program<'_>, expression: &Expression<'_>, depth: usize) -> Result<Class, String> {
         let class = self.class_of_expression(module, program, expression, depth)?;
         Ok(if class == Class::Value { Class::NotSystem } else { class })
     }
 
-    /// Whether `local`, called, is an Animus non-sealing function: an import
-    /// of one from an Animus package, or a method destructured from an
-    /// Animus value.
     fn animus_callable(&mut self, module: &str, program: &Program<'_>, local: &str, depth: usize) -> Result<bool, String> {
         Ok(match declaration(program, local) {
             Some(Decl::Import { spec, name: Some(name) }) => {
@@ -959,8 +823,6 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// Whether binding `local` of `module` holds an Animus value, once per
-    /// load.
     fn animus_binding(&mut self, module: &str, local: &str, depth: usize) -> Result<bool, String> {
         let key = (module.to_string(), local.to_string());
         if let Some(&traced) = self.traced.get(&key) {
@@ -971,18 +833,15 @@ impl<'c> Loader<'c> {
         Ok(traced)
     }
 
-    /// [`analysed`], into the load's arena.
     fn analyse(&self, source: &str, path: &str) -> (ModuleRecord<String, String>, Option<Usage>, Option<Analysis<'c>>) {
         analysed(self.arena, source, path)
     }
 
-    /// `run` over `module`'s source as read, parsed.
     fn parsed<T>(&mut self, module: &str, run: impl FnOnce(&mut Self, &Program<'_>) -> Result<T, String>) -> Result<T, String> {
         let program = self.program(module);
         run(self, program)
     }
 
-    /// `module`'s source as read, parsed once per load.
     fn program(&mut self, module: &str) -> &'c Program<'c> {
         if let Some(program) = self.programs.get(module) {
             return program;
@@ -993,12 +852,8 @@ impl<'c> Loader<'c> {
         program
     }
 
-    /// The (module, binding) an import of `name` from `spec`, written in
-    /// `module`, reads, when it resolves to a local binding.
     fn imported(&mut self, module: &str, spec: &str, name: &str) -> Result<Option<(String, String)>, String> {
         match self.target(module, spec) {
-            // The audit reads no third-party package: what such an import
-            // holds stays untraced.
             Target::Module(path)
                 if self.auditing
                     && !self.owned(&path)
@@ -1014,7 +869,6 @@ impl<'c> Loader<'c> {
         }
     }
 
-    /// Whether `local`, declared in `program`, holds an Animus value.
     fn animus_local(&mut self, module: &str, program: &Program<'_>, local: &str, depth: usize) -> Result<bool, String> {
         Ok(match declaration(program, local) {
             Some(Decl::Init(init)) => self.animus_value(module, program, init, depth + 1)?,
@@ -1040,8 +894,6 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// Whether an expression's value traces to Animus: a call chain rooted at
-    /// a function an Animus package exports, or a binding holding one.
     fn animus_value(&mut self, module: &str, program: &Program<'_>, expression: &Expression<'_>, depth: usize) -> Result<bool, String> {
         if depth > 512 {
             return Ok(false);
@@ -1058,8 +910,6 @@ impl<'c> Loader<'c> {
                 },
             },
             Expression::Identifier(identifier) => self.animus_local(module, program, &identifier.name, depth + 1)?,
-            // A member of an Animus value (a kit's `.system`), or a property of
-            // a module-level object literal that holds one.
             expression => match expression.as_member_expression() {
                 Some(member) => {
                     let property = member.static_property_name().and_then(oxc::str::JSStr::as_str).and_then(|key| match member.object().get_inner_expression() {
@@ -1069,7 +919,6 @@ impl<'c> Loader<'c> {
                     match property {
                         Some(value) => self.animus_value(module, program, value, depth + 1)?,
                         None => {
-                            // An imported object's property, traced in its module.
                             let imported = match (member.static_property_name().and_then(oxc::str::JSStr::as_str), member.object().get_inner_expression()) {
                                 (Some(key), Expression::Identifier(object)) => match declaration(program, &object.name) {
                                     Some(Decl::Import { spec, name: Some(name) }) => Some((spec, name, key.to_string())),
@@ -1095,10 +944,6 @@ impl<'c> Loader<'c> {
         })
     }
 
-    /// Reports each registration in owned code the load did not run: the
-    /// targets of a retained module's requests that do not run, the routed
-    /// modules whose bodies never run, and, transitively, owned modules they
-    /// import. Third-party code is not read. An audit never fails the load.
     fn audit(&mut self, entry: &str, root: &str) {
         self.find_owners(entry);
         self.auditing = true;
@@ -1144,16 +989,9 @@ impl<'c> Loader<'c> {
         }
     }
 
-    /// The registrations `source` makes, as findings: proved when the call
-    /// runs as its module evaluates and its receiver traces to an Animus
-    /// builder; unproved when it sits in a function, its receiver cannot be
-    /// traced (a third-party value's included), or the method is read where
-    /// the audit cannot follow it to a call (bound, passed or stored).
     fn audit_source(&mut self, path: &str, source: &str, root: &str) {
         const REGISTRATIONS: [&str; 4] =
             ["registerGlobalStyles", "registerKeyframes", "registerPositionTry", "registerViewTransitions"];
-        // A module that never names a registration method, even through an
-        // escape in an identifier, makes none.
         if !REGISTRATIONS.iter().any(|method| source.contains(method)) && !source.contains("\\u") {
             return;
         }
@@ -1167,9 +1005,6 @@ impl<'c> Loader<'c> {
         let semantic = SemanticBuilder::new().with_build_nodes(true).build(&program).semantic;
         for node in semantic.nodes().iter() {
             let AstKind::CallExpression(call) = node.kind() else { continue };
-            // The method and the value it is called on, as far as the call
-            // shows them: `x.register…()`, `x.register….call()`, or a
-            // destructured or imported `register…()`.
             let callee = call.callee.get_inner_expression();
             let found: Option<(String, Option<&Expression<'_>>)> = match callee.as_member_expression() {
                 Some(member) => match member.static_property_name().and_then(oxc::str::JSStr::as_str) {
@@ -1231,9 +1066,6 @@ impl<'c> Loader<'c> {
             };
             self.reads.findings.push(finding);
         }
-        // A registration method read anywhere but as the callee of a call (or
-        // of its `.call`/`.apply`): bound, passed or stored, it may still be
-        // called, where the audit cannot follow.
         let nodes = semantic.nodes();
         let callee_of = |id: oxc::semantic::NodeId, span: oxc::span::Span| -> bool {
             use oxc::span::GetSpan;
@@ -1300,8 +1132,6 @@ impl<'c> Loader<'c> {
         });
     }
 
-    /// What code is owned: the entry's package, the session's declared
-    /// workspaces, and the monorepo the entry's package belongs to.
     fn find_owners(&mut self, entry: &str) {
         let mut owners: FxHashSet<std::path::PathBuf> =
             self.context.workspaces.values().map(|dir| resolution::real_path(dir.clone())).collect();
@@ -1311,12 +1141,6 @@ impl<'c> Loader<'c> {
         self.workspace = package.and_then(|package| self.find_workspace(&package));
     }
 
-    /// The monorepo root above `package`: the nearest directory, from the
-    /// package up, whose `package.json` has a `workspaces` field or that
-    /// holds a `pnpm-workspace.yaml`, never above the repository the package
-    /// is in (a directory holding `.git`). The declarations only mark the
-    /// root; which packages they name is not read. Each file probed is read
-    /// evidence, or watched for its creation where absent.
     fn find_workspace(&mut self, package: &Path) -> Option<std::path::PathBuf> {
         let mut dir = package.to_path_buf();
         loop {
@@ -1341,8 +1165,6 @@ impl<'c> Loader<'c> {
             if declares || pnpm_declares {
                 return Some(resolution::real_path(dir));
             }
-            // The repository boundary, a directory or a worktree's file: its
-            // removal moves the boundary, so it is read evidence too.
             let git = dir.join(".git");
             if git.exists() {
                 self.reads.read.insert(git.to_string_lossy().to_string());
@@ -1355,27 +1177,18 @@ impl<'c> Loader<'c> {
         }
     }
 
-    /// Whether `path` is owned code: in an owner package, below the entry's
-    /// monorepo root in no `node_modules`, or in a source kit (a package
-    /// declaring the `animus` source condition), wherever it is installed.
-    /// Each manifest that decides it is read evidence.
     fn owned(&mut self, path: &str) -> bool {
         let Some(dir) = self.package_dir(Path::new(path)) else { return false };
         self.reads.read.insert(dir.join("package.json").to_string_lossy().to_string());
         self.owners.contains(&dir) || self.in_workspace(path) || crate::declares_kit_source(&dir)
     }
 
-    /// Whether the module at `path` lies below the monorepo root, by its own
-    /// real path, in no `node_modules`.
     fn in_workspace(&self, path: &str) -> bool {
         let Some(root) = &self.workspace else { return false };
         let real = resolution::real_path(std::path::PathBuf::from(path));
         real.strip_prefix(root).is_ok_and(|relative| !relative.iter().any(|segment| segment == "node_modules"))
     }
 
-    /// Whether `spec`, written in `module`, names one of
-    /// [`crate::ANIMUS_PACKAGES`]: by the package its resolved file belongs
-    /// to, so a subpath and an in-repo relative import of its source count.
     fn animus_module(&mut self, module: &str, spec: &str) -> Result<bool, String> {
         if crate::is_animus_specifier(spec) {
             return Ok(true);
@@ -1384,18 +1197,14 @@ impl<'c> Loader<'c> {
         Ok(self.package_name(Path::new(&path)).as_deref().is_some_and(crate::is_animus_package))
     }
 
-    /// The name in the nearest `package.json` above `file`.
     fn package_name(&mut self, file: &Path) -> Option<String> {
         self.package_of(file).1
     }
 
-    /// The directory of the nearest `package.json` above `file`.
     fn package_dir(&mut self, file: &Path) -> Option<std::path::PathBuf> {
         self.package_of(file).0
     }
 
-    /// The nearest `package.json` above `file`: its directory and name, each
-    /// directory walked once per load, every manifest probed recorded.
     fn package_of(&mut self, file: &Path) -> (Option<std::path::PathBuf>, Option<String>) {
         let Some(start) = file.parent() else { return (None, None) };
         let mut dir = start.to_path_buf();
@@ -1406,8 +1215,6 @@ impl<'c> Loader<'c> {
             }
             walked.push(dir.clone());
             let manifest = dir.join("package.json");
-            // Each manifest probed decides ownership and identity: one found is
-            // read evidence, one absent is watched for its creation.
             let probed = manifest.to_string_lossy().to_string();
             if !manifest.is_file() {
                 self.reads.missing.insert(probed);
@@ -1432,9 +1239,6 @@ impl<'c> Loader<'c> {
     }
 }
 
-/// Refuses, with its location, construction a retained module cannot run
-/// as selected: direct `eval` and `with`, which read bindings the selection
-/// cannot see, and top-level `await`, which the loader does not run.
 fn refuse_unsupported(semantic: &oxc::semantic::Semantic<'_>, source: &str, path: &str) -> Result<(), String> {
     use oxc::span::GetSpan;
     let at = |offset: u32| {
@@ -1445,7 +1249,6 @@ fn refuse_unsupported(semantic: &oxc::semantic::Semantic<'_>, source: &str, path
     for node in semantic.nodes().iter() {
         let refused = match node.kind() {
             AstKind::CallExpression(call) => match &call.callee {
-                // Direct when `eval` names no binding the module declares.
                 Expression::Identifier(callee)
                     if callee.name == "eval" && scoping.get_reference(callee.reference_id()).symbol_id().is_none() =>
                 {
@@ -1473,10 +1276,6 @@ fn refuse_unsupported(semantic: &oxc::semantic::Semantic<'_>, source: &str, path
     Ok(())
 }
 
-/// Whether `expression` is an array the language builds: an array literal,
-/// `Object.keys`, `values` or `entries`, `Array.from` or `of`, or an array
-/// method that returns an array, called on one. `Object` and `Array` count
-/// only where the module does not rebind them.
 fn builtin_array(program: &Program<'_>, expression: &Expression<'_>) -> bool {
     const RETURNS_ARRAY: [&str; 12] =
         ["sort", "map", "filter", "slice", "concat", "flat", "flatMap", "reverse", "toSorted", "toReversed", "toSpliced", "with"];
@@ -1496,10 +1295,6 @@ fn builtin_array(program: &Program<'_>, expression: &Expression<'_>) -> bool {
     }
 }
 
-/// A class as a value: unknown when a static member may carry the protocol
-/// (named `toConfig` or `getVocabularyRecord`, or computed), or when it
-/// extends another class, whose statics it inherits unread; a value
-/// otherwise.
 fn class_shape(class: &oxc::ast::ast::Class<'_>) -> Class {
     use oxc::ast::ast::ClassElement;
     if class.heritage.is_some() {
@@ -1518,7 +1313,6 @@ fn class_shape(class: &oxc::ast::ast::Class<'_>) -> Class {
     if carries { Class::Unknown("a class whose static members may carry the system protocol".to_string()) } else { Class::Value }
 }
 
-/// A builder method that never seals: its result is not a system.
 fn non_sealing_method(name: &str) -> bool {
     matches!(
         name,
@@ -1529,7 +1323,6 @@ fn non_sealing_method(name: &str) -> bool {
     })
 }
 
-/// A function an Animus package exports that never returns a system.
 fn non_sealing_function(name: &str) -> bool {
     matches!(
         name,
@@ -1538,24 +1331,17 @@ fn non_sealing_function(name: &str) -> bool {
     )
 }
 
-/// How a module declares a binding, as root inference reads it.
 enum Decl<'a, 'p> {
     Init(&'a Expression<'p>),
-    /// `let x;` then `x = …` at module level.
     Assigned(Vec<&'a Expression<'p>>),
     Destructured { key: String, from: &'a Expression<'p> },
     Import { spec: String, name: Option<String> },
-    /// A function or enum: a value, which a later write may still make one.
     Value,
-    /// A class, by its body: a static member may carry the protocol.
     Class(&'a oxc::ast::ast::Class<'p>),
-    /// A `let` or `var` written where its value cannot be read.
     Rebound,
-    /// A binding with no value to classify.
     NotSystem,
 }
 
-/// The module-level declaration of `local` in `program`.
 fn declaration<'a, 'p>(program: &'a Program<'p>, local: &str) -> Option<Decl<'a, 'p>> {
     for stmt in &program.body {
         let declaration = match stmt {
@@ -1599,8 +1385,6 @@ fn declaration<'a, 'p>(program: &'a Program<'p>, local: &str) -> Option<Decl<'a,
                 for declarator in &variables.declarations {
                     match &declarator.id {
                         BindingPattern::BindingIdentifier(id) if id.name == local => {
-                            // A `let` or `var` written again holds each value it
-                            // is given, in turn.
                             let later = if variables.kind.is_const() { Vec::new() } else { assignments(program, local) };
                             if !variables.kind.is_const() && rebound(program, local, later.len()) {
                                 return Some(Decl::Rebound);
@@ -1637,7 +1421,6 @@ fn declaration<'a, 'p>(program: &'a Program<'p>, local: &str) -> Option<Decl<'a,
     None
 }
 
-/// Property `key` of the module-level object literal `binding`.
 fn literal_property<'a, 'p>(program: &'a Program<'p>, binding: &str, key: &str) -> Option<&'a Expression<'p>> {
     match declaration(program, binding) {
         Some(Decl::Init(Expression::ObjectExpression(literal))) => literal.properties.iter().find_map(|property| match property {
@@ -1650,7 +1433,6 @@ fn literal_property<'a, 'p>(program: &'a Program<'p>, binding: &str, key: &str) 
     }
 }
 
-/// The values `local` is assigned at module level.
 fn assignments<'a, 'p>(program: &'a Program<'p>, local: &str) -> Vec<&'a Expression<'p>> {
     program
         .body
@@ -1670,9 +1452,6 @@ fn assignments<'a, 'p>(program: &'a Program<'p>, local: &str) -> Vec<&'a Express
         .collect()
 }
 
-/// Whether the module-level binding `local` is written anywhere other than
-/// by the `read` plain assignments at module level: in a function, by a
-/// compound or update operator, or as a destructuring target.
 fn rebound(program: &Program<'_>, local: &str, read: usize) -> bool {
     let semantic = SemanticBuilder::new().build(program).semantic;
     let scoping = semantic.scoping();
@@ -1680,13 +1459,8 @@ fn rebound(program: &Program<'_>, local: &str, read: usize) -> bool {
     scoping.get_resolved_references(symbol).filter(|reference| reference.is_write()).count() > read
 }
 
-/// Whether `program` writes a member of `local` at module level, or passes
-/// it first to `Object.assign`, `defineProperty`, `defineProperties` or
-/// `setPrototypeOf`.
 fn written_after(program: &Program<'_>, local: &str) -> bool {
     let semantic = SemanticBuilder::new().with_build_nodes(true).build(program).semantic;
-    // `local` and each binding that aliases it: `const alias = local`, at any
-    // depth, and aliases of those.
     let mut aliases: FxHashSet<String> = FxHashSet::from_iter([local.to_string()]);
     loop {
         let before = aliases.len();
@@ -1724,12 +1498,9 @@ fn written_after(program: &Program<'_>, local: &str) -> bool {
     found
 }
 
-/// The member a reference to a namespace reads, when it reads one by a
-/// static name and does not write it.
 fn static_member(semantic: &oxc::semantic::Semantic<'_>, node: oxc::semantic::NodeId) -> Option<String> {
     let nodes = semantic.nodes();
     match nodes.parent_kind(node) {
-        // A write through a namespace throws at runtime, as ESM throws.
         AstKind::StaticMemberExpression(member) => Some(member.property.name.to_string()),
         AstKind::ComputedMemberExpression(member) => match &member.expression {
             Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_string),
@@ -1740,7 +1511,6 @@ fn static_member(semantic: &oxc::semantic::Semantic<'_>, node: oxc::semantic::No
     }
 }
 
-/// The modules a set of openings waits on: requests to modules not yet read.
 fn pending_of(openings: &[crate::module_table::Opening]) -> Vec<String> {
     openings
         .iter()
@@ -1751,10 +1521,6 @@ fn pending_of(openings: &[crate::module_table::Opening]) -> Vec<String> {
         .collect()
 }
 
-/// An open answer with no pending route, its stub stars closed as the
-/// linker closes them. A request that resolved to nothing usable keeps it
-/// open, for its reason, whatever another branch knows: Node fails to link
-/// a star of a missing module.
 fn close_stub_stars(
     known: Vec<Terminal<String>>,
     openings: Vec<crate::module_table::Opening>,
@@ -1770,7 +1536,6 @@ fn close_stub_stars(
     crate::linked::close_stub_stars(known, openings, name, |stub| stubs.get(stub).is_some_and(|names| names.contains(name)))
 }
 
-/// A byte offset's 1-based line and column (in characters).
 fn line_column(source: &str, offset: u32) -> (usize, usize) {
     let before = &source[..offset as usize];
     let line = before.matches('\n').count() + 1;
@@ -1782,18 +1547,11 @@ fn is_typescript(path: &str) -> bool {
     [".ts", ".tsx", ".mts", ".cts", ".jsx"].iter().any(|extension| path.ends_with(extension))
 }
 
-/// A module's runtime imports and exports from its syntax, requests by
-/// specifier in source order. Type-only declarations, and local exports of a
-/// name only a type declares, are left out: they name no runtime binding.
 pub(crate) fn record_of(source: &str, path: &str) -> ModuleRecord<String, String> {
     let allocator = Allocator::default();
     record_from(&Parser::new(&allocator, source, source_type(path)).parse().program)
 }
 
-/// A module's record and what its body reads of its imports, from one
-/// reading: each named or default import it references, and each namespace
-/// import by the members it reads, or whole when it uses it otherwise. An
-/// import the body never reads is left out.
 fn analysed<'c>(arena: &'c Allocator, source: &str, path: &str) -> (ModuleRecord<String, String>, Option<Usage>, Option<Analysis<'c>>) {
     let source: &'c str = arena.alloc_str(source);
     let program: &'c Program<'c> = arena.alloc(Parser::new(arena, source, source_type(path)).parse().program);
@@ -1844,7 +1602,6 @@ fn record_from(program: &Program<'_>) -> ModuleRecord<String, String> {
             requests.len() - 1
         }
     };
-    // Names only a type declares, and each imported binding.
     let mut types: FxHashSet<String> = FxHashSet::default();
     let mut values: FxHashSet<String> = FxHashSet::default();
     let mut imported: FxHashMap<String, (usize, ImportName)> = FxHashMap::default();
@@ -1873,9 +1630,6 @@ fn record_from(program: &Program<'_>) -> ModuleRecord<String, String> {
     for stmt in &program.body {
         match stmt {
             Statement::ImportDeclaration(decl) => {
-                // `import type`, and `import { type A }` with no value
-                // specifier, are erased with their request; a bare
-                // `import 'x'` keeps its.
                 let values = decl.specifiers.iter().flatten().filter(|specifier| {
                     !matches!(specifier, ImportDeclarationSpecifier::ImportSpecifier(named) if named.import_kind.is_type())
                 });
@@ -1962,17 +1716,11 @@ fn record_from(program: &Program<'_>) -> ModuleRecord<String, String> {
 
 #[cfg(test)]
 mod tests {
-    //! The bounded loader's contract: a load runs only what the exported
-    //! system reaches, reports registrations in owned code it did not run,
-    //! and keeps Node's evaluation order among what it runs.
-
     use std::fs;
     use std::path::{Path, PathBuf};
 
     use crate::{load_system_module, load_system_module_reading, LoadReads, ResolutionContext, SystemConfig};
 
-    /// A stand-in `@animus-ui/react`: the loader knows Animus by package
-    /// identity, so this package is Animus to it.
     const FAKE_SYSTEM: &str = "\
         const sealed = (globals, keyframes) => ({\n\
           toConfig: () => ({ propConfig: '{}', groupRegistry: '{}' }),\n\
@@ -1992,8 +1740,6 @@ mod tests {
           build() { const manifest = { tokenMap: { ...this.tokens } }; return { manifest, serialize: () => ({ scalesJson: JSON.stringify(manifest.tokenMap), variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) }; },\n\
         });\n";
 
-    /// A scratch project: its files, a `package.json`, and the stand-in
-    /// system package.
     fn project(label: &str, files: &[(&str, &str)]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("animus-bounded-{}-{label}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2034,9 +1780,6 @@ mod tests {
         export const holder = { bundle: createSystem().build() };\n";
     const SYSTEM: &str = "import { holder } from './state';\nimport './side';\nexport { theme } from './state';\nexport const ds = holder.bundle.seal();\n";
 
-    /// Contract (owner ruling): a registration made by importing a module
-    /// the system does not reach is not applied, and the load reports it
-    /// where it is written; so is a keyframe registration.
     #[test]
     fn a_registration_the_system_does_not_reach_is_reported_not_applied() {
         for (label, side, expected) in [
@@ -2059,8 +1802,6 @@ mod tests {
         }
     }
 
-    /// Contract (owner ruling): a module that mutates the theme's tokens is
-    /// not run when the system does not reach it, and is not reported.
     #[test]
     fn token_mutation_from_another_module_is_not_applied_or_reported() {
         let side = "import { theme } from './state';\ntheme.manifest.tokenMap.ink = '#654321';\n";
@@ -2070,9 +1811,6 @@ mod tests {
         assert_eq!(config.load_findings_json, None);
     }
 
-    /// Contract (owner ruling): an import the system does not read is not
-    /// followed, so code it names that cannot load here (Intl, a missing
-    /// file, a Node builtin) does not fail the load.
     #[test]
     fn an_import_the_system_does_not_read_does_not_fail_the_load() {
         let system = "import { holder } from './state';\nimport './intl';\nimport './missing';\nimport 'node:fs';\nexport { theme } from './state';\nexport const ds = holder.bundle.seal();\n";
@@ -2080,8 +1818,6 @@ mod tests {
         load(&dir, "system.ts", None).expect("unread imports fail nothing");
     }
 
-    /// Contract: code a reached module runs that the loader cannot run as
-    /// selected fails the load with its location.
     #[test]
     fn retained_code_the_loader_cannot_run_fails_with_its_location() {
         for (label, helper, expected) in [
@@ -2096,9 +1832,6 @@ mod tests {
         }
     }
 
-    /// Contract: the system export is inferred only when certain: exactly
-    /// one sealed system, counted by the declaration that creates it, and no
-    /// export that may be one. Anything else asks for the export by name.
     #[test]
     fn the_system_export_is_inferred_only_when_certain() {
         let sealed = "import { createSystem, createTheme } from '@animus-ui/react';\nexport const theme = createTheme().build();\n";
@@ -2118,16 +1851,12 @@ mod tests {
                 (result, expected) => panic!("{label}: {:?} for {expected:?}", result.map(|_| ())),
             }
         }
-        // A star-forwarded system, and a helper-built one named explicitly.
         let dir = project("root-star", &[("system.js", "export * from './inner.js';\n"), ("inner.js", &format!("{sealed}export const ds = createSystem().build().seal();\n"))]);
         load(&dir, "system.js", None).expect("a star-forwarded system infers");
         let dir = project("root-named", &[("system.js", &format!("{sealed}const makeDs = () => createSystem().build().seal();\nexport const ds = makeDs();\n"))]);
         load(&dir, "system.js", Some("ds")).expect("the named export loads");
     }
 
-    /// Contract: modules behind barrels run in Node's order, though the
-    /// barrels never run: Node gives `{"a":2,"b":1,"ran":["barrel"]}`, and
-    /// the bounded load the same order without the barrel's own code.
     #[test]
     fn modules_behind_a_barrel_run_in_node_order() {
         let theme = "export const theme = { serialize: () => ({ scalesJson: JSON.stringify(data), variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
@@ -2145,9 +1874,6 @@ mod tests {
         assert_eq!(config.scales_json, r#"{"a":2,"b":1,"ran":[]}"#);
     }
 
-    /// Contract: a cycle among reached modules keeps Node's order: `b` runs
-    /// first, its function hoisted, as Node runs it (Node:
-    /// `{"first":"a","b":"a","a":"afunction"}`).
     #[test]
     fn a_cycle_among_reached_modules_keeps_node_order() {
         let theme = "export const theme = { serialize: () => ({ scalesJson: JSON.stringify(data), variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
@@ -2163,8 +1889,6 @@ mod tests {
         assert_eq!(config.scales_json, r#"{"first":"a","b":"a","a":"afunction"}"#);
     }
 
-    /// Contract: a namespace read only by member reaches those members; one
-    /// used whole is a module namespace with every name, in code-unit order.
     #[test]
     fn a_namespace_reaches_what_its_use_reads() {
         let theme = "export const theme = { serialize: () => ({ scalesJson: JSON.stringify(data), variableMapJson: '{}', variableCss: '', contextualVarsJson: '{}' }) };\n";
@@ -2182,9 +1906,6 @@ mod tests {
         assert_eq!(config.scales_json, r#"{"keys":["Mid","alpha","zeta"],"own":4}"#);
     }
 
-    /// Contract: a name only a type declares routes nowhere, so a star target
-    /// exporting `interface ds` beside one exporting a real `ds` is not
-    /// ambiguous.
     #[test]
     fn a_type_only_name_does_not_make_a_route_ambiguous() {
         let dir = project(
@@ -2199,10 +1920,6 @@ mod tests {
         load(&dir, "system.ts", None).expect("the type routes nowhere");
     }
 
-    /// Contract: the theme manifests name each built theme where main's
-    /// whole-graph load named it: through a barrel that never runs, through a
-    /// re-export of a module that runs, and in a kit whose system the app
-    /// extends.
     #[test]
     fn theme_manifests_keep_routed_and_kit_themes() {
         let dir = project(
@@ -2234,9 +1951,6 @@ mod tests {
         }
     }
 
-    /// Contract (intended change): a registered block names the module that
-    /// declares the binding its registration names, even when another module
-    /// exports a block of equal content.
     #[test]
     fn a_registered_block_names_the_module_declaring_its_binding() {
         let dir = project(
@@ -2253,9 +1967,6 @@ mod tests {
         assert_eq!(blocks["reset"]["sourceExport"], "reset", "{blocks}");
     }
 
-    /// Contract: the audit reports what it can prove as an omission, and what
-    /// it cannot as unproved, a call on a third-party value included; it
-    /// never reads a third-party package.
     #[test]
     fn the_audit_proves_what_it_reports() {
         let side = "import { holder } from './state';\nimport { tracker } from 'analytics';\n\
@@ -2285,10 +1996,6 @@ mod tests {
         assert!(!config.dependencies.iter().any(|path| path.ends_with("analytics/index.js")), "{:?}", config.dependencies);
     }
 
-    /// Contract (C8): a kit named in the context's instances is evaluated
-    /// from the host's instance, from every importer, so an aliased kit's
-    /// vocabulary is the one the bundle renders; Animus's own package is
-    /// never redirected, whatever the map holds.
     #[test]
     fn a_kit_is_evaluated_from_the_hosts_instance_and_never_the_system_package() {
         let kit = |ink: &str| {
@@ -2328,13 +2035,6 @@ mod tests {
         assert_eq!(hosted.expect("the host's instance loads").scales_json, r##"{"ink":"#222222"}"##);
     }
 
-    /// Contract: the audit owns the code of the repository's monorepo: every
-    /// module the system imports from below the nearest root declared by a
-    /// `workspaces` field or a `pnpm-workspace.yaml`, in no `node_modules`,
-    /// whatever the declaration lists, and never past the repository's
-    /// `.git`. An unreached registration there is reported, as in the app;
-    /// one in a dependency, or claimed only by an unrelated parent
-    /// repository, is not. The declaring file is watched.
     #[test]
     fn the_audit_owns_the_repositorys_monorepo() {
         const SIDE: &str =
@@ -2355,8 +2055,6 @@ mod tests {
             files
         };
         let unreached = |file: &str| vec![(crate::REGISTRATION_UNREACHED.to_string(), file.to_string(), 2)];
-        /// A layout, the load root, the findings expected, and the declaring
-        /// file the load must watch.
         type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str, Vec<(String, String, usize)>, Option<&'a str>);
         let cases: Vec<Case> = vec![
             (
@@ -2438,10 +2136,6 @@ mod tests {
         }
     }
 
-    /// Contract: the repository boundary that stops the monorepo walk is
-    /// watched, whether `.git` is a directory or a worktree's file: removing
-    /// it lets an enclosing monorepo claim the code, so the load that
-    /// depended on it reloads and then reports what that root owns.
     #[test]
     fn the_repository_boundary_is_watched() {
         for (label, boundary) in [("directory", "child/.git/HEAD"), ("worktree-file", "child/.git")] {
@@ -2481,9 +2175,6 @@ mod tests {
         }
     }
 
-    /// Contract: what a load reads is what it watches: the modules it ran,
-    /// routed through or audited, never a module nothing reaches; and a
-    /// failed load keeps its reads and its findings.
     #[test]
     fn a_load_watches_what_it_read_and_keeps_findings_on_failure() {
         let dir = project(
@@ -2503,8 +2194,6 @@ mod tests {
             assert!(read.contains(&expected), "{expected} in {read:?}");
         }
         assert!(!read.iter().any(|path| path.contains("unread")), "{read:?}");
-        // The system now reads a module that fails: the load fails, keeping
-        // what it read and the finding it made.
         fs::write(dir.join("state.ts"), format!("{STATE}import {{ nope }} from './absent-module';\nexport const uses = nope;\n")).unwrap();
         let mut reads = LoadReads::default();
         let failed = load_system_module_reading(&entry.to_string_lossy(), &dir.to_string_lossy(), None, &ResolutionContext::default(), &mut reads);
@@ -2515,8 +2204,6 @@ mod tests {
         assert!(reads.missing.iter().any(|path| path.contains("absent-module")), "{:?}", reads.missing);
     }
 
-    /// Contract: root inference counts an export as no system only when it
-    /// proves the protocol absent, and a reassigned binding is no proof.
     #[test]
     fn root_inference_proves_absence_or_asks() {
         let head = "import { createSystem, createTheme } from '@animus-ui/react';\n";
@@ -2535,8 +2222,6 @@ mod tests {
         }
     }
 
-    /// Contract: a star of a module that cannot be found keeps the route
-    /// open, as Node fails to link it, even when another star has the name.
     #[test]
     fn a_missing_star_branch_fails_the_route() {
         let dir = project(
@@ -2551,8 +2236,6 @@ mod tests {
         assert!(error.contains("missing.js"), "{error}");
     }
 
-    /// Contract: a registration method the audit cannot follow to a call,
-    /// bound or spelled with an escape, is reported unproved, never omitted.
     #[test]
     fn an_unfollowed_registration_is_unproved_not_omitted() {
         for (label, side) in [
@@ -2566,8 +2249,6 @@ mod tests {
         }
     }
 
-    /// Contract: each manifest the ownership walk probes is watched: a
-    /// nearer `package.json` created later changes ownership and findings.
     #[test]
     fn a_missing_nearer_manifest_is_watched() {
         let dir = project(

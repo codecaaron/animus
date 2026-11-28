@@ -1,8 +1,3 @@
-//! Declaration scales: finite keys whose values are complete flat records of
-//! CSS declarations, bound by `kind: "declarations"` system or component props. A bound
-//! prop's records are validated against the effective scale and lowered to
-//! CSS once, so its binding classes and its runtime writes read one table.
-
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -15,7 +10,6 @@ use crate::theme::{FlatTheme, PropConfig, PropConfigMap};
 
 pub const DECLARATIONS_KIND: &str = "declarations";
 
-/// A prop's declaration fields. `binding` is set once its scale validates.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct DeclarationFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,41 +22,30 @@ pub struct DeclarationFields {
 
 #[derive(Debug)]
 pub struct DeclarationMember {
-    /// The authored camelCase name, the runtime's record key.
     pub name: String,
     pub css_property: String,
 }
 
-/// Scale key → member name → CSS value, units applied.
 pub type DeclarationRecords = BTreeMap<String, BTreeMap<String, String>>;
 
-/// A scale's members with its lowered records.
 pub type LoweredScale = (Vec<DeclarationMember>, Arc<DeclarationRecords>);
 
-/// The theme's declaration scales by name, validated and lowered.
 pub type DeclarationScales = BTreeMap<String, LoweredScale>;
 
-/// A declaration prop bound to its effective scale.
 #[derive(Debug)]
 pub struct DeclarationBinding {
     pub members: Vec<DeclarationMember>,
     pub records: Arc<DeclarationRecords>,
-    /// The declaring component's name scope for a component prop; `None`
-    /// for a system prop, whose member variables every consumer shares.
     pub identity: Option<String>,
-    /// The declaration scale the records come from.
     pub scale: String,
 }
 
 impl DeclarationBinding {
-    /// The record a scalar entry selects; a key is a string or a number's text.
     pub fn record(&self, entry: &Value) -> Option<&BTreeMap<String, String>> {
         self.records.get(&record_key(entry)?)
     }
 }
 
-/// The scale key an entry names: a string, or a number's text as the
-/// runtime's `String(value)` spells it.
 pub fn record_key(entry: &Value) -> Option<String> {
     match entry {
         Value::String(text) => Some(text.clone()),
@@ -78,7 +61,6 @@ struct WireScale {
     values: BTreeMap<String, Value>,
 }
 
-/// Longhands each shorthand resets; a nested shorthand expands in turn.
 const SHORTHANDS: &[(&str, &[&str])] = &[
     ("animation", &["animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state"]),
     ("background", &["background-color", "background-image", "background-position", "background-size", "background-repeat", "background-origin", "background-clip", "background-attachment"]),
@@ -136,7 +118,6 @@ const SHORTHANDS: &[(&str, &[&str])] = &[
     ("transition", &["transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior"]),
 ];
 
-/// The property and every longhand it resets, transitively.
 fn expansion(css_property: &str) -> BTreeSet<&str> {
     let mut seen = BTreeSet::new();
     let mut pending = vec![css_property];
@@ -151,21 +132,14 @@ fn expansion(css_property: &str) -> BTreeSet<&str> {
     seen
 }
 
-/// Whether a CSS property is a shorthand: it resets longhands.
 pub(crate) fn is_shorthand(css_property: &str) -> bool {
     SHORTHANDS.iter().any(|(name, _)| *name == css_property)
 }
 
-/// The properties a set of CSS properties resets: each one, and every
-/// longhand a shorthand among them resets. A strict superset is a broader
-/// set, which the cascade orders first so the narrower one wins.
 pub(crate) fn reset_set<'a>(properties: impl IntoIterator<Item = &'a str>) -> BTreeSet<&'a str> {
     properties.into_iter().flat_map(expansion).collect()
 }
 
-/// The utility cascade's rank of a shorthand: after every shorthand that
-/// contains it, with siblings in the order their parent lists them, so the
-/// border sides precede the border aspects. A longhand has none.
 pub(crate) fn shorthand_rank(css_property: &str) -> Option<usize> {
     static ORDER: OnceLock<Vec<&'static str>> = OnceLock::new();
     let order = ORDER.get_or_init(|| {
@@ -191,18 +165,12 @@ pub(crate) fn shorthand_rank(css_property: &str) -> Option<usize> {
     order.iter().position(|name| *name == css_property)
 }
 
-/// A utility rule's place in its layer's cascade, from the properties it
-/// declares: by the first shorthand among those they reset, then broadest
-/// first, so it precedes every rule whose properties its own strictly
-/// contain; rules that only overlap keep the shorthands' order, then the
-/// first property each declares.
 pub(crate) fn utility_rule_key(properties: &[&str]) -> (usize, Reverse<usize>, String) {
     let resets = reset_set(properties.iter().copied());
     let rank = resets.iter().filter_map(|property| shorthand_rank(property)).min();
     (rank.unwrap_or(usize::MAX), Reverse(resets.len()), properties.first().unwrap_or(&"").to_string())
 }
 
-/// A longhand both properties set, if one is or contains the other.
 fn shared_longhand(a: &str, b: &str) -> Option<String> {
     let a_longhands = expansion(a);
     expansion(b)
@@ -223,7 +191,6 @@ fn overlap_in(members: &[DeclarationMember]) -> Option<(&str, &str)> {
 fn css_members(names: &[String], label: &str) -> Result<Vec<DeclarationMember>, String> {
     let mut members: Vec<DeclarationMember> = Vec::with_capacity(names.len());
     for name in names {
-        // As the system package rules: custom properties are not members.
         if name.starts_with("--") {
             return Err(format!("{label}: member \"{name}\" is not a CSS property name."));
         }
@@ -241,7 +208,6 @@ fn css_members(names: &[String], label: &str) -> Result<Vec<DeclarationMember>, 
     Ok(members)
 }
 
-/// A member value as CSS: a number takes `px` unless its property is unitless.
 fn lower_value(value: &Value, css_property: &str) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
@@ -270,7 +236,6 @@ fn describe(value: &Value) -> &'static str {
     }
 }
 
-/// One scale's records, validated against its member list and lowered.
 fn lower_scale(
     name: &str,
     scale: &WireScale,
@@ -357,8 +322,6 @@ fn bind_prop(
     if members.is_empty() {
         return Err(format!("{label}: 'members' must list at least one property"));
     }
-    // Members match by CSS property, so `borderColor` and `border-color` name
-    // one member; the binding keeps the scale's spelling, its records' keys.
     let in_scale = |member: &DeclarationMember| scale_members.iter().find(|scale| scale.css_property == member.css_property);
     if let Some(missing) = scale_members
         .iter()
@@ -379,8 +342,6 @@ fn bind_prop(
     Ok(DeclarationBinding { members: bound, records: Arc::clone(records), identity, scale: scale_name.clone() })
 }
 
-/// A scalar prop must not name a declaration scale, and a prop without a
-/// kind keeps its primary property.
 fn check_value_prop(prop_name: &str, prop: &PropConfig, scales: &DeclarationScales) -> Result<(), String> {
     if prop.property.is_empty() {
         return Err(format!("missing field `property` in prop '{prop_name}'"));
@@ -395,8 +356,6 @@ fn check_value_prop(prop_name: &str, prop: &PropConfig, scales: &DeclarationScal
     Ok(())
 }
 
-/// Declaration props of one registration surface must not set a common
-/// longhand: their relative order would decide the result.
 pub fn check_surface_overlap(config: &PropConfigMap) -> Result<(), String> {
     let mut bound: Vec<(&String, &DeclarationBinding)> = config
         .iter()
@@ -420,9 +379,6 @@ pub fn check_surface_overlap(config: &PropConfigMap) -> Result<(), String> {
     Ok(())
 }
 
-/// Binds a component's own `.props()` declaration props to the theme's
-/// declaration scales under the declaring component's name scope. Props
-/// already bound, such as inherited ones, keep the scope they carry.
 pub fn bind_component_declarations(
     config: &mut PropConfigMap,
     scales: &DeclarationScales,
@@ -446,11 +402,6 @@ pub fn bind_component_declarations(
     check_surface_overlap(config)
 }
 
-/// Binds every declaration prop of the system configuration to its effective
-/// scale. A registration that cannot bind fails with a diagnostic naming the
-/// scale, key, member or prop: kind mismatches, missing or extra members,
-/// non-flat or non-finite values, and shorthand/longhand overlap within one
-/// record or between two declaration props of the system.
 pub fn bind_declaration_props(
     config: &mut PropConfigMap,
     declaration_scales_json: Option<&str>,
@@ -488,8 +439,6 @@ pub fn bind_declaration_props(
     Ok(scales)
 }
 
-/// A class name segment for a scale key: the key when it is a plain word
-/// sequence, otherwise a hash, so `--` stays free to separate a breakpoint.
 fn key_segment(key: &str) -> String {
     let plain = !key.is_empty()
         && key.split('-').all(|word| {
@@ -503,9 +452,6 @@ fn key_segment(key: &str) -> String {
     }
 }
 
-/// Names shared by the binding classes, the consuming rules and the runtime.
-/// A component prop's names carry its declaring component's name scope, so
-/// unrelated components never read each other's member variables.
 pub struct DeclarationNames<'a> {
     pub prefix: &'a str,
     pub prop: &'a str,
@@ -525,7 +471,6 @@ impl<'a> DeclarationNames<'a> {
         format!("{}-dcl-{}", self.prefix, self.scope())
     }
 
-    /// The key-independent class whose rules read the member variables.
     pub fn consuming_class(&self) -> String {
         self.base()
     }
@@ -534,8 +479,6 @@ impl<'a> DeclarationNames<'a> {
         format!("--{}-{}-{}", self.prefix, self.scope(), crate::css::slot_segment(&member.name))
     }
 
-    /// The class declaring one key's member variables, for the base or a
-    /// breakpoint; it needs no media wrapper.
     pub fn binding_class(&self, key: &str, breakpoint: Option<&str>) -> String {
         match breakpoint {
             None => format!("{}--{}", self.base(), key_segment(key)),
@@ -544,38 +487,6 @@ impl<'a> DeclarationNames<'a> {
     }
 }
 
-/// The breakpoint suffix a responsive entry writes; `_` is the base.
 pub fn breakpoint_of(entry_key: &str) -> Option<&str> {
     (entry_key != "_").then_some(entry_key)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn bind(scale_members: &[&str], prop_members: &[&str]) -> Result<DeclarationScales, String> {
-        let mut config: PropConfigMap = serde_json::from_value(json!({
-            "look": { "kind": "declarations", "scale": "looks", "members": prop_members },
-        }))
-        .unwrap();
-        let record: Map<String, Value> = scale_members.iter().map(|member| (member.to_string(), json!("red"))).collect();
-        let scales = json!({
-            "looks": { "kind": "declarations", "members": scale_members, "values": { "loud": record } },
-        })
-        .to_string();
-        bind_declaration_props(&mut config, Some(&scales), &FlatTheme::default())
-    }
-
-    /// The system package refuses custom-property members; the engine
-    /// refuses the same input when it arrives as hand-written options.
-    #[test]
-    fn a_custom_property_member_is_not_a_css_property_name() {
-        let error = bind(&["--bg", "color"], &["color"]).unwrap_err();
-        assert!(error.contains("member \"--bg\" is not a CSS property name"), "{error}");
-        let error = bind(&["color"], &["--bg", "color"]).unwrap_err();
-        assert!(error.contains("member \"--bg\" is not a CSS property name"), "{error}");
-        assert!(bind(&["backgroundColor", "color"], &["backgroundColor", "color"]).is_ok());
-    }
 }

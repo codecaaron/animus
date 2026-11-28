@@ -3,12 +3,6 @@ import { expect, test } from 'vitest';
 import { config } from '../fixtures/setup';
 import { analyzeProject } from './run-pipeline';
 
-/**
- * Selector and at-rule keys keep their authored order, raw keys and selector
- * and condition aliases alike, so the last authored of two equal-specificity
- * rules wins. A raw key and an alias that name one selector split by the key
- * that wrote each declaration.
- */
 const source = `import { ds } from './setup';
 export const Row = ds.styles({
   cursor: 'default',
@@ -42,8 +36,6 @@ const manifest = JSON.parse(
 );
 const baseSheet: string = manifest.sheets.base.replace(/\s+/g, ' ');
 
-/** Each rule a component's base emits, in order: its media query, its
- *  selector after the class, and its declarations. */
 const rulesOf = (binding: string) => {
   const className = `.${manifest.components[`fixtures/raw-order.tsx::${binding}`].class_name}`;
   return [
@@ -81,9 +73,6 @@ test('selector and condition aliases alone keep their authored order, not a regi
   ]);
 });
 
-// Contract: `_enabled` is `_disabled`'s selector set negated, in one
-// `:not()`, so it nests (`_enabled: { _hover }`) and keeps one
-// pseudo-class's specificity beside a plain `_hover`.
 test('_enabled negates _disabled and nests a hover', () => {
   expect(rulesOf('Toggle')).toEqual([
     ':not(:disabled, [disabled], [aria-disabled="true"], [data-disabled]):hover opacity: 0.8;',

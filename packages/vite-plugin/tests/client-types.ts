@@ -8,7 +8,4 @@ type Same<A, B> =
 type Served =
   (typeof import('virtual:animus/font-preloads'))['default'][number];
 
-// Contract: the client entry's preload is the plugin's `FontPreload`, so the
-// declaration, kept free of the plugin's Node types, cannot drift from what
-// the module serves.
 export const clientPreloadIsFontPreload: Same<Served, FontPreload> = true;

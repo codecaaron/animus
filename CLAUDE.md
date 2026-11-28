@@ -1,3 +1,3 @@
 # Repository Instructions
 
-[`AGENTS.md`](AGENTS.md) is the sole authority for repository instructions, including ordinary verification workflows, atomic diagnostics, evidence and exclusions, and edit-surface routing. Do not maintain a second verification table here.
+[`AGENTS.md`](AGENTS.md) holds this repository's instructions, including every verification command and the change-type map. Keep verification commands there only.

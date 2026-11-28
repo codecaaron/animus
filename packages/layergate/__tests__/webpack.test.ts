@@ -23,7 +23,6 @@ import type { Compiler as LayergateCompiler } from '../src/webpack';
 vi.setConfig({ testTimeout: 60_000 });
 
 const requireCjs = createRequire(import.meta.url);
-// The webpack and css-loader Next 15 builds with.
 const NEXT = join(
   dirname(
     requireCjs.resolve('next/package.json', {
@@ -53,7 +52,6 @@ interface Stats {
 interface WatchOptions {
   aggregateTimeout: number;
 }
-/** The config these tests hand webpack. */
 interface Config {
   mode: 'development';
   devtool: false;
@@ -78,15 +76,11 @@ interface Config {
   snapshot: { managedPaths: RegExp[] };
   plugins: LayergatePlugin[];
 }
-/** How a test varies the compiler. */
 interface Variant {
   symlinks?: boolean;
   alias?: Record<string, string>;
   cacheDirectory?: string;
-  /** css-loader's `modules`, when not `false`, as Next's global chains
-   *  set it. */
   modules?: { value: unknown };
-  /** Whether layergate's plugin runs; false builds natively. */
   plugin?: boolean;
   sheets?: string[];
 }
@@ -94,11 +88,9 @@ interface CssLoaderOptions {
   postcss(): Promise<{ postcss: unknown }>;
   modules?: unknown;
 }
-/** A compilation, as the trace hook reads it: not at all. */
 interface Compilation {
   readonly name?: string;
 }
-/** A loader context, which the trace hook gives a span. */
 interface LoaderContext {
   currentTraceSpan?: typeof span;
 }
@@ -127,7 +119,6 @@ type Webpack = (config: Config) => Compiler & {
   };
 };
 
-/** What Next's profiling plugin gives each loader: a trace span. */
 const span = {
   traceChild: () => span,
   traceFn: <T>(run: () => T) => run(),
@@ -137,7 +128,6 @@ const span = {
 };
 
 const nextWebpack = (() => {
-  // SAFETY: Next's compiled webpack module: `init` (Next 15) then `webpack`.
   const compiled = requireCjs(
     join(NEXT, 'dist/compiled/webpack/webpack.js')
   ) as {
@@ -148,12 +138,9 @@ const nextWebpack = (() => {
   return compiled.webpack;
 })();
 
-// webpack loads loaders from disk, and cannot load the TS source: the shim
-// hands each call to the loader this test imported.
 const LOADER_KEY = '__LAYERGATE_TEST_LOADER__';
 Reflect.set(globalThis, LOADER_KEY, layergateLoader);
 
-// By realpath: the bundle is required, and Node keys its cache so.
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'layergate-webpack-')));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const files = {
@@ -169,8 +156,6 @@ const files = {
   'app/declarer.css': '.declarer{color:red}\n',
   'app/app.css': '@import "owned/a.css" layer(app);\n.app-own{color:red}\n',
   'app/plain.css': '.plain{color:red}\n',
-  // ICSS exports only: Next's css-loader names local classes only with
-  // the getLocalIdent Next passes it.
   'node_modules/owned/button.module.css': ':export{accent:red}\n',
   'node_modules/owned/sheet.icss.css':
     ':export{tone:blue}\n.icss-rule{color:red}\n',
@@ -185,24 +170,18 @@ const files = {
   'elsewhere/child.css': '.child{background:url(./img.png)}\n',
   'elsewhere/img.png': 'app image',
 } satisfies Record<string, string>;
-// Older than webpack's timestamp accuracy, so a watcher's first scan finds
-// nothing changed.
 const past = new Date(Date.now() - 3_600_000);
 for (const [path, text] of Object.entries(files)) {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), text);
   utimesSync(join(root, path), past, past);
 }
-// A package file that is a symlink to a file elsewhere, beside another
-// image: webpack with `resolve.symlinks: false` reads it where it lies.
 symlinkSync(
   join(root, 'elsewhere/child.css'),
   join(root, 'node_modules/linked/child.css')
 );
 symlinkSync(join(root, 'elsewhere/root.css'), join(root, 'app/link/root.css'));
 
-/** A compiler whose entry exports each stylesheet's CSS text by name, or
- *  runs the given module source. */
 function compiler(
   sheets: Record<string, string> | string,
   output: string,
@@ -211,8 +190,8 @@ function compiler(
   const entry = join(root, `${output}.mjs`);
   writeFileSync(
     entry,
-    Object.prototype.toString.call(sheets) === '[object String]'
-      ? String(sheets)
+    typeof sheets === 'string'
+      ? sheets
       : Object.entries(sheets)
           .map(
             ([name, request], index) =>
@@ -260,13 +239,9 @@ function compiler(
       symlinks: variant.symlinks ?? true,
       alias: variant.alias ?? {},
     },
-    // A module cache, as in Next's builds: a module whose snapshot holds
-    // is not built again.
     cache: variant.cacheDirectory
       ? { type: 'filesystem', cacheDirectory: variant.cacheDirectory }
       : { type: 'memory' },
-    // As Next sets it: every `node_modules` file changes only with its
-    // package's version.
     snapshot: { managedPaths: [/^(.+?[\\/]node_modules[\\/])/] },
     plugins: variant.plugin === false ? [] : [plugin],
   });
@@ -278,10 +253,8 @@ function compiler(
       }
     );
   });
-  // The plugin inserted the loader's own path; tests run the shim instead.
   const swap = (rules: unknown[]) => {
     for (const rule of rules) {
-      // SAFETY: the rules above; only the CSS one has a `use`.
       for (const use of (rule as { use?: { loader: string }[] }).use ?? []) {
         if (use.loader === loaderPath()) use.loader = join(root, 'shim.cjs');
       }
@@ -291,11 +264,9 @@ function compiler(
   return webpack;
 }
 
-/** The exported CSS text, without line breaks. */
 function exported(output: string): Record<string, string> {
   const path = join(root, 'dist', `${output}.cjs`);
   delete requireCjs.cache[path];
-  // SAFETY: the entry exports a string per stylesheet.
   const sheets = requireCjs(path) as Record<string, string>;
   return Object.fromEntries(
     Object.entries(sheets).map(([name, css]) => [name, css.replace(/\s+/g, '')])
@@ -307,15 +278,12 @@ const run = (webpack: Compiler) =>
     webpack.run((error, stats) => (error ? fail(error) : done(stats!)))
   );
 
-/** Runs `webpack` once and closes it, storing a persistent cache. */
 const runAndClose = async (webpack: Compiler) => {
   const stats = await run(webpack);
   await new Promise<void>((done) => webpack.close(done));
   return stats;
 };
 
-/** Watches until `edits` have each been made after a build, returning each
- *  build's exports. */
 function watchThrough(
   webpack: Compiler,
   output: string,
@@ -337,14 +305,6 @@ function watchThrough(
 }
 
 describe('layergate webpack adapter', () => {
-  // Contract: the loader joins every CSS chain whose css-loader is
-  // explicitly global (`modules: false`), just before PostCSS runs, and
-  // raises css-loader's importLoaders by one on a copy; CSS Modules and
-  // next/font chains are left alone, a chain whose css-loader decides per
-  // file (`modules` unset or `auto`) and a Lightning CSS chain are left
-  // alone and reported by their place, inserting twice
-  // changes nothing, and no rule is added (Next drops its own CSS rules
-  // when a top-level rule matches `.css`).
   test('wraps each global CSS chain and nothing else', () => {
     const entry = { loader: '/layergate-loader.js', options: { id: 'x' } };
     const cssOptions = { importLoaders: 1, url: true, modules: false };
@@ -443,12 +403,6 @@ describe('layergate webpack adapter', () => {
     expect(global.use).toHaveLength(4);
   });
 
-  // Contract: through Next's css-loader, an owned graph arrives finished in
-  // the layer with no `@import` left (Next's css-loader reads a `layer()`
-  // condition as media); a declared sheet imported directly loads nothing,
-  // since the `declaredBy` stylesheet delivers it at its head; an app sheet
-  // reaching an owned file keeps its own rules unlayered, its import's
-  // `layer()` kept as a block inside the quarantine layer; one reaching none is untouched.
   test('finishes owned graphs, delivers declared sheets once, keeps app rules', async () => {
     const stats = await run(
       compiler(
@@ -479,9 +433,6 @@ describe('layergate webpack adapter', () => {
     expect(css.plain).toBe('.plain{color:red}');
   });
 
-  // Contract: a remote `@import` in an owned sheet fails the build, naming
-  // the remedy: webpack cannot load it inside the layer, and an unlayered
-  // copy would escape it.
   test('refuses a remote import in an owned sheet', async () => {
     const stats = await run(compiler({ remote: 'owned/remote.css' }, 'remote'));
     const errors = stats.toJson({ errors: true }).errors ?? [];
@@ -490,9 +441,6 @@ describe('layergate webpack adapter', () => {
     );
   });
 
-  // Contract: in watch mode, editing a file a finished stylesheet read
-  // rebuilds that stylesheet, though webpack takes a file under
-  // `node_modules` to change only with its package's version.
   test('rebuilds a finished stylesheet when an owned file it read changes', async () => {
     const outputs = await watchThrough(
       compiler({ owned: 'owned/a.css' }, 'watch'),
@@ -509,9 +457,6 @@ describe('layergate webpack adapter', () => {
     expect(outputs[1]!.owned).toContain('.owned-nested{color:blue}');
   });
 
-  // Contract: a persistent cache never serves a finished stylesheet built
-  // before a file it read changed: a warm start finishes it again, and
-  // later edits rebuild it.
   test('finishes owned stylesheets again on a warm start', async () => {
     const warm = join(root, 'node_modules/owned/warm.css');
     const cacheDirectory = join(root, 'cache-warm');
@@ -529,13 +474,6 @@ describe('layergate webpack adapter', () => {
     expect(outputs[1]!.warm).toContain('.warm{color:green}');
   });
 
-  // Contract: a chain whose css-loader decides per file whether a
-  // stylesheet is a CSS Module is never touched, whatever decides it:
-  // Next's own classifier (`modules` unset), a stateful /g RegExp, an
-  // `auto` function (which css-loader may hand a query and fragment), or
-  // `auto: false` beside an ICSS name. Owned stylesheets it builds come out
-  // exactly as natively, exports included, and the chain is reported with
-  // the remedy.
   test.each([
     ['unset', () => undefined],
     ['a /g RegExp', () => ({ auto: /\.module\.css$/g })],
@@ -578,10 +516,6 @@ describe('layergate webpack adapter', () => {
     }
   );
 
-  // Contract: the declared sheets are read where webpack resolves them, so
-  // a declared sheet that is a symlink rebases its `url()`s from the link
-  // under `resolve.symlinks: false`, as css-loader would; it is still
-  // declared and owned by realpath.
   test('delivers a symlinked declared sheet from where it lies', async () => {
     const stats = await run(
       compiler({ declarer: './app/declarer.css' }, 'declared-link', {
@@ -596,9 +530,6 @@ describe('layergate webpack adapter', () => {
     expect(readdirSync(join(root, 'dist/app/link'))).toEqual(['img.png']);
   });
 
-  // Contract: the `declaredBy` stylesheet (Animus's own) is never layered
-  // inside an owned graph, whether reached by path or through an alias:
-  // its rules stay outside the quarantine layer, as an opted-out file's do.
   test("keeps the declaredBy stylesheet out of an owned graph's layer", async () => {
     await run(
       compiler({ wraps: 'owned/wraps.css' }, 'wraps', {
@@ -610,9 +541,6 @@ describe('layergate webpack adapter', () => {
     );
   });
 
-  // Contract: two copies of the plugin's module in one process (its ESM
-  // and CJS builds) register under different ids, so neither's plan
-  // replaces the other's.
   test('keeps the plans of two module copies apart', async () => {
     vi.resetModules();
     const first = await import('../src/webpack');
@@ -626,10 +554,6 @@ describe('layergate webpack adapter', () => {
     expect(registry().states.get(b.id)?.plan.layer).toBe('second');
   });
 
-  // Contract: an owned stylesheet's `url()` reaches the file css-loader
-  // would reach from where the stylesheet lies: with `resolve.symlinks:
-  // false`, a symlinked file's image is the one beside the link, though
-  // ownership is decided by realpath.
   test('rebases url() from where a stylesheet lies', async () => {
     const stats = await run(
       compiler({ linked: 'linked/root.css' }, 'linked', { symlinks: false })

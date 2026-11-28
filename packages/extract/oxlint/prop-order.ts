@@ -1,23 +1,3 @@
-/**
- * `animus/prop-order`: orders the props an Animus component tag is written
- * with by stage — variants and compounds, states, system props, custom
- * props — and within a stage by the rank the prop-order file an analysis
- * publishes records for each prop. A readability convention: CSS emission
- * does not follow JSX attribute order.
- *
- * Only a tag the analysis resolved to exactly one component is checked, and
- * an attribute the component does not accept, a prop its target receives as
- * written (`data-*`, `aria-*`, a variant or state an `.asComponent()` target
- * is forwarded), or a spread stays where it is: each run of the other
- * accepted props between them is ordered on its own. A fix is offered only
- * where moving props cannot change what the tag evaluates: every value in
- * a run it reorders literal, no comment inside the tag, no repeated prop,
- * and no `as` or `asChild`. A missing, stale or unreadable prop-order file
- * is reported when that changes, and nothing is ordered until it is usable. A
- * file any of the rule's own fixes rewrote still matches the analysis that
- * read it: reordering those props changes nothing the analysis records.
- */
-
 import { defineRule } from '@oxlint/plugins';
 import { readFileSync, statSync } from 'fs';
 import { basename, dirname, join, relative, resolve } from 'path';
@@ -41,106 +21,68 @@ import {
 import type { PropOrderFile } from '../session/prop-order';
 import type { Context, ESTree, Fixer } from '@oxlint/plugins';
 
-/** The order the rule asks for, as its messages name it. */
 const PROP_ORDER =
   "Animus's prop order (variants, then states, then system props, then custom props)";
 
-/** How to get a usable file: `animus prop-order` ships only in the CLI
- *  package, which a project that builds through a plugin may not have. */
 const REFRESH =
   'Set `propOrderFile: true` in the Animus plugin options so any build or dev server writes it, or run `animus prop-order` from `@animus-ui/cli`; until then no props are ordered.';
 
 const MISSING = `No Animus prop-order file (${ANIMUS_ARTIFACT_DIR}/${PROP_ORDER_ARTIFACT}) was found above this file. ${REFRESH}`;
 
-/** How long a lint process trusts what it last saw of the disk: the
- *  prop-order file's location, and whether its recorded files still match.
- *  A long-lived editor process sees edits within this; a long `--fix` run
- *  rechecks while it writes its fixes. */
 const RECHECK_MS = 1000;
 
-/** How often, and how far apart, a file this process fixed is read again
- *  before it counts as changed: Oxlint empties a file before it writes the
- *  fixes, and a read can land in between. */
 const SETTLE_READS = 5;
 const SETTLE_MS = 5;
 const settleClock = new Int32Array(new SharedArrayBuffer(4));
 
-/** A prop-order file whose recorded files all still match the disk. */
 interface FreshOrder {
   path: string;
-  /** The directory the file's paths are relative to. */
   root: string;
   file: PropOrderFile;
 }
 
-/** A prop-order file as read: usable, or why it is not. */
 type ReadOrder = { fresh: FreshOrder } | { stale: string };
 
-/** One read of one version of a prop-order file, and its last check. */
 interface CachedOrder {
   version: string;
-  /** The parsed file, or why it cannot be used whatever the disk holds. */
   file: PropOrderFile | string;
   checkedAt: number;
   read: ReadOrder;
 }
 
-/** Where the search from one directory last ended, and when. */
 interface LocatedOrder {
   path: string | null;
   checkedAt: number;
 }
 
-/** The rule's options, as its schema admits them. */
 interface PropOrderOptions {
   orderFile?: string;
 }
 
-/** By file path: an editor's long-lived process rereads a file that moved. */
 const cachedOrders = new Map<string, CachedOrder>();
-/** By directory: the prop-order file found from there, or none. */
 const locatedOrders = new Map<string, LocatedOrder>();
-/** A range of the source and the text that replaces it. */
 type Edit = [range: [number, number], text: string];
 
-/** The text a prop-order file recorded for one path, as this process read
- *  it, and every fix the rule offered on that text. */
 interface FixBaseline {
   recorded: string;
   original: string;
-  /** By range and text. A fix reorders its range, so keeps its length. */
   fixes: Map<string, Edit>;
-  /** The hashes of texts already found to be its fixes. */
   accepted: Set<string>;
-  /** The hash of the disk text last found not to be one, until another fix
-   *  is kept: a file changed for good is not reread at every recheck. */
   rejected: string | null;
 }
 
-/** By path: what lets a run's fixes, any of them, leave the files it has
- *  yet to lint fresh. */
 const fixBaselines = new Map<string, FixBaseline>();
-/** Each problem's last report, by kind: a problem is reported again only
- *  when it changes, or after it was resolved. */
 const reportedProblems = new Map<string, string>();
 
-/** The fixes kept for `path`, where they are fixes of its recorded text. */
 function baselineOf(path: string, recorded: string): FixBaseline | undefined {
   const baseline = fixBaselines.get(path);
   return baseline?.recorded === recorded ? baseline : undefined;
 }
 
-/** `text`, which hashes to `hash`, is the baseline's text with some of its
- *  fixes applied, each where it was offered: what Oxlint writes when a
- *  directive suppresses a fix, or an editor applies one. */
 function isOwnFix(baseline: FixBaseline, text: string, hash: string): boolean {
   const { original, fixes, accepted } = baseline;
   if (text.length !== original.length) return false;
   if (accepted.has(hash)) return true;
-  // The texts align, as each fix keeps its length. Fixes offered under two
-  // orders can share or cross a range, so walk the fixes' bounds from the
-  // start: each stretch is crossed as recorded, or by a fix whose text is
-  // there.
   const bounds = new Set([0, text.length]);
   const fixedFrom = new Map<number, number[]>();
   for (const [[start, end], replacement] of fixes.values()) {
@@ -162,13 +104,11 @@ function isOwnFix(baseline: FixBaseline, text: string, hash: string): boolean {
     }
     for (const end of fixedFrom.get(at) ?? []) reached.add(end);
   }
-  // More fixes only add texts, so one found stays found.
   if (!reached.has(text.length)) return false;
   accepted.add(hash);
   return true;
 }
 
-/** The file at `path` on disk, first read as `actual`, still matches. */
 function diskMatchesRecorded(
   path: string,
   recorded: string,
@@ -190,8 +130,6 @@ function diskMatchesRecorded(
   }
 }
 
-/** The file being linted as it stands, read as the analysis reads it:
- *  Oxlint's source text leaves out a byte order mark. */
 const sourceText = (context: Context): string =>
   (context.sourceCode.hasBOM ? '\uFEFF' : '') + context.sourceCode.text;
 
@@ -220,7 +158,6 @@ function reportStale(
   );
 }
 
-/** The nearest `.animus/prop-order.json` at or above `directory`. */
 function locateOrder(directory: string, now: number): string | null {
   const known = locatedOrders.get(directory);
   if (known !== undefined && now - known.checkedAt < RECHECK_MS) {
@@ -239,7 +176,6 @@ function locateOrder(directory: string, now: number): string | null {
   return found;
 }
 
-/** The file at `path` as the rule reads it, or why it cannot be used. */
 function parseOrder(path: string): PropOrderFile | string {
   let text: string;
   try {
@@ -255,10 +191,8 @@ function parseOrder(path: string): PropOrderFile | string {
   return file;
 }
 
-/** The parsed file, checked against the disk. */
 function checkOrder(path: string, file: PropOrderFile | string): ReadOrder {
   if (!(file instanceof Object)) return { stale: file };
-  // `<root>/.animus/prop-order.json`
   const root = dirname(dirname(path));
   const changed = firstChangedFile(
     Object.entries(file.files).map(([recorded, hash]) => [
@@ -275,8 +209,6 @@ function checkOrder(path: string, file: PropOrderFile | string): ReadOrder {
   return { fresh: { path, root, file } };
 }
 
-/** The file at `path`, parsed again only when it changed, and checked
- *  against the disk again once `RECHECK_MS` has passed. */
 function loadOrder(path: string, now: number): ReadOrder {
   let version: string;
   try {
@@ -295,8 +227,6 @@ function loadOrder(path: string, now: number): ReadOrder {
   return read;
 }
 
-/** A configured file read anywhere but `<root>/.animus/prop-order.json`
- *  would take its paths against the wrong directory. */
 function misplacedOrderFile(path: string): boolean {
   return (
     basename(path) !== PROP_ORDER_ARTIFACT ||
@@ -304,15 +234,11 @@ function misplacedOrderFile(path: string): boolean {
   );
 }
 
-/** The prop-order file for the file being linted, or null after
- *  reporting why there is none to use. */
 function orderFor(
   node: ESTree.JSXOpeningElement,
   context: Context
 ): FreshOrder | null {
   const now = Date.now();
-  // SAFETY: the rule's schema admits only an object with an optional
-  // string `orderFile`, and Oxlint validates options against it.
   const options = (context.options[0] ?? {}) as PropOrderOptions;
   const path =
     options.orderFile === undefined
@@ -341,20 +267,11 @@ function orderFor(
   return read.fresh;
 }
 
-/** The file being linted, as the rule reads it at its first component
- *  tag. */
 interface LintedFile {
-  /** Tag as written → its component's ranks; empty where nothing in the
-   *  file can be ordered. */
   ranks: Map<string, Map<string, number>>;
-  /** Its recorded hash, where its text is the recorded one: only fixes
-   *  offered on that text are kept, so each is a fix of it. */
   recorded: string | null;
 }
 
-/** The file being linted. A prop its target receives as written is left
- *  out of its ranks, so it stays where it is, as an unknown prop does: the
- *  target can see the order props are written in. */
 function lintedFile(
   node: ESTree.JSXOpeningElement,
   context: Context
@@ -373,8 +290,6 @@ function lintedFile(
   const exact = hash === recorded;
   const baseline =
     exact || recorded === undefined ? undefined : baselineOf(path, recorded);
-  // The file has changed since the analysis read it, as an editor's buffer
-  // does before the next analysis.
   if (!exact && (baseline === undefined || !isOwnFix(baseline, text, hash))) {
     reportStale(
       order.path,
@@ -394,7 +309,6 @@ function lintedFile(
   return { ranks, recorded: exact ? hash : null };
 }
 
-/** Keeps `fixes`, offered on the linted file's recorded text, as its own. */
 function keepFixes(
   recorded: string,
   fixes: readonly Edit[],
@@ -413,7 +327,6 @@ function keepFixes(
     fixBaselines.set(path, baseline);
   }
   baseline.rejected = null;
-  // The baseline holds the byte order mark the fixes' ranges leave out.
   const shift = context.sourceCode.hasBOM ? 1 : 0;
   for (const [[start, end], replacement] of fixes) {
     const range: [number, number] = [start + shift, end + shift];
@@ -421,8 +334,6 @@ function keepFixes(
   }
 }
 
-/** The tag as written (`Box`, `ui.Box`, `Card.Body`); null for a namespaced
- *  name, which no component is. */
 function tagText(name: ESTree.JSXElementName): string | null {
   if (name.type === 'JSXIdentifier') return name.name;
   if (name.type === 'JSXNamespacedName') return null;
@@ -437,7 +348,6 @@ function attributeName(attribute: ESTree.JSXAttributeItem): string | null {
     : null;
 }
 
-/** A value whose evaluation nothing can observe or reorder. */
 function isLiteralValue(value: ESTree.JSXAttributeValue | null): boolean {
   if (value === null || value.type === 'Literal') return true;
   if (value.type !== 'JSXExpressionContainer') return false;
@@ -446,8 +356,6 @@ function isLiteralValue(value: ESTree.JSXAttributeValue | null): boolean {
   if (expression.type === 'TemplateLiteral') {
     return expression.expressions.length === 0;
   }
-  // `-1`, `+1`: a sign on a number literal. Coercing anything else, a
-  // RegExp's `Symbol.toPrimitive` for one, can run user code.
   return (
     expression.type === 'UnaryExpression' &&
     (expression.operator === '-' || expression.operator === '+') &&
@@ -456,7 +364,6 @@ function isLiteralValue(value: ESTree.JSXAttributeValue | null): boolean {
   );
 }
 
-/** Why a tag's `runs` may not be reordered, or null when they may. */
 function fixBlocker(
   node: ESTree.JSXOpeningElement,
   runs: readonly Run[],
@@ -470,9 +377,6 @@ function fixBlocker(
   if (names.includes('asChild')) return '`asChild`';
   const written = names.filter((name) => name !== null);
   if (new Set(written).size !== written.length) return 'a repeated prop';
-  // Moving a value past another expression can change the order they
-  // evaluate in, so any non-literal in a run the fix reorders blocks it; one
-  // that stays put, or sits in a run already in order, cannot.
   const moving = runs.some((run) =>
     run.written.some(({ attribute }) => !isLiteralValue(attribute.value))
   );
@@ -481,20 +385,16 @@ function fixBlocker(
     : null;
 }
 
-/** One accepted prop as written. */
 interface WrittenProp {
   attribute: ESTree.JSXAttribute;
   name: string;
 }
 
-/** A run of accepted props, as written and in order. */
 interface Run {
   written: WrittenProp[];
   ordered: WrittenProp[];
 }
 
-/** The runs of accepted props between the attributes that stay put that
- *  are written out of order. */
 function unorderedRuns(
   node: ESTree.JSXOpeningElement,
   ranks: Map<string, number>
@@ -519,12 +419,9 @@ function unorderedRuns(
     );
 }
 
-/** The run's props as they should be written. */
 const runOrder = (run: Run): string =>
   run.ordered.map(({ name }) => name).join(', ');
 
-/** The run rewritten in order, each gap between attributes kept where it
- *  was. */
 function orderedText(run: Run, context: Context): string {
   const { written, ordered } = run;
   const text = context.sourceCode.text;
@@ -558,7 +455,6 @@ export const propOrderRule = defineRule({
     ],
   },
   createOnce(context) {
-    /** Per file, resolved at its first component tag. */
     let linted: LintedFile | null = null;
     return {
       before() {
@@ -566,7 +462,6 @@ export const propOrderRule = defineRule({
       },
       JSXOpeningElement(node) {
         const tag = tagText(node.name);
-        // A lowercase name renders an element, never a component.
         if (tag === null || (/^[a-z]/.test(tag) && !tag.includes('.'))) return;
         linted ??= lintedFile(node, context);
         const ranks = linted.ranks.get(tag);
@@ -593,9 +488,6 @@ export const propOrderRule = defineRule({
         if (linted.recorded !== null) {
           keepFixes(linted.recorded, fixes, context);
         }
-        // A report per run, each with its one replacement: Oxlint merges a
-        // report's fixes into one range, which would enclose what stays put
-        // between the runs, and a nested tag's fix with it.
         for (const [index, [range, text]] of fixes.entries()) {
           context.report({
             node,

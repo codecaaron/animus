@@ -13,21 +13,15 @@ import type {
 } from '@animus-ui/extract/pipeline';
 import type { KeyframeFrameMap } from '@animus-ui/react';
 
-export interface KeyframesCollectionEntry {
+interface KeyframesCollectionEntry {
   name: string;
   frames: KeyframeFrameMap;
 }
 
-/**
- * The decoded `keyframesJson` analysis input, mirroring what the Rust
- * `extract_keyframes_blocks` emits and the engine parses back.
- */
 export type KeyframesBlocks = {
   [exportName: string]: { [keyName: string]: KeyframesCollectionEntry };
 };
 
-// Direct file path, never a package specifier: `createRequire` resolution can
-// pick the `types` condition and load a `.d.ts`, leaving exports undefined.
 const native = require('../../extract/extractor.js');
 
 let engine: ExtractorEngine | null = null;
@@ -75,14 +69,7 @@ function fixtureInputs(filesJson: string): AnalyzeProjectInputs {
   };
 }
 
-/**
- * The fixture system (`setup`, or the canary's `test-system`) as the files
- * import it, by each import's own path. A host declares its system modules,
- * which no case supplies; the engine given no host evidence reads an
- * unsupplied import of anything else as a module it was not given.
- */
 function systemModulesOf(filesJson: string): string[] {
-  // SAFETY: the case's own files JSON, an array of `{ path, source }`.
   const files = JSON.parse(filesJson) as { path: string; source: string }[];
   const modules = new Set<string>();
   for (const file of files) {
@@ -98,14 +85,12 @@ function systemModulesOf(filesJson: string): string[] {
   return [...modules];
 }
 
-/** A case's analysis context with the fixture system declared in it. */
 function withSystemModules(
   filesJson: string,
   analysisContextJson: string | undefined
 ): string | undefined {
   const declared = systemModulesOf(filesJson);
   if (declared.length === 0) return analysisContextJson;
-  // SAFETY: a case's own analysis-context JSON object.
   const context = (
     analysisContextJson ? JSON.parse(analysisContextJson) : {}
   ) as { systemModules?: string[] };
@@ -115,7 +100,6 @@ function withSystemModules(
   return JSON.stringify(context);
 }
 
-/** Analyzes with the shared fixture inputs; returns the manifest JSON. */
 export function analyzeProject(
   filesJson: string,
   overrides: Partial<AnalyzeProjectInputs> = {}
@@ -130,8 +114,6 @@ export function analyzeProject(
   });
 }
 
-/** Analyzes as `analyzeProject` does; returns the full manifest JSON, every
- *  section, as tooling reads it. */
 export function analyzeProjectFull(
   filesJson: string,
   overrides: Partial<AnalyzeProjectInputs> = {}
@@ -140,16 +122,10 @@ export function analyzeProjectFull(
   return engineApi().fullManifestJson?.() ?? hostManifestJson;
 }
 
-/** Transforms one file of the most recent analysis. */
 export function transformFile(path: string, source: string) {
   return engineApi().transformFile(source, path, '');
 }
 
-/** `code` with each reference to shared system-props data replaced by the
- *  value it names, as the runtime reads it: a table,
- *  `animusTables.<table>["<key>"]`; a prop-name list, `systemPropNames_<key>`,
- *  by its module source (one with groups reads `systemPropGroups`); the
- *  system's `supersededBy` table. */
 export function inlineTables(manifest: ProjectManifest, code: string): string {
   const tables = manifest.runtime_tables;
   const shared = code

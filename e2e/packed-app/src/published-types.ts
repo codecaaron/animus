@@ -1,9 +1,5 @@
 import type { ComponentProps } from 'react';
 
-// The packed declarations as an installed consumer reads them, under the
-// strict pass's exactOptionalPropertyTypes: each axis keeps its exact options,
-// and an explicit `undefined` is a prop left out. Types only: extraction
-// reads this directory.
 import type { Box, Button, Stack } from './components';
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -35,5 +31,5 @@ export const forwarded: ButtonProps = {
   className: undefined,
 };
 
-// @ts-expect-error — an axis keeps its options
+// @ts-expect-error
 export const unknownOption: ButtonProps = { size: 'huge' };

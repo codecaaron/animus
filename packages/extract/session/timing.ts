@@ -1,8 +1,5 @@
 import { camelToKebab } from '../pipeline/utils';
 
-/** Whether a build times its phases and prints their lines: when verbose,
- *  or when `ANIMUS_TIMING_JSON=1` (`timingJson`) asks for them alone, which
- *  turns on nothing else verbose does (slot provenance among it). */
 export function timingRequested(
   verbose: boolean,
   timingJson: string | undefined
@@ -10,10 +7,6 @@ export function timingRequested(
   return verbose || timingJson === '1';
 }
 
-/** The build's timing lines: the session's phases, with the engine's own
- *  (`engineTiming`) and the host's probe evidence, which runs after the
- *  engine's prepare, under `rust-extract`, which holds them, when `timed`
- *  (`timingRequested`); `log` prints whatever the verbosity. */
 export function logBuildTimings(
   bt: Record<string, number>,
   rustTiming: Record<string, number> | undefined,
@@ -49,7 +42,6 @@ export function logBuildTimings(
         if (sk !== 'rustExtract') continue;
         const phases = Object.entries(engineTiming ?? {});
         if (Object.hasOwn(bt, 'probeEvidence')) {
-          // After the engine's prepare, which names the probes.
           const at = phases.findIndex(([phase]) => phase === 'prepareProbes');
           phases.splice(at + 1, 0, ['probeEvidence', bt.probeEvidence]);
         }

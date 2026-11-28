@@ -34,11 +34,7 @@ function isPublishedSetRecord(
 }
 
 function isPublishedSetString(value: PublishedSetJsonValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
-}
-
-function isPublishedSetNumber(value: PublishedSetJsonValue): value is number {
-  return Object.prototype.toString.call(value) === '[object Number]';
+  return typeof value === 'string';
 }
 
 export interface CommitRecord {
@@ -65,8 +61,6 @@ export function decodeCommitRecord(bytes: string): CommitRecord | null {
   return { schema: 1, payloads };
 }
 
-/** Recompute every recorded payload hash over raw bytes — the writer's own
- *  hashing domain — and return the mismatches; empty means the set verifies. */
 export function verifyCommitRecord(dir: string): string[] {
   let bytes: string;
   try {
@@ -96,15 +90,11 @@ export interface CliLockRecord {
   pid: number;
   startedAt?: string;
   heartbeatAt?: string;
-  /** The build whose session holds the directory: one process can hold
-   *  several builds' directories at once. */
   build?: string;
 }
 
 export const CLI_LOCK_HEARTBEAT_INTERVAL_MS = 60_000;
 
-/** A claim whose heartbeat is older than this has no live holder. Five missed
- *  refreshes: synchronous extraction can block the holder's refresh timer. */
 export const CLI_LOCK_STALE_AFTER_MS = 5 * CLI_LOCK_HEARTBEAT_INTERVAL_MS;
 
 export type CliLockLiveness = { live: true } | { live: false; reason: string };
@@ -118,8 +108,6 @@ interface MissingFileError {
   code: 'ENOENT' | 'ENOTDIR';
 }
 
-/** Absence of the file — the only read failure that means "no holder".
- *  ENOTDIR joins ENOENT: the path cannot exist under a non-directory. */
 function isMissingFile<Value>(error: Value): error is Value & MissingFileError {
   return (
     error instanceof Object &&
@@ -142,10 +130,7 @@ export function readCliLockRecord(dir: string): CliLockRead {
   } catch {
     return { kind: 'indeterminate' };
   }
-  if (
-    !isPublishedSetRecord(candidate) ||
-    !isPublishedSetNumber(candidate.pid)
-  ) {
+  if (!isPublishedSetRecord(candidate) || typeof candidate.pid !== 'number') {
     return { kind: 'indeterminate' };
   }
   const startedAt = candidate.startedAt;
@@ -211,11 +196,8 @@ export function lockRecordBytes(startedAt: string, build?: string): string {
 const HEARTBEAT_TEMP_PREFIX = '.lock-heartbeat-';
 
 export interface DirectoryClaimOptions {
-  /** `in-place` (default) keeps a watched directory's mtime still — renaming
-   *  every interval starts phantom rebuilds; `rename` avoids torn reads. */
   write?: 'in-place' | 'rename';
   startedAt?: string;
-  /** The build whose session holds the directory. */
   build?: string;
 }
 
@@ -244,8 +226,6 @@ export function holdDirectoryClaim(
       }
     } catch (error) {
       stop();
-      // A missing tree leaves nothing to claim. Any other failure is loud: an
-      // unrefreshed claim reads as abandoned while its owner still publishes.
       if (isMissingFile(error)) return;
       console.error(
         `[animus] Could not write the directory claim ${path}: ${String(error)}`
@@ -269,8 +249,6 @@ export interface SessionAsset {
   bytes: Buffer;
 }
 
-/** Snapshot the session's copied asset() files, sorted, BEFORE the session
- *  tree is disposed. Drivers publish them beside the emitted stylesheet. */
 export function collectSessionAssets(
   sessionDir: string | null
 ): SessionAsset[] {

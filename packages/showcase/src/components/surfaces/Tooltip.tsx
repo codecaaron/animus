@@ -42,9 +42,6 @@ const TooltipContent = ds
   })
   .asElement('div');
 
-// Content renders through a portal, outside Root's subtree, so CSS descendant
-// selectors cannot carry the shared `size` — React context does.
-
 const TooltipFamily = composeWithContext(
   { Root: TooltipRoot, Content: TooltipContent },
   { shared: { size: true }, name: 'Tooltip' }

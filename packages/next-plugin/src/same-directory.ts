@@ -1,9 +1,6 @@
 import { realpathSync, statSync } from 'fs';
 import { resolve } from 'path';
 
-/** Whether two paths name one directory: by real path, which resolves a
- *  trailing slash, a symlink and the filesystem's own spelling, else by
- *  device and inode. */
 export function sameDirectory(a: string, b: string): boolean {
   const real = (path: string): string => {
     try {

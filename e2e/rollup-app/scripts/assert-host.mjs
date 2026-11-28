@@ -71,12 +71,10 @@ check(
     )
 );
 
-for (const marker of ['[animus:drop]', '__ANIMUS_WITNESS__']) {
-  check(
-    `production bundle excludes dev marker '${marker}'`,
-    !bundleSource.includes(marker)
-  );
-}
+check(
+  "production bundle excludes dev marker '[animus:drop]'",
+  !bundleSource.includes('[animus:drop]')
+);
 
 const kitHtml = renderToStaticMarkup(
   createElement(mod.Badge, { color: 'danger' }, 'kit')

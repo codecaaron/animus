@@ -1,6 +1,5 @@
 import { createTransform } from './createTransform';
 
-/** The transform below cannot reference this: it inlines its own copy. */
 export const percentageOrAbsolute = (coordinate: number) => {
   if (coordinate === 0) {
     return coordinate;
@@ -11,7 +10,6 @@ export const percentageOrAbsolute = (coordinate: number) => {
   return `${coordinate}px`;
 };
 
-/** All logic stays inline: the extractor cannot follow external references. */
 export const size = createTransform('size', (value) => {
   const toSize = (n: number) => {
     if (n === 0) return n;
@@ -25,7 +23,6 @@ export const size = createTransform('size', (value) => {
 
   const strValue = value as string;
 
-  // Only a lone scalar converts; any other string is preserved as authored.
   const [match, number, unit] =
     /^\s*([+-]?\d*\.?\d+)(?:\.|(%|\w*))\s*$/.exec(strValue) || [];
 

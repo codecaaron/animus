@@ -1,20 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# verify:hygiene:rust — unused-dep checks for extraction Rust crates.
-# Source-only tier; no upstream artifact preconditions. Requires cargo-machete
-# on PATH (tool precondition enforced by require_cargo_machete).
-
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/verify/_preconditions.sh"
 
 require_cargo_machete
 
-# Fail-closed cargo-machete ignore guard (design D5 / guardrail G5): reject any
-# non-empty [package.metadata.cargo-machete].ignored list before the detector
-# runs, so an ignore entry cannot silence a genuinely-unused dependency. The two
-# crates are independent (there is no Cargo workspace), so each is
-# checked from its own manifest with --no-deps.
 for crate in system-loader extractor; do
   (cd "$ROOT/packages/extract/crates/$crate" \
     && cargo metadata --no-deps --format-version 1) \

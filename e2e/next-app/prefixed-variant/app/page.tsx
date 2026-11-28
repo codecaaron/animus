@@ -1,7 +1,5 @@
 import { Card } from '../Card';
 
-// Read at runtime, so the prop travels through its runtime slot (a
-// conditional of literals alone is proven, and compiles away).
 const size = process.env.PREFIXED_SIZE ?? '20rem';
 const tone = process.env.PREFIXED_TONE ?? 'ink';
 const isLook = (value: string): value is 'loud' => value === 'loud';

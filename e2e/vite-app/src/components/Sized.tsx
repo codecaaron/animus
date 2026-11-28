@@ -2,8 +2,6 @@ import { kitSizes } from '@animus-ui/test-ds';
 
 import { ds } from '../ds';
 
-// KitSized and InlineSized must declare identical option maps:
-// assertVariantDeclarationParity pins per-class equality between them.
 const sizedBase = {
   display: 'inline-flex',
   alignItems: 'center',

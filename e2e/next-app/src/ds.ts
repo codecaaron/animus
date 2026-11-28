@@ -22,8 +22,6 @@ export const size = createTransform('size', (value) => {
   return String(value);
 });
 
-// `tokens` is the deprecated fallback export name the loader still accepts;
-// this lane is its coverage, so the spelling stays.
 export const tokens = createTheme()
   .addBreakpoints({ sm: 640, md: 768, lg: 1024, xl: 1280 })
   .addColors({
@@ -180,8 +178,6 @@ declare module '@animus-ui/react' {
   interface Theme extends TestTheme {}
 }
 
-// `includes:` admits types and anchors discovery but merges no registry, so
-// every group the components use is registered locally here on purpose.
 const bundle = createSystem({
   includes: [testDs],
 })
@@ -190,7 +186,6 @@ const bundle = createSystem({
   .addGroup('text', typography)
   .addGroup('surface', { ...color, ...border, ...shadows })
   .addGroup('positioning', positioning)
-  // testDs's own aliases, which `includes:` does not carry; GroupItem uses both.
   .addSelectors({
     _groupHover: '.group:hover &',
     _dark: '[data-color-mode="dark"] &',

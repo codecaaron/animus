@@ -1,11 +1,5 @@
 #!/usr/bin/env bun
 
-// bun scripts/bench/prepare.ts — fetches the published releases verify:bench measures
-// against (scripts/bench/releases.json) into .bench/releases/<version>/ and
-// checks each tarball against its pinned sha512. verify:bench never fetches:
-// it fails on a missing or mismatched tarball and names this script. A plain
-// script, not a task, under the root graph's task budget.
-
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -16,15 +10,12 @@ export const BENCH = join(REPO, '.bench');
 const PINS = join(import.meta.dirname, 'releases.json');
 
 interface Pins {
-  /** The blocking last-known-fast release. */
   reference: string;
-  /** Releases measured only as labelled candidates, never as the reference. */
   diagnostic: string[];
   releases: Record<string, Record<string, string>>;
 }
 
 function readPins(): Pins {
-  // SAFETY: a committed file this module owns, read whole.
   return JSON.parse(readFileSync(PINS, 'utf8')) as Pins;
 }
 
@@ -39,8 +30,6 @@ export function tarballPath(version: string, name: string): string {
   );
 }
 
-/** Each pinned tarball of `version` that is missing or whose bytes do not
- *  hash to its pin. */
 export function releaseProblems(version: string): string[] {
   const packages = pins.releases[version];
   if (packages === undefined) return [`${version} is not pinned`];

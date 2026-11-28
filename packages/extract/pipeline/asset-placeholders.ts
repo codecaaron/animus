@@ -12,13 +12,6 @@ import type {
 
 export const ASSET_PLACEHOLDER_PREFIX = 'animus-asset:';
 
-/**
- * An asset reference: `animus-asset:<specifier>` at `[start, end)`, where a
- * browser would load it. That is the argument of a `url()` in any case,
- * quoted or bare, or a quoted string opening an `image-set()` or
- * `-webkit-image-set()` candidate. The same text elsewhere, such as in a
- * `content` string, is ordinary text.
- */
 interface AssetReference {
   start: number;
   end: number;
@@ -29,7 +22,6 @@ const URL_OPEN_RE = /url\(\s*(['"]?)/gi;
 const IMAGE_SET_OPEN_RE = /(?:-webkit-)?image-set\(/gi;
 const BARE_SPECIFIER_RE = /^[^'")\s]+/;
 
-/** The index of the `)` that closes the `(` at `open`, outside strings. */
 function closingParen(css: string, open: number): number {
   let depth = 0;
   let quote: string | null = null;
@@ -120,7 +112,6 @@ export function substituteAssetPlaceholders(
 ): string {
   if (urlBySpecifier.size === 0) return css;
   let out = css;
-  // From the end, so each earlier reference keeps its offsets.
   for (const reference of assetReferences(css).reverse()) {
     const url = urlBySpecifier.get(reference.specifier);
     if (url === undefined) continue;
@@ -129,10 +120,6 @@ export function substituteAssetPlaceholders(
   return out;
 }
 
-/**
- * Specifiers of placeholder text anywhere inside a `url()` or `image-set()`
- * call, a reference or not: after substitution any of it is a broken load.
- */
 function placeholdersInAssetCalls(css: string): string[] {
   if (!css.includes(ASSET_PLACEHOLDER_PREFIX)) return [];
   const calls = [
@@ -156,9 +143,6 @@ function placeholdersInAssetCalls(css: string): string[] {
   return [...found];
 }
 
-/** The stylesheets one analysis emits. A theme scale value lands in
- *  `variableCss`, a global style in `globalCss` and a component's styles in
- *  `componentCss`; an asset() placeholder can sit in any of them. */
 export interface AssetSheets {
   variableCss: string;
   globalCss: string;
@@ -175,7 +159,6 @@ export function findSheetAssetSpecifiers(sheets: AssetSheets): string[] {
   ];
 }
 
-/** The one substitution step every emitted sheet passes through. */
 export function substituteSheetAssets(
   sheets: AssetSheets,
   urlBySpecifier: ReadonlyMap<string, string>
@@ -193,14 +176,10 @@ export function substituteSheetAssets(
   };
 }
 
-/** A placeholder in emitted CSS is a broken URL in the browser: reported
- *  under the host's diagnostics policy, it fails a strict build, strict
- *  development reports it, and it warns otherwise. */
 export function reportSurvivingAssetPlaceholders(
   css: string,
   warn: (message: string) => void,
   policy: DiagnosticPolicy,
-  /** Where the text goes. */
   where = 'emitted CSS'
 ): void {
   const specifiers = placeholdersInAssetCalls(css);
@@ -221,13 +200,6 @@ export function reportSurvivingAssetPlaceholders(
   );
 }
 
-/**
- * The runtime code an analysis generates: each dynamic prop config, which the
- * shared prop map module carries, and each component's replacement. Extraction
- * lifts asset() out of them into root variables, so none should hold one.
- * Both embed values as JSON strings, so their quote and backslash escapes are
- * undone for scanning: the text is for `findAssetSpecifiers`, not to run.
- */
 export function generatedModuleCode(manifest: {
   dynamic_props: ProjectManifest['dynamic_props'];
   components: Record<string, Pick<ManifestComponentDescriptor, 'replacement'>>;

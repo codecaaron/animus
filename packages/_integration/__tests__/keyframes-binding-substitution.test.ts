@@ -28,8 +28,6 @@ const runWithKeyframes = (
 describe('keyframes binding substitution (animationName: motion.ember)', () => {
   test('cross-file import: animationName: motion.ember substitutes to resolved name', () => {
     const dsFile: FileEntry = {
-      // A `keyframes()` call is not a static value, so the registry is the
-      // only path that can resolve `motion.ember`.
       path: 'fixtures/ds.ts',
       source: `import { keyframes } from '@animus-ui/react';\nexport const motion = keyframes({ ember: { '0%': { opacity: 0 }, '100%': { opacity: 1 } } });\n`,
     };
@@ -38,9 +36,6 @@ describe('keyframes binding substitution (animationName: motion.ember)', () => {
       path: 'fixtures/component.tsx',
       source: `import { ds } from './setup';\nimport { motion } from './ds';\nexport const Glow = ds.styles({ animationName: motion.ember, animationDuration: '5s' }).asElement('div');\nexport const App = () => <Glow />;\n`,
     };
-
-    // `./setup` stays out of the entries: chain recognition is local to the
-    // file, and cross-file binding resolution only matters for `.extend()`.
 
     const manifest = runWithKeyframes([dsFile, componentFile], {
       motion: {

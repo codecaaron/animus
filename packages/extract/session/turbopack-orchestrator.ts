@@ -5,7 +5,7 @@ import {
   isExcludedPackageRelativePath,
   isPathWithinRoot,
 } from '../pipeline/index';
-import { COALESCING_WINDOW_MS, CoalescingWindow } from './coalescing-window';
+import { CoalescingWindow } from './coalescing-window';
 import {
   ANIMUS_ARTIFACT_DIR,
   TURBOPACK_SYSTEM_PROPS_ID,
@@ -24,7 +24,6 @@ export async function runSessionPipeline(
   await session.runFullPipeline();
 }
 
-/** Each build's watched root: another build of the root watches it too. */
 const activeWatcherRoots = new Set<string>();
 
 const IGNORED_SEGMENTS = new Set([
@@ -33,8 +32,6 @@ const IGNORED_SEGMENTS = new Set([
   'node_modules',
 ]);
 
-/** Registration failures meaning the OS is out of watch capacity: descriptor
- *  and inotify limits surface under all of these. */
 const CAPACITY_CODES: ReadonlySet<string> = new Set([
   'EMFILE',
   'ENFILE',
@@ -45,35 +42,15 @@ const CAPACITY_CODES: ReadonlySet<string> = new Set([
 function errnoCode<Thrown>(error: Thrown): string | null {
   if (!(error instanceof Object) || !('code' in error)) return null;
   const { code } = error;
-  return isIntrinsicString(code) ? code : null;
+  return typeof code === 'string' ? code : null;
 }
 
-/** A primitive string, decided by the intrinsic tag. `Object(value) !== value`
- *  rejects boxed strings and a forged `Symbol.toStringTag`. */
-function isIntrinsicString<Value>(value: Value): value is Value & string {
-  return (
-    Object(value) !== value &&
-    Object.prototype.toString.call(value) === '[object String]'
-  );
-}
-
-/** A directory tree under watch; closing it closes every watcher in it. */
 interface TreeWatch {
   close(): void;
 }
 
-/**
- * Watches `root` and each directory under it that a kit's sources can live
- * in, one non-recursive watcher per directory, and never descends into
- * `node_modules` or another excluded path. A recursive watch would register
- * its whole tree before any filter ran: on Linux, Node watches every file
- * and directory, a kit's own dependencies included. Directories created
- * later are added; removed ones are closed. `onPath` receives each reported
- * path outside the excluded ones.
- */
 function watchTree(
   root: string,
-  watchFn: typeof watch,
   onPath: (abs: string) => void,
   onError: <Thrown>(err: Thrown) => void
 ): TreeWatch {
@@ -89,7 +66,7 @@ function watchTree(
   };
   const add = (dir: string): void => {
     if (closed || watchers.has(dir) || excluded(dir)) return;
-    const watcher = watchFn(dir, { recursive: false }, (_event, name) => {
+    const watcher = watch(dir, { recursive: false }, (_event, name) => {
       if (closed) return;
       const abs = name == null ? dir : join(dir, name.toString());
       if (excluded(abs)) return;
@@ -109,7 +86,6 @@ function watchTree(
       if (entry.isDirectory()) add(join(dir, entry.name));
     }
   };
-  // Closes every watched directory at or under `path` but those in `keep`.
   const drop = (path: string, keep?: ReadonlySet<string>): void => {
     for (const [dir, watcher] of [...watchers]) {
       if (dir !== root && isPathWithinRoot(path, dir) && !keep?.has(dir)) {
@@ -118,8 +94,6 @@ function watchTree(
       }
     }
   };
-  // A created directory is watched; a removed one, and all under it, closed.
-  // A link is never followed, as the initial walk follows none.
   const follow = (abs: string): void => {
     let isDirectory = false;
     try {
@@ -128,7 +102,6 @@ function watchTree(
     if (isDirectory) add(abs);
     else drop(abs);
   };
-  // `dir` and the directories under it as the initial walk finds them.
   const collect = (dir: string, into: Set<string>): void => {
     into.add(dir);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -136,8 +109,6 @@ function watchTree(
       if (entry.isDirectory() && !excluded(child)) collect(child, into);
     }
   };
-  // An event naming no entry: the subtree is read again, so created
-  // directories are watched and removed ones closed.
   const reconcile = (dir: string): void => {
     const live = new Set<string>();
     try {
@@ -163,38 +134,20 @@ function watchTree(
   return { close };
 }
 
-export interface TurbopackWatcherOptions {
-  debounceMs?: number;
-  watchFn?: typeof watch;
-  /** Accumulate observed paths until `deliverHeldEvents()`: a cycle scheduled
-   *  before the first analysis joins the running pipeline and does nothing. */
-  holdEvents?: boolean;
-}
-
 export function startTurbopackWatcher(
   session: ExtractionSession,
-  rootDir: string,
-  options: TurbopackWatcherOptions = {}
+  rootDir: string
 ): TurbopackWatchOutcome {
-  const {
-    debounceMs = COALESCING_WINDOW_MS,
-    watchFn = watch,
-    holdEvents = false,
-  } = options;
   const watched = JSON.stringify([session.sessionId, rootDir]);
   if (activeWatcherRoots.has(watched)) return { kind: 'already-watched' };
   activeWatcherRoots.add(watched);
-
-  // The ceiling must be published BEFORE the first deadline is computed, so
-  // it is announced unconditionally.
-  session.debounceCeilingMs = debounceMs;
 
   const pendingPaths = new Set<string>();
   const watchers = new Map<string, ReturnType<typeof watch>>();
   let updateChain: Promise<void> = Promise.resolve();
   let closed = false;
   let died = false;
-  let holdingEvents = holdEvents;
+  let holdingEvents = true;
 
   const externalWatchers = new Map<string, TreeWatch>();
   const dependencyWatchers = new Map<
@@ -227,7 +180,6 @@ export function startTurbopackWatcher(
     console.warn(`[animus-extract] ${message}`);
   };
 
-  // This watcher's cycles that have not settled.
   let cyclesInFlight = 0;
 
   const flush = (): void => {
@@ -239,8 +191,6 @@ export function startTurbopackWatcher(
     pendingPaths.clear();
     if (closed) return;
 
-    // Recorded now, before any promise is joined: the session's observation
-    // queue runs it behind any cycle in flight.
     cyclesInFlight++;
     const cycle = session
       .handleWatchUpdate({ modifiedFiles, removedFiles })
@@ -249,7 +199,6 @@ export function startTurbopackWatcher(
       })
       .finally(() => {
         cyclesInFlight--;
-        // A cycle still running may own the pending watchers.
         if (cyclesInFlight > 0) return;
         if (pendingOpened.size > 0 || capturedDuringSnapshot.length > 0) {
           rollbackPendingExternal();
@@ -259,7 +208,7 @@ export function startTurbopackWatcher(
     updateChain = updateChain.then(() => cycle);
   };
 
-  const coalescing = new CoalescingWindow(flush, debounceMs);
+  const coalescing = new CoalescingWindow(flush);
 
   const rollbackPendingExternal = (): void => {
     for (const watcher of pendingOpened.values()) {
@@ -291,8 +240,6 @@ export function startTurbopackWatcher(
     activeWatcherRoots.delete(watched);
   };
 
-  // Async FSWatcher errors are fatal to the process when unhandled, so the
-  // root is freed and the death is published on the handle for its owner.
   const onWatcherError = <Thrown>(err: Thrown): void => {
     died = true;
     closeAll();
@@ -318,8 +265,6 @@ export function startTurbopackWatcher(
   const onEvent = (baseDir: string, filename: string | Buffer | null): void => {
     if (closed || !filename) return;
     const rel = filename.toString();
-    // `.animus` writes would otherwise feed back into the watcher. Segment
-    // match so bare directory events and nested node_modules are excluded.
     if (rel.split(/[\\/]/).some((segment) => IGNORED_SEGMENTS.has(segment))) {
       return;
     }
@@ -351,10 +296,6 @@ export function startTurbopackWatcher(
     enqueuePath(abs);
   };
 
-  /** Watches one admitted root, an installed kit's under node_modules too:
-   *  Turbopack transforms its edits, and the loader then waits on an
-   *  analysis only this watcher schedules. Nothing else under node_modules
-   *  is watched, the kit's own dependencies included. */
   const openExternalWatcher = (
     root: string,
     into: Map<string, TreeWatch>
@@ -363,7 +304,6 @@ export function startTurbopackWatcher(
       let tree: TreeWatch | undefined;
       tree = watchTree(
         root,
-        watchFn,
         (abs) => onExternalEvent(root, () => tree, abs),
         (err) => degradeExternalRoot(root, err)
       );
@@ -374,7 +314,6 @@ export function startTurbopackWatcher(
     }
   };
 
-  /** Whether the root or an external root watcher already reports `path`. */
   const watchedByRoot = (path: string): boolean => {
     if (
       isPathWithinRoot(rootDir, path) &&
@@ -389,9 +328,6 @@ export function startTurbopackWatcher(
     );
   };
 
-  /** Watches the Session's plan (its files, and the absent paths whose
-   *  creation reloads the system) where no root watcher reports them, by
-   *  their directories, for those paths only. */
   const syncDependencyWatchers = (): void => {
     if (closed) return;
     const wanted = new Map<string, Set<string>>();
@@ -414,7 +350,7 @@ export function startTurbopackWatcher(
         continue;
       }
       try {
-        const watcher = watchFn(dir, { recursive: false }, (_event, name) => {
+        const watcher = watch(dir, { recursive: false }, (_event, name) => {
           if (closed || !name) return;
           const abs = join(dir, name.toString());
           if (dependencyWatchers.get(dir)?.files.has(abs)) enqueuePath(abs);
@@ -429,7 +365,6 @@ export function startTurbopackWatcher(
         watcher.unref?.();
         dependencyWatchers.set(dir, { watcher, files });
       } catch (err) {
-        // A directory that does not exist yet holds only absent inputs.
         if (errnoCode(err) === 'ENOENT') continue;
         console.warn(
           `[animus-extract] dependency watch on ${dir} unavailable (${String(err)}); its changes require a dev-server restart`
@@ -439,7 +374,7 @@ export function startTurbopackWatcher(
   };
 
   const addWatcher = (dir: string, recursive: boolean): void => {
-    const watcher = watchFn(dir, { recursive }, (_event, filename) =>
+    const watcher = watch(dir, { recursive }, (_event, filename) =>
       onEvent(dir, filename)
     );
     watcher.on('error', onWatcherError);
@@ -454,8 +389,6 @@ export function startTurbopackWatcher(
       addWatcher(join(rootDir, entry.name), true);
     }
   } catch (err) {
-    // Recursive fs.watch is unavailable on Linux before Node 20: degrade to
-    // no-watch instead of rejecting the config promise and killing the server.
     closeAll();
     console.warn(
       `[animus-extract] Turbopack dev watcher unavailable (${String(err)}); source edits require a dev-server restart`
@@ -499,10 +432,6 @@ export function startTurbopackWatcher(
     onDied: null,
     deliverHeldEvents: () => {
       holdingEvents = false;
-      // A watcher started before discovery learns the dependencies only
-      // now, whether or not anything is pending, and sees no edit made
-      // between the first load's read and this registration: one is queued
-      // as an event, so it reloads the system after the first pass.
       syncDependencyWatchers();
       try {
         const changed = session.changedSystemDependency();
@@ -512,12 +441,9 @@ export function startTurbopackWatcher(
           `[animus-extract] Turbopack startup dependency check failed: ${String(err)}`
         );
       }
-      // Startup bypasses the window.
       if (pendingPaths.size > 0) coalescing.flush();
       return updateChain;
     },
-    // After close() no new cycle can be scheduled, so awaiting this drains the
-    // in-flight update — a shutdown must not remove the tree under it.
     settle: () => updateChain,
   };
   return { kind: 'started', handle };

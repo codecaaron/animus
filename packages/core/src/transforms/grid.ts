@@ -1,6 +1,5 @@
 import { createTransform } from './createTransform';
 
-/** All logic stays inline: the extractor cannot follow external references. */
 export const gridItem = createTransform('gridItem', (item) => {
   const map: Record<string, string> = {
     max: 'max-content',
@@ -13,7 +12,6 @@ export const gridItem = createTransform('gridItem', (item) => {
   return `minmax(0, ${template})`;
 });
 
-/** Template logic is duplicated rather than shared: no external references. */
 export const gridItemRatio = createTransform('gridItemRatio', (val) => {
   const toTemplate = (item: string): string => {
     const map: Record<string, string> = {

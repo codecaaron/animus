@@ -114,8 +114,6 @@ export function validateInternalManifestEdges(
   return diagnostics;
 }
 
-// The walk recurses because npm materializes nested copies of an @animus-ui
-// package that a top-level-only check never sees.
 function findInstalledInternalPackages(root: string): string[] {
   const packages: string[] = [];
 
@@ -170,8 +168,6 @@ export function validateInstalledInternalGraph(
 
     let manifest: PackageManifest;
     try {
-      // SAFETY: an installed package directory comes from a published tarball,
-      // so name and version are present; a parse failure is caught below.
       manifest = JSON.parse(
         readFileSync(join(packagePath, 'package.json'), 'utf8')
       ) as PackageManifest;
@@ -253,18 +249,9 @@ function manifestFromTarball(path: string): PackageManifest {
       `cannot read package/package.json from ${path}: ${result.stderr.trim()}`
     );
   }
-  // SAFETY: tar exited 0, so this is a package.json `bun pm pack` built, and
-  // the pack step itself requires the name and version fields read below.
   return JSON.parse(result.stdout) as PackageManifest;
 }
 
-/**
- * The release's version rewrite, checked on the packed manifests: every
- * publishable package is at `version`, every internal edge a consumer
- * installs (dependencies, optional and peer) declares it, and no
- * `workspace:` specifier is left in any block, since `bun pm pack` resolves
- * one from the lockfile's version rather than the release's.
- */
 export function validateReleaseManifests(
   version: string,
   manifests: ReadonlyMap<string, PackageManifest>
@@ -279,8 +266,6 @@ export function validateReleaseManifests(
         expectedVersion: version,
       });
     }
-    // The edge check below covers the blocks a consumer installs;
-    // devDependencies ship too, and must not keep a workspace: specifier.
     for (const [dependency, declaredVersion] of Object.entries(
       manifest.devDependencies ?? {}
     )) {
@@ -370,8 +355,6 @@ function main(args: readonly string[]): number {
     printInstalledDiagnostics(diagnostics);
     return diagnostics.length === 0 ? 0 : 1;
   } catch (error) {
-    // SAFETY: every throw reachable here is an Error — the explicit throws in
-    // this file plus `node:fs` and `JSON.parse` failures.
     console.error(`ERROR: ${(error as Error).message}`);
     return 1;
   }

@@ -1,5 +1,3 @@
-// The asset must resolve inside this fixture root and global styles must stay
-// registered: the parity check rewrites the font bytes mid-watch.
 import { asset, createSystem, createTheme } from '@animus-ui/react';
 
 export const theme = createTheme()

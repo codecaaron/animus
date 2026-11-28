@@ -1,20 +1,8 @@
-/** What layergate owns and how it layers it, as configured. */
 export interface LayergateOptions {
-  /** The cascade layer each owned stylesheet's own rules go into. Default
-   *  `vendor`. */
   layer?: string;
-  /** The full layer order every finished stylesheet declares first; it must
-   *  include `layer`. Default: `[layer]`. */
   order?: readonly string[];
-  /** Stylesheets `virtual:layergate` delivers, in this order, whether or
-   *  not anything else imports them: package specifiers or paths relative
-   *  to the Vite root. */
   sheets?: readonly string[];
-  /** Also own `.css` a JS module imports from a package other than the app:
-   *  `true` for every package, or the package names. Default: none. */
   dependencies?: boolean | readonly string[];
-  /** Files inside an owned graph whose own rules stay outside the layer:
-   *  exact package specifiers or paths, never globs. */
   optOut?: readonly string[];
 }
 
@@ -26,14 +14,12 @@ export interface LayergatePlan {
   optOut: readonly string[];
 }
 
-/** A layer name: identifiers joined by dots. */
 const LAYER_NAME = /^-?[_a-zA-Z][\w-]*(?:\.-?[_a-zA-Z][\w-]*)*$/;
 
 export class LayergateConfigError extends Error {
   override name = 'LayergateConfigError';
 }
 
-/** The plan `options` describe, or a `LayergateConfigError`. */
 export function resolvePlan(options: LayergateOptions = {}): LayergatePlan {
   const layer = options.layer ?? 'vendor';
   if (!LAYER_NAME.test(layer)) {

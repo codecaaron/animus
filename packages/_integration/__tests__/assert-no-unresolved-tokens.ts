@@ -20,8 +20,6 @@ function getColorTokenNames(): string[] {
 
 const COLOR_TOKENS = getColorTokenNames();
 
-/** Fails when CSS carries a bare token name as a value (`color: primary;`)
- *  instead of the resolved `var(--color-primary)` reference. */
 export function assertNoUnresolvedTokens(css: string) {
   for (const token of COLOR_TOKENS) {
     const pattern = new RegExp(`:\\s*${token}\\s*;`, 'g');

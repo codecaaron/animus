@@ -1,6 +1,3 @@
-//! Raw JSX usage facts plus the cross-file filters over them. Collection is
-//! component-agnostic; filtering applies the component maps afterwards.
-
 use oxc::ast::ast::{
     Argument, CallExpression, Expression, IdentifierReference, ImportDeclarationSpecifier,
     JSXAttributeItem, JSXAttributeName, JSXChild, JSXElementName, JSXOpeningElement, Program, Statement,
@@ -44,66 +41,34 @@ pub struct UsageResidueRecord {
     pub kind: DynamicExpressionKind,
 }
 
-/// Classification of one JSX attribute value, computed at collect time.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttrFact {
     pub name: String,
     pub static_value: Option<Value>,
-    /// Statically known alternatives at a still-dynamic conditional or
-    /// logical site; each one still enters the utility-input stream.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enumerable_values: Vec<Value>,
     pub dynamic: bool,
     pub dynamic_kind: Option<DynamicExpressionKind>,
-    /// Byte span of the dynamic expression in its source file.
     pub dynamic_span: Option<UsageSpan>,
-    /// True when the attribute is skipped entirely (empty expressions).
     pub skip: bool,
-    /// Variant classification: an option by its name, or a value the scan
-    /// cannot read.
     pub variant_class: VariantValue,
-    /// Every value the attribute can write is known without statics that
-    /// may name a changed object: `static_value`, or, without one, each of
-    /// `enumerable_values`. See `proven_values`.
     #[serde(skip)]
     pub literal: bool,
-    /// For a value that is not a literal, the conditions it can write: see
-    /// `write_conditions`.
     #[serde(skip)]
     pub conditions: Option<BTreeSet<String>>,
-    /// Written by only some branches of a spread of listed object literals
-    /// (`{...(c ? { type: 'a' } : {})}`), so the element may leave it out.
     #[serde(skip)]
     pub optional: bool,
-    /// Byte offset of the attribute, or of the spread that writes it.
     #[serde(skip)]
     pub at: u32,
-    /// For a runtime value, where it comes from, where the walk can tell.
-    /// Enriched collection only.
     #[serde(skip)]
     pub value_origin: ValueOrigin,
-    /// A proven runtime value may also be `undefined` or `null`
-    /// (`on ? 'sm' : undefined`), which selects what leaving the prop out
-    /// does: a variant's default, a state off.
     #[serde(skip)]
     pub absent: bool,
-    /// For an inline object literal that is no static value as a whole
-    /// (`{ onClick: () => …, size: 'small' }`), the members it writes, each
-    /// read on its own. Enriched collection only; evidence for the css
-    /// audit, which no pruning reads. Boxed: few attributes have one, and
-    /// inline it would widen every `AttrFact` by an ordered map and a list.
     #[serde(skip)]
     pub members: Option<Box<ObjectMembers>>,
 }
 
-/// The members an inline object literal writes, each read on its own: the
-/// keys whose values are literals, and the keys it writes with a value the
-/// walk cannot read (a function, a getter, a shorthand). `open` where a
-/// spread or a computed key may write any key, and neither is read past, so
-/// only the keys written after the last one are listed; or where a
-/// `__proto__: value` member sets the prototype, which may supply any key
-/// the object does not write itself.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ObjectMembers {
     pub readable: serde_json::Map<String, Value>,
@@ -113,8 +78,6 @@ pub struct ObjectMembers {
     pub open: bool,
 }
 
-/// `object`'s members, read without statics: a literal member is listed
-/// with its value, `undefined` as left out, any other value as unreadable.
 fn object_members(object: &oxc::ast::ast::ObjectExpression<'_>, origins: Option<&Scoping>) -> ObjectMembers {
     use oxc::ast::ast::{ObjectPropertyKind, PropertyKind};
     let mut members = ObjectMembers::default();
@@ -127,8 +90,6 @@ fn object_members(object: &oxc::ast::ast::ObjectExpression<'_>, origins: Option<
             members = ObjectMembers { open: true, ..ObjectMembers::default() };
             continue;
         };
-        // `__proto__: value` sets the prototype rather than writing a key;
-        // a computed, shorthand or method one is an own key.
         if key == "__proto__" && property.kind == PropertyKind::Init && !property.shorthand && !property.method {
             members.open = true;
             continue;
@@ -152,109 +113,65 @@ fn object_members(object: &oxc::ast::ast::ObjectExpression<'_>, origins: Option<
     members
 }
 
-/// Where an attribute's runtime value comes from (`AttrFact::value_origin`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum ValueOrigin {
     #[default]
     Unknown,
-    /// The enclosing component's own prop, passed on unchanged.
     Forwarded(ForwardedProp),
-    /// Computed from the enclosing component's own props.
     Derived(DerivedProp),
-    /// The state slot of a React state hook the component calls.
     RuntimeState(RuntimeState),
-    /// Read of React context (`useContext`), and of no prop.
     Context(ContextRead),
 }
 
-/// What a value reads of React context the component takes with React's
-/// own `useContext`: each `Context.member` it reads, or the `Context` it
-/// reads whole, and what computes it from them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ContextRead {
     pub reads: Vec<String>,
-    /// The literal a destructuring defaults a read member to
-    /// (`const { size = 'lg' } = useContext(Seg)`), which the value takes
-    /// where the context leaves the member out.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub defaults: BTreeMap<String, Value>,
-    /// What computes the value, as written: a call's callee, or an operator.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub through: Option<String>,
 }
 
-/// A component's own prop an attribute passes on: one of the component's
-/// own parameters read as written (`size` destructured from its props,
-/// `props.size`, or a member of an object prop, `buttonProps.size`), which
-/// its callers write (`component_parameters`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ForwardedProp {
-    /// The component's binding, as declared.
     pub component: String,
     pub prop: String,
-    /// The members read off the prop's value, outermost first, where the
-    /// value passed on is a member of an object the prop holds.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<String>,
-    /// The literal its destructuring defaults the prop to, which a caller
-    /// that leaves the prop out passes on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
-    /// The literal `prop ?? literal` passes on where a caller leaves the
-    /// prop out or passes `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nullish: Option<Value>,
-    /// `prop ?? undefined`: a caller's `null` is passed on as `undefined`,
-    /// which an Animus lookup reads as it reads `null`, but which takes an
-    /// ordinary component's parameter default where `null` would not.
     #[serde(rename = "nullToUndefined", skip_serializing_if = "std::ops::Not::not")]
     pub null_to_undefined: bool,
-    /// Its destructuring defaults the prop to a value the walk cannot read
-    /// (`color = FALLBACK`, an import): a caller that leaves the prop out
-    /// passes on a value no fact names.
     #[serde(rename = "defaultUnread", skip_serializing_if = "std::ops::Not::not")]
     pub default_unread: bool,
 }
 
 impl ForwardedProp {
-    /// Whether leaving the prop out passes on its destructuring's default,
-    /// read or not.
     fn defaulted(&self) -> bool {
         self.default.is_some() || self.default_unread
     }
 }
 
-/// The props of the enclosing component an attribute's value is computed
-/// from, not passed on unchanged (`parseThemeColor(color)`, `variant ??
-/// type`): its callers decide them, but not which option the site selects.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DerivedProp {
     pub component: String,
     pub props: Vec<String>,
-    /// The React context it also reads, as `ContextRead::reads` names it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contexts: Vec<String>,
-    /// The defaults of those reads, as `ContextRead::defaults` holds them.
     #[serde(rename = "contextDefaults", skip_serializing_if = "BTreeMap::is_empty")]
     pub context_defaults: BTreeMap<String, Value>,
-    /// What computes the value, as written: a call's callee, or an operator.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub through: Option<String>,
 }
 
-/// The state slot of a React state hook (`const [mode] = useState(…)`),
-/// which the component's own updates change at run time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeState {
-    /// `useState` or `useReducer`.
     pub hook: String,
-    /// Byte offset of the hook's call.
     pub at: u32,
 }
 
-/// The last spread of an element, where it passes on the enclosing
-/// component's own props: its props object, or a rest of them, which never
-/// carries the `omits` keys its pattern names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SpreadForward {
     pub component: String,
@@ -263,22 +180,14 @@ pub struct SpreadForward {
 }
 
 impl AttrFact {
-    /// Whether the element always sets the prop to this value itself: no
-    /// spread after it can replace it, and no branch leaves it out or makes
-    /// it nullish.
     pub(crate) fn settles(&self, index: usize, spread: Option<usize>) -> bool {
         !self.optional && !self.absent && spread.is_none_or(|before| index >= before)
     }
 
-    /// Every value the attribute can write, when they are known: its
-    /// static value, or the finite values a runtime value is proven to take.
     pub(crate) fn proven_values(&self) -> Option<impl Iterator<Item = &Value>> {
         (self.literal && !self.dynamic).then(|| self.class_values())
     }
 
-    /// Every static value the attribute can write, each of which takes a
-    /// system prop's utility class: its static value, or the statically known
-    /// alternatives of a runtime one.
     pub(crate) fn class_values(&self) -> impl Iterator<Item = &Value> {
         self.static_value.iter().chain(&self.enumerable_values)
     }
@@ -287,44 +196,26 @@ impl AttrFact {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TagFact {
-    /// `<Name ...>` — raw identifier.
     Ident(String),
-    /// `<Root.Slot ...>` or `<ns.Root.Slot ...>` — the dotted path as
-    /// written, resolved against member-expr bindings at FILTER time.
     Member(String),
 }
 
-/// Where the name a tag starts with is bound, as the file's own scopes tell
-/// it: for `<ui.Item>`, where `ui` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TagOrigin {
     Import,
-    /// Any other top-level binding of the file.
     TopLevel,
-    /// A parameter, or a binding inside a function or block.
     Nested,
-    /// A binding MDX's usage source (`mdxUsageSource`, which mirrors compiled
-    /// MDX) destructures from the components a provider supplies
-    /// (`const { Card } = _components`): matched by name, as a
-    /// provider-scope component is.
     Provided,
-    /// No binding in the file: a global, or nothing.
     Undeclared,
 }
 
-/// A tag that left the usage scan unable to tell which component it renders.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UncertainTag {
-    /// The name or dotted path as written; `None` for a `createElement`
-    /// argument that names nothing (`createElement(pick())`).
     pub tag: Option<String>,
     pub create_element: bool,
-    /// Written as a `createElement` call, whatever the analysis reads it as.
     pub written_as_call: bool,
-    /// The tag's `defaultProps`, not a render of it.
     pub default_props: bool,
     pub origin: Option<TagOrigin>,
-    /// Byte offset of the element or call.
     pub at: u32,
 }
 
@@ -334,93 +225,53 @@ pub enum UsageFact {
     Element {
         tag: TagFact,
         attrs: Vec<AttrFact>,
-        /// `Some(n)` when a `{...props}` attribute can deliver any prop at
-        /// runtime: the first `n` attrs precede the last spread, which can
-        /// replace them; the rest are settled.
         #[serde(skip)]
         spread: Option<usize>,
-        /// Byte span of the opening element.
         #[serde(skip)]
         span: (u32, u32),
-        /// Collected with the file's scopes only.
         #[serde(skip)]
         origin: Option<TagOrigin>,
-        /// Written as a `createElement` call, which the parse reads as this
-        /// element: a diagnostic names it as written.
         #[serde(skip)]
         written_as_call: bool,
-        /// Where the last spread passes on the enclosing component's own
-        /// props. Enriched collection only.
         #[serde(skip)]
         spread_forward: Option<SpreadForward>,
-        /// The opening-element span of the one element the children are,
-        /// which `asChild` renders in this element's place.
         #[serde(skip)]
         element_child: Option<(u32, u32)>,
-        /// The props an attribute after a spread writes as nothing
-        /// (`size={undefined}`): it replaces what the spread delivers, so
-        /// the element renders them left out whatever its callers pass.
         #[serde(skip)]
         unset: Vec<String>,
-        /// Collected from an Effect UI fluent call chain (`Heading(h).size('lg')…`):
-        /// silently ignored when its callee resolves to no Animus component.
         #[serde(skip)]
         fluent_call: bool,
     },
-    /// createElement(X, ...) / React.createElement(X, ...): the first
-    /// argument as a raw name or dotted key (None = unattributable form).
     CreateElement {
         ident: Option<String>,
         member: Option<String>,
         #[serde(skip)]
         identity_uncertain: bool,
-        /// The props the second argument settles with their variant
-        /// classification; `None` when it can deliver unknown props.
         #[serde(skip)]
         props: Option<Vec<(String, VariantValue)>>,
-        /// The literal values among those props, as a JSX attribute's
-        /// static value reads them.
         #[serde(skip)]
         literals: Vec<(String, Value)>,
-        /// What the props object writes when usage reads all of it; `None`
-        /// when it can deliver props usage cannot list.
         #[serde(skip)]
         writes: Option<CreateWrites>,
-        /// A `cloneElement` of an element of this component: `props` are
-        /// its overrides, and the element's own props are recorded where
-        /// it is written.
         #[serde(skip)]
         clone: bool,
-        /// Byte offset of the call.
         #[serde(skip)]
         at: u32,
-        /// Collected with the file's scopes only.
         #[serde(skip)]
         origin: Option<TagOrigin>,
     },
-    /// A reference to a component's `defaultProps`, which React reads as
-    /// the props a render leaves out: usage cannot list them.
     DefaultProps {
         tag: TagFact,
-        /// Collected with the file's scopes only.
         #[serde(skip)]
         origin: Option<TagOrigin>,
-        /// Byte offset of the member.
         #[serde(skip)]
         at: u32,
-        /// Assigned to, or `Object.assign`'s target; otherwise read.
         #[serde(skip)]
         written: bool,
     },
-    /// `cloneElement(child, …)` of an element usage cannot name: the
-    /// overrides can reach any component.
     CloneUnknown {
-        /// The overrides with their variant classification; `None` when
-        /// they can deliver props usage cannot list.
         #[serde(skip)]
         props: Option<Vec<(String, VariantValue)>>,
-        /// The call's line and its spelling, for the warning when the
-        /// overrides cannot be listed.
         #[serde(skip)]
         line: usize,
         #[serde(skip)]
@@ -428,14 +279,6 @@ pub enum UsageFact {
     },
 }
 
-/// The manifest's `proven` view of enriched usage
-/// (`FileFacts::usage_enriched`): each element's tag, its attributes and
-/// the spread that can replace those before it, and each `createElement`
-/// call's first argument. An attribute lists every value it can write that
-/// is known, and is `proven` only where the analysis's pruning trusts those
-/// to be all it writes (`AttrFact::proven_values`): a value evaluated
-/// through statics that may name a changed object is listed, not proven.
-/// One that may also be `undefined` or `null` is `absent`.
 pub(crate) fn serialize_proven<S: serde::Serializer>(
     usage: &Option<Vec<UsageFact>>,
     serializer: S,
@@ -522,16 +365,12 @@ pub struct ImportFact {
     pub local: String,
     pub imported: String,
     pub source: String,
-    /// Byte span of the whole import declaration.
     #[serde(skip)]
     pub(crate) declaration: (u32, u32),
 }
 
-/// One of the Animus authoring packages, or a subpath of one.
 pub(crate) use animus_system_loader::is_animus_specifier as is_animus_system_specifier;
 
-/// The locals a module binds to `names`, each imported by name from
-/// `@animus-ui/react`.
 pub(crate) fn animus_named_imports(module: &ModuleRecord<'_>, scoping: &Scoping, names: &[&str]) -> FxHashSet<SymbolId> {
     module
         .import_entries
@@ -542,9 +381,6 @@ pub(crate) fn animus_named_imports(module: &ModuleRecord<'_>, scoping: &Scoping,
         .collect()
 }
 
-/// The binding `reference` reads, or `None` for a global. A name only an
-/// ambient declaration binds (`declare class p`) is erased: it reads the
-/// global.
 pub(crate) fn binding_of(scoping: &Scoping, reference: oxc::semantic::ReferenceId) -> Option<SymbolId> {
     scoping
         .get_reference(reference)
@@ -552,13 +388,10 @@ pub(crate) fn binding_of(scoping: &Scoping, reference: oxc::semantic::ReferenceI
         .filter(|symbol| !scoping.symbol_flags(*symbol).is_ambient() || crate::identity::runtime_value(scoping, *symbol))
 }
 
-/// The binding `ident` refers to, or `None` for a global (`binding_of`).
 pub(crate) fn symbol_of(scoping: &Scoping, ident: &IdentifierReference<'_>) -> Option<SymbolId> {
     ident.reference_id.get().and_then(|id| binding_of(scoping, id))
 }
 
-/// The text of a string, or of a template with no substitution, as
-/// `literal_string` and `cooked_text` read them.
 pub(crate) fn static_string<'a>(expression: &Expression<'a>) -> Option<&'a str> {
     match expression {
         Expression::StringLiteral(string) => crate::eval::literal_string(string),
@@ -567,14 +400,10 @@ pub(crate) fn static_string<'a>(expression: &Expression<'a>) -> Option<&'a str> 
     }
 }
 
-/// Whether `ident` reads one of `symbols`.
 pub(crate) fn reads_symbol(scoping: &Scoping, ident: &IdentifierReference<'_>, symbols: &FxHashSet<SymbolId>) -> bool {
     symbol_of(scoping, ident).is_some_and(|symbol| symbols.contains(&symbol))
 }
 
-/// Namespace imports (`import * as ns from 'x'`): local name → specifier.
-/// Kept apart from `ImportFact`, whose consumers resolve `local` as a named
-/// binding.
 pub fn collect_namespace_imports(module: &ModuleRecord<'_>) -> std::collections::BTreeMap<String, String> {
     module
         .import_entries
@@ -584,29 +413,17 @@ pub fn collect_namespace_imports(module: &ModuleRecord<'_>) -> std::collections:
         .collect()
 }
 
-/// A top-level function component that forwards its props by spread, by
-/// one route or more: `(props) => <Recipe {...props} />`,
-/// `({ a, ...rest }) => <Recipe {...rest} />`, or `const { a, ...rest } =
-/// props` in its body and then `{...rest}`.
 #[derive(Debug, Clone, Default)]
 pub struct PropsForwarding {
     pub routes: Vec<ForwardRoute>,
 }
 
-/// One spread of a component's props.
 #[derive(Debug, Clone, Default)]
 pub struct ForwardRoute {
-    /// Props a pattern on the way destructures by name, which the spread
-    /// never carries.
     pub named: Vec<String>,
-    /// The tags that receive the spread, as written (`Recipe`, `Ns.Item`).
     pub targets: Vec<String>,
 }
 
-/// Top-level function components, plain or inside `forwardRef`/`memo`,
-/// keyed by binding (`default` for a default export), that spread their
-/// props parameter or its rest element into a JSX tag. One a top-level
-/// `const X = { key: … }` holds is keyed `X.key`, a name no binding has.
 pub fn collect_props_forwarding(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -646,8 +463,6 @@ pub fn collect_props_forwarding(
         .collect()
 }
 
-/// The component functions the object literal of a top-level `const`
-/// holds, keyed `X.key`.
 fn held_components<'b, 'a>(
     declaration: &'b oxc::ast::ast::Declaration<'a>,
 ) -> Vec<(String, ComponentFunction<'b, 'a>)> {
@@ -674,8 +489,6 @@ fn held_components<'b, 'a>(
     held
 }
 
-/// The bindings a top-level declaration gives, each with its component
-/// function when it is one.
 fn declared_components<'b, 'a>(
     declaration: &'b oxc::ast::ast::Declaration<'a>,
 ) -> Vec<(&'b str, Option<ComponentFunction<'b, 'a>>)> {
@@ -699,13 +512,11 @@ fn declared_components<'b, 'a>(
     }
 }
 
-/// A component function's first parameter and body.
 struct ComponentFunction<'b, 'a> {
     props: Option<&'b oxc::ast::ast::FormalParameter<'a>>,
     body: ComponentBody<'b, 'a>,
 }
 
-/// A function's body, or an arrow's block or concise body.
 #[derive(Clone, Copy)]
 enum ComponentBody<'b, 'a> {
     Function(&'b oxc::ast::ast::FunctionBody<'a>),
@@ -729,10 +540,6 @@ impl<'b, 'a> ComponentFunction<'b, 'a> {
         })
     }
 
-    /// An arrow or function expression, or one passed to `forwardRef` or
-    /// `memo` (as `React.forwardRef` too), through type-only wrappers. The
-    /// wrappers are read by name: a reader that adds what a component
-    /// passes on may over-reach, never one that proves less is passed.
     fn of_expression(expr: &'b Expression<'a>) -> Option<Self> {
         Self::through(expr, &|callee| {
             let wrapper = match callee {
@@ -744,8 +551,6 @@ impl<'b, 'a> ComponentFunction<'b, 'a> {
         })
     }
 
-    /// As `of_expression`, a call counting as a wrapper only where `wraps`
-    /// accepts its callee.
     fn through(expr: &'b Expression<'a>, wraps: &dyn Fn(&Expression<'a>) -> bool) -> Option<Self> {
         match crate::chain_walk::unwrap_type_assertions(expr) {
             Expression::ArrowFunctionExpression(arrow) => Some(Self {
@@ -772,7 +577,6 @@ fn props_forwarding(function: ComponentFunction<'_, '_>, scoping: &Scoping) -> O
         BindingPattern::ObjectPattern(object) => object_rest(object)?,
         _ => return None,
     };
-    // The props, by binding: a name a nested scope declares again is not it.
     let props = Props { scoping, symbol: binding.symbol_id.get()? };
     let mut routes = Vec::new();
     let mut route = |named: Vec<String>, spread: SymbolId| {
@@ -787,14 +591,6 @@ fn props_forwarding(function: ComponentFunction<'_, '_>, scoping: &Scoping) -> O
         }
     };
     route(named.clone(), props.symbol);
-    // `const { a, ...rest } = props` in the body, then `{...rest}`: neither
-    // the props the parameter names nor the ones the body names reach the
-    // tags `rest` is spread into.
-    // `const [styling, behavior] = splitProps(props, KEYS)` or `const
-    // styling = pick(props)`: what a call the props are passed to returns
-    // may carry any of them, and so may a conditional with it as one
-    // alternative. `const rest = visible ? props : {}` spreads the props or
-    // nothing. Each declaration counts, in a block or a nested function too.
     let mut declarations = PropsDeclarations { props: &props, rests: Vec::new(), values: Vec::new() };
     function.body.visit(&mut declarations);
     for (body_named, rest) in declarations.rests {
@@ -806,14 +602,12 @@ fn props_forwarding(function: ComponentFunction<'_, '_>, scoping: &Scoping) -> O
     (!routes.is_empty()).then_some(PropsForwarding { routes })
 }
 
-/// A component's props parameter, or its rest element, by binding.
 struct Props<'s> {
     scoping: &'s Scoping,
     symbol: SymbolId,
 }
 
 impl Props<'_> {
-    /// Whether `expr` reads the binding `symbol`.
     fn reads(&self, expr: &Expression<'_>, symbol: SymbolId) -> bool {
         matches!(crate::chain_walk::unwrap_type_assertions(expr), Expression::Identifier(id)
             if id.reference_id.get().and_then(|id| self.scoping.get_reference(id).symbol_id()) == Some(symbol))
@@ -823,14 +617,9 @@ impl Props<'_> {
         self.reads(expr, self.symbol)
     }
 
-    /// What `expr` may evaluate to, alternative by alternative, through
-    /// conditionals and logical operators, each operand only where its
-    /// outcome can occur: `visible && props` is nothing or the props, and
-    /// `false && props` only nothing.
     fn alternatives(&self, expr: &Expression<'_>, kinds: &mut Alternatives) {
         use oxc::ast::ast::{ArrayExpressionElement, LogicalOperator, ObjectPropertyKind};
         let holds_props = |expr: &Expression<'_>| self.is(expr);
-        // A literal or a call holding the props may carry any of them.
         match crate::chain_walk::unwrap_type_assertions(expr) {
             Expression::ConditionalExpression(conditional) => {
                 let test = self.outcomes(&conditional.test);
@@ -845,7 +634,6 @@ impl Props<'_> {
                 let left = self.outcomes(&logical.left);
                 let (left_flows, right_runs) = match logical.operator {
                     LogicalOperator::And => {
-                        // A falsy left spreads nothing.
                         kinds.omits |= left.falsy;
                         (false, left.truthy)
                     }
@@ -895,8 +683,6 @@ impl Props<'_> {
                 && id.reference_id.get().is_some_and(|id| self.scoping.get_reference(id).symbol_id().is_none()))
     }
 
-    /// Which outcomes `expr` can have as an operand: any, unless it is a
-    /// literal.
     fn outcomes(&self, expr: &Expression<'_>) -> Outcomes {
         let fixed = |truthy: bool, nullish: bool| Outcomes { truthy, falsy: !truthy, nullish, present: !nullish };
         match crate::chain_walk::unwrap_type_assertions(expr) {
@@ -914,7 +700,6 @@ impl Props<'_> {
     }
 }
 
-/// The outcomes an operand can have.
 struct Outcomes {
     truthy: bool,
     falsy: bool,
@@ -922,8 +707,6 @@ struct Outcomes {
     present: bool,
 }
 
-/// The kinds of a value's alternatives: the props themselves, what may
-/// carry any of them, nothing, or anything else.
 #[derive(Default)]
 struct Alternatives {
     props: bool,
@@ -932,16 +715,9 @@ struct Alternatives {
     other: bool,
 }
 
-/// The body's declarations of what the props, alternative by alternative,
-/// may be.
 struct PropsDeclarations<'p, 's> {
     props: &'p Props<'s>,
-    /// Each `const { a, b, ...rest } = props`: the keys it names and its
-    /// rest binding.
     rests: Vec<(Vec<String>, SymbolId)>,
-    /// Each binding of a value whose every alternative is the props, may
-    /// carry any of them (a call's result, a destructured part), or spreads
-    /// nothing.
     values: Vec<SymbolId>,
 }
 
@@ -978,7 +754,6 @@ impl<'a> Visit<'a> for PropsDeclarations<'_, '_> {
     }
 }
 
-/// Every binding a binding pattern binds, through defaults, nesting and rests.
 fn bound_symbols(pattern: &oxc::ast::ast::BindingPattern<'_>, bound: &mut Vec<SymbolId>) {
     use oxc::ast::ast::BindingPattern;
     match pattern {
@@ -1003,7 +778,6 @@ fn bound_symbols(pattern: &oxc::ast::ast::BindingPattern<'_>, bound: &mut Vec<Sy
     }
 }
 
-/// `{ a, b, ...rest }`: the keys it names and its rest binding.
 fn object_rest<'b, 'a>(
     object: &'b oxc::ast::ast::ObjectPattern<'a>,
 ) -> Option<(Vec<String>, &'b oxc::ast::ast::BindingIdentifier<'a>)> {
@@ -1018,9 +792,6 @@ fn object_rest<'b, 'a>(
     Some((named, rest.as_ref()))
 }
 
-/// The tags a binding is spread whole into, by binding. The props parameter
-/// is also spread as a value whose every alternative is the props or nothing
-/// (`{...(visible && props)}`).
 struct SpreadTargets<'p, 's> {
     props: &'p Props<'s>,
     spread: SymbolId,
@@ -1054,8 +825,6 @@ impl<'a> Visit<'a> for SpreadTargets<'_, '_> {
     }
 }
 
-/// A module's named and default imports, from the parser's record of its
-/// top-level import declarations, type-only ones included.
 pub fn collect_import_facts(module: &ModuleRecord<'_>) -> Vec<ImportFact> {
     module
         .import_entries
@@ -1063,8 +832,6 @@ pub fn collect_import_facts(module: &ModuleRecord<'_>) -> Vec<ImportFact> {
         .filter_map(|entry| {
             let imported = match &entry.import_name {
                 ImportImportName::Name(name) => name.name.to_string(),
-                // `imported` is "default" for a default import, so the parent
-                // dangles and the child stands alone.
                 ImportImportName::Default(_) => "default".to_string(),
                 ImportImportName::NamespaceObject => return None,
             };
@@ -1082,7 +849,6 @@ fn import_fact(entry: &ImportEntry<'_>, imported: String) -> ImportFact {
     }
 }
 
-/// A module's namespace imports, `imported` being `*`.
 pub(crate) fn collect_namespace_import_facts(module: &ModuleRecord<'_>) -> Vec<ImportFact> {
     module
         .import_entries
@@ -1092,23 +858,15 @@ pub(crate) fn collect_namespace_import_facts(module: &ModuleRecord<'_>) -> Vec<I
         .collect()
 }
 
-/// Per-file named-export fact; feeds static enrichment and re-export
-/// following.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportFact {
     pub exported: String,
-    /// Local binding name; None for a pure re-export, so static-export
-    /// collection cannot match a same-named local.
     pub local: Option<String>,
-    /// Re-export source specifier (`export { X } from './x'`).
     pub source: Option<String>,
-    /// The ORIGINAL name at the source for re-exports (`X` in
-    /// `export { X as Y } from './x'`); None for local exports.
     pub original: Option<String>,
 }
 
-/// The local names of a file's named and default imports.
 fn named_import_locals(module: &ModuleRecord<'_>) -> BTreeSet<String> {
     module
         .import_entries
@@ -1118,11 +876,6 @@ fn named_import_locals(module: &ModuleRecord<'_>) -> BTreeSet<String> {
         .collect()
 }
 
-/// Each module namespace a file exports at runtime: name → source. That is
-/// `export * as name from '…'`, which the parser records among the indirect
-/// exports, and an exported namespace import (`import * as ns from '…'` with
-/// `export { ns as name }` or `export default ns`), which it records among
-/// the local exports. A type-only import or export exports nothing.
 pub fn collect_namespace_exports(module: &ModuleRecord<'_>) -> BTreeMap<String, String> {
     let namespace_imports: BTreeMap<&str, &str> = module
         .import_entries
@@ -1152,7 +905,6 @@ pub fn collect_namespace_exports(module: &ModuleRecord<'_>) -> BTreeMap<String, 
     star_as.chain(exported_imports).collect()
 }
 
-/// The sources of `export * from '…'`, which re-export every named export.
 pub fn collect_star_exports(module: &ModuleRecord<'_>) -> Vec<String> {
     module
         .star_export_entries
@@ -1161,10 +913,6 @@ pub fn collect_star_exports(module: &ModuleRecord<'_>) -> Vec<String> {
         .collect()
 }
 
-/// Collect export facts from top-level statements. Walked rather than read
-/// from the parser's module record, which files `export { a }` of an
-/// imported `a` as a re-export from `a`'s module, and lists function, class
-/// and destructured exports that these facts leave out.
 pub fn collect_export_facts(program: &Program<'_>) -> Vec<ExportFact> {
     use oxc::ast::ast::Declaration;
     let mut out = Vec::new();
@@ -1210,181 +958,94 @@ pub fn collect_export_facts(program: &Program<'_>) -> Vec<ExportFact> {
     out
 }
 
-/// Usage facts enriched with same-file and imported statics, and the bindings
-/// of extracted component chains no other module can name and this module
-/// renders only in place (see `ConfinementScan`), from one semantic analysis:
-/// a second analysis would renumber the references the first one reads.
-/// What `collect_enriched_usage` reads from one semantic build of a module.
 pub(crate) struct EnrichedUsage {
     pub usage: Vec<UsageFact>,
-    /// Effect UI fluent call-chain usage facts (`Heading(h).size('lg')…`).
     pub fluent_usage: Vec<UsageFact>,
-    /// See `FileFacts::declared_hints`.
     pub declared_hints: Vec<DeclaredHint>,
-    /// See `FileFacts::confined_components`.
     pub confined: BTreeSet<String>,
-    /// See `FileFacts::value_escapes`.
     pub escapes: BTreeSet<String>,
-    /// See `FileFacts::terminal_escapes`.
     pub terminal_escapes: BTreeSet<String>,
-    /// See `FileFacts::deferred_escapes`.
     pub deferred_escapes: BTreeMap<String, BTreeSet<Deferral>>,
-    /// See `FileFacts::spread_wrappers`.
     pub spread_wrappers: BTreeMap<String, SpreadWrapper>,
-    /// See `FileFacts::ordinary_components`.
     pub ordinary_components: BTreeSet<String>,
-    /// See `FileFacts::react_wrappers`.
     pub react_wrappers: BTreeMap<String, Option<String>>,
-    /// See `FileFacts::import_aliases`.
     pub import_aliases: BTreeMap<String, String>,
-    /// See `FileFacts::prop_tags`.
     pub prop_tags: Vec<PropTag>,
-    /// See `FileFacts::name_uses`.
     pub name_uses: BTreeMap<String, NameUses>,
-    /// See `FileFacts::namespace_member_uses`.
     pub namespace_member_uses: BTreeMap<String, NameUses>,
-    /// See `FileFacts::direct_eval`.
     pub direct_eval: bool,
-    /// See `FileFacts::lazy_targets`.
     pub lazy_targets: BTreeMap<String, LazyTarget>,
-    /// See `FileFacts::opaque_calls`.
     pub opaque_calls: Vec<OpaqueCall>,
-    /// See `FileFacts::element_consts`.
     pub element_consts: BTreeMap<String, ElementConst>,
-    /// See `FileFacts::opaque_tags`.
     pub opaque_tags: Vec<OpaqueTag>,
-    /// See `FileFacts::held_arrays`.
     pub held_arrays: BTreeSet<String>,
-    /// See `FileFacts::misused_imports`.
     pub misused_imports: BTreeSet<String>,
-    /// See `FileFacts::class_components`.
     pub class_components: BTreeSet<String>,
-    /// See `FileFacts::patches_intrinsics`.
     pub patches_intrinsics: Option<IntrinsicPatch>,
-    /// See `FileFacts::outside_let_goes`.
     pub outside_let_goes: Vec<(u32, String)>,
-    /// See `FileFacts::keyed_stores`.
     pub keyed_stores: Vec<(u32, String)>,
-    /// See `FileFacts::untraced_stores`.
     pub untraced_stores: Vec<(u32, String)>,
-    /// See `FileFacts::rewrites_object`.
     pub rewrites_object: bool,
-    /// See `FileFacts::child_cloners`.
     pub child_cloners: BTreeMap<String, bool>,
-    /// See `FileFacts::builder_import_references`.
     pub builder_import_references: Vec<BuilderImportReferences>,
-    /// See `FileFacts::first_that_works_uses`.
     pub first_that_works_uses: BTreeSet<(u32, u32)>,
-    /// See `FileFacts::builder_proof`.
     pub builder_proof: Option<crate::pure_builders::BuilderProof>,
 }
 
-/// A component element that hands its children and props to its receiver,
-/// which may clone them: the tag as written, where its first name is bound,
-/// what else the element can render, and what its attributes and children
-/// carry, read as a call's arguments are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OpaqueTag {
     pub tag: String,
-    /// A parameter or local never names the module's binding of that name.
     pub origin: TagOrigin,
-    /// The other tags a local alias's element may render (`LocalAliases`),
-    /// each judged as `tag` is.
     pub also: Vec<(String, TagOrigin)>,
     pub polymorphic: Polymorphic,
-    /// What the element's attributes and children let an Animus receiver do
-    /// in its tag's place, judged where the receiver is known.
     pub site: SiteShape,
-    /// Where the element starts in its file.
     pub at: u32,
-    /// Whether the element sets a `ref`, which reads the instance of a
-    /// class component, its props included.
     pub exposed: bool,
     pub tags: BTreeSet<String>,
     pub imported_args: Vec<String>,
     pub forwards_from: Vec<String>,
-    /// What each prop carries, by the prop it reaches the element through:
-    /// a receiver that hands only some of its props outside delivers those.
-    /// An element reached through one prop records only its key there, and
-    /// its whole record is that prop's (`prop_tags`, `prop_imports`).
     pub props: Vec<PropReach>,
 }
 
 impl OpaqueTag {
-    /// The component tags the prop at `at` carries.
     pub(crate) fn prop_tags(&self, at: usize) -> &BTreeSet<String> {
         if self.props.len() == 1 { &self.tags } else { &self.props[at].tags }
     }
 
-    /// The imports the prop at `at` hands on.
     pub(crate) fn prop_imports(&self, at: usize) -> &[String] {
         if self.props.len() == 1 { &self.imported_args } else { &self.props[at].imported_args }
     }
 }
 
-/// What an element's own attributes and children let an Animus string
-/// terminal render in its tag's place: Animus's runtime renders the tag
-/// unless `as` names another, or `asChild` clones the one element child
-/// with the site's props, and a spread may carry either.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SiteShape {
-    /// An `as` that is not a host element's static name, or an `is`.
     pub as_open: bool,
-    /// `asChild` is written: the tag of its one direct element child, when it
-    /// has exactly one.
     pub as_child: Option<Option<String>>,
-    /// Each spread on the element, in order.
     pub spreads: Vec<SpreadArg>,
-    /// The element's children are none, or exactly the enclosing top-level
-    /// component's own `children` input, so an `asChild` a spread switches on
-    /// clones the element its callers pass.
     pub own_children: bool,
 }
 
-/// What a spread on an element can carry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SpreadArg {
-    /// Object literals of these static keys, a conditional over them
-    /// included.
     Keys(Vec<String>),
-    /// The props, or the rest of them, of the enclosing top-level component:
-    /// its binding.
     Props(String),
-    /// What a call of the top-level function or import it names returns:
-    /// an object that cannot retarget the element, where its declaring
-    /// module lists the function in `FileFacts::bounded_returns`.
     Returned(String),
-    /// Anything else.
     Other,
 }
 
-/// The first construct in a module that leaves no usage proven
-/// (`FileFacts::patches_intrinsics`): where it starts, and what it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IntrinsicPatch {
     pub at: u32,
     pub rule: &'static str,
 }
 
-/// What an element's attributes let it render in place of its tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Polymorphic {
-    /// Only its tag: no `as`, `asChild` or spread.
     No,
-    /// The host element an `as` of a static string names, which an Animus
-    /// element renders in place.
     Host,
-    /// Anything: an `as` naming a value, `asChild`, or a spread.
     Open,
 }
 
-/// Which of a component's inputs a value may carry: none, the named props
-/// (`className`, read off the props object), all but the named ones (the
-/// props object itself, or a rest of it, whose members are those props), or
-/// every one by a route whose members are no props (`this.props`,
-/// `arguments`). The walk copies a value at every position it reaches, so
-/// the names are shared until a join grows them, behind an `Arc`: the
-/// engine's workers build the facts that hold them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum Inputs<N: Ord + Clone> {
     #[default]
@@ -1420,7 +1081,6 @@ impl<N: Ord + Clone> Inputs<N> {
         }
     }
 
-    /// Adds `other`, saying whether anything was new.
     pub(crate) fn join(&mut self, other: &Inputs<N>) -> bool {
         let next = match (&mut *self, other) {
             (_, Inputs::None) | (Inputs::Every, _) => return false,
@@ -1457,8 +1117,6 @@ impl<N: Ord + Clone> Inputs<N> {
         true
     }
 
-    /// What reading the member `name` off a value carrying these gives: the
-    /// props object's member is that one input.
     pub(crate) fn member(&self, name: N) -> Inputs<N> {
         match self {
             Inputs::AllBut(except) if except.contains(&name) => Inputs::None,
@@ -1477,75 +1135,44 @@ impl<N: Ord + Clone> Inputs<N> {
     }
 }
 
-/// Which prop of a component element a value reaches it through.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PropKey {
     Children,
     Named(String),
-    /// A spread, which may set any prop.
     Spread,
 }
 
-/// What one prop of a component element carries (`OpaqueTag::props`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PropReach {
     pub key: PropKey,
     pub tags: BTreeSet<String>,
     pub imported_args: Vec<String>,
-    /// The enclosing top-level component's inputs it carries.
     pub inputs: Inputs<String>,
 }
 
-/// A use that may hand the module's elements or a component's inputs to
-/// code the analysis cannot see (see `forwarding`): the function it calls,
-/// when the analysis may read it, the component tags it hands on, and the
-/// top-level bindings whose inputs it hands on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OpaqueCall {
-    /// A function or class of the module or an import, with the member a
-    /// namespace import's call names (`lib.enhance`), which the analysis
-    /// reads when it declares a function or class of that name; `None` for
-    /// code the analysis cannot see.
     pub callee: Option<String>,
-    /// The array, when `callee` is a read method of one (`rows.map`): the
-    /// built-in method while the array is held (`FileFacts::held_arrays`).
     pub held_array: Option<String>,
-    /// Component tags of the elements it hands on.
     pub tags: BTreeSet<String>,
-    /// Imports it hands on, whose declaring modules' `const`s may hold
-    /// elements (see `ElementConst`).
     pub imported_args: Vec<String>,
-    /// The enclosing top-level binding (and `default` for a default
-    /// export) when it hands on that binding's inputs.
     pub forwards_from: Vec<String>,
-    /// Which of those inputs it hands on.
     pub inputs: Inputs<String>,
 }
 
-/// A top-level `const` that holds elements: their component tags, and the
-/// imports outside React it reads, which may hold more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ElementConst {
     pub tags: BTreeSet<String>,
     pub imports: Vec<String>,
 }
 
-/// A use of a binding that holds an object which may change the object's
-/// members later, or hand the object to code the analysis does not follow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectUse {
-    /// 1-based line of the use; `None` for a direct `eval`, which can reach
-    /// any binding.
     pub line: Option<usize>,
-    /// Byte offset of the use, which orders uses on one line; `None` where
-    /// `line` is.
     pub at: Option<u32>,
-    /// What the use does, said of the object: `is passed to decorate()`.
     pub what: String,
 }
 
-/// A call of an object's member as a method (`Page.useFrame()`), which runs
-/// the member with the object as `this`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodCall {
     pub member: String,
@@ -1553,8 +1180,6 @@ pub struct MethodCall {
 }
 
 impl ObjectUse {
-    /// The use said of `subject` in `file`: `x is passed to decorate() in
-    /// a.tsx on line 3`.
     pub fn said(&self, subject: &str, file: &str) -> String {
         let line = self.line.map_or(String::new(), |line| format!(" on line {line}"));
         format!("{subject} {} in {file}{line}", self.what)
@@ -1595,17 +1220,12 @@ pub(crate) fn collect_enriched_usage(
         || !candidates.is_empty()
         || may_escape
         || !wrapper_candidates.is_empty();
-    // `built` is the module's one semantic build, Lower's. Tag origins and
-    // ordinary components read those scopes even when nothing above needs
-    // them.
     let (scoping, tag_scoping) = if needs_scoping { (Some(built), None) } else { (None, Some(built)) };
     let react = match &scoping {
         Some(scoping) => ReactNames::from_imports(program, scoping),
         None => ReactNames::by_name(),
     };
     let origins = scoping.as_ref().or(tag_scoping.as_ref());
-    // Only TypeScript annotates parameters; an annotation proves nothing,
-    // so its unions only explain a slot they would close.
     let declared_params = origins
         .filter(|_| program.source_type.is_typescript())
         .map(|scoping| literal_union_parameters(program, scoping))
@@ -1642,15 +1262,12 @@ pub(crate) fn collect_enriched_usage(
     let declared_hints = std::mem::take(&mut collector.declared_hints);
     let fluent_usage = std::mem::take(&mut collector.fluent_facts);
     let usage = collector.finish();
-    // Only a tag bound inside a function may name an alias.
     let nested_tag = usage.iter().any(|fact| matches!(fact, UsageFact::Element { origin: Some(TagOrigin::Nested), .. }));
     let aliases = origins.filter(|_| nested_tag).map(|scoping| LocalAliases::of(program, scoping)).unwrap_or_default();
     let usage = aliases.rewrite(usage);
     let react_imports = origins.map(|scoping| ReactImports::of(program, scoping));
-    // Without scopes a direct `eval` cannot be ruled out.
     let direct_eval = origins.is_none() || calls_eval;
     let confined = match &scoping {
-        // Direct eval can read any binding by name.
         Some(scoping) if !direct_eval => {
             let mut scan = ConfinementScan {
                 scoping,
@@ -1671,10 +1288,6 @@ pub(crate) fn collect_enriched_usage(
         }
         _ => BTreeSet::new(),
     };
-    // What `ordinary_components` would admit were nothing to escape: the
-    // React wrappers and `const` aliases a write or hand-on may change,
-    // whatever their names' case, and the callbacks a wrapper's position
-    // is followed for.
     let OrdinaryComponents { names: admissible, react_wrappers: admissible_wrappers, import_aliases: admissible_aliases } = origins
         .zip(react_imports.as_ref())
         .map(|(scoping, react)| ordinary_components(program, scoping, react, &BTreeSet::new(), direct_eval))
@@ -1758,8 +1371,6 @@ pub(crate) fn collect_enriched_usage(
                 aliases: &aliases,
                 value_aliases: BTreeSet::new(),
             };
-            // An alias of a candidate names the same value, and an object
-            // holding one holds it, so each can make the other a candidate.
             let declared = declared_aliases(program);
             loop {
                 let known = (scan.value_aliases.len(), scan.holders.len());
@@ -1783,7 +1394,6 @@ pub(crate) fn collect_enriched_usage(
                 }
             }
             if direct_eval {
-                // Direct eval can hand any binding anywhere.
                 let every: Vec<String> = scoping
                     .iter_bindings_in(scoping.root_scope_id())
                     .map(|symbol| scoping.symbol_name(symbol).to_string())
@@ -1857,8 +1467,6 @@ pub(crate) fn collect_enriched_usage(
     }
 }
 
-/// A component React's `lazy` loads: the module the specifier names, the
-/// export it renders, and where the `import()` is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LazyTarget {
     pub specifier: String,
@@ -1868,10 +1476,6 @@ pub(crate) struct LazyTarget {
 
 const LAZY_FUNCTIONS: [&str; 1] = ["lazy"];
 
-/// Each top-level `const` nothing writes bound to React's own `lazy` of a
-/// literal `import()`: `lazy(() => import('./x'))` renders the module's
-/// default export, `lazy(() => import('./x').then((m) => ({ default: m.X })))`
-/// its export `X`. Any other form names none.
 fn lazy_targets(program: &Program<'_>, scoping: &Scoping) -> BTreeMap<String, LazyTarget> {
     use oxc::ast::ast::{BindingPattern, ObjectPropertyKind};
     let mut targets = BTreeMap::new();
@@ -1943,10 +1547,6 @@ fn lazy_targets(program: &Program<'_>, scoping: &Scoping) -> BTreeMap<String, La
     targets
 }
 
-/// The span of each use of `@animus-ui/react`'s `firstThatWorks` whose
-/// value a call site may write: each call to it, through a named or a
-/// namespace import, and each read of a `const` such a call initializes.
-/// Resolved through the file's scopes, so a shadowing local is no use.
 fn first_that_works_uses(program: &Program<'_>, module: &ModuleRecord<'_>, scoping: &Scoping) -> BTreeSet<(u32, u32)> {
     struct Uses<'s> {
         scoping: &'s Scoping,
@@ -2009,8 +1609,6 @@ fn first_that_works_uses(program: &Program<'_>, module: &ModuleRecord<'_>, scopi
     if uses.functions.is_empty() && uses.namespaces.is_empty() {
         return uses.found;
     }
-    // A `const` may be read before its declaration in source order (from a
-    // function body), so its reads are collected on a second walk.
     uses.visit_program(program);
     if !uses.consts.is_empty() {
         uses.visit_program(program);
@@ -2018,7 +1616,6 @@ fn first_that_works_uses(program: &Program<'_>, module: &ModuleRecord<'_>, scopi
     uses.found
 }
 
-/// One builder import's value references, by imported name and source.
 #[derive(Debug, Clone)]
 pub struct BuilderImportReferences {
     pub imported: String,
@@ -2026,10 +1623,6 @@ pub struct BuilderImportReferences {
     pub spans: Vec<(u32, u32)>,
 }
 
-/// The value references of every `animus`, `compose` or `composeWithContext`
-/// import, through any local name (`compose as c`). References resolve
-/// through the file's scopes, so a parameter that shadows the import, or a
-/// `typeof` type query, is no use of it.
 fn builder_import_references(
     program: &Program<'_>,
     module: &ModuleRecord<'_>,
@@ -2073,10 +1666,6 @@ fn builder_import_references(
     scan.found
 }
 
-/// Module-scope bindings that may hold an object: imports, flagged when a
-/// namespace import (only its members can be such an object), and the
-/// module's own families, facades and aliases, flagged when a facade
-/// whose top-level writes its member facts already record.
 fn object_bindings(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -2129,47 +1718,28 @@ fn object_bindings(
     bindings
 }
 
-/// A binding `ObjectUseScan` watches.
 #[derive(Clone)]
 struct ObjectBinding {
     name: String,
     namespace: bool,
-    /// A facade of this module, whose top-level member writes its member
-    /// facts record in order.
     facade: bool,
-    /// The paths below it that an assigned facade targets (`Root` in
-    /// `Object.assign(Fam.Root, …)`, empty for the binding itself): each is
-    /// watched as an object of its own, apart from the facade's own
-    /// initializer.
     targets: Vec<String>,
 }
 
-/// See `FileFacts::written_namespaces`.
 pub type WrittenNamespaces = BTreeMap<String, (String, ObjectUse)>;
 
-/// See `FileFacts::written_member_uses`.
 #[derive(Debug, Clone)]
 pub(crate) struct WrittenMember {
-    /// The binding written through: an import, a namespace import or a
-    /// module-scope `const`.
     pub binding: String,
-    /// The member of its object whose value the use may write through, or
-    /// `None` for a member a key names at runtime and for the object used
-    /// whole.
     pub member: Option<String>,
-    /// What the use is said of.
     pub subject: String,
     pub used: ObjectUse,
 }
 
-/// See `FileFacts::wrapped_uses`.
 #[derive(Debug, Clone)]
 pub(crate) struct WrappedUse {
-    /// The write the use is unless the call is Animus's: through a member of
-    /// the binding, or of the whole binding (`written_bindings`).
     pub written: WrittenMember,
     pub whole: bool,
-    /// The binding of the chain whose `.asComponent()` takes the value.
     pub chain: String,
 }
 
@@ -2179,41 +1749,25 @@ impl WrittenMember {
     }
 }
 
-/// Records the first use that may write through `binding`'s `member`.
 fn written_member(written: &mut Vec<WrittenMember>, binding: &str, member: Option<&str>, subject: String, used: ObjectUse) {
     if !written.iter().any(|known| known.binding == binding && known.member.as_deref() == member) {
         written.push(WrittenMember { binding: binding.to_string(), member: member.map(str::to_string), subject, used });
     }
 }
 
-/// See `FileFacts::unsafe_object_uses`.
-/// What a module's own source says may change the objects the member
-/// tables follow, and the contexts it builds among them: read from its parse
-/// and semantic build alone, before any static value is evaluated.
 #[derive(Default)]
 pub(crate) struct ObjectUses {
-    /// See `FileFacts::context_consts`.
     pub context_consts: BTreeSet<String>,
-    /// See `FileFacts::unsafe_object_uses`.
     pub unsafe_object_uses: BTreeMap<String, ObjectUse>,
-    /// See `FileFacts::extend_calls`.
     pub extend_calls: BTreeMap<String, Vec<ObjectUse>>,
-    /// See `FileFacts::method_calls`.
     pub method_calls: BTreeMap<String, Vec<MethodCall>>,
-    /// See `FileFacts::object_handoffs`.
     pub object_handoffs: Vec<Handoff>,
-    /// See `FileFacts::written_namespaces`.
     pub written_namespaces: WrittenNamespaces,
-    /// See `FileFacts::written_bindings`.
     pub written_bindings: BTreeMap<String, ObjectUse>,
-    /// See `FileFacts::written_member_uses`.
     pub written_member_uses: Vec<WrittenMember>,
-    /// See `FileFacts::wrapped_uses`.
     pub wrapped_uses: Vec<WrappedUse>,
 }
 
-/// The uses of `object_consts` and of the module's contexts that may change
-/// them, through the module's one semantic build.
 pub(crate) fn object_uses(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -2224,7 +1778,6 @@ pub(crate) fn object_uses(
     direct_eval: bool,
 ) -> ObjectUses {
     let context_consts = context_consts(program, scoping, &ReactImports::of(program, scoping));
-    // A context is watched as an object too: its `Provider` must stay React's.
     let mut watched = object_consts.clone();
     for context in &context_consts {
         watched.entry(context.as_str()).or_insert(false);
@@ -2233,8 +1786,6 @@ pub(crate) fn object_uses(
     ObjectUses { context_consts, ..uses }
 }
 
-/// See `FileFacts::written_namespaces`: the module's namespace imports
-/// alone, for static style values.
 pub(crate) fn written_namespaces(program: &Program<'_>, scoping: &Scoping, direct_eval: bool) -> WrittenNamespaces {
     let namespaces = object_bindings(program, scoping, &BTreeMap::new(), &BTreeSet::new())
         .into_iter()
@@ -2243,8 +1794,6 @@ pub(crate) fn written_namespaces(program: &Program<'_>, scoping: &Scoping, direc
     scan_object_uses(program, scoping, namespaces, FxHashMap::default(), &FxHashSet::default(), direct_eval).written_namespaces
 }
 
-/// The uses of `candidates` that may change their objects; `context_consts`
-/// is left empty.
 fn scan_object_uses(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -2257,7 +1806,6 @@ fn scan_object_uses(
         return ObjectUses::default();
     }
     if direct_eval {
-        // Direct eval can reach any binding by name.
         let what = ObjectUse { line: None, at: None, what: "can be changed by a direct eval".to_string() };
         let written_namespaces = candidates
             .values()
@@ -2299,7 +1847,6 @@ fn scan_object_uses(
         lines: std::cell::OnceCell::new(),
         candidates: candidates.into_iter().map(|(symbol, binding)| (symbol, Rc::new(binding))).collect(),
         container_names: FxHashSet::default(),
-        // A module-scope `Object` is not the global one.
         global_object: scoping.get_root_binding("Object".into()).is_none(),
         react: ReactImports::of(program, scoping),
         uses: BTreeMap::new(),
@@ -2338,15 +1885,11 @@ fn scan_object_uses(
     }
 }
 
-/// Each `const` a member of a namespace import initializes (`const Icon =
-/// icons[name]`, `const C = ui.Fam`), with the namespace, unless the module
-/// exports it.
 struct MemberConsts<'s> {
     scoping: &'s Scoping,
     namespaces: FxHashMap<SymbolId, String>,
     exported: FxHashSet<SymbolId>,
     consts: FxHashMap<SymbolId, String>,
-    /// The kind of the declaration whose declarators are being visited.
     declaring: oxc::ast::ast::VariableDeclarationKind,
 }
 
@@ -2397,13 +1940,6 @@ impl<'a> Visit<'a> for MemberConsts<'_> {
     }
 }
 
-/// For static style values: each module-scope `const` object in
-/// `object_consts`, and each import binding, with its first use that may
-/// change the object or hand it to code the extractor does not follow. Unlike
-/// a facade's, a use inside an Animus stage call's argument reads the object,
-/// an alias is such a use, and so is a member handed on or written at any
-/// depth. An object stored in another such `const` object is as stable as
-/// that object.
 pub(crate) fn style_object_uses(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -2415,7 +1951,6 @@ pub(crate) fn style_object_uses(
         .filter(|(_, value)| matches!(value, StaticValue::Object(_)))
         .map(|(name, _)| (name.as_str(), false))
         .collect();
-    // A `const` may hold an object stored in it though it has no static.
     for name in holder_consts(program) {
         consts.entry(name).or_insert(false);
     }
@@ -2462,15 +1997,12 @@ pub(crate) fn style_object_uses(
         wrapped_uses: Vec::new(),
     };
     scan.visit_program(program);
-    // An alias with a use the scan did not judge (one written before the
-    // `const`, in a closure) hands on the member.
     for (symbol, alias) in std::mem::take(&mut scan.local_aliases) {
         let uses = scoping.get_resolved_references(symbol).filter(|reference| reference.is_value()).count();
         if alias.seen != uses {
             scan.style_uses.push((alias.binding, alias.used, UseAt::Member(alias.base)));
         }
     }
-    // So does an array of members with a use the scan did not follow.
     for (symbol, array) in std::mem::take(&mut scan.element_arrays) {
         let uses = scoping.get_resolved_references(symbol).filter(|reference| reference.is_value()).count();
         if array.seen != uses {
@@ -2478,8 +2010,6 @@ pub(crate) fn style_object_uses(
             scan.style_uses.push((array.binding, array.used, UseAt::AnyMember(members)));
         }
     }
-    // What a function only ever called returns is held by each `const` its
-    // calls initialize; any other reference hands it on.
     let holders = scan.called_functions.take().map(|called| called.holders).unwrap_or_default();
     for (binding, function, at, used) in std::mem::take(&mut scan.returns) {
         match holders.get(&function) {
@@ -2490,8 +2020,6 @@ pub(crate) fn style_object_uses(
             Some(None) => scan.style_uses.push((binding, used, UseAt::WHOLE)),
         }
     }
-    // By binding, each in source order, so a binding's first use leads; a
-    // later use reaching the same place adds nothing.
     let mut uses = scan.style_uses;
     uses.sort_by(|(a, ..), (b, ..)| a.cmp(b));
     let mut seen = FxHashSet::default();
@@ -2505,10 +2033,6 @@ pub(crate) fn style_object_uses(
     }
 }
 
-/// The module-scope `const`s that may hold an object stored in them with
-/// no static value to say so: one a call to a named binding initializes,
-/// an object literal, or another binding it aliases, through erased
-/// wrappers.
 pub(crate) fn holder_consts<'b>(program: &'b Program<'_>) -> impl Iterator<Item = &'b str> {
     use oxc::ast::ast::{BindingPattern, Declaration, VariableDeclarationKind};
     program
@@ -2533,14 +2057,10 @@ pub(crate) fn holder_consts<'b>(program: &'b Program<'_>) -> impl Iterator<Item 
         })
 }
 
-/// Whether any scope of the module binds `name`: a local `Object` anywhere
-/// makes `Object.keys` unprovable by spelling.
 fn binds_anywhere(scoping: &Scoping, name: &str) -> bool {
     scoping.symbol_names().any(|symbol| symbol == name)
 }
 
-/// Whether a call's callee, by its reference, is a module-scope binding
-/// nothing writes: the function the engine resolves by its name.
 fn fixed_callee(scoping: &Scoping, reference: Option<oxc::semantic::ReferenceId>) -> bool {
     let Some(symbol) = reference.and_then(|id| binding_of(scoping, id)) else {
         return false;
@@ -2549,62 +2069,32 @@ fn fixed_callee(scoping: &Scoping, reference: Option<oxc::semantic::ReferenceId>
         && !scoping.get_resolved_references(symbol).any(oxc::semantic::Reference::is_write)
 }
 
-/// What `style_object_uses` finds in one module. Instability crosses the
-/// edges in the engine, once it knows each import's own.
 #[derive(Debug, Default)]
 pub(crate) struct StyleObjectFacts {
-    /// Each unsafe use of a binding and where it reaches the object, by
-    /// binding, each binding's in source order.
     pub uses: Vec<(String, ObjectUse, UseAt)>,
-    /// (object, the module-scope `const` it is stored in, or its members
-    /// copied into by a spread, where in the container it sits): the object
-    /// changes as far below as its container does there.
     pub stored: Vec<(String, String, Vec<String>)>,
-    /// (module-scope `const`, a binding its initializer reads, where in the
-    /// `const` the read sits, whether the binding's object itself sits
-    /// there): the `const` holds a value read from that binding there,
-    /// unstable when it is.
     pub derives: Vec<(String, String, Vec<String>, bool)>,
-    /// A binding passed whole to a named function: a read when that
-    /// function's parameter only reads it and the binding holds no nested
-    /// object, and otherwise this use.
     pub handoffs: Vec<Handoff>,
-    /// (binding, use): a use that can hand out the binding's nested
-    /// objects, unsafe unless its values are all primitives.
     pub flat_reads: Vec<(String, ObjectUse)>,
 }
 
-/// See `StyleObjectFacts::handoffs`.
 #[derive(Debug, Clone)]
 pub(crate) struct Handoff {
     pub binding: String,
-    /// The member of the binding's object handed on: `[]` for the object,
-    /// `ANY_MEMBER` for a computed key.
     pub at: Vec<String>,
     pub callee: String,
-    /// See `Pass::calls`.
     pub calls: usize,
     pub index: usize,
-    /// Passed as a member of fresh literals rather than whole.
     pub nested: bool,
-    /// Where in the argument it sits (see `literal_position`).
     pub within: Vec<String>,
-    /// The module-scope `const` the call initializes.
     pub holder: Option<String>,
     pub used: ObjectUse,
 }
 
-/// Where the expression at `span` sits in the object literals around it, as
-/// the static keys from the outermost: the keys above a computed key or
-/// another expression only. `ancestors` runs from the outermost to the
-/// expression's parent.
 fn literal_position(span: Span, ancestors: &[AstKind<'_>]) -> Vec<String> {
     held_position(span, ancestors).0
 }
 
-/// `literal_position`, and whether the value sits there itself, its members
-/// copied by a spread or it by a property, rather than something computed
-/// from it.
 fn held_position(span: Span, ancestors: &[AstKind<'_>]) -> (Vec<String>, bool) {
     let mut current = span;
     let mut keys = Vec::new();
@@ -2633,8 +2123,6 @@ fn held_position(span: Span, ancestors: &[AstKind<'_>]) -> (Vec<String>, bool) {
     (keys, held)
 }
 
-/// The module-scope `const` whose initializer holds the expression at
-/// `span`, and where in it the expression sits (see `held_position`).
 fn initializing_const(span: Span, ancestors: &[AstKind<'_>]) -> Option<(String, (Vec<String>, bool))> {
     use oxc::ast::ast::{BindingPattern, VariableDeclarationKind};
     let at = ancestors.iter().rposition(|kind| matches!(kind, AstKind::VariableDeclarator(_)))?;
@@ -2650,17 +2138,11 @@ fn initializing_const(span: Span, ancestors: &[AstKind<'_>]) -> Option<(String, 
         .then(|| (id.name.to_string(), held_position(span, &ancestors[at + 1..])))
 }
 
-/// Where a style-mode use reaches the object it names, as a member path
-/// from it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum UseAt {
-    /// The value at the path escapes; at `[]`, the object itself.
     Member(Vec<String>),
-    /// The value of some member under the path, its key computed, escapes.
     AnyMember(Vec<String>),
-    /// The member at the path is assigned or deleted.
     Written(Vec<String>),
-    /// A member under the path, its key computed, is assigned or deleted.
     UnknownKeyWritten(Vec<String>),
 }
 
@@ -2668,25 +2150,12 @@ impl UseAt {
     pub(crate) const WHOLE: UseAt = UseAt::Member(Vec::new());
 }
 
-/// How a style-mode use treats an object binding.
 enum StyleUse {
     Read,
     Unsafe(String),
-    /// Stored as a member of the named module-scope `const` object, or its
-    /// members copied in by a spread, at the path `at` in it: either way the
-    /// container holds what the object holds there.
     StoredIn { container: String, at: Vec<String> },
-    /// Writes a member, or calls one with the object at the path as `this`.
     MemberEffect(UseAt, String),
-    /// Hands on the value at the path: unsafe unless it is no object.
     MemberHandoff(UseAt, String),
-    /// Passed as argument `index` of a call (`call`) to the function named
-    /// `callee` by the reference `reference`, called `calls` times
-    /// (`define()(parts)` calls it twice): whole, or as a member of fresh
-    /// object and array literals (`nested`). A read when the callee is a
-    /// module-scope binding nothing writes and that parameter only reads
-    /// it; held by the module-scope `const` the call initializes
-    /// (`holder`) when it returns it.
     Handoff {
         callee: String,
         reference: Option<oxc::semantic::ReferenceId>,
@@ -2694,23 +2163,13 @@ enum StyleUse {
         index: usize,
         call: Span,
         nested: bool,
-        /// Where in the argument the use sits (see `literal_position`).
         within: Vec<String>,
         holder: Option<String>,
         what: String,
     },
-    /// A read that can hand out a nested object (a spread copy, a
-    /// destructure, `Object.values` or `entries`, an `Object.assign`
-    /// source): safe only while the object's values are all primitives.
     FlatRead(String),
 }
 
-/// The stage method of a stage call (`.styles(…)` and the other chain
-/// methods) whose argument reads the expression at `span` through object
-/// literals, spreads and member reads only, and whether that call is on a
-/// chain the extractor walks: chain methods out to a terminal that
-/// initializes a module-scope `const`. Anything else on the way, a call or
-/// an assignment above all, is no stage read.
 fn stage_argument(span: Span, ancestors: &[AstKind<'_>]) -> Option<(String, bool)> {
     let mut rest = ancestors.iter().rev();
     let mut current = span;
@@ -2744,9 +2203,6 @@ fn stage_argument(span: Span, ancestors: &[AstKind<'_>]) -> Option<(String, bool
     }
 }
 
-/// Whether the chain call at `span` continues through chain methods to a
-/// terminal whose call initializes a module-scope `const`. `ancestors`
-/// runs from the call's parent out.
 fn walked_chain_call<'b, 'a: 'b>(span: Span, ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>) -> bool {
     let mut current = span;
     loop {
@@ -2771,9 +2227,6 @@ fn walked_chain_call<'b, 'a: 'b>(span: Span, ancestors: &mut impl Iterator<Item 
     }
 }
 
-/// The module-scope `const` whose object-literal initializer holds the
-/// property value or spread at `span`, through nested object literals, and
-/// where in it the value sits (see `literal_position`).
 fn container_const(span: Span, ancestors: &[AstKind<'_>]) -> Option<(String, Vec<String>)> {
     use oxc::ast::ast::{BindingPattern, VariableDeclarationKind};
     let mut current = span;
@@ -2803,9 +2256,6 @@ fn container_const(span: Span, ancestors: &[AstKind<'_>]) -> Option<(String, Vec
     None
 }
 
-/// A use at `span` stored as a member of fresh object and array literals
-/// that are an argument of a call to a named binding: the hand-off of a
-/// nested argument, said as `what` where the engine refuses it.
 fn literal_argument(span: Span, ancestors: &[AstKind<'_>], what: &str) -> Option<StyleUse> {
     let mut current = span;
     for (at, kind) in ancestors.iter().enumerate().rev() {
@@ -2839,8 +2289,6 @@ fn literal_argument(span: Span, ancestors: &[AstKind<'_>], what: &str) -> Option
     None
 }
 
-/// The binding a call calls, and how many calls deep: `define(x)` calls
-/// `define` once, `define()(x)` twice, through erased wrappers.
 fn called_binding<'b, 'a>(call: &'b oxc::ast::ast::CallExpression<'a>) -> Option<(&'b IdentifierReference<'a>, usize)> {
     let mut callee = call.callee.get_inner_expression();
     let mut calls = 1;
@@ -2856,8 +2304,6 @@ fn called_binding<'b, 'a>(call: &'b oxc::ast::ast::CallExpression<'a>) -> Option
     }
 }
 
-/// The module-scope `const` whose initializer is the expression at
-/// `span`, through erased wrappers. `ancestors` runs from its parent out.
 fn holder_const<'b, 'a: 'b>(span: Span, mut ancestors: impl Iterator<Item = &'b AstKind<'a>>) -> Option<String> {
     use oxc::ast::ast::{BindingPattern, VariableDeclarationKind};
     let (current, parent) = peel_wrappers(span, &mut ancestors);
@@ -2875,13 +2321,8 @@ fn holder_const<'b, 'a: 'b>(span: Span, mut ancestors: impl Iterator<Item = &'b 
     (top_level && declaration.kind == VariableDeclarationKind::Const).then(|| id.name.to_string())
 }
 
-/// What a call of one of the global `Object`'s readers does with its first
-/// argument.
 enum ObjectReader {
-    /// `Object.keys`, `Object.hasOwn` and `Object.freeze`: reads only its
-    /// keys, or freezes it.
     Keys,
-    /// `Object.values` and `Object.entries`: hands out its values.
     Values(&'static str),
 }
 
@@ -2898,7 +2339,6 @@ fn object_reader(call: &oxc::ast::ast::CallExpression<'_>, global_object: bool) 
     }
 }
 
-/// See `style_object_uses`: what a use of an object binding at `span` does.
 fn style_object_use(
     span: Span,
     ancestors: &[AstKind<'_>],
@@ -2921,16 +2361,12 @@ fn style_object_use(
             if matches!(declarator.id, oxc::ast::ast::BindingPattern::ObjectPattern(_)) {
                 StyleUse::FlatRead("is destructured".to_string())
             } else {
-                // A module-scope `const` alias holds the object whole: its
-                // own uses are judged, and any change through it reaches
-                // the object.
                 match holder_const(span, ancestors.iter().rev()) {
                     Some(alias) if containers.contains(&alias) => StyleUse::StoredIn { container: alias, at: Vec::new() },
                     _ => StyleUse::Unsafe("is aliased by another binding".to_string()),
                 }
             }
         }
-        // A destructuring assignment reads members, then yields the object.
         Some(AstKind::AssignmentExpression(assignment))
             if assignment.right.span() == current
                 && matches!(assignment.left, oxc::ast::ast::AssignmentTarget::ObjectAssignmentTarget(_)) =>
@@ -2940,7 +2376,6 @@ fn style_object_use(
                 None => StyleUse::FlatRead("is destructured".to_string()),
             }
         }
-        // A copy kept in a module-scope `const` object is as stable as it.
         Some(AstKind::SpreadElement(spread)) if spread.argument.span() == current => match rest.next() {
             Some(AstKind::ObjectExpression(_)) => match container_const(span, ancestors) {
                 Some((container, at)) if containers.contains(&container) => {
@@ -2966,8 +2401,6 @@ fn style_object_use(
         Some(AstKind::ArrayExpression(_)) => literal_argument(span, ancestors, "is stored in an array")
             .unwrap_or_else(|| StyleUse::Unsafe("is stored in an array".to_string())),
         Some(AstKind::StaticMemberExpression(_) | AstKind::ComputedMemberExpression(_)) => {
-            // Out through the member chain: a write or hand-off at any depth.
-            // `path` holds the static keys up to the first computed one.
             let mut outer = current;
             let mut name = String::new();
             let mut path: Vec<String> = Vec::new();
@@ -2993,8 +2426,6 @@ fn style_object_use(
                 if let Some(effect) = member_effect(member_span, rest.clone()) {
                     let what = member_use(&format!("its member {name}"), member_span, rest.clone())
                         .expect("an effect is said");
-                    // The member written, or the holder a method gets as
-                    // `this`; past a computed key, some member's value.
                     let last = computed == Some(depth - 1);
                     let at = match (effect, computed) {
                         (MemberEffect::Assigned | MemberEffect::Deleted, None) => UseAt::Written(path),
@@ -3016,8 +2447,6 @@ fn style_object_use(
                 Some(_) => UseAt::AnyMember(path),
             };
             match parent {
-                // The global `Object`'s readers: keys only read the member;
-                // values and entries hand out the member's own values.
                 Some(AstKind::CallExpression(call))
                     if call.callee.span() != outer
                         && call.arguments.first().map(GetSpan::span) == Some(outer)
@@ -3048,12 +2477,9 @@ fn style_object_use(
                 Some(AstKind::ObjectProperty(_) | AstKind::ArrayExpression(_)) => {
                     StyleUse::MemberHandoff(handed, format!("has its member {name} stored in an object"))
                 }
-                // A concise arrow body is the arrow's return value, which
-                // the call hands on (`() => pad.inner`).
                 Some(AstKind::ArrowFunctionExpression(_)) => {
                     StyleUse::MemberHandoff(handed, format!("has its member {name} returned from a function"))
                 }
-                // A value only compared, combined, tested or discarded.
                 Some(
                     AstKind::BinaryExpression(_)
                     | AstKind::UnaryExpression(_)
@@ -3062,8 +2488,6 @@ fn style_object_use(
                 ) => StyleUse::Read,
                 Some(AstKind::ConditionalExpression(conditional)) if conditional.test.span() == outer => StyleUse::Read,
                 Some(AstKind::IfStatement(statement)) if statement.test.span() == outer => StyleUse::Read,
-                // Either operand can be a logical expression's value: a read
-                // where that value is itself only tested.
                 Some(AstKind::LogicalExpression(logical)) if only_tested(logical.span, &mut rest.clone()) => {
                     StyleUse::Read
                 }
@@ -3090,14 +2514,11 @@ fn style_object_use(
                 };
             }
             match (crate::chain_walk::unwrap_type_assertions(&call.callee), index) {
-                // The global `Object`'s readers: keys only read; values,
-                // entries and an assign source hand out the object's values.
                 (Expression::StaticMemberExpression(member), Some(index))
                     if global_object && member.object.is_specific_id("Object") =>
                 {
                     match member.property.name.as_str() {
                         "keys" | "freeze" => StyleUse::Read,
-                        // Membership reads only the object's own keys.
                         "hasOwn" if index == 0 => StyleUse::Read,
                         "values" | "entries" => {
                             StyleUse::FlatRead(format!("is read by Object.{}()", member.property.name))
@@ -3122,69 +2543,18 @@ fn style_object_use(
     }
 }
 
-/// How a module runs code from a string, which can load any module: it
-/// reads the unbound `eval` or `Function` as a value, so any call, alias or
-/// `Reflect.construct` of it counts, or reads either as a member of the
-/// global object, by name or by a key the walk reads (`window['eval']`, a
-/// `const` declared to the name). A type query, and the bare name as a
-/// `typeof` operand or the right side of `instanceof`, run nothing. A call
-/// of a member of the global object by a key the walk cannot read may call
-/// either (`UNREAD_GLOBAL_CALL`).
-///
-/// It calls `eval` directly, reading and writing any binding by name, only
-/// where a call's callee is the unbound `eval` itself (`eval(…)`,
-/// `(eval)(…)`); any other call of it runs in the global scope. A browser
-/// timer (`setTimeout`, `setInterval`, unbound or a member of the global
-/// object) runs a first argument that is a string as code: a timer read as
-/// a value, or called with a first argument not provably a function,
-/// counts, as its bare name under `typeof` or `instanceof` does not. A
-/// function or arrow written there is one, and so is a
-/// binding never reassigned that is declared to one, or that is a
-/// parameter of a function with no other name every use of which calls it
-/// with a function in its place (an export is a use, and a function no use
-/// calls proves none). An unnamed `Promise` executor written in place gets
-/// functions (`resolve`, `reject`) from the global `Promise`, which the
-/// proof then trusts (`trusts_promise`). A module that reads `arguments`,
-/// which may change a parameter or call an executor as `callee`, proves no
-/// parameter and trusts no executor.
-///
-/// The global object is any of its names unbound (`globalThis`, `window`,
-/// `self`, `global`, `top`, `parent`, `frames`), a member of it by one of
-/// them or by a key the walk cannot read (`window.self`, `top[k]`), a
-/// `window`, `globalThis` or `defaultView` member of anything, or a binding
-/// the module ever gives one, declared, destructured or assigned.
 pub(crate) struct StringCode {
     pub(crate) reads: Option<&'static str>,
     pub(crate) direct_eval: bool,
-    /// Whether a timer gets a function only through a `Promise` executor:
-    /// should any analysed module replace the global `Promise`
-    /// (`replaces_promise`), the timer may run a string
-    /// (`analyze_css::distrust_promise`).
     pub(crate) trusts_promise: bool,
-    /// Whether the module may replace the global `Promise`: it writes the
-    /// unbound name, declares it at its top (a script's global), names
-    /// `Promise` as a string, a template or a property key, writes a member
-    /// named `Promise`, writes into the global object by a key the walk
-    /// cannot read, or lets the global object go but into a call rooted at
-    /// an import (`global_let_goes`): handed to a function the module binds,
-    /// `Object` or `Reflect`, returned or stored. A read of it the code only
-    /// inspects (`typeof window[name]`) lets nothing go. Not followed: a key
-    /// built at run time from text that never names `Promise`, written
-    /// through a value the global object reached no other way.
     pub(crate) replaces_promise: bool,
-    /// The imports each call the global object is let go to is rooted at,
-    /// as written: one the analysis reads may replace `Promise` there
-    /// (`analyze_css::distrust_promise`).
     pub(crate) global_let_goes: Vec<String>,
 }
 
-/// Why a timer may run a string.
 pub(crate) const STRING_TIMER: &str = "lets a timer run what may be a string";
 
-/// Why a call of a member of the global object may run a string.
 const UNREAD_GLOBAL_CALL: &str = "calls a member of the global object by a key it cannot read";
 
-/// How `program` runs code from strings: see `StringCode`.
 pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &oxc::semantic::Scoping) -> StringCode {
     use oxc::ast::ast::{
         BinaryExpression, CallExpression, ComputedMemberExpression, Expression, FormalParameters, IdentifierReference, StaticMemberExpression,
@@ -3195,28 +2565,17 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
     use oxc::syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
     const RUNNERS: [&str; 2] = ["eval", "Function"];
     const TIMERS: [&str; 2] = ["setTimeout", "setInterval"];
-    // The names the global object is reached by, itself and as a member of
-    // one of them.
     use forwarding::GLOBAL_OBJECTS as GLOBAL_NAMES;
-    /// Members that hold the global object, of anything.
     const GLOBAL_MEMBERS: [&str; 3] = ["window", "globalThis", "defaultView"];
-    /// What may hold the global object: itself, or a binding, which holds it
-    /// where the module gives it one.
     #[derive(Clone, Copy)]
     enum GlobalRoot {
         Global,
         Binding(SymbolId),
     }
-    /// What a use of the global object does: applied at once to the global
-    /// object, and once the walk is done to a binding that holds it.
     enum Effect<'a> {
-        /// Reads a runner or a timer (`StringCode::reads`).
         Reads(&'static str),
-        /// Calls a timer with this first argument.
         Timer(Argument),
-        /// May replace `Promise`.
         Replaces,
-        /// Lets it go to a call rooted at this import.
         LetGo(&'a str),
     }
     struct Reads<'s, 'a> {
@@ -3224,39 +2583,21 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         ancestors: Vec<AstKind<'a>>,
         found: Option<&'static str>,
         direct_eval: bool,
-        /// Each timer call's first argument.
         timers: Vec<Argument>,
-        /// Bindings declared to a function.
         functions: FxHashSet<SymbolId>,
-        /// The parameters an unnamed `Promise` executor gets functions in.
         executors: FxHashSet<SymbolId>,
-        /// Each parameter of a function a binding names, by that binding and
-        /// position.
         parameters: FxHashMap<SymbolId, (SymbolId, usize)>,
-        /// The arguments of each call of a binding, by position.
         calls: FxHashMap<SymbolId, Vec<Vec<Argument>>>,
-        /// Bindings an export declaration declares, which code outside may
-        /// call with anything.
         exported: FxHashSet<SymbolId>,
-        /// Whether the module reads `arguments`, which in a script can
-        /// change a parameter or call a function as `callee`.
         arguments: bool,
-        /// See `StringCode::replaces_promise`.
         replaces_promise: bool,
-        /// See `StringCode::global_let_goes`.
         global_let_goes: Vec<&'a str>,
-        /// Each import binding's source.
         imports: FxHashMap<SymbolId, &'a str>,
-        /// Bindings declared to a string, never reassigned, with it.
         strings: FxHashMap<SymbolId, &'a str>,
-        /// The bindings the module gives the global object.
         global_aliases: FxHashSet<SymbolId>,
-        /// (from, to): what `from` holds, `to` is given.
         alias_flows: Vec<(SymbolId, SymbolId)>,
-        /// What each use of a binding would do were it the global object.
         binding_effects: Vec<(SymbolId, Effect<'a>)>,
     }
-    /// An argument as a timer's first would read it.
     enum Argument {
         Function,
         Binding(SymbolId),
@@ -3271,8 +2612,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             }
         }
     }
-    /// The parameters of a function or arrow written as `expression`, and
-    /// whether it is unnamed: a named one is reached by its own name too.
     fn function_params<'b>(expression: &'b Expression<'_>) -> Option<(&'b FormalParameters<'b>, bool)> {
         match expression.get_inner_expression() {
             Expression::ArrowFunctionExpression(arrow) => Some((&arrow.params, true)),
@@ -3280,7 +2619,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             _ => None,
         }
     }
-    /// Each parameter that is a plain binding, with its position.
     fn plain_parameters<'b>(params: &'b FormalParameters<'_>) -> impl Iterator<Item = (usize, SymbolId)> + 'b {
         params.items.iter().enumerate().filter_map(|(at, parameter)| match &parameter.pattern {
             oxc::ast::ast::BindingPattern::BindingIdentifier(id) => id.symbol_id.get().map(|symbol| (at, symbol)),
@@ -3298,8 +2636,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         fn unbound(&self, id: &IdentifierReference<'_>) -> bool {
             symbol_of(self.scoping, id).is_none()
         }
-        /// The bare unbound name of a runner or a timer, which `typeof` and
-        /// `instanceof` only inspect.
         fn bare_runner(&self, expr: &Expression<'_>) -> bool {
             matches!(expr.get_inner_expression(), Expression::Identifier(id)
                 if (RUNNERS.contains(&id.name.as_str()) || TIMERS.contains(&id.name.as_str())) && self.unbound(id))
@@ -3311,22 +2647,18 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 _ => Argument::Other,
             }
         }
-        /// Records `symbol` as declared to a function, whose `params` are
-        /// given where nothing else names it.
         fn function(&mut self, symbol: SymbolId, params: Option<&FormalParameters<'_>>) {
             self.functions.insert(symbol);
             if let Some(params) = params {
                 self.parameters.extend(plain_parameters(params).map(|(at, parameter)| (parameter, (symbol, at))));
             }
         }
-        /// The key of `member` the walk reads: written, or a `const`'s.
         fn key(&self, member: &ComputedMemberExpression<'a>) -> Option<&'a str> {
             member.static_property_name().and_then(oxc::str::JSStr::as_str).or_else(|| match member.expression.get_inner_expression() {
                 Expression::Identifier(id) => symbol_of(self.scoping, id).and_then(|symbol| self.strings.get(&symbol).copied()),
                 _ => None,
             })
         }
-        /// Whether `expression` may be the global object.
         fn global_root(&self, expression: &Expression<'a>) -> Option<GlobalRoot> {
             match expression.get_inner_expression() {
                 Expression::Identifier(id) => match symbol_of(self.scoping, id) {
@@ -3341,7 +2673,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 _ => None,
             }
         }
-        /// Records `bound`, each given `value`.
         fn given(&mut self, bound: &[SymbolId], value: &Expression<'a>) {
             match self.global_root(value) {
                 Some(GlobalRoot::Global) => self.global_aliases.extend(bound),
@@ -3360,12 +2691,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 (GlobalRoot::Global, Effect::LetGo(source)) => self.global_let_goes.push(source),
             }
         }
-        /// What the use at `span` of what `root` may be the global object
-        /// does. Its members by its names, and by a key the walk cannot read,
-        /// may be it too: a call of one by such a key may call a runner, and
-        /// a write by one may replace `Promise`. A member by any other name
-        /// is judged by name. Inspected, it lets nothing go; given to a
-        /// binding, `given` follows it; anywhere else it is let go.
         fn global_use(&self, span: Span, mut root: GlobalRoot) -> Option<(GlobalRoot, Effect<'a>)> {
             let mut up = self.ancestors.iter().rev();
             let mut current = span;
@@ -3399,16 +2724,12 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                             MemberEffect::Assigned | MemberEffect::Deleted => unread.then_some((root, Effect::Replaces)),
                         };
                     }
-                    // What a choice or a sequence gives on is let go with it.
                     AstKind::LogicalExpression(logical) if logical.operator == LogicalOperator::And && logical.left.span() == at => return None,
                     AstKind::LogicalExpression(logical) => logical.span,
                     AstKind::ConditionalExpression(conditional) if conditional.test.span() == at => return None,
                     AstKind::ConditionalExpression(conditional) => conditional.span,
                     AstKind::SequenceExpression(sequence) if sequence.expressions.last().is_some_and(|last| last.span() == at) => sequence.span,
                     AstKind::AwaitExpression(waited) => waited.span,
-                    // `instanceof` hands it to the right side's
-                    // `Symbol.hasInstance`, unless that is a platform
-                    // constructor's.
                     AstKind::BinaryExpression(binary)
                         if binary.operator == BinaryOperator::Instanceof
                             && !(binary.left.span() == at
@@ -3438,9 +2759,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 };
             }
         }
-        /// What the member `name` at `span` of the global object does: a
-        /// runner read, or a timer called with its first argument or read
-        /// any other way.
         fn named_use<'b>(&self, span: Span, name: &str, mut up: impl Iterator<Item = &'b AstKind<'a>>) -> Option<Effect<'a>>
         where
             'a: 'b,
@@ -3458,10 +2776,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 _ => Effect::Reads(STRING_TIMER),
             })
         }
-        /// Where the global object let go at `span` goes: into a call rooted
-        /// at an import through what is written inline as an argument (a
-        /// property's value of an object literal, or the result of a
-        /// function or arrow), or anywhere else.
         fn let_go<'b>(&self, span: Span, mut up: impl Iterator<Item = &'b AstKind<'a>>) -> Effect<'a>
         where
             'a: 'b,
@@ -3480,9 +2794,7 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                         None => return Effect::Replaces,
                     },
                     Some(AstKind::SpreadElement(spread)) => spread.span,
-                    // An arrow's expression body is its result.
                     Some(AstKind::ArrowFunctionExpression(arrow)) => arrow.span,
-                    // A return is its function's result.
                     Some(AstKind::ReturnStatement(_)) => loop {
                         match up.next() {
                             Some(AstKind::ArrowFunctionExpression(arrow)) => break arrow.span,
@@ -3495,7 +2807,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 };
             }
         }
-        /// The import `callee` is rooted at, as written.
         fn import_root(&self, callee: &Expression<'a>) -> Option<&'a str> {
             let mut root = callee;
             loop {
@@ -3508,19 +2819,14 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 };
             }
         }
-        /// Judges the use at `span` of what `root` may be the global object.
         fn judge(&mut self, span: Span, root: GlobalRoot) {
             if let Some((root, effect)) = self.global_use(span, root) {
                 self.apply(root, effect);
             }
         }
-        /// Whether every timer gets a function, the `seeds` among them: a
-        /// parameter is one once every use of its function calls it with
-        /// one in its place, and each added may prove another.
         fn proves(&self, seeds: &FxHashSet<SymbolId>) -> bool {
             let mut functions: FxHashSet<SymbolId> =
                 self.functions.iter().chain(seeds.iter().filter(|seed| !crate::identity::reassigned(self.scoping, **seed))).copied().collect();
-            // A module that reads `arguments` proves no parameter.
             if !self.arguments {
                 loop {
                     let proven: Vec<_> = self
@@ -3566,8 +2872,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             self.arguments |= name == "arguments";
             if value {
                 match symbol {
-                    // Only a variable, a parameter or a reassigned name is
-                    // ever given the global object (`given`).
                     Some(symbol) if self.scoping.symbol_flags(symbol).is_variable() || crate::identity::reassigned(self.scoping, symbol) => {
                         self.judge(id.span, GlobalRoot::Binding(symbol));
                     }
@@ -3581,9 +2885,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             if matches!(call.callee.get_inner_expression(), Expression::Identifier(id) if id.name == "eval" && self.unbound(id)) {
                 self.direct_eval = true;
             }
-            // A timer called by name runs its first argument; read any other
-            // way, it may run a string. A member of the global object is
-            // judged by name (`global_use`).
             if matches!(call.callee.get_inner_expression(), Expression::Identifier(id) if TIMERS.contains(&id.name.as_str()) && self.unbound(id)) {
                 let first = call.arguments.first().map_or(Argument::Other, |argument| self.argument(argument));
                 self.timers.push(first);
@@ -3594,7 +2895,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             }
             if let Expression::Identifier(id) = &call.callee {
                 if let Some(symbol) = symbol_of(self.scoping, id) {
-                    // A spread moves every argument after it.
                     let mut spread = false;
                     let arguments = call
                         .arguments
@@ -3617,8 +2917,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             oxc::ast_visit::walk::walk_new_expression(self, new);
         }
         fn visit_import_declaration(&mut self, import: &oxc::ast::ast::ImportDeclaration<'a>) {
-            // A specifier with a lone surrogate names no module: what a call
-            // through its import is handed is replaced.
             if let Some(source) = import.source.value.as_str() {
                 for specifier in import.specifiers.iter().flatten() {
                     if let Some(symbol) = specifier.local().symbol_id.get() {
@@ -3651,7 +2949,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             oxc::ast_visit::walk::walk_export_default_declaration(self, export);
         }
         fn visit_function(&mut self, function: &oxc::ast::ast::Function<'a>, flags: oxc::syntax::scope::ScopeFlags) {
-            // A function expression's own name is one of two it has.
             if let Some(symbol) = function.id.as_ref().and_then(|id| id.symbol_id.get()) {
                 self.function(symbol, function.is_declaration().then_some(&*function.params));
             }
@@ -3676,7 +2973,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             oxc::ast_visit::walk::walk_variable_declarator(self, declarator);
         }
         fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-            // A member that holds the global object, of what is none itself.
             if GLOBAL_MEMBERS.contains(&member.property.name.as_str()) && self.global_root(&member.object).is_none() {
                 self.judge(member.span, GlobalRoot::Global);
             }
@@ -3742,7 +3038,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         binding_effects: Vec::new(),
     };
     reads.visit_program(program);
-    // What a use of a binding that holds the global object does, it does.
     if !reads.global_aliases.is_empty() {
         while let Some(&(_, to)) = reads.alias_flows.iter().find(|(from, to)| reads.global_aliases.contains(from) && !reads.global_aliases.contains(to)) {
             reads.global_aliases.insert(to);
@@ -3760,8 +3055,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
     let mut trusts_promise = false;
     if reads.found.is_none() && reads.timers.iter().any(|first| !matches!(first, Argument::Function)) {
         reads.functions.retain(|symbol| !crate::identity::reassigned(scoping, *symbol));
-        // An executor's parameters trust the global `Promise`; a module that
-        // reads `arguments` may call an executor as `callee`.
         let mut proven = reads.proves(&FxHashSet::default());
         if !proven && !reads.arguments {
             proven = reads.proves(&reads.executors);
@@ -3775,18 +3068,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
     StringCode { reads: reads.found, direct_eval: reads.direct_eval, trusts_promise, replaces_promise: reads.replaces_promise, global_let_goes }
 }
 
-/// How a module lets a loader escape, which can load any module. The
-/// loaders are the unbound `require` and `module`, the `module` builtin
-/// (`node:module`) as imported or required, and anything named
-/// `createRequire`; an ambient declaration (`declare const require: any`)
-/// binds nothing. A loader escapes when read anywhere but as a `typeof`
-/// operand, `require` as a direct callee (`require(…)`, `require.context(…)`,
-/// `require.resolve(…)`), or `module` or the builtin through a constant
-/// member that loads nothing (`module.exports`, `builtinModules`), so an
-/// alias, `(0, require)(…)`, `require.call(…)`, `module.require(…)` and a
-/// computed member all count, as does `require` read from the unbound global
-/// object. Not followed: other routes to a loader through the global object
-/// (`globalThis.module`) or `process` (`process.mainModule`).
 pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc::semantic::Scoping) -> Option<&'static str> {
     use oxc::ast::ast::{
         Argument, BindingPattern, BindingProperty, CallExpression, ComputedMemberExpression, ExportAllDeclaration,
@@ -3797,9 +3078,7 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
     use oxc::syntax::operator::UnaryOperator;
     const GLOBAL_OBJECTS: [&str; 4] = ["globalThis", "window", "self", "global"];
     const BUILTINS: [&str; 2] = MODULE_BUILTINS;
-    /// Members of the unbound `module` that load nothing.
     const MODULE_MEMBERS: [&str; 6] = ["exports", "id", "filename", "loaded", "path", "paths"];
-    /// Exports of the `module` builtin that load nothing.
     const BUILTIN_MEMBERS: [&str; 5] = ["builtinModules", "isBuiltin", "findSourceMap", "SourceMap", "findPackageJSON"];
     const REQUIRE: &str = "hands on require other than as a direct call";
     const MODULE: &str = "reads module other than through a member that loads nothing";
@@ -3808,22 +3087,17 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
     fn is_require(expr: &Expression<'_>) -> bool {
         matches!(expr.get_inner_expression(), Expression::Identifier(id) if id.name == "require")
     }
-    /// `require('module')` or `require('node:module')`.
     fn requires_builtin(call: &CallExpression<'_>) -> bool {
         is_require(&call.callee) && call.arguments.first().and_then(Argument::as_expression).is_some_and(builtin_specifier)
     }
-    /// A constant specifier of the builtin, read as a load reads it.
     fn builtin_specifier(specifier: &Expression<'_>) -> bool {
         matches!(crate::loads::load_of(specifier), crate::loads::LoadTarget::Specifier(name) if BUILTINS.contains(&name.as_str()))
     }
-    /// A declarator that binds the required builtin to one name, whose reads
-    /// are then judged as the builtin's.
     fn binds_builtin(declarator: &VariableDeclarator<'_>) -> bool {
         let init = declarator.init.as_ref().map(Expression::get_inner_expression);
         matches!(declarator.id, BindingPattern::BindingIdentifier(_))
             && matches!(init, Some(Expression::CallExpression(call)) if requires_builtin(call))
     }
-    /// The names bound to the builtin as a whole.
     #[derive(Default)]
     struct Builtins(FxHashSet<SymbolId>);
     impl<'a> Visit<'a> for Builtins {
@@ -3864,14 +3138,11 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
     struct Uses<'s> {
         scoping: &'s oxc::semantic::Scoping,
         builtins: FxHashSet<SymbolId>,
-        /// The `createRequire` imports and the `require` bindings they make
-        /// (`own_requires`).
         own: FxHashSet<SymbolId>,
         requires: FxHashSet<SymbolId>,
         found: Option<&'static str>,
     }
     impl Uses<'_> {
-        /// Bound by nothing, or only by an ambient declaration.
         fn unbound(&self, id: &IdentifierReference<'_>) -> bool {
             id.reference_id.get().is_some_and(|id| binding_of(self.scoping, id).is_none())
         }
@@ -3881,7 +3152,6 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
                 .and_then(|id| self.scoping.get_reference(id).symbol_id())
                 .is_some_and(|symbol| self.builtins.contains(&symbol))
         }
-        /// The loader `expr` is, if one whose members are judged.
         fn loader(&self, expr: &Expression<'_>) -> Option<Loader> {
             match expr.get_inner_expression() {
                 Expression::Identifier(id) if id.name == "module" && self.unbound(id) => Some(Loader::Module),
@@ -3896,16 +3166,12 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
                 Loader::Builtin => BUILTIN_MEMBERS.contains(&name),
             }
         }
-        /// `require`, `require.context` or `require.resolve`, which a call
-        /// uses only to load or name a module.
         fn direct_loader(callee: &Expression<'_>) -> bool {
             is_require(callee)
                 || callee.get_inner_expression().as_member_expression().is_some_and(|member| {
                     matches!(member.static_property_name().and_then(oxc::str::JSStr::as_str), Some("context" | "resolve")) && is_require(member.object())
                 })
         }
-        /// Judges the constant member `name` of `object`, true when the read
-        /// of `object` loads nothing and needs no visit.
         fn member(&mut self, object: &Expression<'_>, name: &str) -> bool {
             if name == "createRequire" {
                 self.found.get_or_insert(CREATE);
@@ -3928,8 +3194,6 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
             }
             let symbol = id.reference_id.get().and_then(|id| self.scoping.get_reference(id).symbol_id());
             if symbol.is_some_and(|symbol| self.requires.contains(&symbol)) {
-                // A require of this file's own read other than as a direct
-                // callee, which is never visited.
                 self.found.get_or_insert(CREATE);
             } else if id.name == "require" && self.unbound(id) {
                 self.found.get_or_insert(REQUIRE);
@@ -3944,8 +3208,6 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
                 oxc::ast_visit::walk::walk_call_expression(self, call);
                 return;
             }
-            // The builtin required where no constant member or binding of
-            // it is judged.
             if requires_builtin(call) {
                 self.found.get_or_insert(BUILTIN);
             }
@@ -3984,8 +3246,6 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
         }
         fn visit_import_declaration(&mut self, import: &ImportDeclaration<'a>) {
             let builtin = import.source.value.as_str().is_some_and(|specifier| BUILTINS.contains(&specifier)) && !import.import_kind.is_type();
-            // A `createRequire` that makes only this file's own `require`
-            // loads only what that `require` does.
             let own = std::mem::take(&mut self.own);
             let own_import = |specifier: &ImportDeclarationSpecifier<'_>| match specifier {
                 ImportDeclarationSpecifier::ImportSpecifier(named) => {
@@ -4044,15 +3304,8 @@ pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc:
     uses.found
 }
 
-/// The spellings of Node's `module` builtin.
 const MODULE_BUILTINS: [&str; 2] = ["module", "node:module"];
 
-/// The `createRequire` imports of the `module` builtin each of whose reads
-/// is the call `createRequire(import.meta.url)` (or `import.meta.filename`)
-/// that initializes a module-scope `const require`, with those `require`
-/// bindings: a require of this file's own, which `loads` reads by its name
-/// as it reads the unbound `require`'s, so long as each read of it is a
-/// direct call, as `loader_escape` checks.
 fn own_requires(
     program: &oxc::ast::ast::Program<'_>,
     scoping: &oxc::semantic::Scoping,
@@ -4084,9 +3337,6 @@ fn own_requires(
                     && matches!(member.property.name.as_str(), "url" | "filename")
         )
     };
-    // Each module-scope `const require = createRequire(<this file>)`, by
-    // the import its callee reads, with the `require` binding. An exported
-    // one is handed on, so it is not one.
     let mut made: Vec<(SymbolId, SymbolId)> = Vec::new();
     for statement in &program.body {
         let Statement::VariableDeclaration(declaration) = statement else { continue };
@@ -4117,17 +3367,10 @@ fn own_requires(
     (own, requires)
 }
 
-/// One module's functions, each with how its parameters treat an object.
 pub(crate) type ParamReadings = std::sync::Arc<BTreeMap<String, Vec<ParamReading>>>;
-/// A module's function readings.
 pub(crate) type ReadingsOf<'r> = dyn FnMut(&str) -> ParamReadings + 'r;
-/// The declaring module and local name a module's binding names.
 pub(crate) type Declared<'d> = dyn Fn(&str, &str) -> Option<(String, String)> + 'd;
 
-/// Whether the function `function` of `file` only reads the object passed
-/// as its parameter `index`. A reading is conditional on the callees it
-/// passes the object to: each must itself only read it, at most four calls
-/// deep, past which nothing is proven.
 pub(crate) fn reads_only(
     file: &str,
     function: &str,
@@ -4139,10 +3382,6 @@ pub(crate) fn reads_only(
     handed_on(file, function, index, depth, declared, readings_of).is_some()
 }
 
-/// The member paths of the object passed as parameter `index` that the
-/// function `function` of `file` hands on, itself or through the callees it
-/// passes the object to, when it otherwise only reads it (see
-/// `reads_only`); `ANY_MEMBER` stands for every member.
 pub(crate) fn handed_on(
     file: &str,
     function: &str,
@@ -4166,12 +3405,6 @@ pub(crate) fn handed_on(
     Some(all)
 }
 
-/// Where a call of the function `function` of `file` holds the object
-/// passed as its parameter `index`, when it returns it, or a fresh object
-/// holding it, and does nothing else to it but read it: each path in the
-/// call's result that holds the object. Each callee whose result the
-/// function returns with the object passed on must return it in turn, at
-/// most four calls deep.
 pub(crate) fn alias_positions(
     file: &str,
     function: &str,
@@ -4198,30 +3431,14 @@ pub(crate) fn alias_positions(
     Some(positions)
 }
 
-/// How a function treats the object passed as one of its parameters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ParamReading {
-    /// Only read in the body, and passed on only to these callees, which
-    /// must read it only too; the member paths it hands on (`ANY_MEMBER`
-    /// for every member).
     ReadOnly(Vec<Pass>, Vec<Vec<String>>),
-    /// Returned, or stored in a fresh object or array the function returns,
-    /// and otherwise only read: the call's result holds it, at each path in
-    /// `returned`. Passed on only to the callees in `through`, whose results
-    /// the function returns at each path given, which must return it in
-    /// turn.
     Alias { returned: Vec<Vec<String>>, through: Vec<(Pass, Vec<String>)> },
-    /// Its `render` replaced with a wrapper that calls the old one with the
-    /// same props, and nothing else (see `renders_through`): rendering the
-    /// object renders what it did before.
     RendersThrough,
-    /// A use that may change the object or hand it to code not followed.
     Unsafe,
 }
 
-/// A parameter passed on as argument `index` to the module-scope binding
-/// `callee`, called `calls` times: once for the function it names, more for
-/// the function each call returns (`define()(parts)`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pass {
     pub callee: String,
@@ -4230,27 +3447,17 @@ pub(crate) struct Pass {
 }
 
 impl Pass {
-    /// The readings key of the function the pass calls, `name` being the
-    /// callee's declared name.
     pub(crate) fn function(&self, name: &str) -> String {
         returned_function(name, self.calls - 1)
     }
 }
 
-/// The readings key of the function a call of `name` returns `depth`
-/// times over: `name` itself at no depth, `name()` for the function its
-/// call returns.
 pub(crate) fn returned_function(name: &str, depth: usize) -> String {
     format!("{name}{}", "()".repeat(depth))
 }
 
-/// Each module-scope function (a declaration, or a `const` arrow or
-/// function expression) with its name, and so too the function a call of one
-/// returns as its only result, keyed `name()`, at most four calls deep.
 fn module_functions<'b, 'a>(program: &'b Program<'a>) -> Vec<(String, String, FunctionParts<'b, 'a>)> {
     use oxc::ast::ast::{BindingPattern, Declaration, ExportDefaultDeclarationKind};
-    // A function with no body (an ambient `declare function` or an overload
-    // signature) may do anything with its arguments.
     fn add<'b, 'a>(functions: &mut Vec<(String, String, FunctionParts<'b, 'a>)>, name: &str, function: FunctionParts<'b, 'a>) {
         let mut next = Some(function);
         let mut depth = 0;
@@ -4294,11 +3501,6 @@ fn module_functions<'b, 'a>(program: &'b Program<'a>) -> Vec<(String, String, Fu
     functions
 }
 
-/// The module-scope functions, never reassigned, whose every return builds
-/// an object of only static keys holding plain data
-/// (`forwarding::literal_keys`), none of them `as` or `asChild`: a spread
-/// of what a call of one returns cannot retarget the element it is spread
-/// on.
 pub(crate) fn bounded_returns(program: &Program<'_>, scoping: &Scoping) -> BTreeSet<String> {
     let unbound = |id: &oxc::ast::ast::IdentifierReference<'_>| symbol_of(scoping, id).is_none();
     let bounded = |value: Option<&Expression<'_>>| {
@@ -4320,13 +3522,6 @@ pub(crate) fn bounded_returns(program: &Program<'_>, scoping: &Scoping) -> BTree
         .collect()
 }
 
-/// For each module-scope function (a declaration, or a `const` arrow or
-/// function expression), how each parameter treats its object: see
-/// `ParamReading`. So too for the function a call of one returns as its only
-/// result (`() => (parts) => parts`), keyed `name()`, at most four calls
-/// deep. Every parameter of a function whose parameter list has a default,
-/// a destructuring or a rest counts as unsafe, and so does every parameter
-/// of a function something reassigns.
 pub(crate) fn function_param_readings(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -4336,14 +3531,11 @@ pub(crate) fn function_param_readings(
     let functions = module_functions(program);
     let mut readings: BTreeMap<String, Vec<ParamReading>> = BTreeMap::new();
     let mut params: FxHashMap<SymbolId, (String, usize)> = FxHashMap::default();
-    // The functions that may do anything with every argument: reassigned,
-    // or reading their own `arguments`.
     let mut unsafe_functions: FxHashSet<String> = FxHashSet::default();
     let mut spans: FxHashMap<String, Span> = FxHashMap::default();
     for (name, key, function) in &functions {
         let formal = function.params;
         if function.body.is_none() && function.concise.is_none() {
-            // An overload signature never overrides its implementation.
             readings
                 .entry(key.clone())
                 .or_insert_with(|| vec![ParamReading::Unsafe; formal.items.len() + 1]);
@@ -4364,11 +3556,6 @@ pub(crate) fn function_param_readings(
         if formal.rest.is_some() {
             reading.push(ParamReading::Unsafe);
         }
-        // A function that reads its own `arguments` object reaches every
-        // argument past its parameters. A parameter list that is not plain
-        // names runs code before the body, which may do so without naming
-        // a parameter (`ignored = arguments[0].x = 1`): every parameter of
-        // such a function is unsafe.
         let reassigned = scoping
             .get_root_binding(name.as_str().into())
             .is_some_and(|symbol| scoping.get_resolved_references(symbol).any(oxc::semantic::Reference::is_write));
@@ -4402,11 +3589,6 @@ pub(crate) fn function_param_readings(
     };
     scan.visit_program(program);
     let mut readings = scan.finish();
-    // A first parameter whose object has its `render` replaced by a wrapper
-    // that calls the old one with the same props: the escape scan defers
-    // only a component handed as a first argument (`Deferral::Handoff`). The
-    // proof reads the body alone, so every parameter is a plain name: a
-    // default, a destructuring or a rest runs before the body.
     for (_, key, function) in &functions {
         if unsafe_functions.contains(key) || !simple_params(function.params) {
             continue;
@@ -4426,8 +3608,6 @@ pub(crate) fn function_param_readings(
     readings
 }
 
-/// Whether every parameter is a plain name, with no default, destructuring
-/// or rest: nothing runs before the body.
 fn simple_params(params: &oxc::ast::ast::FormalParameters<'_>) -> bool {
     params.rest.is_none()
         && params.items.iter().all(|param| {
@@ -4435,13 +3615,9 @@ fn simple_params(params: &oxc::ast::ast::FormalParameters<'_>) -> bool {
         })
 }
 
-/// A function's parameters, body and span, written as a declaration or an
-/// expression.
 struct FunctionParts<'b, 'a> {
     params: &'b oxc::ast::ast::FormalParameters<'a>,
-    /// A block body; a function has none when it is only a signature.
     body: Option<&'b oxc::ast::ast::FunctionBody<'a>>,
-    /// An arrow, whose result is `concise` when it has no block body.
     arrow: bool,
     concise: Option<&'b Expression<'a>>,
     span: Span,
@@ -4466,14 +3642,10 @@ impl<'b, 'a> FunctionParts<'b, 'a> {
         }
     }
 
-    /// The function this one returns as its only result: a concise body,
-    /// or a body that is one `return`.
     fn returned(&self) -> Option<Self> {
         self.result().and_then(Self::of_expression)
     }
 
-    /// The function's result: its concise body, or a body that is one
-    /// `return`.
     fn result(&self) -> Option<&'b Expression<'a>> {
         if let Some(result) = self.concise {
             return Some(result);
@@ -4483,10 +3655,6 @@ impl<'b, 'a> FunctionParts<'b, 'a> {
     }
 }
 
-/// Whether a function body reads its own `arguments` object as a value,
-/// also from an arrow inside it; a type query of it reads nothing. A nested
-/// function has its own; a module is strict, so nothing else is named
-/// `arguments`.
 fn reads_own_arguments(body: &oxc::ast::ast::FunctionBody<'_>, scoping: &Scoping) -> bool {
     struct Scan<'s> {
         scoping: &'s Scoping,
@@ -4512,37 +3680,24 @@ fn reads_own_arguments(body: &oxc::ast::ast::FunctionBody<'_>, scoping: &Scoping
     scan.found
 }
 
-/// Visits each value reference to a watched parameter and records how it
-/// treats the object (see `function_param_readings`).
 struct ParamScan<'a, 's> {
     scoping: &'s Scoping,
     params: FxHashMap<SymbolId, (String, usize)>,
-    /// Each function's span, by readings key.
     spans: FxHashMap<String, Span>,
     readings: BTreeMap<String, Vec<ParamReading>>,
-    /// What a parameter's uses do besides reading it, by readings key and
-    /// index.
     uses: FxHashMap<(String, usize), ParamUses>,
     ancestors: Vec<AstKind<'a>>,
     global_object: bool,
 }
 
-/// The uses of a parameter that decide between `ReadOnly` and `Alias`.
 #[derive(Default)]
 struct ParamUses {
-    /// Where its function's result holds it: returned itself, or in a fresh
-    /// object or array.
     returned: Vec<Vec<String>>,
-    /// Its members handed on, or its values copied out.
     hands_members: bool,
-    /// Passed to callees whose results its function returns, with where its
-    /// result holds each callee's.
     returned_through: Vec<(Pass, Vec<String>)>,
 }
 
 impl ParamScan<'_, '_> {
-    /// Each parameter's reading: one its function returns is an alias,
-    /// unless a use hands its members on or passes it to a callee that may.
     fn finish(mut self) -> BTreeMap<String, Vec<ParamReading>> {
         for ((function, index), uses) in self.uses {
             let Some(slot) = self.readings.get_mut(&function).and_then(|reading| reading.get_mut(index)) else {
@@ -4588,7 +3743,6 @@ impl<'a> Visit<'a> for ParamScan<'a, '_> {
         };
         let ParamReading::ReadOnly(passes, handed) = slot else { return };
         let uses = self.uses.entry((function, index)).or_default();
-        // Returned by its own function; a closure returning it hands it on.
         if let Some((returned_by, at)) = returned_position(ident.span, &self.ancestors) {
             if Some(returned_by) == own {
                 uses.returned.push(at);
@@ -4597,8 +3751,6 @@ impl<'a> Visit<'a> for ParamScan<'a, '_> {
             }
             return;
         }
-        // The engine hands on only an object whose values are primitives,
-        // so a copy or a member of the parameter holds no object of it.
         match style_object_use(ident.span, &self.ancestors, &FxHashSet::default(), self.global_object) {
             StyleUse::Read => {}
             StyleUse::FlatRead(_) => {
@@ -4624,8 +3776,6 @@ impl<'a> Visit<'a> for ParamScan<'a, '_> {
     }
 }
 
-/// The member path a use hands on: the member's, or for a computed key, every
-/// member below the path.
 fn handed_path(at: &UseAt) -> Vec<String> {
     match at {
         UseAt::AnyMember(path) | UseAt::UnknownKeyWritten(path) => {
@@ -4635,8 +3785,6 @@ fn handed_path(at: &UseAt) -> Vec<String> {
     }
 }
 
-/// Whether the expression at `span` is only tested for truth: an `if`,
-/// loop or conditional's test.
 fn tested(span: Span, ancestors: &[AstKind<'_>]) -> bool {
     let (current, parent) = peel_wrappers(span, &mut ancestors.iter().rev());
     match parent {
@@ -4648,9 +3796,6 @@ fn tested(span: Span, ancestors: &[AstKind<'_>]) -> bool {
     }
 }
 
-/// Where the binding at `span`, or a static member path of it, is the first
-/// argument of the global `Object.entries` or `Object.values`: the call, the
-/// path, and whether its elements are `[key, member]` pairs.
 fn entries_of(span: Span, ancestors: &[AstKind<'_>], global_object: bool) -> Option<(Span, Vec<String>, bool)> {
     if !global_object {
         return None;
@@ -4681,8 +3826,6 @@ fn entries_of(span: Span, ancestors: &[AstKind<'_>], global_object: bool) -> Opt
     }
 }
 
-/// Whether a non-arrow function between the ancestors' last node and the
-/// function `outer` reads its `arguments`.
 fn closures_read_arguments(ancestors: &[AstKind<'_>], outer: Option<Span>, source: &str) -> bool {
     ancestors
         .iter()
@@ -4695,7 +3838,6 @@ fn closures_read_arguments(ancestors: &[AstKind<'_>], outer: Option<Span>, sourc
         .any(|span| reads_arguments(span, source))
 }
 
-/// Whether the source at `span` names `arguments` as a word.
 fn reads_arguments(span: Span, source: &str) -> bool {
     source.get(span.start as usize..span.end as usize).is_some_and(|text| {
         text.match_indices("arguments").any(|(at, _)| {
@@ -4707,8 +3849,6 @@ fn reads_arguments(span: Span, source: &str) -> bool {
     })
 }
 
-/// Whether the value at `span` is only tested, negated, compared or
-/// discarded, through the logical expressions it is an operand of.
 fn only_tested<'b, 'a: 'b>(span: Span, ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>) -> bool {
     use oxc::syntax::operator::UnaryOperator;
     let (current, parent) = peel_wrappers(span, ancestors);
@@ -4728,7 +3868,6 @@ fn only_tested<'b, 'a: 'b>(span: Span, ancestors: &mut impl Iterator<Item = &'b 
     }
 }
 
-/// The span of the innermost function around the ancestors' last node.
 fn enclosing_function(ancestors: &[AstKind<'_>]) -> Option<Span> {
     ancestors.iter().rev().find_map(|kind| match kind {
         AstKind::Function(function) => Some(function.span),
@@ -4737,9 +3876,6 @@ fn enclosing_function(ancestors: &[AstKind<'_>]) -> Option<Span> {
     })
 }
 
-/// The function-scope `const` a member read at `span` (`parts[name]`,
-/// `parts.a.b`) initializes, through erased wrappers, with the function it
-/// belongs to.
 fn local_alias_target(span: Span, ancestors: &[AstKind<'_>]) -> Option<(SymbolId, Option<Span>)> {
     use oxc::ast::ast::{BindingPattern, VariableDeclarationKind};
     let mut current = span;
@@ -4765,17 +3901,10 @@ fn local_alias_target(span: Span, ancestors: &[AstKind<'_>]) -> Option<(SymbolId
     None
 }
 
-/// The span of the function whose result the expression at `span` is,
-/// through erased wrappers and, as a member, fresh object and array
-/// literals: a `return` argument or a concise arrow body. `ancestors` runs
-/// from the root to the expression's parent.
 fn returned_value(span: Span, ancestors: &[AstKind<'_>]) -> Option<Span> {
     returned_position(span, ancestors).map(|(function, _)| function)
 }
 
-/// `returned_value`, and where in the result the expression sits: the keys
-/// of the fresh literals around it from the outermost, `ANY_MEMBER` for an
-/// array element.
 fn returned_position(span: Span, ancestors: &[AstKind<'_>]) -> Option<(Span, Vec<String>)> {
     let mut rest = ancestors.iter().rev();
     let mut current = span;
@@ -4803,7 +3932,6 @@ fn returned_position(span: Span, ancestors: &[AstKind<'_>]) -> Option<(Span, Vec
                     _ => None,
                 })?;
             }
-            // A concise arrow body is the arrow's result.
             AstKind::ArrowFunctionExpression(arrow) => break arrow.span,
             _ => return None,
         }
@@ -4812,115 +3940,54 @@ fn returned_position(span: Span, ancestors: &[AstKind<'_>]) -> Option<(Span, Vec
     Some((function, keys))
 }
 
-/// Visits every value reference to an object binding and records the first
-/// one that may change the object's members or hand the object on: a
-/// member write, update or delete, a method call (it receives the object as
-/// `this`), a call argument, or any use besides a member read, a JSX tag,
-/// a spread into an object literal or props, an export, a top-level `const`
-/// alias, a destructuring read and an `Object.assign` source. A namespace
-/// import is followed through one member, which is the object.
 struct ObjectUseScan<'a, 's> {
     scoping: &'s Scoping,
-    /// See `identity_records`: the proof judged every use of these, and a
-    /// value of one of these records' literals is stored where nothing
-    /// changes or hands it on.
     identity_records: &'s FxHashSet<SymbolId>,
     source: &'s str,
-    /// Built on the first line a use asks for.
     lines: std::cell::OnceCell<crate::facts::LineStarts>,
     candidates: FxHashMap<SymbolId, Rc<ObjectBinding>>,
-    /// In style mode, the names of the candidates that are not namespaces:
-    /// the objects a member may be stored in.
     container_names: FxHashSet<String>,
     global_object: bool,
-    /// React's own functions, whose context readers change nothing.
     react: ReactImports,
     uses: BTreeMap<String, ObjectUse>,
-    /// See `FileFacts::extend_calls`.
     extend_calls: BTreeMap<String, Vec<ObjectUse>>,
-    /// See `FileFacts::method_calls`.
     method_calls: BTreeMap<String, Vec<MethodCall>>,
     ancestors: Vec<AstKind<'a>>,
-    /// Style-value rules (see `style_object_uses`) instead of a facade's.
     style: bool,
-    /// See `StyleObjectFacts::stored`.
     containers: Vec<(String, String, Vec<String>)>,
-    /// The module's static values, which say whether a member handed on is
-    /// an object; `None` outside style mode.
     statics: Option<&'s FxHashMap<String, StaticValue>>,
-    /// See `StyleObjectFacts::derives`.
     derives: Vec<(String, String, Vec<String>, bool)>,
-    /// See `StyleObjectFacts::handoffs`.
     handoffs: Vec<Handoff>,
-    /// See `StyleObjectFacts::flat_reads`.
     flat_reads: Vec<(String, ObjectUse)>,
-    /// See `StyleObjectFacts::uses`; empty outside style mode.
     style_uses: Vec<(String, ObjectUse, UseAt)>,
-    /// See `MemberConsts`; empty in style mode.
     member_consts: FxHashMap<SymbolId, String>,
-    /// See `FileFacts::written_namespaces`.
     written_namespaces: WrittenNamespaces,
-    /// See `FileFacts::written_bindings`; empty in style mode.
     written_bindings: BTreeMap<String, ObjectUse>,
-    /// See `FileFacts::written_member_uses`; empty in style mode.
     written_member_uses: Vec<WrittenMember>,
-    /// In style mode, the module-scope functions nothing exports, and the
-    /// `const` each call of one initializes.
     called_functions: Option<CalledFunctions>,
-    /// (binding, the function that returns it, where its result holds it,
-    /// the use): see `CalledFunctions`.
     returns: Vec<(String, SymbolId, Vec<String>, ObjectUse)>,
-    /// In style mode, each function's own `const` that holds a member of an
-    /// object binding.
     local_aliases: FxHashMap<SymbolId, LocalAlias>,
-    /// In style mode, each function's own `const` that holds an array of an
-    /// object binding's members (`Object.entries(o).filter(…)`).
     element_arrays: FxHashMap<SymbolId, ElementArray>,
-    /// See `chain_walk::wrapped_components`; empty in style mode.
     wrapped: FxHashMap<(u32, u32), String>,
-    /// See `FileFacts::wrapped_uses`; empty in style mode.
     wrapped_uses: Vec<WrappedUse>,
 }
 
-/// A function's own `const` holding an array whose elements are an object
-/// binding's members, or `[key, member]` pairs of them: its uses are
-/// followed as the chain that built it is.
 struct ElementArray {
     binding: String,
-    /// The members' path in the binding's object, `ANY_MEMBER` last.
     base: Vec<String>,
-    /// Elements are `[key, member]` pairs (`Object.entries`).
     pairs: bool,
     used: ObjectUse,
     seen: usize,
 }
 
-/// A function's own `const` initialized with a member of a module-scope
-/// object (`const part = parts[name]`), or a callback's parameter bound to
-/// one (`.filter(([name, part]) => …)`): an alias of the member. Its uses
-/// are the member's: a read, or a pass to a function that only reads it,
-/// leaves it; any other use changes or hands on the member. A use inside a
-/// closure is judged as one in the alias's own function, path by path, the
-/// most that whoever invokes the closure can make of it (spec §6.6 F11a, as
-/// amended).
 struct LocalAlias {
     binding: String,
-    /// The member's path in the binding's object, `ANY_MEMBER` for a
-    /// computed key.
     base: Vec<String>,
-    /// The function the `const` belongs to.
     function: Option<Span>,
-    /// The use that initializes it.
     used: ObjectUse,
-    /// How many of its value references the scan has judged.
     seen: usize,
 }
 
-/// The module's unexported module-scope functions, by the span of the
-/// function each binding names, and the module-scope `const` each reference
-/// to one initializes by calling it: `None` once a reference does anything
-/// else. A function only ever called, each call initializing a `const`,
-/// hands what it returns to those `const`s alone.
 #[derive(Default)]
 struct CalledFunctions {
     spans: FxHashMap<Span, SymbolId>,
@@ -4961,9 +4028,6 @@ impl CalledFunctions {
 }
 
 impl<'a> ObjectUseScan<'a, '_> {
-    /// Whether the reference at `span` is in the literal a record of
-    /// `identity_records` is declared with: one of its values, since the
-    /// proof admits no other property.
     fn in_identity_record(&self, span: Span) -> bool {
         let mut ancestors = self.ancestors.iter().rev();
         let (_, Some(AstKind::ObjectProperty(_))) = peel_wrappers(span, &mut ancestors) else { return false };
@@ -4977,18 +4041,9 @@ impl<'a> ObjectUseScan<'a, '_> {
         }
     }
 
-    /// Judges one use of a local alias as a use of the member it holds.
-    /// Follows an array of `binding`'s members (at `base`, `ANY_MEMBER`
-    /// last) from the expression at `span` outward: each array method's
-    /// callback parameter bound to a member becomes an alias of it, `filter`
-    /// keeps the elements, `map`, `flatMap` and the tests make fresh values,
-    /// `length` reads, and a function's own `const` is followed through its
-    /// uses. False where the array goes anywhere else.
     fn follow_elements(&mut self, span: Span, binding: &str, base: &[String], pairs: bool, used: &ObjectUse) -> bool {
         use oxc::ast::ast::BindingPattern;
         let ancestors = self.ancestors.clone();
-        // Outward from the node at `span`: past it where it is an ancestor
-        // of the reference being visited.
         let skip = ancestors.iter().rev().position(|kind| kind.span() == span).map_or(0, |at| at + 1);
         let mut rest = ancestors.iter().rev().skip(skip);
         let mut current = span;
@@ -5009,15 +4064,11 @@ impl<'a> ObjectUseScan<'a, '_> {
                     }
                     let (params, function) = match call.arguments[0].as_expression().map(Expression::get_inner_expression) {
                         Some(Expression::ArrowFunctionExpression(arrow)) => (&arrow.params, arrow.span),
-                        // A function's `arguments` holds every element, and the
-                        // array, whatever its parameters name.
                         Some(Expression::FunctionExpression(function)) if !reads_arguments(function.span, self.source) => {
                             (&function.params, function.span)
                         }
                         _ => return false,
                     };
-                    // The element, and at most its index: the array itself
-                    // as a third parameter hands every element on.
                     if params.rest.is_some() || params.items.len() > 2 {
                         return false;
                     }
@@ -5078,10 +4129,6 @@ impl<'a> ObjectUseScan<'a, '_> {
         let (binding, base) = (alias.binding.clone(), alias.base.clone());
         let name = &ident.name;
         let at_base = |path: &[String]| base.iter().chain(path).take(crate::flow::PATH_DEPTH).cloned().collect::<Vec<_>>();
-        // A use in a closure is judged as a use in the alias's own function:
-        // whoever invokes the closure can do no more with the binding than
-        // the closure's own body does, one path at a time. A closure that
-        // reads its `arguments` is not read so.
         let captured_unread = enclosing_function(&self.ancestors) != alias.function
             && closures_read_arguments(&self.ancestors, alias.function, self.source);
         let use_at = if captured_unread {
@@ -5132,13 +4179,10 @@ impl<'a> ObjectUseScan<'a, '_> {
         }
     }
 
-    /// The 1-based line `span` starts on.
     fn line(&self, span: Span) -> usize {
         self.lines.get_or_init(|| crate::facts::LineStarts::of(self.source)).line(span.start as usize)
     }
 
-    /// The chain whose `.asComponent()` takes the value at `span` as its
-    /// argument, given the ancestors above it.
     fn wrapped_at<'b>(&self, span: Span, mut ancestors: impl Iterator<Item = &'b AstKind<'a>>) -> Option<String>
     where
         'a: 'b,
@@ -5150,19 +4194,11 @@ impl<'a> ObjectUseScan<'a, '_> {
         self.wrapped.get(&(current.start, current.end)).cloned()
     }
 
-    /// A destructuring at `span`, which binds members' values to names the
-    /// scan does not follow, which may write through them. The other object
-    /// facts read it as a read.
     fn destructured(&self, span: Span) -> ObjectUse {
         let what = "is destructured into bindings extraction does not follow".to_string();
         ObjectUse { line: Some(self.line(span)), at: Some(span.start), what }
     }
 
-    /// How a use may write the member value at `span`, read through a
-    /// member of a namespace import or a `const` it initializes: writing
-    /// through it, handing it on or exporting it. Initializing a `const` in
-    /// `member_consts` leaves the answer to that `const`'s uses; storing it,
-    /// passing it as a prop and calling it only read it.
     fn member_value_write<'b>(
         &self,
         span: Span,
@@ -5192,17 +4228,10 @@ impl<'a> ObjectUseScan<'a, '_> {
     }
 }
 
-/// Whether the use `object_use` describes calls the object, or a member of
-/// it as a method: the callee is taken to leave the objects it holds as they
-/// are.
 fn writes_nothing(what: &str) -> bool {
     what == "is called" || what.ends_with(" called as a method")
 }
 
-/// Records `write`, a use that may write through a member of its binding:
-/// one that hands it to the `.asComponent()` terminal of `chain` among
-/// `wrapped`, a write only where that call survives the transform, and any
-/// other as `written_member` does.
 fn written_or_wrapped(members: &mut Vec<WrittenMember>, wrapped: &mut Vec<WrappedUse>, chain: Option<String>, write: WrittenMember) {
     match chain {
         Some(chain) => wrapped.push(WrappedUse { written: write, whole: false, chain }),
@@ -5210,8 +4239,6 @@ fn written_or_wrapped(members: &mut Vec<WrittenMember>, wrapped: &mut Vec<Wrappe
     }
 }
 
-/// Records `write`, a use that may write through a member of a namespace,
-/// as `written_or_wrapped` does, and the namespace's first such use.
 fn written_through(
     namespaces: &mut WrittenNamespaces,
     members: &mut Vec<WrittenMember>,
@@ -5223,8 +4250,6 @@ fn written_through(
     written_or_wrapped(members, wrapped, chain, write);
 }
 
-/// What a use is said of: `X.key`, or `a member of X` for a member a key
-/// names at runtime or any member.
 fn member_subject(binding: &str, member: Option<&str>) -> String {
     member.map_or_else(|| format!("a member of {binding}"), |member| format!("{binding}.{member}"))
 }
@@ -5288,7 +4313,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
         }
         if self.style {
             let (key, what, at) = if binding.namespace {
-                // A member of a namespace import, as the object it names.
                 let mut rest = self.ancestors.iter().rev();
                 let (span, parent) = peel_wrappers(ident.span, &mut rest);
                 match parent {
@@ -5310,8 +4334,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                     _ => (binding.name.clone(), "is used as a whole namespace".to_string(), UseAt::WHOLE),
                 }
             } else {
-                // An array of its members, followed through the callbacks
-                // and the function-local `const` it reaches.
                 if let Some((call, path, pairs)) = entries_of(ident.span, &self.ancestors, self.global_object) {
                     let used = ObjectUse {
                         line: Some(self.line(ident.span)),
@@ -5330,8 +4352,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                 {
                     self.derives.push((derived, binding.name.clone(), at, held));
                 }
-                // Returned by a module-scope function: decided once every
-                // reference to the function is seen.
                 let returned_by = returned_position(ident.span, &self.ancestors).and_then(|(span, at)| {
                     Some((*self.called_functions.as_ref()?.spans.get(&span)?, at))
                 });
@@ -5374,15 +4394,12 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                         return;
                     }
                     StyleUse::MemberHandoff(at, what) => {
-                        // A member kept in a function's own `const` is
-                        // judged by that `const`'s uses.
                         if let Some((local, function)) = local_alias_target(ident.span, &self.ancestors) {
                             let used = ObjectUse { line: Some(self.line(ident.span)), at: Some(ident.span.start), what };
                             let base = handed_path(&at);
                             self.local_aliases.insert(local, LocalAlias { binding: binding.name.clone(), base, function, used, seen: 0 });
                             return;
                         }
-                        // A primitive member handed on cannot change the object.
                         let path = match &at {
                             UseAt::Member(path) => Some(path),
                             _ => None,
@@ -5411,7 +4428,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
             self.style_uses.push((key, ObjectUse { line: Some(line), at: Some(ident.span.start), what }, at));
             return;
         }
-        // React's `useContext` and `use` read the context they receive.
         let mut ancestors = self.ancestors.iter().rev();
         if let (current, Some(AstKind::CallExpression(call))) = peel_wrappers(ident.span, &mut ancestors) {
             let read = call.arguments.first().map(GetSpan::span) == Some(current)
@@ -5420,8 +4436,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                 return;
             }
         }
-        // An assigned facade's target below the binding, watched as an object
-        // of its own under its path.
         for target in binding.targets.iter().filter(|target| !target.is_empty()) {
             let key = format!("{}.{target}", binding.name);
             if self.uses.contains_key(&key) {
@@ -5471,7 +4485,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                     let what = object_use(member.span, ancestors, false, self.global_object, false);
                     (key, what)
                 }
-                // Some member a key names at runtime.
                 Some(AstKind::ComputedMemberExpression(member)) if member.object.span() == span => {
                     let subject = member_subject(&namespace, None);
                     if let Some(what) = self.member_value_write(member.span, ancestors.clone()) {
@@ -5495,8 +4508,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                 }
             }
         } else {
-            // A member's value written through, as through a namespace's, or
-            // bound by a destructuring.
             let mut rest = ancestors.clone();
             let (span, parent) = peel_wrappers(ident.span, &mut rest);
             let member = match parent {
@@ -5518,7 +4529,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                 }
             }
             for name in destructured_members(ident.span, ancestors.clone()) {
-                // The binding is what is destructured; the member is only selected.
                 let used = self.destructured(ident.span);
                 written_member(&mut self.written_member_uses, &binding.name, name.as_deref(), binding.name.clone(), used);
             }
@@ -5527,8 +4537,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
             if (used && written) || (binding.facade && top_level_write(ident.span, &self.ancestors)) {
                 return;
             }
-            // Passed to a module-scope function nothing writes: the engine
-            // judges whether that parameter only reads it.
             if let Some((callee, index)) = fixed_call_argument(ident.span, &self.ancestors, self.scoping) {
                 self.handoffs.push(Handoff {
                     binding: binding.name.clone(),
@@ -5562,12 +4570,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
                 }
             }
             if !used {
-                // An `X.extend()` call that heads an extension the engine
-                // extracts is replaced with it, so nothing of it runs: that
-                // is known once chains evaluate (`FileFacts::changing_uses`).
-                // Style mode returned above.
-                // Any other method call is judged once the analysis knows the
-                // function the member holds (`FileFacts::changing_uses`).
                 let extends = matches!(member, Some((_, Some("extend")))) && writes_nothing(&used_at.what);
                 let method = match member {
                     Some((_, Some(name))) if used_at.what == format!("has its member {name} called as a method") => Some(name),
@@ -5589,8 +4591,6 @@ impl<'a> Visit<'a> for ObjectUseScan<'a, '_> {
     }
 }
 
-/// The function and argument position a reference at `span` is passed to,
-/// when the callee is a module-scope binding nothing writes.
 fn fixed_call_argument(span: Span, ancestors: &[AstKind<'_>], scoping: &Scoping) -> Option<(String, usize)> {
     let (current, parent) = peel_wrappers(span, &mut ancestors.iter().rev());
     let Some(AstKind::CallExpression(call)) = parent else { return None };
@@ -5603,8 +4603,6 @@ fn fixed_call_argument(span: Span, ancestors: &[AstKind<'_>], scoping: &Scoping)
     }
 }
 
-/// Whether the reference at `span` is the object of a top-level statement
-/// write: `X.key = …`, `X[k] = …` or `Object.assign(X, …)`.
 fn top_level_write(span: oxc::span::Span, ancestors: &[AstKind<'_>]) -> bool {
     let mut rest = ancestors.iter().rev();
     let (current, parent) = peel_wrappers(span, &mut rest);
@@ -5632,9 +4630,6 @@ fn top_level_write(span: oxc::span::Span, ancestors: &[AstKind<'_>]) -> bool {
         && matches!(statement.next(), Some(AstKind::Program(_)))
 }
 
-/// Whether the member read at `span` runs with its object as `this`: the
-/// callee of a call or `new`, or a tagged template's tag, through erased
-/// wrappers and optional chains: `(props.render)()` runs it as a method.
 fn runs_as_method<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>) -> bool {
     match peel_wrappers(span, ancestors) {
         (current, Some(AstKind::CallExpression(call))) => call.callee.span() == current,
@@ -5644,11 +4639,6 @@ fn runs_as_method<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterat
     }
 }
 
-/// Whether the value read at `span` stays where it is read: tested,
-/// compared, typed or interpolated into a template, or read for a field it
-/// neither writes nor runs. Anywhere else (a call's argument or receiver,
-/// an assignment, a return, an object or array, a spread, a JSX attribute or
-/// child) it can be handed on, and changed.
 fn stays_put<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>) -> bool {
     use oxc::syntax::operator::UnaryOperator;
     let (current, parent) = peel_wrappers(span, ancestors);
@@ -5666,7 +4656,6 @@ fn stays_put<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterator<It
         Some(AstKind::ConditionalExpression(conditional)) => conditional.test.span() == current,
         Some(AstKind::SwitchStatement(statement)) => statement.discriminant.span() == current,
         Some(AstKind::SwitchCase(_) | AstKind::ExpressionStatement(_)) => true,
-        // Either operand can be the expression's value.
         Some(AstKind::LogicalExpression(logical)) => stays_put(logical.span, ancestors),
         Some(AstKind::UnaryExpression(unary)) => {
             matches!(unary.operator, UnaryOperator::Typeof | UnaryOperator::LogicalNot | UnaryOperator::Void)
@@ -5677,8 +4666,6 @@ fn stays_put<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterator<It
     }
 }
 
-/// A field of the value read at `span`, at any depth: it stays put unless it
-/// is written, deleted or run with the value as `this`.
 fn field_read<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>) -> bool {
     use oxc::syntax::operator::UnaryOperator;
     let (current, parent) = peel_wrappers(span, ancestors);
@@ -5699,8 +4686,6 @@ fn field_read<'b, 'a: 'b>(span: oxc::span::Span, ancestors: &mut impl Iterator<I
     }
 }
 
-/// Parentheses and type syntax erased at runtime: the expression inside is
-/// what an enclosing node uses.
 fn is_erased_wrapper(kind: &AstKind<'_>) -> bool {
     matches!(
         kind,
@@ -5713,8 +4698,6 @@ fn is_erased_wrapper(kind: &AstKind<'_>) -> bool {
     )
 }
 
-/// Skips the erased wrappers and optional chains around the expression at
-/// `span`: the expression they amount to, and the first other ancestor.
 fn peel_wrappers<'b, 'a: 'b>(
     span: oxc::span::Span,
     ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>,
@@ -5730,11 +4713,6 @@ fn peel_wrappers<'b, 'a: 'b>(
     }
 }
 
-/// What a use of an object binding at `span` may do to the object, or
-/// `None` when it only reads it. `ancestors` runs from the parent out. Only
-/// a bare binding (`alias`) can be a top-level `const` alias the module
-/// facts follow; `global_object` is false when a module-scope `Object`
-/// shadows the global one.
 fn object_use<'b, 'a: 'b>(
     span: oxc::span::Span,
     mut ancestors: impl Iterator<Item = &'b AstKind<'a>>,
@@ -5777,7 +4755,6 @@ fn object_use<'b, 'a: 'b>(
             };
             let first = call.arguments.first().map(GetSpan::span) == Some(current);
             match object_function {
-                // An assigned facade's own initializer builds it.
                 Some("assign") if first && assigned_target && initializes_top_level_const(call.span, &mut ancestors) => None,
                 Some("assign") if first => unfollowed("is the target of Object.assign()"),
                 Some("assign" | "freeze" | "keys" | "hasOwn" | "values" | "entries") => None,
@@ -5804,7 +4781,6 @@ fn object_use<'b, 'a: 'b>(
                 _ => unfollowed("is assigned to a variable"),
             }
         }
-        // A destructuring assignment reads members, then yields the object.
         AstKind::AssignmentExpression(assignment) if assignment.right.span() == current => {
             match &assignment.left {
                 AssignmentTarget::ObjectAssignmentTarget(_) => {
@@ -5813,12 +4789,9 @@ fn object_use<'b, 'a: 'b>(
                 _ => unfollowed("is assigned to a variable"),
             }
         }
-        // A concise arrow body is the arrow's return value, which the call
-        // hands on (`() => pad`, `.then(() => pad)`); a statement discards it.
         AstKind::ArrowFunctionExpression(_) => unfollowed("is returned from a function"),
         AstKind::ExpressionStatement(_) => None,
         AstKind::ForInStatement(statement) if statement.right.span() == current => None,
-        // An assigned facade's own sources may name it.
         AstKind::ObjectProperty(_) if assigned_target && in_own_assign_source(&mut ancestors, global_object) => None,
         AstKind::ObjectProperty(_) => unfollowed("is stored in an object"),
         AstKind::ArrayExpression(_) => unfollowed("is stored in an array"),
@@ -5827,10 +4800,6 @@ fn object_use<'b, 'a: 'b>(
     }
 }
 
-/// Whether the object property just left sits in an object literal that is
-/// a source of an `Object.assign` call initializing a top-level `const`:
-/// the assigned facade's own initializer. `ancestors` runs from the
-/// property's parent out.
 fn in_own_assign_source<'b, 'a: 'b>(ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>, global_object: bool) -> bool {
     let Some(AstKind::ObjectExpression(object)) = ancestors.next() else {
         return false;
@@ -5847,10 +4816,6 @@ fn in_own_assign_source<'b, 'a: 'b>(ancestors: &mut impl Iterator<Item = &'b Ast
         && initializes_top_level_const(call.span, ancestors)
 }
 
-/// The members a destructuring of the object at `span` binds (`const { A,
-/// B: b } = X`, `({ A } = X)`): each static key, and `None` for a computed
-/// key or a rest element, which may take any member. Empty when the use is
-/// no destructuring.
 fn destructured_members<'b, 'a: 'b>(span: Span, mut ancestors: impl Iterator<Item = &'b AstKind<'a>>) -> Vec<Option<String>> {
     use oxc::ast::ast::{AssignmentTarget, AssignmentTargetProperty, BindingPattern};
     let (current, parent) = peel_wrappers(span, &mut ancestors);
@@ -5875,8 +4840,6 @@ fn destructured_members<'b, 'a: 'b>(span: Span, mut ancestors: impl Iterator<Ite
     }
 }
 
-/// What a use of one member of an object (`X.key`, at `span`) may do to
-/// the object: replace or delete the member, or call it as a method.
 fn member_use<'b, 'a: 'b>(
     noun: &str,
     span: oxc::span::Span,
@@ -5889,12 +4852,10 @@ fn member_use<'b, 'a: 'b>(
     })
 }
 
-/// What a member expression at `span` does to the object holding it.
 #[derive(Clone, Copy)]
 enum MemberEffect {
     Assigned,
     Deleted,
-    /// Called, so the call gets the holder as `this`.
     Method,
 }
 
@@ -5923,60 +4884,28 @@ fn member_effect<'b, 'a: 'b>(
     }
 }
 
-/// A module-scope function component, not exported, whose props reach the
-/// components it renders only through `{...props}` (or `{...rest}`) spreads
-/// usage tracking can follow: its renders stand in for those components'.
 #[derive(Debug, Clone, Default)]
 pub struct SpreadWrapper {
-    /// Props the parameter names in its pattern; they never reach a spread.
     pub named: Vec<String>,
-    /// Each element receiving the spread. An element with a second spread
-    /// is not listed.
     pub forwarding: Vec<Forwarding>,
-    /// Attributes of those elements that pass a named prop on.
     pub passed: Vec<PassThrough>,
-    /// Forwarding elements whose spread may carry nothing (`const rest =
-    /// visible ? props : {}`): each also renders its target with only its
-    /// own attributes.
     pub may_omit: Vec<(u32, u32)>,
-    /// Keys a `delete` takes from the spread parameter: each forwarding
-    /// element may render without them.
     pub deleted: Vec<String>,
-    /// How many `.asComponent(W)` calls hand it to a component, which then
-    /// renders it with the props its own renders forward.
     pub targeted: usize,
-    /// How many members of top-level `const` object literals hold it
-    /// (`const Code = { Header: CodeHeader }`): a `<Code.Header>` render is
-    /// one of its renders.
     pub held: usize,
-    /// Keys of its props the body reads where the value can be handed on or
-    /// changed (`f(props.p)`): a value the spread forwards there may change
-    /// after a render wrote it.
     pub handed_on: BTreeSet<String>,
 }
 
-/// A forwarding-element attribute whose whole value is a named prop
-/// (`size={size}`): it takes what each render writes for the prop, or the
-/// prop's default when a render leaves it out.
 #[derive(Debug, Clone)]
 pub struct PassThrough {
-    /// The forwarding element's opening-element span.
     pub element: (u32, u32),
-    /// The attribute as the element writes it.
     pub attr: String,
-    /// The prop as renders write it: the key in the parameter pattern.
     pub key: String,
-    /// The string default in the pattern; `None` without one, so the
-    /// element passes `undefined` and the target uses its own default.
     pub default: Option<String>,
 }
 
-/// An element a spread wrapper forwards its props to: its opening-element
-/// span and its tag as written.
 pub type Forwarding = ((u32, u32), String);
 
-/// A wrapper candidate by shape alone: name, binding, the spread parameter
-/// (the props identifier or the rest element), and the named props.
 struct WrapperCandidate<'b, 'a> {
     name: String,
     binding: &'b oxc::ast::ast::BindingIdentifier<'a>,
@@ -5984,19 +4913,12 @@ struct WrapperCandidate<'b, 'a> {
     named: Vec<NamedProp<'b, 'a>>,
 }
 
-/// A prop the parameter pattern names: its key, its local binding, and its
-/// default: `Some(None)` without one, `None` when it is not a string literal.
 struct NamedProp<'b, 'a> {
     key: String,
     binding: &'b oxc::ast::ast::BindingIdentifier<'a>,
     default: Option<Option<String>>,
 }
 
-/// Top-level, non-exported `const`/`let`/`var` declarators and function
-/// declarations that are a function component, or one wrapped in
-/// `forwardRef`/`memo` imported from `react`, whose first parameter is an
-/// identifier or an object pattern with an identifier rest, static keys and
-/// no non-empty default.
 fn spread_wrapper_candidates<'b, 'a>(program: &'b Program<'a>) -> Vec<WrapperCandidate<'b, 'a>> {
     use oxc::ast::ast::{BindingPattern, Function};
     let mut react_hocs: FxHashSet<String> = FxHashSet::default();
@@ -6023,7 +4945,6 @@ fn spread_wrapper_candidates<'b, 'a>(program: &'b Program<'a>) -> Vec<WrapperCan
             }
         }
     }
-    // The component function, through `forwardRef`/`memo` from `react` only.
     fn component<'b, 'a>(
         expr: &'b Expression<'a>,
         hocs: &FxHashSet<String>,
@@ -6054,8 +4975,6 @@ fn spread_wrapper_candidates<'b, 'a>(program: &'b Program<'a>) -> Vec<WrapperCan
                      params: &'b oxc::ast::ast::FormalParameters<'a>|
      -> Option<WrapperCandidate<'b, 'a>> {
         let param = params.items.first()?;
-        // React always passes props, so only a direct call, which escapes,
-        // could use a default; an empty one changes nothing either way.
         let empty = |default: &Expression<'a>| {
             matches!(default, Expression::ObjectExpression(object) if object.properties.is_empty())
         };
@@ -6087,7 +5006,6 @@ fn spread_wrapper_candidates<'b, 'a>(program: &'b Program<'a>) -> Vec<WrapperCan
                         return None;
                     };
                     named.push(NamedProp {
-                        // An unknown (computed) key gives up: `property_name` has none.
                         key: crate::eval::property_name(&property.key)?.to_string(),
                         binding,
                         default,
@@ -6132,12 +5050,6 @@ fn spread_wrapper_candidates<'b, 'a>(program: &'b Program<'a>) -> Vec<WrapperCan
     candidates
 }
 
-/// The candidates that survive every reference check, with their forwarding
-/// elements. A wrapper binding may be used only as a JSX tag name, as the
-/// one argument of an `.asComponent()` call, or as a member of a top-level
-/// `const` object literal, and is never reassigned; its
-/// spread parameter may be used only as a whole JSX spread argument or a
-/// read of one of its members that is no call.
 fn spread_wrappers(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -6173,7 +5085,6 @@ fn spread_wrappers(
         }
         scan.bindings.insert(binding, index);
         scan.spreads.insert(spread, index);
-        // A named prop the body reassigns no longer holds what renders pass.
         for prop in &candidate.named {
             if let (Some(symbol), Some(default)) = (prop.binding.symbol_id.get(), &prop.default) {
                 if !crate::identity::reassigned(scoping, symbol) {
@@ -6191,7 +5102,6 @@ fn spread_wrappers(
         .filter_map(|(index, candidate)| {
             let forwarding = scan.forwarding.remove(&index)?;
             let may_omit = scan.may_omit.remove(&index).unwrap_or_default();
-            // A key the pattern takes out is never in the rest to delete.
             let deleted: Vec<String> = scan
                 .deletes
                 .remove(&index)
@@ -6223,9 +5133,6 @@ fn spread_wrappers(
         .collect()
 }
 
-/// Whether the object property just left is a member of an object literal
-/// that initializes a top-level `const`. `ancestors` runs from the
-/// property's parent out.
 fn initializes_top_level_object<'b, 'a: 'b>(ancestors: &mut impl Iterator<Item = &'b AstKind<'a>>) -> bool {
     let Some(AstKind::ObjectExpression(object)) = ancestors.next() else {
         return false;
@@ -6240,43 +5147,23 @@ fn initializes_top_level_object<'b, 'a: 'b>(ancestors: &mut impl Iterator<Item =
 
 struct WrapperScan<'a, 's> {
     scoping: &'s Scoping,
-    /// Wrapper binding symbol → candidate index.
     bindings: FxHashMap<SymbolId, usize>,
-    /// Spread parameter symbol → candidate index.
     spreads: FxHashMap<SymbolId, usize>,
-    /// Named-prop symbol that can pass on → candidate index, key, default.
     named: FxHashMap<SymbolId, (usize, String, Option<String>)>,
     invalid: FxHashSet<usize>,
     forwarding: FxHashMap<usize, Vec<Forwarding>>,
-    /// Attributes whose whole value is a named prop, on any element.
     passed: FxHashMap<usize, Vec<PassThrough>>,
-    /// Candidate index → `.asComponent()` calls that take it.
     targeted: FxHashMap<usize, usize>,
-    /// Candidate index → top-level object literal members that hold it.
     held: FxHashMap<usize, usize>,
-    /// Candidate index → keys of its props read where the value can be
-    /// handed on or changed.
     handed_on: FxHashMap<usize, BTreeSet<String>>,
-    /// A `const` the body initializes with the spread parameter or nothing,
-    /// alternative by alternative → candidate index, and whether it may
-    /// hold nothing.
     aliases: FxHashMap<SymbolId, (usize, bool)>,
-    /// Candidate index → forwarding elements whose spread may carry nothing.
     may_omit: FxHashMap<usize, Vec<(u32, u32)>>,
-    /// Candidate index → the static keys a `delete` takes from its spread
-    /// parameter.
     deletes: FxHashMap<usize, BTreeSet<String>>,
-    /// Every symbol a reference read so far reached, so an alias read before
-    /// its declaration is known.
     referenced: FxHashSet<SymbolId>,
     ancestors: Vec<AstKind<'a>>,
 }
 
 impl WrapperScan<'_, '_> {
-    /// Whether a reference at `span` is spread whole into an element, and
-    /// that element when it is one of candidate `index`'s forwarding
-    /// elements, which is recorded. An element with a second spread, or an
-    /// unnamed tag, forwards to nothing usage tracking follows.
     fn spread_into(&mut self, span: oxc::span::Span, index: usize) -> Option<Option<(u32, u32)>> {
         let mut ancestors = self.ancestors.iter().rev();
         let Some(AstKind::JSXSpreadAttribute(spread)) = ancestors.next() else { return None };
@@ -6300,10 +5187,6 @@ impl WrapperScan<'_, '_> {
         Some(Some(at))
     }
 
-    /// The `const` the spread parameter `props`, read at `span`, initializes
-    /// as one alternative of its value (`const rest = visible ? props :
-    /// {}`), when every alternative is the props or a value that spreads
-    /// nothing, and whether one spreads nothing.
     fn alias_initialized_by(&self, span: oxc::span::Span, props: SymbolId) -> Option<(SymbolId, bool)> {
         use oxc::ast::ast::LogicalOperator;
         let mut current = span;
@@ -6355,9 +5238,6 @@ impl<'a> Visit<'a> for WrapperScan<'a, '_> {
     }
 
     fn visit_identifier_reference(&mut self, ident: &IdentifierReference<'a>) {
-        // `arguments` reaches the props object past every binding the scan
-        // follows (`arguments[0].size = 'lg'`), so any wrapper around it
-        // gives up.
         if ident.name == "arguments" {
             for kind in &self.ancestors {
                 let binding = match kind {
@@ -6416,8 +5296,6 @@ impl<'a> Visit<'a> for WrapperScan<'a, '_> {
                 Some(AstKind::JSXOpeningElement(element)),
             ) = (ancestors.next(), ancestors.next(), ancestors.next())
             {
-                // The element records per attribute name, so an attribute it
-                // writes twice keeps its own values.
                 let written_once = |name: &str| {
                     let named = |item: &&JSXAttributeItem| match item {
                         JSXAttributeItem::Attribute(other) => matches!(
@@ -6442,11 +5320,9 @@ impl<'a> Visit<'a> for WrapperScan<'a, '_> {
             }
             return;
         }
-        // A type query (`typeof rest`) reads no value at run time.
         if !reference.is_value() {
             return;
         }
-        // An alias of the props is only ever spread whole into an element.
         if let Some(&(index, omits)) = self.aliases.get(&symbol) {
             match self.spread_into(ident.span, index) {
                 Some(Some(element)) if omits => self.may_omit.entry(index).or_default().push(element),
@@ -6462,17 +5338,12 @@ impl<'a> Visit<'a> for WrapperScan<'a, '_> {
             return;
         };
         if let Some((alias, omits)) = self.alias_initialized_by(ident.span, symbol) {
-            // Read or written before here, the alias is not what the spread
-            // carries.
             if self.referenced.contains(&alias) || crate::identity::reassigned(self.scoping, alias) {
                 self.invalid.insert(index);
             }
             self.aliases.insert(alias, (index, omits));
             return;
         }
-        // A delete of one of its static members (`delete rest.x`, also in
-        // parentheses or through `?.`) removes a key from the plain object
-        // the parameter is and adds none.
         let deleted = {
             let mut up = self.ancestors.iter().rev();
             let (current, parent) = peel_wrappers(ident.span, &mut up);
@@ -6496,18 +5367,12 @@ impl<'a> Visit<'a> for WrapperScan<'a, '_> {
                     self.invalid.insert(index);
                 }
             }
-            // A read of one member (`props.title`), never written, and never
-            // run with the props as `this`; one that can hand its value on is
-            // recorded.
             Some(AstKind::StaticMemberExpression(member))
                 if member.object.span() == ident.span
                     && !reference.flags().is_member_write_target()
                     && !reference.is_write()
                     && !runs_as_method(member.span, &mut ancestors) =>
             {
-                // A read inside a function the body declares (a closure, a
-                // method) runs wherever that function goes, so it hands the
-                // value on too.
                 let declared = self.scoping.symbol_span(symbol);
                 let nested = self
                     .ancestors
@@ -6530,108 +5395,45 @@ impl<'a> Visit<'a> for WrapperScan<'a, '_> {
     }
 }
 
-/// Visits every value reference to a module-scope binding that may name a
-/// component, and records the ones usage tracking does not follow: a
-/// reference that is not a JSX tag, an extracted `.extend()` base, a
-/// `createElement` first argument, a named export, the target of a top-level
-/// `const X = R` or `const X = Object.assign(R, …)`, a member of a
-/// `compose()` call, or a read a top-level `const` object literal holds once
-/// built (`FollowedReads`: `Root: R`, `Actions: Actions.Root`, `...Family`),
-/// whose member table follows it. Such a component can render anywhere with
-/// any props: any other object member and an alias declared inside a
-/// function are escapes, since usage follows neither. A member read records
-/// its dotted path (`Card.Body`).
 struct EscapeScan<'a, 's> {
     scoping: &'s Scoping,
-    /// See `identity_records`: their references hand nothing over.
     identity_records: &'s FxHashSet<SymbolId>,
     chains: &'s [&'s ChainDescriptor],
-    /// See `ComposeFamilyInfo::slot_values`, for every family of the
-    /// module's facts that usage follows (`ComposeFamilyInfo::addressable`).
     slot_values: FxHashSet<(u32, u32)>,
-    /// See `KitFamilyInfo::slot_values`, for every non-open addressable
-    /// `composeKit()` family in this module.
     kit_slot_values: FxHashSet<(u32, u32)>,
-    /// Local bindings declared as `composeKit(…)` families in this module.
     local_kit_families: FxHashSet<String>,
-    /// Top-level `const` bindings initialized to an `@effect/ui` component
-    /// definition call (`Html.component(…)` / `Component.define(…)`).
     local_component_defs: FxHashSet<String>,
-    /// Local names of non-namespace imports from `@effect/ui` (or `@effect/ui/*`).
     effect_ui_imports: FxHashSet<String>,
-    /// Local names of namespace imports from `@effect/ui` (or `@effect/ui/*`).
     effect_ui_namespaces: FxHashSet<String>,
-    /// Local names of non-namespace imports from `@effect/ui-kit` or `@effect/ui`.
     effect_ui_kit_imports: FxHashSet<String>,
-    /// Local names of namespace imports from `@effect/ui-kit` or `@effect/ui`.
     effect_ui_kit_namespaces: FxHashSet<String>,
-    /// What each of the module's facades reads once built (`FileFacts::facades`).
     reads: BTreeMap<String, crate::facts::FollowedReads>,
-    /// The objects among `reads` that hold a candidate: one hands it over
-    /// where it escapes, whatever its name's case.
     holders: BTreeSet<String>,
-    /// See `FileFacts::assigned_target_calls`.
     assigned_target_calls: &'s BTreeSet<(u32, u32)>,
     react: &'s ReactNames,
-    /// React's own functions, by scope.
     react_imports: Option<&'s ReactImports>,
-    /// Namespace imports: `ui.Button` can name a component whatever the
-    /// namespace is called.
     namespaces: BTreeSet<String>,
-    /// Named and default imports: one may be a namespace another module
-    /// re-exports, or a component whatever its name's case.
     imports: BTreeSet<String>,
     escapes: BTreeSet<String>,
-    /// The escapes some reference makes as an extracted `.asComponent()`
-    /// terminal's target, and those some other reference makes.
     terminal: BTreeSet<String>,
     elsewhere: BTreeSet<String>,
-    /// Each escape some reference makes with a proof the engine may find
-    /// that it does not (`Deferral`), and the escapes some reference makes
-    /// without one.
     deferrals: BTreeMap<String, BTreeSet<Deferral>>,
     undeferred: BTreeSet<String>,
     ancestors: Vec<AstKind<'a>>,
-    /// See `LocalAliases`: what an alias's initializer reads, its elements
-    /// render.
     aliases: &'s LocalAliases,
-    /// The bindings `ordinary_components` admits ignoring escapes.
     admissible: &'s BTreeSet<String>,
-    /// React's wrappers and `const` aliases among them, whatever their
-    /// names' case: what a write or hand-on of one changes, it renders.
     react_bindings: BTreeSet<String>,
-    /// Bindings a declaration gives a candidate's value (`const r = R`),
-    /// whatever their names' case: a reference to one hands that value on.
     value_aliases: BTreeSet<String>,
 }
 
-/// A proof the engine may find that a reference does not hand its value
-/// over (`FileFacts::deferred_escapes`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Deferral {
-    /// A read the facade literal it names holds once built (`...Family`,
-    /// `Actions.Root`): proven where every read that facade holds names a
-    /// family or facade whose closed table holds only extracted components
-    /// (`ObjectMembers::facade_proven`).
     FacadeRead(String),
-    /// A component passed as the first argument to the module-scope
-    /// function it names: proven where that function's reading of the
-    /// parameter is `ParamReading::RendersThrough`.
     Handoff(String),
-    /// A component called directly as the root of an Effect UI fluent builder
-    /// chain (`Heading(h).size('lg')…`): proven only when fluent-call mode is
-    /// enabled (`@animus-ui/effect-ui/runtime`).
     FluentCall,
-    /// An Effect UI fluent builder chain closed inside one or more imported
-    /// kit-shaped calls (`StyledCollapsible(h, { view: … })` or
-    /// `StyledButton(h, { element: … })`): proven only when fluent-call mode is
-    /// enabled AND every named callee resolves cross-file to a `composeKit`
-    /// family (`FamilyIndex::is_kit_family`).
     KitViewCall(Vec<String>),
 }
 
-/// How one reference escapes: the path it hands over, and the proof the
-/// engine may find that it does not, where there is one.
 struct Escape {
     path: String,
     deferral: Option<Deferral>,
@@ -6643,9 +5445,6 @@ impl Escape {
     }
 }
 
-/// Each binding a declaration initializes with another binding's value, as
-/// written (`const r = R`, `let r = (R as C)`), in any scope: the alias and
-/// the name it reads.
 fn declared_aliases(program: &Program<'_>) -> Vec<(String, String)> {
     struct Declared(Vec<(String, String)>);
     impl<'a> Visit<'a> for Declared {
@@ -6718,9 +5517,6 @@ impl<'a> Visit<'a> for EscapeScan<'a, '_> {
 }
 
 impl EscapeScan<'_, '_> {
-    /// Whether `call` is React's `forwardRef` or `memo`, nested or not, of
-    /// the initializer of a top-level `const`, given its ancestors from the
-    /// innermost out.
     fn wraps_for_const<'b, 'a: 'b>(
         &self,
         call: &oxc::ast::ast::CallExpression<'a>,
@@ -6733,8 +5529,6 @@ impl EscapeScan<'_, '_> {
         if !wrapper(call) {
             return false;
         }
-        // Only a callback `ordinary_components` admits is followed: an
-        // Animus component, or an import, keeps its escape here.
         let mut callback = call.arguments[0].as_expression().map(crate::chain_walk::unwrap_type_assertions);
         while let Some(Expression::CallExpression(inner)) = callback {
             if !wrapper(inner) {
@@ -6766,9 +5560,6 @@ impl EscapeScan<'_, '_> {
         }
     }
 
-    /// Whether the reference to `name` at `span` is the target of an
-    /// extracted `.asComponent()` terminal, which renders it as an element
-    /// and changes nothing in it.
     fn terminal_target(&self, name: &str, span: oxc::span::Span) -> bool {
         use oxc::span::GetSpan;
         let mut up = self.ancestors.iter().rev();
@@ -6785,8 +5576,6 @@ impl EscapeScan<'_, '_> {
                 }))
     }
 
-    /// The dotted path under which a reference escapes, or `None` when usage
-    /// tracking follows it.
     fn escape_path(&self, name: &str, span: oxc::span::Span) -> Option<Escape> {
         let (chains, slot_values, assigned_target_calls, react) =
             (self.chains, &self.slot_values, self.assigned_target_calls, self.react);
@@ -6847,23 +5636,15 @@ impl EscapeScan<'_, '_> {
                 AstKind::CallExpression(call)
                     if call.arguments.first().map(GetSpan::span) == Some(current) =>
                 {
-                    // Followed only where usage records the render.
                     if react.element_call(&call.callee).is_some() {
                         return None;
                     }
-                    // So is the callback React's `forwardRef` or `memo` wraps
-                    // for a top-level `const`, which the facts read through
-                    // `react_wrappers`.
                     if path == name && self.wraps_for_const(call, rest.clone()) {
                         return None;
                     }
-                    // So is the target of an `Object.assign` call the facts read as
-                    // a top-level `const`'s initializer.
                     if assigned_target_calls.contains(&(call.span.start, call.span.end)) {
                         return None;
                     }
-                    // A component handed to a module-scope function nothing
-                    // writes is the engine's to judge by that function's reading.
                     let handoff = match crate::chain_walk::unwrap_type_assertions(&call.callee) {
                         Expression::Identifier(callee)
                             if path == name
@@ -6876,8 +5657,6 @@ impl EscapeScan<'_, '_> {
                     };
                     return Some(Escape { path, deferral: handoff });
                 }
-                // `const B = R` at the top level is followed: `<B>` renders as `R`.
-                // A destructuring declarator reads members, which nothing follows.
                 AstKind::VariableDeclarator(declarator)
                     if path == name
                         && matches!(declarator.id, oxc::ast::ast::BindingPattern::BindingIdentifier(_)) =>
@@ -6885,12 +5664,6 @@ impl EscapeScan<'_, '_> {
                     return (!initializes_top_level_const(current, std::iter::once(parent).chain(rest)))
                         .then(|| Escape::plain(path));
                 }
-                // A slot of a compose() family usage follows renders through its
-                // member tags, and so is a read a top-level `const` object holds
-                // once built (`Root: R`, `Actions: Actions.Root`): the object's
-                // member table follows it, and what the object's uses do to it.
-                // Any other object member is not followed, nor is a slot of a
-                // compose() call whose family usage cannot follow.
                 AstKind::ObjectProperty(property) if property.value.span() == current => {
                     let value = property.value.span();
                     if slot_values.contains(&(value.start, value.end)) {
@@ -6905,15 +5678,11 @@ impl EscapeScan<'_, '_> {
                         _ => None,
                     };
                     return match holder {
-                        // The object's member table follows a binding it holds.
                         Some(_) if path == name => None,
                         Some(holder) => Some(Escape { path, deferral: Some(Deferral::FacadeRead(holder)) }),
                         None => Some(Escape::plain(path)),
                     };
                 }
-                // So is an object such an object copies (`...Family`): the
-                // engine reads its members into the object's table, and hands
-                // it over unread where it names no family or facade.
                 AstKind::SpreadElement(spread) if spread.argument.span() == current && path == name => {
                     let holder = match rest.next() {
                         Some(AstKind::ObjectExpression(object)) if !self.admissible.contains(name) => {
@@ -6931,8 +5700,6 @@ impl EscapeScan<'_, '_> {
     }
 }
 
-/// Whether the expression at `span` initializes a top-level `const`, given
-/// the ancestors above it from the innermost out.
 fn initializes_top_level_const<'b, 'a: 'b>(
     span: oxc::span::Span,
     mut ancestors: impl Iterator<Item = &'b AstKind<'a>>,
@@ -6963,11 +5730,6 @@ fn initializes_top_level_const<'b, 'a: 'b>(
         }
 }
 
-
-/// Visits every value reference to a candidate component binding. The
-/// binding stays confined only while each is the name of a JSX element
-/// rendered in place, a closing name, or the base of an extracted `.extend()`
-/// chain of this module; type positions are erased.
 struct ConfinementScan<'a, 's> {
     scoping: &'s Scoping,
     chains: &'s [&'s ChainDescriptor],
@@ -6994,7 +5756,6 @@ impl<'a> Visit<'a> for ConfinementScan<'a, '_> {
         if !reference.is_value() {
             return;
         }
-        // Not walked further, so the innermost ancestor is the parent.
         let mut ancestors = self.ancestors.iter().rev();
         let confined = match ancestors.next() {
             Some(AstKind::JSXOpeningElement(_)) => rendered_in_place(ancestors.skip(1)),
@@ -7016,11 +5777,6 @@ impl<'a> Visit<'a> for ConfinementScan<'a, '_> {
     }
 }
 
-/// Whether an element, given its ancestors from the innermost out, reaches
-/// React through a host element or a fragment: no component receives it as
-/// children, a prop or a callback result, where it could clone props into it.
-/// Anything inside another element's attributes goes to that element's
-/// receiver, whatever encloses it there.
 fn rendered_in_place<'b, 'a: 'b>(
     mut ancestors: impl Iterator<Item = &'b AstKind<'a>> + Clone,
 ) -> bool {
@@ -7046,8 +5802,6 @@ fn rendered_in_place<'b, 'a: 'b>(
     }
 }
 
-/// Whether `prop` is the `vars:` option passed into a `compose(slots, { ..., vars })`
-/// call (which only attaches `$vars` onto a frozen family without mutating it).
 fn is_compose_vars_property<'b, 'a: 'b>(
     prop: &oxc::ast::ast::ObjectProperty<'a>,
     mut rest: impl Iterator<Item = &'b AstKind<'a>>,
@@ -7077,9 +5831,6 @@ fn is_compose_vars_property<'b, 'a: 'b>(
     false
 }
 
-/// Native Effect UI HTML builder methods that are not Animus styling props.
-/// Note: `.pipe(...)` is intentionally excluded because it passes the builder
-/// to an arbitrary callback that may chain further styling methods.
 fn is_native_effect_ui_method(method: &str) -> bool {
     matches!(
         method,
@@ -7105,21 +5856,16 @@ fn is_native_effect_ui_method(method: &str) -> bool {
     )
 }
 
-/// Whether an import specifier points at `@effect/ui` or `@effect/ui/*`.
 fn is_effect_ui_source(source: &str) -> bool {
     source == "@effect/ui" || source.starts_with("@effect/ui/")
 }
 
-/// Whether an import specifier points at `@effect/ui-kit` or `@effect/ui`.
 fn is_effect_ui_kit_source(source: &str) -> bool {
     source == "@effect/ui-kit"
         || source.starts_with("@effect/ui-kit/")
         || is_effect_ui_source(source)
 }
 
-/// Whether `expr` is a direct `@effect/ui` component definition call such as
-/// `Html.component(…)`, `Component.define(…)`, `Ui.Html.component(…)`, or
-/// a directly imported `component(…)` / `define(…)` from `@effect/ui/*`.
 fn is_effect_ui_component_def_call(
     expr: &Expression<'_>,
     scoping: &Scoping,
@@ -7159,9 +5905,6 @@ fn is_effect_ui_component_def_call(
     }
 }
 
-/// Collects top-level `const` bindings initialized to an `@effect/ui` component
-/// definition call (e.g. `const NoteListDef = Component.define(…)`), so split
-/// `NoteListDef.make({ view })` definitions remain trusted.
 fn collect_local_effect_ui_component_defs(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -7221,9 +5964,6 @@ fn collect_local_effect_ui_component_defs(
     defs
 }
 
-/// Module-level information used to distinguish genuine Effect UI component
-/// definitions and kit / `composeKit` callees from arbitrary user-written
-/// helper functions or look-alike factories.
 struct KitCalleeContext<'s> {
     scoping: &'s Scoping,
     local_kit_families: &'s FxHashSet<String>,
@@ -7237,11 +5977,8 @@ struct KitCalleeContext<'s> {
 }
 
 enum KitCalleeTrust {
-    /// Proven locally to be an `@effect/ui-kit`/`@effect/ui` import or local `composeKit` family.
     Trusted,
-    /// Imported from another module; must be proven cross-file via `FamilyIndex::is_kit_family`.
     Deferred(String),
-    /// Ordinary local function, shadowed binding, or dynamic expression — untrusted.
     Untrusted,
 }
 
@@ -7329,8 +6066,6 @@ fn merge_fluent_deferrals(a: Deferral, b: Deferral) -> Deferral {
     }
 }
 
-/// Whether the next non-erased ancestor above `current` accesses a member on it
-/// (e.g. `expr.tone('ghost')` or `expr['tone']('ghost')`).
 fn has_member_chain<'b, 'a: 'b>(
     mut current: Span,
     mut rest: impl Iterator<Item = &'b AstKind<'a>>,
@@ -7348,12 +6083,6 @@ fn has_member_chain<'b, 'a: 'b>(
     false
 }
 
-/// Returns `Some(Deferral)` if `prop` is the `view:` property of a real `@effect/ui`
-/// component definition (`Html.component(…).make({ …, view })`,
-/// `Component.define(…).make({ …, view })`, or a top-level `const Def` holding one)
-/// or (when `allow_kit_call`) a trusted `@effect/ui-kit` / `composeKit` invocation
-/// (`Collapsible(h, { …, view })`) with no method chained onto its result; `None` for
-/// plain object literals, look-alike `.make` factories, or user-written helpers.
 fn component_or_kit_view_deferral<'b, 'a: 'b>(
     prop: &oxc::ast::ast::ObjectProperty<'a>,
     mut rest: impl Iterator<Item = &'b AstKind<'a>>,
@@ -7410,7 +6139,6 @@ fn component_or_kit_view_deferral<'b, 'a: 'b>(
     None
 }
 
-/// First plain `BindingIdentifier` parameter symbol of a function/arrow, if any.
 fn first_param_symbol(params: &oxc::ast::ast::FormalParameters<'_>) -> Option<SymbolId> {
     let first = params.items.first()?;
     match &first.pattern {
@@ -7419,9 +6147,6 @@ fn first_param_symbol(params: &oxc::ast::ast::FormalParameters<'_>) -> Option<Sy
     }
 }
 
-/// Whether `ident` refers to the Effect UI view helper parameter (`h`, `html`,
-/// `v`, …) of an enclosing component `.make({ view: (helper, model) => … })`
-/// callback, or matches `extra_helper` (from an enclosing `composeKit(helper, …)`).
 fn is_enclosing_view_helper<'b, 'a: 'b>(
     ident: &IdentifierReference<'a>,
     scoping: &Scoping,
@@ -7464,17 +6189,6 @@ fn is_enclosing_view_helper<'b, 'a: 'b>(
     false
 }
 
-/// Returns `Some(Deferral)` if an Effect UI fluent builder call chain rooted at
-/// `call_span` lands directly in a closed render sink where no further Animus
-/// styling methods can be chained onto the builder (e.g. direct child of
-/// `helper.<tag>(…)` / `.children(…)`, direct return of a component/kit `view:`
-/// callback, a `.map`/`.flatMap` callback whose result lands in a closed sink,
-/// or `element:` of a trusted kit call).
-///
-/// Any stored builder (`const s = Alert(h)…`), helper handoff (`wrap(Alert(h))`),
-/// plain `{ view: () => … }` object literal, user-written kit-shaped helper,
-/// standalone function return, `.pipe(…)`, spread argument, or computed access
-/// returns `None` so the component conservatively stays escaped.
 fn fluent_call_is_closed<'b, 'a: 'b>(
     call_span: Span,
     mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
@@ -7485,7 +6199,6 @@ fn fluent_call_is_closed<'b, 'a: 'b>(
 ) -> Option<Deferral> {
     use oxc::span::GetSpan;
     let mut current = call_span;
-    // 1. Climb the fluent method chain `.a(…).b(…)…`.
     let next_after_chain = loop {
         let parent = rest.next()?;
         match parent {
@@ -7527,8 +6240,6 @@ fn fluent_call_is_closed<'b, 'a: 'b>(
     fluent_value_is_closed(current, next_after_chain, rest, scoping, extra_helper, kit_ctx, false)
 }
 
-/// Checks whether a finished value (a completed fluent chain or a `.map`/
-/// `.flatMap` list expression) lands in a closed render sink.
 fn fluent_value_is_closed<'b, 'a: 'b>(
     mut current: Span,
     mut parent: &'b AstKind<'a>,
@@ -7539,7 +6250,6 @@ fn fluent_value_is_closed<'b, 'a: 'b>(
     allow_root_kit_return: bool,
 ) -> Option<Deferral> {
     use oxc::span::GetSpan;
-    // Climb transparent value wrappers around the completed expression.
     loop {
         match parent {
             kind if is_erased_wrapper(kind) => current = kind.span(),
@@ -7565,9 +6275,7 @@ fn fluent_value_is_closed<'b, 'a: 'b>(
         parent = rest.next()?;
     }
 
-    // Check whether the enclosing consumer is a closed render sink.
     match parent {
-        // Sink A: argument to `helper.<tag>(…)` / `helper.el(…)` / `<parent>.children(…)`.
         AstKind::CallExpression(parent_call)
             if parent_call.callee.span() != current
                 && parent_call.arguments.iter().any(|arg| arg.span() == current) =>
@@ -7582,8 +6290,6 @@ fn fluent_value_is_closed<'b, 'a: 'b>(
             };
             closed.then_some(Deferral::FluentCall)
         }
-        // Sink B: `{ element: Styled(h)… }` inside a trusted kit call (`Button(h, { element })`)
-        // whose own chain calls only native Effect UI methods and lands in a closed render sink.
         AstKind::ObjectProperty(prop)
             if prop.value.span() == current
                 && !prop.computed
@@ -7619,8 +6325,6 @@ fn fluent_value_is_closed<'b, 'a: 'b>(
                 }
             }
         }
-        // Sink C: direct return of a component/kit `view:` callback OR a `.map`/`.flatMap`
-        // callback whose resulting array itself lands in a closed render sink.
         AstKind::ArrowFunctionExpression(arrow) => {
             if allow_root_kit_return && rest.clone().next().is_none() {
                 return Some(Deferral::FluentCall);
@@ -7669,9 +6373,6 @@ fn fluent_value_is_closed<'b, 'a: 'b>(
     }
 }
 
-/// Checks whether a function expression/arrow returning a fluent builder is
-/// either a real component/kit `view:` callback or a `.map`/`.flatMap` callback
-/// whose result lands directly in a closed render sink.
 fn returned_from_function_is_closed<'b, 'a: 'b>(
     mut fn_span: Span,
     mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
@@ -7715,9 +6416,6 @@ fn returned_from_function_is_closed<'b, 'a: 'b>(
     None
 }
 
-/// Whether `call` has the 2-argument `(h, { ..., view: ... })` shape of a
-/// `composeKit` headless invocation (so its closedness is judged exclusively by
-/// `is_closed_kit_call`, never falling back to `fluent_call_is_closed`).
 fn is_kit_call_shape(call: &CallExpression<'_>) -> bool {
     if call.arguments.len() != 2 {
         return false;
@@ -7740,8 +6438,6 @@ enum KitViewFn<'b, 'a> {
     Function(&'b oxc::ast::ast::Function<'a>),
 }
 
-/// Extracts `(parts_symbol, view_fn, variants_obj)` from a `composeKit` call
-/// `StyledKit(h, { ..., variants?: { ... }, view: (parts) => ... })`.
 fn extract_kit_call_parts<'b, 'a>(
     call: &'b CallExpression<'a>,
     scoping: &Scoping,
@@ -7782,7 +6478,6 @@ fn extract_kit_call_parts<'b, 'a>(
                 return None;
             };
             let symbol = param_id.symbol_id.get()?;
-            // Confirm symbol exists in scoping (guards against unlowered nodes).
             let _ = scoping.symbol_name(symbol);
             view_fn = Some((symbol, found_fn));
         } else if key == "variants" {
@@ -7808,8 +6503,6 @@ fn extract_kit_call_parts<'b, 'a>(
     Some((symbol, found_fn, variants_obj))
 }
 
-/// Whether `call` is a closed `composeKit` invocation `StyledKit(h, { variants?, view: (c) => ... })`
-/// where `c` never escapes and every `c.<part>(...)` chain lands in a closed render sink.
 fn is_closed_kit_call<'a>(
     call: &'a CallExpression<'a>,
     scoping: &Scoping,
@@ -7857,7 +6550,6 @@ fn is_closed_kit_call<'a>(
                 return;
             }
             let mut rest = self.ancestors.iter().rev();
-            // Skip the IdentifierReference itself if pushed.
             let mut current = ident.span;
             let member = loop {
                 match rest.next() {
@@ -7884,8 +6576,6 @@ fn is_closed_kit_call<'a>(
                         self.escaped = true;
                         return;
                     }
-                    // The view body's own ExpressionStatement/ReturnStatement is a closed sink
-                    // because we are already inside `view: (parts) => ...`.
                     if let Some(inner) = kit_part_call_is_closed(
                         part_call.span,
                         rest,
@@ -7899,8 +6589,6 @@ fn is_closed_kit_call<'a>(
                         self.escaped = true;
                     }
                 }
-                // Plain boolean/value read (`c.open`, `c.mounted`, `c.transitionStatus`) in
-                // read-only expression positions cannot invoke or leak a slot decorator.
                 Some(
                     AstKind::BinaryExpression(_)
                     | AstKind::UnaryExpression(_)
@@ -7937,9 +6625,6 @@ fn is_closed_kit_call<'a>(
     (!check.escaped).then_some(check.deferral)
 }
 
-/// Same as `fluent_call_is_closed`, plus allows landing directly at the root
-/// `ArrowFunctionExpression` / `ExpressionStatement` / `ReturnStatement` of the
-/// enclosing `view: (parts) => …` body.
 fn kit_part_call_is_closed<'b, 'a: 'b>(
     call_span: Span,
     mut rest: impl Iterator<Item = &'b AstKind<'a>> + Clone,
@@ -7997,62 +6682,32 @@ struct FactCollector<'a, 's> {
     fluent_facts: Vec<UsageFact>,
     visited_fluent_calls: FxHashSet<u32>,
     kit_view_stack: Vec<KitViewScope>,
-    /// The file's text: whether an element is written as JSX or as a call.
     source: &'a str,
-    /// Inside what an assignment or `Object.assign` writes.
     writing: bool,
     static_values: crate::eval::Statics<'s>,
     scoping: Option<&'s Scoping>,
     enrich: bool,
-    /// What calls React's `createElement` and `cloneElement`.
     react: ReactNames,
-    /// Enriched collection only: the file's bindings and source, for
-    /// `cloneElement` calls.
     clones: Option<CloneScan<'a, 's>>,
-    /// Enriched collection only: the scopes a tag's origin is read from.
     origins: Option<&'s Scoping>,
-    /// Enriched collection only: the values a parameter's literal-union type
-    /// annotation declares, which prove nothing.
     declared_params: FxHashMap<SymbolId, DeclaredUnion>,
-    /// Each attribute whose value is such a parameter (`DeclaredHint`).
     declared_hints: Vec<DeclaredHint>,
-    /// Enriched collection only: each component parameter binding that holds
-    /// one of its props, and each that holds its props object
-    /// (`component_parameters`).
     params: ComponentParams,
-    /// Enriched collection only: each rest parameter a `createElement`
-    /// props object may spread, with the keys it can never carry.
     rests: FxHashMap<SymbolId, BTreeSet<String>>,
-    /// Enriched collection only: see `TagOrigin::Provided`.
     provided: FxHashSet<SymbolId>,
-    /// The kind of the declaration whose declarators are being visited.
     declaring: oxc::ast::ast::VariableDeclarationKind,
-    /// Enriched collection only: each `const` whose value is proven one of
-    /// a few literals (`finite_set`), as the walk reaches its declarator.
     local_consts: FxHashMap<SymbolId, FiniteSet>,
-    /// Enriched collection only: each `const` that holds a prop of its
-    /// component unchanged, or a value computed from its props, as the walk
-    /// reaches its declarator.
     local_origins: FxHashMap<SymbolId, ValueOrigin>,
-    /// The module has no `with` statement, whose object can stand in for
-    /// any name read inside it, so a name read is the binding its scope
-    /// gives: a `const`, a parameter, the props object.
     locals: bool,
 }
 
-/// `cloneElement` calls, resolved once the walk has seen every `const`
-/// bound to a JSX element.
 struct CloneScan<'a, 's> {
     scoping: Option<&'s Scoping>,
     source: &'a str,
-    /// `const` binding → the element tag it holds (`R`, `Kit.Item`).
     elements: FxHashMap<SymbolId, TagFact>,
-    /// Calls whose first argument is an identifier.
     pending: Vec<PendingClone>,
 }
 
-/// A `cloneElement` call whose first argument names a binding: its symbol,
-/// and the overrides, line and spelling either fact needs.
 struct PendingClone {
     symbol: Option<SymbolId>,
     props: Option<Vec<(String, VariantValue)>>,
@@ -8062,7 +6717,6 @@ struct PendingClone {
 }
 
 impl<'a> FactCollector<'a, '_> {
-    /// Records one element's usage fact.
     fn record_element(&mut self, elem: &JSXOpeningElement<'a>, children: &[oxc::ast::ast::JSXChild<'a>]) {
         let (tag, root) = match &elem.name {
             JSXElementName::Identifier(id) => (TagFact::Ident(id.name.to_string()), None),
@@ -8082,8 +6736,6 @@ impl<'a> FactCollector<'a, '_> {
         let mut unset = Vec::new();
         for attr_item in &elem.attributes {
             if let JSXAttributeItem::SpreadAttribute(spread_attribute) = attr_item {
-                // A spread of object literals with listed literal entries
-                // writes those entries, on the branches that hold them.
                 match self.enrich.then(|| listed_spread(&spread_attribute.argument, self.origins)).flatten() {
                     Some(entries) => attrs.extend(entries.into_iter().map(|(name, value)| AttrFact {
                         variant_class: value_variant(&value),
@@ -8113,12 +6765,10 @@ impl<'a> FactCollector<'a, '_> {
                     continue;
                 };
                 replace_earlier(&mut attrs, &mut spread, &mut unset, &id.name);
-                // Until it is recorded, the attribute writes nothing.
                 if spread.is_some() {
                     unset.push(id.name.to_string());
                 }
                 let written = attribute_expression(&attr.value).map(crate::chain_walk::unwrap_type_assertions);
-                // An explicit `undefined` is an omitted prop, as at runtime.
                 if written.is_some_and(|expression| is_absent(expression, self.origins)) {
                     continue;
                 }
@@ -8203,16 +6853,8 @@ impl<'a> FactCollector<'a, '_> {
                             }
                         }
                         if dynamic {
-                            // A runtime slot cannot carry `!important`, so a
-                            // literal that carries it takes a static class from
-                            // any branch extraction reads; only runtime values
-                            // lose it.
                             important_literals(expression, self.static_values, self.scoping, &mut enumerable_values);
                         }
-                        // A value proven to be one of a few literals takes
-                        // their classes, as written literals do; one statics
-                        // resolved is proven only when no leaf reads an
-                        // object, which may have changed since.
                         match self.finite_class_values(expression) {
                             Some(set) if dynamic => {
                                 if set.values.is_empty() {
@@ -8242,15 +6884,12 @@ impl<'a> FactCollector<'a, '_> {
                         }
                     }
                 }
-                // A nullish breakpoint is absent, as at runtime, and a value
-                // with no breakpoint left is an omitted prop.
                 if let Some(Value::Object(entries)) = &mut static_value {
                     entries.retain(|_, entry| !entry.is_null());
                     if entries.is_empty() {
                         continue;
                     }
                 }
-                // A value only statics resolve may be an object changed since.
                 let conditions = match &static_value {
                     Some(value) if !dynamic => (!value.is_object()).then(|| BTreeSet::from([BASE_CONDITION.to_string()])),
                     _ => written.and_then(|expression| write_conditions(expression, self.origins)),
@@ -8280,9 +6919,6 @@ impl<'a> FactCollector<'a, '_> {
                 });
             }
         }
-        // The element's children are its `children` prop, written after every
-        // attribute: they replace a `children` attribute or one a spread
-        // delivers.
         let children = written_children(children);
         attrs.extend(children_attribute(&children));
         self.facts.push(UsageFact::Element {
@@ -8302,7 +6938,6 @@ impl<'a> FactCollector<'a, '_> {
         });
     }
 
-    /// Evaluates one fluent prop/variant expression into an `AttrFact`.
     fn eval_fluent_expr_attr(
         &mut self,
         name: &str,
@@ -8453,10 +7088,6 @@ impl<'a> FactCollector<'a, '_> {
         })
     }
 
-    /// Evaluates one Effect UI fluent builder call chain
-    /// (`Heading(h).size('lg').truncated().mb('md').children(…)` or a
-    /// `composeKit` part call `collapsible.trigger().tone('ghost')…`) into a
-    /// component-agnostic `UsageFact::Element` stored in `fluent_facts`.
     fn record_fluent_call_chain(&mut self, outermost: &CallExpression<'a>) {
         if !self.enrich || !self.visited_fluent_calls.insert(outermost.span.start) {
             return;
@@ -8475,7 +7106,6 @@ impl<'a> FactCollector<'a, '_> {
             self.visited_fluent_calls.insert(prev.span.start);
             current = prev;
         }
-        // Skip Animus definition chains (`ds.styles(…).asElement(…)` / `.asPart(…)`).
         if steps.iter().any(|(method, _, _)| matches!(*method, "asElement" | "asPart" | "asComponent" | "asClass")) {
             return;
         }
@@ -8510,8 +7140,6 @@ impl<'a> FactCollector<'a, '_> {
             seed_attrs = closure_variants;
             (tag, origin)
         } else {
-            // A non-kit fluent Effect UI call always receives `h` or an existing builder
-            // as its first argument.
             if current.arguments.is_empty() {
                 return;
             }
@@ -8591,8 +7219,6 @@ impl<'a> FactCollector<'a, '_> {
     }
 }
 
-/// An element's children as JSX passes them: text of whitespace and line
-/// breaks, and an empty `{}`, are no children.
 fn written_children<'c, 'a>(children: &'c [JSXChild<'a>]) -> Vec<&'c JSXChild<'a>> {
     use oxc::ast::ast::JSXExpression;
     children
@@ -8607,15 +7233,11 @@ fn written_children<'c, 'a>(children: &'c [JSXChild<'a>]) -> Vec<&'c JSXChild<'a
         .collect()
 }
 
-/// The `children` prop the written children write, if any: a single text on
-/// one line or a single string literal as itself, and anything else as a
-/// value usage cannot list.
 fn children_attribute(written: &[&JSXChild<'_>]) -> Option<AttrFact> {
     let first = written.first()?;
     let at = first.span().start;
     let end = written.last().map_or(at, |child| child.span().end);
     let literal = match written {
-        // An entity (`&#109;`) reads as another character at runtime.
         [JSXChild::Text(text)] if !text.value.contains('\n') && !text.value.contains('&') => {
             Some(text.value.to_string())
         }
@@ -8663,10 +7285,6 @@ fn children_attribute(written: &[&JSXChild<'_>]) -> Option<AttrFact> {
     })
 }
 
-/// The entries a spread argument writes when every branch it can take is an
-/// object literal of literal values under static keys, or nothing (`null`,
-/// a boolean, an absent value): `{...(c ? { type: 'a' } : {})}`. A nullish
-/// entry is left out, as at runtime. `None` for any other argument.
 fn listed_spread(expression: &Expression<'_>, origins: Option<&Scoping>) -> Option<Vec<(String, Value)>> {
     use oxc::ast::ast::{ObjectPropertyKind, PropertyKind};
     use oxc::syntax::operator::LogicalOperator;
@@ -8708,7 +7326,6 @@ fn listed_spread(expression: &Expression<'_>, origins: Option<&Scoping>) -> Opti
             entries.extend(listed_spread(&conditional.alternate, origins)?);
             Some(entries)
         }
-        // A falsy left side spreads nothing.
         Expression::LogicalExpression(logical) if logical.operator == LogicalOperator::And => {
             listed_spread(&logical.right, origins)
         }
@@ -8721,18 +7338,12 @@ fn listed_spread(expression: &Expression<'_>, origins: Option<&Scoping>) -> Opti
     }
 }
 
-/// The values a runtime value can take, when it is proven to be one of a
-/// few: string and number literals, and whether it may also be absent.
-/// A parameter's literal-union type annotation, which proves nothing: the
-/// values it declares and where it is written.
 #[derive(Debug, Clone)]
 struct DeclaredUnion {
     set: DeclaredSet,
     at: u32,
 }
 
-/// A declared literal union's values, and which nullish members it
-/// writes: an optional parameter or property may be `undefined`.
 #[derive(Debug, Clone, Default)]
 struct DeclaredSet {
     values: Vec<Value>,
@@ -8751,20 +7362,15 @@ impl DeclaredSet {
     }
 }
 
-/// An attribute whose value is a parameter a literal union annotates: what
-/// would close its slot were annotations trusted, for slot provenance only.
 #[derive(Debug, Clone)]
 pub(crate) struct DeclaredHint {
-    /// The attribute's offset, as `AttrFact::at`.
     pub at: u32,
     pub prop: String,
     set: DeclaredSet,
-    /// The annotation's line.
     pub line: usize,
 }
 
 impl DeclaredHint {
-    /// The slot opening's detail: the annotation in `file` and what it declares.
     pub(crate) fn detail(&self, file: &str) -> String {
         let mut values: Vec<String> = self.set.values.iter().map(|value| match value {
             Value::String(text) => format!("'{text}'"),
@@ -8796,7 +7402,6 @@ impl FiniteSet {
     }
 }
 
-/// A string or number, which a class can be keyed by.
 fn is_class_value(value: &Value) -> bool {
     matches!(value, Value::String(_) | Value::Number(_))
 }
@@ -8810,9 +7415,6 @@ fn truthy(value: &Value) -> bool {
 }
 
 impl FactCollector<'_, '_> {
-    /// What a `createElement` props argument writes, when usage reads all of
-    /// it: no argument, `null` or `undefined`, or an object literal of
-    /// static keys whose only spreads are bounded rest parameters.
     fn create_writes(&self, argument: Option<&Argument<'_>>) -> Option<CreateWrites> {
         use oxc::ast::ast::{ObjectPropertyKind, PropertyKind};
         let scoping = self.origins?;
@@ -8834,7 +7436,6 @@ impl FactCollector<'_, '_> {
                         return None;
                     }
                     let value = crate::chain_walk::unwrap_type_assertions(&property.value);
-                    // An explicit `undefined` is an omitted prop, as at runtime.
                     if is_absent(value, self.origins) {
                         continue;
                     }
@@ -8850,7 +7451,6 @@ impl FactCollector<'_, '_> {
                     };
                     let symbol = id.reference_id.get().and_then(|id| scoping.get_reference(id).symbol_id())?;
                     let excluded = self.rests.get(&symbol)?;
-                    // Two rests together can carry what either can.
                     writes.rest_excludes = Some(match writes.rest_excludes.take() {
                         Some(so_far) => so_far.intersection(excluded).cloned().collect(),
                         None => excluded.clone(),
@@ -8861,7 +7461,6 @@ impl FactCollector<'_, '_> {
         Some(writes)
     }
 
-    /// Where `root` is bound, as the file's scopes tell it.
     fn origin_of(&self, root: &IdentifierReference<'_>) -> Option<TagOrigin> {
         let scoping = self.origins?;
         let symbol = root.reference_id.get().and_then(|id| scoping.get_reference(id).symbol_id());
@@ -8871,9 +7470,6 @@ impl FactCollector<'_, '_> {
         })
     }
 
-    /// Where a runtime value `expression` comes from: a prop of the
-    /// enclosing component passed on unchanged, a React state hook's state
-    /// slot, or a value computed from the component's props.
     fn value_origin(&self, expression: &Expression<'_>) -> ValueOrigin {
         if !self.locals {
             return ValueOrigin::Unknown;
@@ -8887,11 +7483,6 @@ impl FactCollector<'_, '_> {
         self.derived_from(expression)
     }
 
-    /// The prop of the enclosing component `expression` passes on as written:
-    /// a parameter binding destructured from its props, a member of its props
-    /// object or of an object prop, or either `?? undefined`, which the
-    /// runtime reads as it reads the prop (`null` and `undefined` select an
-    /// option alike), or `?? literal`, which replaces both with the literal.
     fn forwarded_prop(&self, expression: &Expression<'_>) -> Option<ForwardedProp> {
         let scoping = self.origins?;
         let symbol = |ident: &IdentifierReference<'_>| scoping.get_reference(ident.reference_id.get()?).symbol_id();
@@ -8929,8 +7520,6 @@ impl FactCollector<'_, '_> {
             }
             Expression::LogicalExpression(logical) if logical.operator.is_coalesce() => {
                 let left = self.forwarded_prop(&logical.left)?;
-                // `?? undefined` passes a caller's `null` on as `undefined`;
-                // a left side that is never nullish passes on unchanged.
                 if is_absent(&logical.right, self.origins) {
                     return Some(match left.nullish.is_some() || left.null_to_undefined {
                         true => left,
@@ -8945,16 +7534,11 @@ impl FactCollector<'_, '_> {
         }
     }
 
-    /// The React state slot `expression` names.
     fn runtime_state(&self, expression: &Expression<'_>) -> Option<RuntimeState> {
         let Expression::Identifier(ident) = crate::chain_walk::unwrap_type_assertions(expression) else { return None };
         self.params.states.get(&symbol_of(self.origins?, ident)?).cloned()
     }
 
-    /// What `expression` is computed from, where it reads the enclosing
-    /// component's props or React context: the props, the context it also
-    /// reads, and what computes it; or, reading context and no prop, the
-    /// context alone.
     fn derived_from(&self, expression: &Expression<'_>) -> ValueOrigin {
         struct Reads<'p, 's> {
             scoping: &'s Scoping,
@@ -8976,7 +7560,6 @@ impl FactCollector<'_, '_> {
                         self.defaults.insert(binding.read(&[]), default.clone());
                     }
                 }
-                // A `const` whose value is traced reads what it reads.
                 match self.locals.get(&symbol) {
                     Some(ValueOrigin::Forwarded(forwarded)) => self.found.push((forwarded.component.clone(), forwarded.prop.clone())),
                     Some(ValueOrigin::Derived(derived)) => {
@@ -8991,8 +7574,6 @@ impl FactCollector<'_, '_> {
                     _ => {}
                 }
             }
-            // A member of the props object is that prop; a member of a
-            // context binding is that member, however deep.
             fn visit_expression(&mut self, expression: &Expression<'a>) {
                 if let Some((root, path)) = member_path(expression).filter(|(_, path)| !path.is_empty()) {
                     if let Some(symbol) = symbol_of(self.scoping, root) {
@@ -9039,7 +7620,6 @@ impl FactCollector<'_, '_> {
             }
         }
         let through = match crate::chain_walk::unwrap_type_assertions(expression) {
-            // A traced `const`, by what computes it.
             Expression::Identifier(ident) => match symbol_of(scoping, ident).and_then(|symbol| self.local_origins.get(&symbol)) {
                 Some(ValueOrigin::Derived(derived)) => derived.through.clone(),
                 Some(ValueOrigin::Context(read)) => read.through.clone(),
@@ -9063,22 +7643,9 @@ impl FactCollector<'_, '_> {
         }
     }
 
-    /// Whether every operand `expression` computes its value from is one an
-    /// origin names directly: a prop, a member of the props or of a held
-    /// prop, a read of React context (`held_bindings`), a literal (or a
-    /// `const` of one literal), or a `const` whose own value is traced,
-    /// under operators and conditionals whose tests are traced too; and, as
-    /// the outermost computation only, a call of a function named by a
-    /// module-scope binding nothing writes (a function, a `const` or an
-    /// import) with such arguments, which `through` names. No object or
-    /// array literal, and no member of a local object, carries an origin,
-    /// nor does a call of a function the component defines: local code may
-    /// decide such values.
     fn traced(&self, expression: &Expression<'_>, outermost: bool) -> bool {
         let Some(scoping) = self.origins else { return false };
         let expression = expression.get_inner_expression();
-        // One literal, or a `const` of one; a conditional's test is read
-        // below.
         let literal = match expression {
             Expression::ConditionalExpression(_) | Expression::LogicalExpression(_) => false,
             Expression::Identifier(_) => self.finite_set(expression).is_some_and(|set| set.values.len() + usize::from(set.absent) <= 1),
@@ -9093,8 +7660,6 @@ impl FactCollector<'_, '_> {
                 return true;
             }
             return match path.is_empty() {
-                // A `const` is traced where its value is: it holds no
-                // container, which no origin names.
                 true => {
                     self.params.held_props.contains(&symbol)
                         || matches!(
@@ -9106,7 +7671,6 @@ impl FactCollector<'_, '_> {
             };
         }
         match expression {
-            // A member of the props under a key the walk cannot read.
             Expression::ComputedMemberExpression(member) => {
                 self.traced(&member.expression, false)
                     && member_path(&member.object).is_some_and(|(root, path)| {
@@ -9135,8 +7699,6 @@ impl FactCollector<'_, '_> {
         }
     }
 
-    /// Where a spread's argument passes on the enclosing component's own
-    /// props: its props object, or a rest of them.
     fn spread_forward_of(&self, argument: &Expression<'_>) -> Option<SpreadForward> {
         let Expression::Identifier(ident) = argument.get_inner_expression() else { return None };
         let symbol = symbol_of(self.origins?, ident)?;
@@ -9146,19 +7708,12 @@ impl FactCollector<'_, '_> {
         self.params.rests.get(&symbol).cloned()
     }
 
-    /// The literal union a parameter `expression` names is declared with,
-    /// which proves nothing of its value.
     fn declared_union(&self, expression: &Expression<'_>) -> Option<&DeclaredUnion> {
         let Expression::Identifier(ident) = crate::chain_walk::unwrap_type_assertions(expression) else { return None };
         let symbol = self.origins?.get_reference(ident.reference_id.get()?).symbol_id()?;
         self.declared_params.get(&symbol)
     }
 
-    /// The values `expression` can take, when they are proven few: an
-    /// explicitly absent value, a string or number literal, a `const` one
-    /// named directly (imported ones included), and a conditional, `||` or
-    /// `??` of such values. A parameter's type annotation proves none: a
-    /// strict program can still pass any value at runtime.
     fn finite_set(&self, expression: &Expression<'_>) -> Option<FiniteSet> {
         let expression = crate::chain_walk::unwrap_type_assertions(expression);
         if is_absent(expression, self.origins) || matches!(expression, Expression::NullLiteral(_)) {
@@ -9180,19 +7735,12 @@ impl FactCollector<'_, '_> {
             }
             Expression::Identifier(ident) => match evaluate_with_statics(expression, self.static_values, self.scoping) {
                 Some(value) => is_class_value(&value).then(|| FiniteSet { values: vec![value], absent: false }),
-                // A `const` bound to one of a few literals, as its declarator
-                // read it: a `const` keeps the value it was declared with.
                 None => self.local_consts.get(&symbol_of(self.origins?, ident)?).cloned(),
             },
             _ => Some(FiniteSet { values: vec![literal_value(expression)?], absent: false }),
         }
     }
 
-    /// The literals whose classes stand for `expression`'s every value: a
-    /// finite set's values, or for an object literal with static keys and
-    /// finite leaves, each leaf value at its breakpoint (`{ sm: 8 }`) or,
-    /// under `_`, bare; the runtime composes those classes; and whether any
-    /// may be absent. `None` when the values are not proven few.
     fn finite_class_values(&self, expression: &Expression<'_>) -> Option<FiniteSet> {
         use oxc::ast::ast::{ObjectPropertyKind, PropertyKind};
         let expression = crate::chain_walk::unwrap_type_assertions(expression);
@@ -9225,52 +7773,26 @@ impl FactCollector<'_, '_> {
     }
 }
 
-/// Each component's own parameter bindings that pass a prop on unchanged:
-/// the bindings its props destructure, in its parameter (`({ size })`) or
-/// from its props object in its body (`const { size } = props`), and the
-/// binding of its props object (`(props)`), with the members of a
-/// destructured prop that holds an object (`buttonProps.size`) and each rest
-/// of the props (`...rest`). A component is a top-level function named as
-/// one (an uppercase first letter), declared or bound to a variable, plain
-/// or inside React's own `memo` or `forwardRef`, whose binding nothing
-/// writes. A binding something writes is left out, and so is an object (the
-/// props, a rest, an object prop) the body uses other than to read a member,
-/// spread it, or destructure it (`props.size = …`, `Object.assign(props, …)`,
-/// `props.f()`, `const p = props`); a module that names `arguments` or
-/// `eval` unbound, which may change any of them, passes on none. Also each
-/// state slot of a React state hook (`const [mode] = useState(…)`).
 #[derive(Default)]
 struct ComponentParams {
     props: FxHashMap<SymbolId, ForwardedProp>,
     objects: FxHashMap<SymbolId, String>,
-    /// The destructured props whose object values pass their members on.
     object_props: FxHashSet<SymbolId>,
-    /// The destructured props an empty object defaults (`buttonProps = {}`):
-    /// a member passes on, missing where the caller leaves the prop out,
-    /// but the object itself is no prop a caller writes.
     empty_defaults: FxHashSet<SymbolId>,
     rests: FxHashMap<SymbolId, SpreadForward>,
     states: FxHashMap<SymbolId, RuntimeState>,
-    /// Each binding that names a read of React context, and the
-    /// destructured props and props objects a read of which may name a
-    /// prop (`held_bindings`).
     contexts: FxHashMap<SymbolId, ContextBinding>,
     held_props: FxHashSet<SymbolId>,
 }
 
-/// A binding that names a read of React context: the context `useContext`
-/// reads, by its binding's name, and the member path below the context's
-/// value the binding holds.
 #[derive(Debug, Clone)]
 struct ContextBinding {
     context: String,
     path: Vec<String>,
-    /// The literal the destructuring defaults the member to.
     default: Option<Value>,
 }
 
 impl ContextBinding {
-    /// The read `below` it names: `Context.path.below`.
     fn read(&self, below: &[String]) -> String {
         let mut name = self.context.clone();
         for part in self.path.iter().chain(below) {
@@ -9281,9 +7803,6 @@ impl ContextBinding {
     }
 }
 
-/// A member chain's root binding and its member names, outermost last:
-/// `seg.opts.size` is (`seg`, [opts, size]); a literal key is a name
-/// (`settings['Field.Input']`). `None` for any other key or root.
 fn member_path<'e, 'a>(expression: &'e Expression<'a>) -> Option<(&'e IdentifierReference<'a>, Vec<String>)> {
     match member_base(expression)? {
         (Expression::Identifier(ident), path) => Some((ident, path)),
@@ -9291,9 +7810,6 @@ fn member_path<'e, 'a>(expression: &'e Expression<'a>) -> Option<(&'e Identifier
     }
 }
 
-/// A member chain's base, any expression but a member, and its member
-/// names, outermost last: `useContext(Seg).opts.size` is (the call,
-/// [opts, size]). `None` for a key `member_path` does not read.
 fn member_base<'e, 'a>(expression: &'e Expression<'a>) -> Option<(&'e Expression<'a>, Vec<String>)> {
     let mut path = Vec::new();
     let mut expression = expression.get_inner_expression();
@@ -9322,15 +7838,12 @@ fn member_base<'e, 'a>(expression: &'e Expression<'a>) -> Option<(&'e Expression
     Some((expression, path))
 }
 
-/// A destructured prop's default the walk reads: a string, number or
-/// boolean literal.
 fn default_value(expression: &Expression<'_>) -> Option<Value> {
     eval_static_expression(expression).filter(|value| matches!(value, Value::String(_) | Value::Number(_) | Value::Bool(_)))
 }
 
 const HOOK_FUNCTIONS: [&str; 2] = ["useState", "useReducer"];
 const CONTEXT_FUNCTIONS: [&str; 2] = ["useContext", "createContext"];
-/// The hooks that read a context's value: React 19's `use` reads one too.
 const CONTEXT_HOOKS: [&str; 2] = ["useContext", "use"];
 
 fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentParams {
@@ -9374,7 +7887,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             _ => return,
         }
         body.visit(&mut uses);
-        // The props object's own destructurings, where the object passes on.
         let props_object = uses.props.filter(|symbol| uses.passes_on(*symbol));
         if let Some(symbol) = props_object {
             params.objects.insert(symbol, name.clone());
@@ -9403,7 +7915,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             params.props.insert(symbol, forwarded);
         }
         for (symbol, tracked) in &uses.tracked {
-            // A rest the body takes copies the props object as it then is.
             if let Some((omits, in_body)) = &tracked.rest {
                 if uses.passes_on(*symbol) && (!in_body || props_object.is_some()) {
                     params.rests.insert(*symbol, SpreadForward { component: name.clone(), omits: omits.clone() });
@@ -9412,7 +7923,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
         }
     };
     let named = |id: &BindingIdentifier<'_>| id.name.starts_with(|c: char| c.is_ascii_uppercase());
-    // React's wrappers, read once a declarator may call one.
     let mut react: Option<ReactNames> = None;
     for statement in &program.body {
         let declaration = match statement {
@@ -9446,27 +7956,17 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             _ => {}
         }
     }
-    /// A tracked object: the props object, a destructured prop, or a rest
-    /// of the props.
     struct Use {
-        /// For a rest, the keys it never carries, and whether the body
-        /// took it.
         rest: Option<(Vec<String>, bool)>,
-        /// The references that read a member, spread it or destructure it.
         read: FxHashSet<oxc::semantic::ReferenceId>,
-        /// The body may change it some other way.
         opaque: bool,
     }
-    /// How a component body uses the objects its props give it.
     struct PropsUses<'s> {
         scoping: &'s Scoping,
         props: Option<SymbolId>,
         tracked: FxHashMap<SymbolId, Use>,
-        /// Each binding a `const { … } = object` of a tracked object names:
-        /// the object, the binding, its key and its default.
         destructured: Vec<(SymbolId, SymbolId, String, Option<PropDefault>)>,
     }
-    /// The object a member chain starts from (`props` of `props.style.color`).
     fn root<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
         while let Some(member) = expression.get_inner_expression().as_member_expression() {
             expression = member.object();
@@ -9478,7 +7978,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             self.tracked.insert(symbol, Use { rest, read: FxHashSet::default(), opaque: false });
         }
 
-        /// The tracked object `expression` names, with the reference.
         fn names(&self, expression: &Expression<'_>) -> Option<(SymbolId, oxc::semantic::ReferenceId)> {
             match expression.get_inner_expression() {
                 Expression::Identifier(id) => {
@@ -9489,8 +7988,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             }
         }
 
-        /// The tracked object whose member `expression` is, however deep
-        /// (`props.size`, `props.style.color`, `props?.size`).
         fn member_of(&self, expression: &Expression<'_>) -> Option<SymbolId> {
             let member = match expression.get_inner_expression() {
                 Expression::ChainExpression(chain) => chain.expression.as_member_expression(),
@@ -9499,8 +7996,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             self.names(root(member.object())).map(|(symbol, _)| symbol)
         }
 
-        /// Records `expression` as a read of a tracked object, where it
-        /// names one: a member's object, or a spread's argument.
         fn read(&mut self, expression: &Expression<'_>) -> bool {
             let Some((symbol, reference)) = self.names(expression) else { return false };
             if let Some(tracked) = self.tracked.get_mut(&symbol) {
@@ -9515,8 +8010,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             }
         }
 
-        /// Whether the tracked object passes its props on unchanged: every
-        /// value reference reads it, and nothing changes it.
         fn passes_on(&self, symbol: SymbolId) -> bool {
             let Some(tracked) = self.tracked.get(&symbol) else { return false };
             !tracked.opaque
@@ -9541,15 +8034,11 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
                 oxc::ast_visit::walk::walk_jsx_spread_attribute(self, spread);
             }
         }
-        // `const { a, b = 'x', ...rest } = props` reads it: the bindings
-        // pass its props on, and a rest is tracked as one.
         fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {
             use oxc::ast::ast::BindingPattern;
             if let (BindingPattern::ObjectPattern(object), Some(init)) = (&declarator.id, &declarator.init) {
                 if let Some((symbol, _)) = self.names(init) {
                     self.read(init);
-                    // A binding an empty object defaults may hold `{}`
-                    // where the object leaves it out.
                     let (named, keys, empty) = pattern_props(self.scoping, object);
                     for (bound, key, default) in named {
                         if !empty.contains(&bound) {
@@ -9573,8 +8062,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
             }
             oxc::ast_visit::walk::walk_variable_declarator(self, declarator);
         }
-        // A write to a member, a member called with the object as `this`,
-        // and a deleted member may change it.
         fn visit_simple_assignment_target(&mut self, target: &oxc::ast::ast::SimpleAssignmentTarget<'a>) {
             if let Some(member) = target.as_member_expression() {
                 let symbol = self.names(root(member.object())).map(|(symbol, _)| symbol);
@@ -9605,40 +8092,6 @@ fn component_parameters(program: &Program<'_>, scoping: &Scoping) -> ComponentPa
     params
 }
 
-/// The bindings whose reads an origin may name, each rooted at a value
-/// only the component's callers or a context provider decide: a binding
-/// React's own `useContext` initialises with an imported context, or a
-/// module-scope one whose default nothing but the context holds
-/// (`literal_contexts`), nothing writing either (`const seg =
-/// useContext(Seg)`, or a destructuring of it); and each prop binding in
-/// `props` (a destructured prop, or a props object). A root
-/// reaches a destructuring of what it reaches (nested patterns, literal
-/// defaults and a rest included), and a `const` whose initializer computes
-/// from it through operators (`const o = seg.opts ?? {}`). Every use of each
-/// binding a root reaches, and of each member chain rooted at one, must
-/// read it in one of these positions: a test (an `if`, `while` or
-/// conditional test, `!`, or an operand of a logical expression that is
-/// one), a comparison, `typeof`, the value of a JSX attribute or child under
-/// operators (an argument of the outermost call there included), or the
-/// initializer of such a `const`. Any other use, anywhere in the module,
-/// leaves the root naming nothing, with all it reaches: a member written or
-/// called, a spread, an argument, a value stored, returned or iterated, a
-/// default, a class field. A value handed on, to an element or as an
-/// argument of the outermost call in a JSX value or a `const`'s
-/// initializer, is a read only where nothing read of the root lies below
-/// it: `ctx={seg}` or `const r = touch(seg)` beside `seg.size` is not.
-/// Every root of one context holds the value its provider supplies, so
-/// what drops one drops every root of that context in the module: a second
-/// `useContext` of it written, a module hook that reads it, a child handed
-/// another root. Every call of `useContext` or React 19's `use` is a root,
-/// bound or not (`useContext(Seg).size = 'lg'`), of the context its
-/// argument names, under any spelling (`ContextKeys`); one it cannot
-/// resolve, or a hook used other than called, may be any context, and
-/// escaping drops every context root. The origin still assumes no code in
-/// another module mutates the provided value, as React treats context
-/// values. Returns each context binding that names a read, with
-/// the member path it holds (a `const` of a member chain off one holds that
-/// chain), and the props that hold.
 fn held_bindings(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -9646,16 +8099,11 @@ fn held_bindings(
 ) -> (FxHashMap<SymbolId, ContextBinding>, FxHashSet<SymbolId>) {
     use oxc::ast::ast::{BindingPattern, VariableDeclarationKind};
     use oxc::syntax::operator::UnaryOperator;
-    /// A binding a root reaches: each root, by its index, with the member
-    /// path below it the binding holds, and the context read it names.
     #[derive(Clone)]
     struct Member {
         links: Vec<(usize, Vec<String>)>,
         naming: Option<ContextBinding>,
     }
-    /// The bindings `pattern` binds, each holding `links` extended by its
-    /// key; `None` for a pattern no rule reads (an array pattern, a
-    /// computed key) or a binding something reassigns.
     fn bind(
         scoping: &Scoping,
         pattern: &BindingPattern<'_>,
@@ -9678,8 +8126,6 @@ fn held_bindings(
                         ..read.clone()
                     });
                     match &property.value {
-                        // A literal default is what the read takes where the
-                        // member is missing; another is local code.
                         BindingPattern::AssignmentPattern(assignment) => {
                             let naming = match &assignment.left {
                                 BindingPattern::BindingIdentifier(_) => naming
@@ -9692,7 +8138,6 @@ fn held_bindings(
                         value => bind(scoping, value, &below, naming.as_ref(), bound)?,
                     }
                 }
-                // A rest copies the members it does not name.
                 if let Some(rest) = &object.rest {
                     bind(scoping, &rest.argument, links, None, bound)?;
                 }
@@ -9701,15 +8146,10 @@ fn held_bindings(
         }
         Some(())
     }
-    /// What a module `const` holds, where it holds another binding or a
-    /// member chain off one (`const Alias = Seg`, `const S = segs.Seg`,
-    /// `const P = Seg.Provider`).
     enum Alias {
         Binding(SymbolId),
         Member(SymbolId),
     }
-    /// The module's `const` aliases, and the functions it defines (a
-    /// declaration nothing reassigns, or a `const` of a function or arrow).
     struct Aliases<'s> {
         scoping: &'s Scoping,
         kind: VariableDeclarationKind,
@@ -9750,40 +8190,15 @@ fn held_bindings(
             oxc::ast_visit::walk::walk_variable_declarator(self, declarator);
         }
     }
-    /// The context each `useContext` or `use` call reads, by an identity
-    /// that joins two spellings of one context rather than split them: a
-    /// module `const` that `createContext` initialises, followed through
-    /// `const` aliases; and every imported context, under any name, source
-    /// or namespace, as one (`IMPORTED`). Any other argument is an unknown
-    /// context (`UNKNOWN`), which may be any of them. So is the result of a
-    /// call the walk cannot follow (`followed`), which may be a hook of
-    /// another module, or a parameter, that reads one.
     struct ContextKeys<'s> {
         scoping: &'s Scoping,
-        /// The hooks as imported, through a default or namespace import,
-        /// or unbound.
         hooks: ReactNames,
         module: ModuleContexts,
         aliases: FxHashMap<SymbolId, Alias>,
         functions: FxHashSet<SymbolId>,
-        /// The React objects (a default or namespace import, or an unbound
-        /// `React`) the module may rewrite a member of (`React.useId = …`),
-        /// whose members it no longer follows.
         patched: FxHashSet<String>,
-        /// The keys of the module's own contexts no other code can reach:
-        /// unexported, and used only as a hook's argument or a Provider
-        /// (`sealed`).
         sealed: FxHashSet<String>,
     }
-    /// The module's own contexts no code outside the module can reach, so no
-    /// hook of another module can read: a created one no `export`
-    /// declaration declares, each of whose uses is a hook's argument
-    /// (`useContext(Seg)`), its own tag (React 19's `<Seg value>`), or its
-    /// `.Provider` as a tag (`<Seg.Provider>`) or an element function's
-    /// first argument (`createElement(Seg.Provider, …)`). `.Provider` is the
-    /// context itself (React 19), so any other use of it, as any other use
-    /// of the context (an export, a value stored, handed on, returned or
-    /// aliased, `.Consumer`, a member written), may let it out.
     fn sealed(program: &Program<'_>, scoping: &Scoping, hooks: &ReactNames, module: &ModuleContexts) -> FxHashSet<SymbolId> {
         use oxc::ast::ast::{JSXElementName, JSXMemberExpressionObject};
         struct Allowed<'h> {
@@ -9849,30 +8264,16 @@ fn held_bindings(
     }
     const UNKNOWN: &str = "\0unknown";
     const IMPORTED: &str = "\0imported";
-    /// Globals whose functions read no React context.
     const BUILTINS: [&str; 26] = [
         "Array", "BigInt", "Boolean", "Date", "Error", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise", "Reflect",
         "RegExp", "Set", "String", "Symbol", "WeakMap", "WeakSet", "console", "decodeURIComponent", "encodeURIComponent", "isNaN",
         "parseFloat", "parseInt", "structuredClone",
     ];
     impl ContextKeys<'_> {
-        /// Whether `expression` names `useContext` or `use`.
         fn hook(&self, expression: &Expression<'_>) -> bool {
             matches!(self.hooks.export(expression), Some("useContext" | "use"))
         }
 
-        /// Whether the walk follows what `callee` calls, an allowlist: a
-        /// function the module defines and nothing reassigns, called by its
-        /// own name; a React runtime's export, unless the module may rewrite
-        /// a member of the React object it reads it from; a builtin global,
-        /// or a static method of one; a method called directly on a string,
-        /// number, template or array literal; and an object literal's
-        /// method whose value is written inline (its body is walked).
-        /// `.call`, `.apply` and `.bind` follow what they are called on. Any
-        /// other callee, a method of any binding, a stored or computed
-        /// function, an object literal's member holding one, may return a
-        /// context value a hook captured earlier (an imported getter), so it
-        /// is unfollowed whatever its name.
         fn followed(&self, callee: &Expression<'_>) -> bool {
             let mut link = callee.get_inner_expression();
             while let Some(member) = link.as_member_expression() {
@@ -9899,8 +8300,6 @@ fn held_bindings(
                 | Expression::RegExpLiteral(_)
                 | Expression::TemplateLiteral(_)
                 | Expression::ArrayExpression(_) => path.len() == 1,
-                // The property the member reads is the last that names it, and
-                // a spread after it may replace it.
                 Expression::ObjectExpression(object) => match path.as_slice() {
                     [name] => object
                         .properties
@@ -9925,8 +8324,6 @@ fn held_bindings(
             }
         }
 
-        /// The context a call of `useContext` or `use` reads, or, for a
-        /// call the walk cannot follow, an unknown context.
         fn call(&self, call: &CallExpression<'_>) -> Option<String> {
             if !self.hook(&call.callee) {
                 return (!self.followed(&call.callee)).then(|| UNKNOWN.to_string());
@@ -9934,9 +8331,6 @@ fn held_bindings(
             Some(match call.arguments.first().and_then(Argument::as_expression) {
                 Some(context) => match context.get_inner_expression() {
                     Expression::Identifier(ident) => symbol_of(self.scoping, ident).map_or(UNKNOWN.to_string(), |symbol| self.binding(symbol, 0)),
-                    // A member chain off a binding: a namespace's member, or a
-                    // context's own `.Provider` (React 19's is the context;
-                    // React 18's `._context` points back), the same context.
                     context @ Expression::StaticMemberExpression(_) => match member_base(context) {
                         Some((Expression::Identifier(object), _)) => {
                             symbol_of(self.scoping, object).map_or(UNKNOWN.to_string(), |object| self.member(object, 0))
@@ -9949,8 +8343,6 @@ fn held_bindings(
             })
         }
 
-        /// The call of `useContext` or `use` a member chain reads, and the
-        /// chain's path below it.
         fn chain(&self, expression: &Expression<'_>) -> Option<(String, Vec<String>)> {
             let (Expression::CallExpression(call), path) = member_base(expression)? else { return None };
             Some((self.call(call)?, path))
@@ -9970,13 +8362,10 @@ fn held_bindings(
             }
         }
 
-        /// The context whose `.Consumer` `ident` names.
         fn consumer(&self, ident: &IdentifierReference<'_>) -> String {
             symbol_of(self.scoping, ident).map_or(UNKNOWN.to_string(), |symbol| self.binding(symbol, 0))
         }
 
-        /// The context a member chain off `object` reads: a namespace's
-        /// member is an import; any other, `object`'s own context.
         fn member(&self, object: SymbolId, depth: usize) -> String {
             match self.module.namespaces.contains(&object) {
                 true => IMPORTED.to_string(),
@@ -9984,16 +8373,11 @@ fn held_bindings(
             }
         }
     }
-    /// The roots and the bindings they reach, to a fixed point: a `const`
-    /// may compute from one declared later.
     struct Join<'s, 'h> {
         scoping: &'s Scoping,
         hooks: Option<&'h ReactNames>,
         members: FxHashMap<SymbolId, Member>,
-        /// Each root: the prop it is, or `None` for a context.
         roots: Vec<Option<SymbolId>>,
-        /// The context each context root reads, by its identity
-        /// (`ContextKeys`).
         keys: FxHashMap<usize, String>,
         contexts: Option<&'h ContextKeys<'s>>,
         joined: FxHashSet<u32>,
@@ -10006,8 +8390,6 @@ fn held_bindings(
             Some((self.members.get(&symbol_of(self.scoping, root)?)?, path))
         }
 
-        /// The roots a `const`'s initializer reaches through its operands,
-        /// with the path below each.
         fn operand_links(&self, init: &Expression<'_>) -> Vec<(usize, Vec<String>)> {
             let mut links = Vec::new();
             operands(init, true, &mut |operand| {
@@ -10018,12 +8400,6 @@ fn held_bindings(
             links
         }
 
-        /// The context a call of `useContext` or `use` reads in `init`, or
-        /// in a member chain off one there, by its identity
-        /// (`ContextKeys`), with the chain's path; and, for the call alone,
-        /// its name where a read may name it: React's own `useContext` of an
-        /// import, or of a module-scope `const` of a literal default
-        /// (`literal_contexts`), that nothing writes.
         fn context(&self, init: &Expression<'_>) -> Option<(Option<String>, String, Vec<String>)> {
             let contexts = self.contexts?;
             let (key, path) = contexts.chain(init)?;
@@ -10049,8 +8425,6 @@ fn held_bindings(
                 let joined = if let Some((context, key, path)) = self.context(init) {
                     let read = context.map(|context| ContextBinding { context, path: Vec::new(), default: None });
                     let mut links = vec![(self.roots.len(), path)];
-                    // An unfollowed call's result holds what its operands
-                    // reach as well, as any other `const`'s does.
                     let hook = matches!(member_base(init), Some((Expression::CallExpression(call), _))
                         if self.contexts.is_some_and(|contexts| contexts.hook(&call.callee)));
                     if !hook && self.kind == VariableDeclarationKind::Const {
@@ -10064,8 +8438,6 @@ fn held_bindings(
                     joined
                 } else if self.kind == VariableDeclarationKind::Const {
                     let links = self.operand_links(init);
-                    // A `const` of one member chain names what the chain
-                    // reads.
                     let naming = self.chain(init).and_then(|(member, path)| {
                         let read = member.naming.as_ref()?;
                         Some(ContextBinding {
@@ -10094,20 +8466,14 @@ fn held_bindings(
             oxc::ast_visit::walk::walk_variable_declarator(self, declarator);
         }
     }
-    /// Where a use reads what it uses.
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Slot {
         Other,
         Test,
-        /// A value handed on: the value of a JSX attribute or child, or an
-        /// argument of the outermost call in one or in a `const`'s
-        /// initializer.
         Value { outermost: bool },
-        /// The initializer of a `const` a root reaches.
         Init { outermost: bool },
     }
     impl Slot {
-        /// The slot of an operand.
         fn under(self) -> Slot {
             match self {
                 Slot::Value { .. } => Slot::Value { outermost: false },
@@ -10126,9 +8492,6 @@ fn held_bindings(
         escaped: FxHashSet<usize>,
         reads: FxHashMap<usize, Vec<Vec<String>>>,
         handed: Vec<(usize, Vec<String>)>,
-        /// The uses of a call of `useContext` or `use` itself, by the
-        /// context it reads, as `escaped`, `reads` and `handed` hold a
-        /// root's.
         call_escaped: FxHashSet<String>,
         call_reads: Vec<(String, Vec<String>)>,
         call_handed: Vec<(String, Vec<String>)>,
@@ -10139,9 +8502,6 @@ fn held_bindings(
             self.visit_expression(expression);
         }
 
-        /// A call's callee and arguments: an outermost call in a JSX value
-        /// or a `const`'s initializer hands its arguments on; any other
-        /// call's arguments escape.
         fn visit_call_in(&mut self, slot: Slot, call: &CallExpression<'_>) {
             let outermost = matches!(slot, Slot::Value { outermost: true } | Slot::Init { outermost: true });
             self.visit_in(Slot::Other, &call.callee);
@@ -10160,21 +8520,15 @@ fn held_bindings(
         fn visit_expression(&mut self, expression: &Expression<'a>) {
             let slot = std::mem::replace(&mut self.slot, Slot::Other);
             if let Some(contexts) = self.contexts {
-                // A context's `.Consumer` hands its value to a render
-                // function, which may write it.
                 if let Expression::StaticMemberExpression(member) = expression.get_inner_expression() {
                     if let (Expression::Identifier(ident), "Consumer") = (&member.object, member.property.name.as_str()) {
                         self.call_escaped.insert(contexts.consumer(ident));
                     }
                 }
-                // A hook named but not called may be called anywhere, with
-                // any context.
                 if contexts.hook(expression) {
                     self.call_escaped.insert(UNKNOWN.to_string());
                     return;
                 }
-                // A call's result is a root of its context, used where the
-                // call, or a member chain off it, stands.
                 if let Some((Expression::CallExpression(call), path)) = member_base(expression) {
                     if let Some(key) = contexts.call(call) {
                         let empty = path.is_empty();
@@ -10188,9 +8542,6 @@ fn held_bindings(
                             }
                             Slot::Test | Slot::Init { .. } => self.call_reads.push((key, path)),
                         }
-                        // A hook's argument names its context; any other
-                        // call's parts are walked as before, the call alone
-                        // in its own slot, a member chain off it in none.
                         if !contexts.hook(&call.callee) {
                             return self.visit_call_in(if empty { slot } else { Slot::Other }, call);
                         }
@@ -10281,7 +8632,6 @@ fn held_bindings(
             self.visit_statement(&statement.body);
             self.visit_in(Slot::Test, &statement.test);
         }
-        // A call whose result a statement discards uses nothing of it.
         fn visit_expression_statement(&mut self, statement: &oxc::ast::ast::ExpressionStatement<'a>) {
             match statement.expression.get_inner_expression() {
                 Expression::CallExpression(_) => self.visit_in(Slot::Test, &statement.expression),
@@ -10381,9 +8731,6 @@ fn held_bindings(
         call_handed: Vec::new(),
     };
     uses.visit_program(program);
-    // Every root of one context holds the value its provider supplies, so
-    // each answers for all: roots, and calls used without a binding, are
-    // judged by group.
     let mut groups: FxHashMap<String, usize> = FxHashMap::default();
     let group: Vec<usize> = (0..join.roots.len())
         .map(|index| join.keys.get(&index).map_or(index, |key| *groups.entry(key.clone()).or_insert(index)))
@@ -10404,7 +8751,6 @@ fn held_bindings(
         .chain(uses.call_handed.iter().map(|(key, path)| (group_of(key), path)))
         .collect();
     let mut escaped: FxHashSet<usize> = uses.escaped.iter().map(|index| group[*index]).chain(call_escaped).collect();
-    // A use the walk did not read (a write, a JSX tag) escapes too.
     for (symbol, member) in &join.members {
         let unread = scoping
             .get_resolved_reference_ids(*symbol)
@@ -10427,8 +8773,6 @@ fn held_bindings(
             escaped.insert(index);
         }
     }
-    // An unknown context that escapes may be any context another module's
-    // code can reach: all but the module's sealed own.
     if groups.get(UNKNOWN).is_some_and(|index| escaped.contains(index)) {
         let sealed = |index: usize| join.keys.get(&index).is_some_and(|key| contexts.as_ref().is_some_and(|contexts| contexts.sealed.contains(key)));
         let reachable = (0..join.roots.len()).filter(|index| join.roots[*index].is_none() && !sealed(*index)).map(|index| group[index]);
@@ -10447,15 +8791,6 @@ fn held_bindings(
     (contexts, held)
 }
 
-/// The contexts a module names: its own that a context origin may name, a
-/// module-scope `const` that React's own `createContext` initialises with a
-/// literal, an inline object of literals, or nothing, which no code but the
-/// context then holds (a default held under another name may be written
-/// through it); every module-scope `const` that `createContext` initialises;
-/// each import's imported name; each namespace import; and each import of
-/// a React runtime, `react_objects` those of them that bind its whole module
-/// (a default or namespace import). `exported` holds the created ones an
-/// `export` declaration declares.
 struct ModuleContexts {
     literal: FxHashSet<SymbolId>,
     created: FxHashSet<SymbolId>,
@@ -10549,9 +8884,6 @@ fn literal_contexts(program: &Program<'_>, hooks: &ReactNames) -> ModuleContexts
     found
 }
 
-/// Whether `ident` names a module-scope binding nothing writes
-/// (`fixed_callee`) that is an import or a `const`, or, where `functions`,
-/// a function declaration.
 fn module_binding(scoping: &Scoping, ident: &IdentifierReference<'_>, functions: bool) -> bool {
     fixed_callee(scoping, ident.reference_id.get())
         && symbol_of(scoping, ident).is_some_and(|symbol| {
@@ -10560,9 +8892,6 @@ fn module_binding(scoping: &Scoping, ident: &IdentifierReference<'_>, functions:
         })
 }
 
-/// The operands a value computes from through operators and conditionals,
-/// and, where `outermost`, the arguments of a call: what reaches the value,
-/// or decides it.
 fn operands<'e, 'a>(expression: &'e Expression<'a>, outermost: bool, found: &mut dyn FnMut(&'e Expression<'a>)) {
     match expression.get_inner_expression() {
         Expression::LogicalExpression(logical) => {
@@ -10589,9 +8918,6 @@ fn operands<'e, 'a>(expression: &'e Expression<'a>, outermost: bool, found: &mut
     }
 }
 
-/// Each state slot of a React state hook nothing writes: the first binding
-/// of `const [state, set] = useState(…)` (or `useReducer`), where the hook is
-/// React's own import.
 fn state_slots(program: &Program<'_>, scoping: &Scoping) -> FxHashMap<SymbolId, RuntimeState> {
     use oxc::ast::ast::BindingPattern;
     if !HOOK_FUNCTIONS.iter().any(|hook| program.source_text.contains(hook)) {
@@ -10625,11 +8951,6 @@ fn state_slots(program: &Program<'_>, scoping: &Scoping) -> FxHashMap<SymbolId, 
     scan.states
 }
 
-/// An attribute replaces what every earlier one of its name wrote, the
-/// branches of a listed spread included, as the last of duplicate JSX
-/// attributes wins at run time (JSX accepts them; TypeScript alone rejects
-/// them), whether or not it is then recorded: one that writes nothing is
-/// the prop left out.
 fn replace_earlier(attrs: &mut Vec<AttrFact>, spread: &mut Option<usize>, unset: &mut Vec<String>, name: &str) {
     if let Some(before) = spread {
         *before -= attrs[..*before].iter().filter(|attr| attr.name == name).count();
@@ -10638,7 +8959,6 @@ fn replace_earlier(attrs: &mut Vec<AttrFact>, spread: &mut Option<usize>, unset:
     unset.retain(|unset| unset != name);
 }
 
-/// Whether `program` has a `with` statement anywhere (sloppy scripts only).
 fn contains_with(program: &Program<'_>) -> bool {
     struct Find(bool);
     impl<'a> Visit<'a> for Find {
@@ -10654,27 +8974,18 @@ fn contains_with(program: &Program<'_>) -> bool {
     find.0
 }
 
-/// The symbol `id` binds, where nothing writes it after.
 fn unwritten(scoping: &Scoping, id: &oxc::ast::ast::BindingIdentifier<'_>) -> Option<SymbolId> {
     id.symbol_id.get().filter(|symbol| !crate::identity::reassigned(scoping, *symbol))
 }
 
-/// A binding a props pattern names, its key and its default.
 type PropBinding = (SymbolId, String, Option<PropDefault>);
 
-/// A destructured prop's default: a literal the walk reads, or another
-/// value (`color = FALLBACK`, an import), which a caller leaving the prop
-/// out passes on unread.
 #[derive(Debug, Clone)]
 enum PropDefault {
     Literal(Value),
     Unread,
 }
 
-/// The bindings an object pattern names, with their keys and defaults; the
-/// keys it names (what a rest of it never carries); and the bindings an
-/// empty object defaults. A property that destructures further may pass
-/// any value and is left out of the bindings.
 fn pattern_props(scoping: &Scoping, object: &oxc::ast::ast::ObjectPattern<'_>) -> (Vec<PropBinding>, Vec<String>, Vec<SymbolId>) {
     use oxc::ast::ast::BindingPattern;
     let mut named = Vec::new();
@@ -10704,13 +9015,6 @@ fn pattern_props(scoping: &Scoping, object: &oxc::ast::ast::ObjectPattern<'_>) -
     (named, keys, empty)
 }
 
-/// Each parameter binding whose type annotation reads, without a type
-/// checker, as a union of string and number literal types: a parameter's
-/// own annotation, or a destructured property's, written inline or through
-/// a type alias or interface the module declares. Its default joins the
-/// values; an optional one may be absent. A binding something writes is
-/// left out. An annotation proves nothing of a value, so these unions only
-/// say what would close a slot were annotations trusted (`DeclaredHint`).
 fn literal_union_parameters(program: &Program<'_>, scoping: &Scoping) -> FxHashMap<SymbolId, DeclaredUnion> {
     use oxc::ast::ast::{Declaration, TSType};
     let mut scan = ParameterScan {
@@ -10754,16 +9058,12 @@ fn literal_union_parameters(program: &Program<'_>, scoping: &Scoping) -> FxHashM
 
 struct ParameterScan<'s> {
     scoping: &'s Scoping,
-    /// The module's interfaces and object type aliases: each property's
-    /// literal union, `None` for another type.
     objects: FxHashMap<SymbolId, FxHashMap<String, Option<DeclaredSet>>>,
-    /// The module's type aliases of a literal union.
     unions: FxHashMap<SymbolId, DeclaredSet>,
     sets: FxHashMap<SymbolId, DeclaredUnion>,
 }
 
 impl ParameterScan<'_> {
-    /// The module-level type a reference without type arguments names.
     fn named(&self, annotation: &oxc::ast::ast::TSType<'_>) -> Option<SymbolId> {
         use oxc::ast::ast::{TSType, TSTypeName};
         let TSType::TSTypeReference(reference) = annotation else { return None };
@@ -10774,9 +9074,6 @@ impl ParameterScan<'_> {
         self.scoping.get_reference(name.reference_id.get()?).symbol_id()
     }
 
-    /// The values a union of string and number literal types admits, a
-    /// literal-union alias among them; `null` and `undefined` members make
-    /// the value possibly absent.
     fn literal_union(&self, annotation: &oxc::ast::ast::TSType<'_>) -> Option<DeclaredSet> {
         use oxc::ast::ast::{TSLiteral, TSType};
         let members: Vec<&TSType<'_>> = match annotation {
@@ -10808,7 +9105,6 @@ impl ParameterScan<'_> {
         (!set.values.is_empty() || set.null || set.undefined).then_some(set)
     }
 
-    /// Each property signature's literal union, `None` when it has another type.
     fn property_unions(&self, members: &[oxc::ast::ast::TSSignature<'_>]) -> FxHashMap<String, Option<DeclaredSet>> {
         use oxc::ast::ast::TSSignature;
         members
@@ -10888,7 +9184,6 @@ impl<'a> Visit<'a> for ParameterScan<'_> {
     }
 }
 
-/// A string or number literal default.
 fn literal_value(expression: &Expression<'_>) -> Option<Value> {
     eval_static_expression(expression).filter(is_class_value)
 }
@@ -10917,7 +9212,6 @@ impl<'a, 's> Visit<'a> for FactCollector<'a, 's> {
 
     fn visit_jsx_element(&mut self, element: &oxc::ast::ast::JSXElement<'a>) {
         self.record_element(&element.opening_element, &element.children);
-        // An attribute value can hold JSX too, which is a use like a child.
         oxc::ast_visit::walk::walk_jsx_element(self, element);
     }
 
@@ -10963,7 +9257,6 @@ impl<'a, 's> Visit<'a> for FactCollector<'a, 's> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        // `Object.assign(X.defaultProps, …)` writes X's defaults.
         if let (Expression::StaticMemberExpression(callee), Some(Argument::StaticMemberExpression(target))) =
             (&call.callee, call.arguments.first())
         {
@@ -10975,8 +9268,6 @@ impl<'a, 's> Visit<'a> for FactCollector<'a, 's> {
                 self.writing = outer;
             }
         }
-        // A call lowering left as written: its props are the second argument
-        // for either runtime.
         if self.react.element_call(&call.callee).is_some() {
             if let Some(first_arg) = call.arguments.first() {
                 let (ident, member, identity_uncertain) = match first_arg {
@@ -11056,8 +9347,6 @@ impl<'a, 's> Visit<'a> for FactCollector<'a, 's> {
 }
 
 impl<'a> FactCollector<'a, '_> {
-    /// `X.defaultProps` read or written: React gives X's renders those props
-    /// wherever they leave one out.
     fn record_default_props(&mut self, object: &Expression<'a>, at: u32) {
         let (tag, root) = match object.get_inner_expression() {
             Expression::Identifier(id) => (TagFact::Ident(id.name.to_string()), &**id),
@@ -11074,9 +9363,6 @@ impl<'a> FactCollector<'a, '_> {
         self.facts.push(UsageFact::DefaultProps { tag, origin, at, written });
     }
 
-    /// A `cloneElement` call: its overrides count for the cloned element's
-    /// component when the first argument is a JSX element or a `const`
-    /// bound to one, and for any component otherwise.
     fn record_clone(&mut self, call: &CallExpression<'a>) {
         let Some(clones) = &mut self.clones else {
             return;
@@ -11084,7 +9370,6 @@ impl<'a> FactCollector<'a, '_> {
         let first = call.arguments.first().and_then(Argument::as_expression);
         let props = match first {
             Some(_) => create_element_props(call.arguments.get(1)),
-            // `cloneElement(...args)`: neither the element nor the overrides.
             None => None,
         };
         let line = clones.source[..call.span.start as usize].matches('\n').count() + 1;
@@ -11099,7 +9384,6 @@ impl<'a> FactCollector<'a, '_> {
             Some(Expression::JSXElement(element)) => {
                 match element_tag(&element.opening_element.name) {
                     Some(Some(tag)) => clone_of(tag, props, call.span.start),
-                    // A host element takes no variant props.
                     None => return,
                     Some(None) => unknown_clone(props, line, call_text),
                 }
@@ -11123,8 +9407,6 @@ impl<'a> FactCollector<'a, '_> {
         self.facts.extend(fact);
     }
 
-    /// The facts, with the `cloneElement` calls whose first argument names a
-    /// binding resolved now that every `const` element is known.
     fn finish(mut self) -> Vec<UsageFact> {
         if let Some(clones) = self.clones.take() {
             for pending in clones.pending {
@@ -11139,8 +9421,6 @@ impl<'a> FactCollector<'a, '_> {
     }
 }
 
-/// The component an element tag names: `Some(None)` when it names one usage
-/// cannot (`this.Item`), `None` for a host element.
 fn element_tag(name: &JSXElementName<'_>) -> Option<Option<TagFact>> {
     match name {
         JSXElementName::IdentifierReference(id) => Some(Some(TagFact::Ident(id.name.to_string()))),
@@ -11152,7 +9432,6 @@ fn element_tag(name: &JSXElementName<'_>) -> Option<Option<TagFact>> {
     }
 }
 
-/// The element's own fact carries its origin.
 fn clone_of(tag: TagFact, props: Option<Vec<(String, VariantValue)>>, at: u32) -> Option<UsageFact> {
     let (ident, member) = match tag {
         TagFact::Ident(name) => (Some(name), None),
@@ -11171,7 +9450,6 @@ fn clone_of(tag: TagFact, props: Option<Vec<(String, VariantValue)>>, at: u32) -
     })
 }
 
-/// A clone without overrides adds nothing.
 fn unknown_clone(
     props: Option<Vec<(String, VariantValue)>>,
     line: usize,
@@ -11181,8 +9459,6 @@ fn unknown_clone(
         .then_some(UsageFact::CloneUnknown { props, line, call })
 }
 
-/// The dotted path a static member chain rooted in an identifier is
-/// written as (`Card.Body`, `ui.sub.R`).
 fn static_member_path(member: &oxc::ast::ast::StaticMemberExpression<'_>) -> Option<String> {
     let object = match &member.object {
         Expression::Identifier(object) => object.name.to_string(),
@@ -11192,7 +9468,6 @@ fn static_member_path(member: &oxc::ast::ast::StaticMemberExpression<'_>) -> Opt
     Some(format!("{object}.{}", member.property.name))
 }
 
-/// The identifier a static member chain starts with: `ui` in `ui.Kit.Item`.
 pub(crate) fn static_member_root<'b, 'a>(
     member: &'b oxc::ast::ast::StaticMemberExpression<'a>,
 ) -> Option<&'b IdentifierReference<'a>> {
@@ -11213,8 +9488,6 @@ fn jsx_member_root<'b, 'a>(
     }
 }
 
-/// Read from the reference's own symbol, so a parameter that shadows an
-/// import is a parameter.
 fn tag_origin(scoping: &Scoping, name: &IdentifierReference<'_>) -> TagOrigin {
     let symbol = name.reference_id.get().and_then(|id| scoping.get_reference(id).symbol_id());
     match symbol {
@@ -11225,20 +9498,12 @@ fn tag_origin(scoping: &Scoping, name: &IdentifierReference<'_>) -> TagOrigin {
     }
 }
 
-/// What a `createElement` props object usage reads in full writes: each
-/// key with its literal, or `None` and the conditions a runtime value
-/// writes; and, when it spreads a rest parameter, the keys that rest can
-/// never carry, any other prop arriving through it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CreateWrites {
     pub props: Vec<(String, Option<Value>, Option<BTreeSet<String>>)>,
     pub rest_excludes: Option<BTreeSet<String>>,
 }
 
-/// Each rest parameter (`function F({ as, ...props })`) whose keys usage
-/// can bound: every other key of its pattern is static, and it is only
-/// spread or read through a static member, so nothing adds a key to it.
-/// Mapped to the keys its pattern takes out of it.
 fn rest_parameters(program: &Program<'_>, scoping: &Scoping) -> FxHashMap<SymbolId, BTreeSet<String>> {
     use oxc::ast::ast::BindingPattern;
     struct Rests<'a, 's> {
@@ -11291,10 +9556,6 @@ fn rest_parameters(program: &Program<'_>, scoping: &Scoping) -> FxHashMap<Symbol
             }
             let mut ancestors = self.ancestors.iter().rev();
             let (current, parent) = peel_wrappers(ident.span, &mut ancestors);
-            // A copy of its own keys into an object literal or props, or a
-            // static member read that nothing calls: any call through a
-            // member, or an iterating spread, runs code with the rest as
-            // its receiver.
             let read = match parent {
                 Some(AstKind::SpreadElement(_)) => matches!(ancestors.next(), Some(AstKind::ObjectExpression(_))),
                 Some(AstKind::JSXSpreadAttribute(_)) => true,
@@ -11322,21 +9583,13 @@ fn rest_parameters(program: &Program<'_>, scoping: &Scoping) -> FxHashMap<Symbol
     rests.rests
 }
 
-/// A tag whose type a function's own prop chooses at runtime: `<As>` or
-/// `createElement(as, …)` for `function F({ as })`, also `as ?? 'label'`.
-/// `at` is the tag's or call's start, as the usage scan records the site.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PropTag {
     pub at: u32,
-    /// The top-level function whose prop it is.
     pub function: String,
     pub prop: String,
 }
 
-/// How a module refers to one of its top-level or imported names: as the
-/// one argument of `.asComponent()`, as a JSX tag, as a member of a
-/// top-level `const` object literal, or any other way. An export of the
-/// name counts as none of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NameUses {
     pub as_component: usize,
@@ -11345,17 +9598,12 @@ pub(crate) struct NameUses {
     pub other: usize,
 }
 
-/// The tags in `program` whose type a top-level function's destructured
-/// prop chooses (`PropTag`), and how the module uses each module-scope
-/// name, and each member of a namespace import (`ns.X`).
 fn prop_tags_and_uses(
     program: &Program<'_>,
     scoping: &Scoping,
     react: &ReactNames,
 ) -> (Vec<PropTag>, BTreeMap<String, NameUses>, BTreeMap<String, NameUses>) {
     use oxc::ast::ast::{BindingPattern, Declaration};
-    // Each prop binding a top-level function destructures from its first
-    // parameter, with the function and the prop it names.
     let mut props: FxHashMap<SymbolId, (String, String)> = FxHashMap::default();
     let mut add = |name: &str, params: &oxc::ast::ast::FormalParameters<'_>| {
         let Some(BindingPattern::ObjectPattern(pattern)) = params.items.first().map(|param| &param.pattern) else {
@@ -11365,8 +9613,6 @@ fn prop_tags_and_uses(
             let Some(key) = crate::eval::property_name(&property.key).filter(|_| !property.computed) else { continue };
             let binding = match &property.value {
                 BindingPattern::BindingIdentifier(binding) => binding,
-                // An omitted prop takes its default, which must name a host
-                // element as well.
                 BindingPattern::AssignmentPattern(assignment) => match &assignment.left {
                     BindingPattern::BindingIdentifier(binding)
                         if matches!(
@@ -11430,8 +9676,6 @@ fn prop_tags_and_uses(
             self.props.get(&symbol).cloned()
         }
     }
-    /// How the expression at `span` is used; `ancestors` runs from its
-    /// parent out.
     fn count<'b, 'a: 'b>(span: oxc::span::Span, mut ancestors: impl Iterator<Item = &'b AstKind<'a>>, uses: &mut NameUses) {
         let (current, parent) = peel_wrappers(span, &mut ancestors);
         match parent {
@@ -11504,7 +9748,6 @@ fn prop_tags_and_uses(
                 count(ident.span, ancestors, self.uses.entry(name).or_default());
                 return;
             }
-            // `ns.X`: the member is the name used.
             let (current, parent) = peel_wrappers(ident.span, &mut ancestors);
             match parent {
                 Some(AstKind::StaticMemberExpression(member)) if member.object.span() == current => {
@@ -11540,9 +9783,6 @@ fn prop_tags_and_uses(
     (scan.tags, scan.uses, scan.members)
 }
 
-/// React's functions and namespaces a module imports, by the symbol each
-/// import binds; a binding of any other origin, an unbound `React`
-/// included, is never React's.
 struct ReactImports {
     functions: FxHashMap<SymbolId, String>,
     namespaces: FxHashSet<SymbolId>,
@@ -11553,7 +9793,6 @@ impl ReactImports {
         Self::from(program, scoping, &REACT_RUNTIMES)
     }
 
-    /// The imports of `modules`, React's own.
     fn from(program: &Program<'_>, scoping: &Scoping, modules: &[&str]) -> Self {
         let mut imports = Self { functions: FxHashMap::default(), namespaces: FxHashSet::default() };
         for statement in &program.body {
@@ -11577,8 +9816,6 @@ impl ReactImports {
         if imports.namespaces.is_empty() {
             return imports;
         }
-        // A namespace the module writes a member of (`React.createContext =
-        // …`) no longer holds React's functions.
         struct Written<'s> {
             scoping: &'s Scoping,
             namespaces: &'s FxHashSet<SymbolId>,
@@ -11620,14 +9857,10 @@ impl ReactImports {
         imports
     }
 
-    /// Whether `callee` calls one of React's `functions`, named or through a
-    /// React namespace, as the module's scopes resolve it.
     fn calls(&self, scoping: &Scoping, callee: &Expression<'_>, functions: &[&str]) -> bool {
         self.names(scoping, callee, functions, false)
     }
 
-    /// Whether `expression` names one of React's `names`, imported or as a
-    /// member of a React namespace, or with `unbound`, of an unbound `React`.
     fn names(&self, scoping: &Scoping, expression: &Expression<'_>, names: &[&str], unbound: bool) -> bool {
         match crate::chain_walk::unwrap_type_assertions(expression) {
             Expression::Identifier(id) => symbol_of(scoping, id)
@@ -11645,8 +9878,6 @@ impl ReactImports {
     }
 }
 
-/// Top-level `const` bindings the runtime's `createContext` builds: their
-/// `Provider` renders its children in place.
 fn context_consts(program: &Program<'_>, scoping: &Scoping, react: &ReactImports) -> BTreeSet<String> {
     use oxc::ast::ast::{Declaration, VariableDeclarationKind};
     let mut names = BTreeSet::new();
@@ -11675,27 +9906,13 @@ fn context_consts(program: &Program<'_>, scoping: &Scoping, react: &ReactImports
     names
 }
 
-/// Top-level functions and classes, and `const` bindings of a function or
-/// class expression, of React's `forwardRef` or `memo` of one, or of the
-/// name of one (an alias, which the module neither writes through nor
-/// hands on), that nothing in the file writes: what a tag naming an
-/// ordinary component is proved by. An ordinary default export is also `default`. React renders
-/// a wrapper's `render` (`forwardRef`) or `type` (`memo`), which holds its
-/// callback only while nothing changes the wrapper. Each React wrapper
-/// among them maps to the name of the callback it renders, if it is named.
-/// Such an alias of an import is no component of the module: it maps to
-/// the import (`FileFacts::import_aliases`).
 #[derive(Default)]
 struct OrdinaryComponents {
-    /// See `FileFacts::ordinary_components`.
     names: BTreeSet<String>,
-    /// See `FileFacts::react_wrappers`.
     react_wrappers: BTreeMap<String, Option<String>>,
-    /// See `FileFacts::import_aliases`.
     import_aliases: BTreeMap<String, String>,
 }
 
-/// See `OrdinaryComponents`.
 fn ordinary_components(
     program: &Program<'_>,
     scoping: &Scoping,
@@ -11704,12 +9921,9 @@ fn ordinary_components(
     direct_eval: bool,
 ) -> OrdinaryComponents {
     use oxc::ast::ast::{BindingIdentifier, Declaration, ExportDefaultDeclarationKind};
-    // Direct eval can write any binding by name.
     if direct_eval {
         return Default::default();
     }
-    // The callback React's `forwardRef` or `memo` wraps, through nested
-    // wrappers.
     fn wrapped<'b, 'a>(scoping: &Scoping, react: &ReactImports, expr: &'b Expression<'a>) -> Option<&'b Expression<'a>> {
         let Expression::CallExpression(call) = crate::chain_walk::unwrap_type_assertions(expr) else { return None };
         if call.arguments.len() != 1 || !react.calls(scoping, &call.callee, &["forwardRef", "memo"]) {
@@ -11718,8 +9932,6 @@ fn ordinary_components(
         let callback = crate::chain_walk::unwrap_type_assertions(call.arguments[0].as_expression()?);
         wrapped(scoping, react, callback).or(Some(callback))
     }
-    // React's wrappers, with the name of a named callback, and the aliases
-    // of an import, with the import.
     let mut wrappers: Vec<(&BindingIdentifier<'_>, Option<&str>)> = Vec::new();
     let mut aliases: BTreeMap<String, String> = BTreeMap::new();
     let unwritten = |id: &BindingIdentifier<'_>| {
@@ -11778,8 +9990,6 @@ fn ordinary_components(
                             )
                         };
                         match wrapped(scoping, react, init) {
-                            // A `const` alias renders what it names, while the
-                            // module neither writes through it nor hands it on.
                             None => match init.get_inner_expression() {
                                 Expression::Identifier(target) => {
                                     let name = id.name.as_str();
@@ -11816,8 +10026,6 @@ fn ordinary_components(
         };
         names.extend(ids.into_iter().filter(|id| unwritten(id)).map(|id| id.name.to_string()));
     }
-    // A wrapper of a named callback is one once its callback is, which
-    // may itself be a wrapper declared later.
     wrappers.retain(|(id, _)| unwritten(id));
     let mut renders = BTreeMap::new();
     while let Some(at) = wrappers.iter().position(|(_, callback)| callback.is_none_or(|callback| names.contains(callback))) {
@@ -11828,37 +10036,20 @@ fn ordinary_components(
     OrdinaryComponents { names, react_wrappers: renders, import_aliases: aliases }
 }
 
-/// React's `createElement` and `cloneElement` as a file can call them:
-/// through an import from a recognised runtime, or as the unbound globals
-/// `createElement`, `cloneElement` and `React`. Any other binding of such a
-/// name is the file's own function, an ordinary call, so the escape scan
-/// sees a component passed to it as a value. The automatic runtime's
-/// element functions (`jsx`, `jsxs`, `jsxDEV`) and its `Fragment`, which
-/// compiled JSX names, count only through an import of the runtime that
-/// exports them.
 #[derive(Clone)]
 pub(crate) struct ReactNames {
-    /// Local name → the runtime export it binds.
     functions: FxHashMap<String, &'static str>,
-    /// Default and namespace imports of a runtime, and an unbound `React`,
-    /// → the exports read through them.
     namespaces: FxHashMap<String, &'static [&'static str]>,
 }
 
 const REACT_RUNTIMES: [&str; 3] = ["react", "preact", "preact/compat"];
 const ELEMENT_FUNCTIONS: [&str; 2] = ["createElement", "cloneElement"];
 const WRAPPER_FUNCTIONS: [&str; 2] = ["memo", "forwardRef"];
-/// Each automatic runtime and the exports compiled JSX names.
 pub(crate) const AUTOMATIC_RUNTIMES: [(&str, &[&str]); 2] = [
     ("react/jsx-runtime", &["jsx", "jsxs", "Fragment"]),
     ("react/jsx-dev-runtime", &["jsxDEV", "Fragment"]),
 ];
 
-/// The namespaces among `namespaces` the module may rewrite, so that a
-/// member no longer holds React's function: any whose name is used other
-/// than to read a member (`React.createElement = …`, `delete React.x`,
-/// `Object.assign(React, …)`, `const R = React`). A type names no value.
-/// Each name binds once, or not at all, so the name tells its uses.
 fn rewritable_namespaces(
     program: &Program<'_>,
     namespaces: &FxHashMap<String, &'static [&'static str]>,
@@ -11878,7 +10069,6 @@ fn rewritable_namespaces(
                 self.rewritable.insert(id.name.to_string());
             }
         }
-        // A member read leaves its object out of the uses.
         fn visit_static_member_expression(&mut self, member: &oxc::ast::ast::StaticMemberExpression<'a>) {
             if !self.tracked(&member.object) {
                 oxc::ast_visit::walk::walk_static_member_expression(self, member);
@@ -11907,7 +10097,6 @@ fn rewritable_namespaces(
         }
         fn visit_ts_type(&mut self, _type: &oxc::ast::ast::TSType<'a>) {}
     }
-    // A name the source never spells has no use to read.
     let names: FxHashSet<&str> =
         namespaces.keys().map(String::as_str).filter(|name| program.source_text.contains(name)).collect();
     if names.is_empty() {
@@ -11918,21 +10107,15 @@ fn rewritable_namespaces(
     uses.rewritable
 }
 
-/// Which React element function a call makes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ElementCall {
-    /// `createElement(type, props, ...children)`.
     Classic,
-    /// The automatic runtime's `jsx(type, props, key)`, whose children are
-    /// `props.children`; `jsxs` passes them as an array, one per entry; and
-    /// `jsxDEV` adds metadata after the key.
     Jsx,
     Jsxs,
     JsxDev,
 }
 
 impl ReactNames {
-    /// By spelling alone, for facts read without bindings.
     fn by_name() -> Self {
         Self {
             functions: ELEMENT_FUNCTIONS.iter().map(|name| (name.to_string(), *name)).collect(),
@@ -11940,7 +10123,6 @@ impl ReactNames {
         }
     }
 
-    /// Whether no import names a function this reads.
     fn is_empty(&self) -> bool {
         self.functions.is_empty() && self.namespaces.is_empty()
     }
@@ -11949,22 +10131,14 @@ impl ReactNames {
         Self::importing(program, scoping, &ELEMENT_FUNCTIONS, &AUTOMATIC_RUNTIMES, true)
     }
 
-    /// React's state hooks, read as `wrappers` reads its wrappers.
     fn hooks(program: &Program<'_>, scoping: &Scoping) -> Self {
         Self::importing(program, scoping, &HOOK_FUNCTIONS, &[], false)
     }
 
-    /// React's `memo` and `forwardRef`, read as `from_imports` reads the
-    /// element functions, but only through an import of a runtime: an
-    /// unbound `memo`, `forwardRef` or `React` is whatever the page's
-    /// globals hold.
     fn wrappers(program: &Program<'_>, scoping: &Scoping) -> Self {
         Self::importing(program, scoping, &WRAPPER_FUNCTIONS, &[], false)
     }
 
-    /// The `classic` exports of a recognised runtime and each `automatic`
-    /// runtime's own, as imported, and with `unbound`, the globals that name
-    /// the `classic` ones and an unbound `React`.
     fn importing(
         program: &Program<'_>,
         scoping: &Scoping,
@@ -11992,7 +10166,6 @@ impl ReactNames {
                             names.functions.insert(named.local.name.to_string(), export);
                         }
                     }
-                    // The automatic runtimes export no default.
                     ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
                         if automatic.is_none() {
                             names.namespaces.insert(default.local.name.to_string(), exported);
@@ -12004,7 +10177,6 @@ impl ReactNames {
                 }
             }
         }
-        // A name bound twice may be the file's own where it is called.
         let mut bound: FxHashMap<&str, usize> = FxHashMap::default();
         for name in scoping.symbol_names() {
             *bound.entry(name).or_default() += 1;
@@ -12024,8 +10196,6 @@ impl ReactNames {
         names
     }
 
-    /// The runtime export `value` names, looking through the `(0, f)` a
-    /// compiler writes to call `f` without a receiver.
     fn export(&self, value: &Expression<'_>) -> Option<&'static str> {
         let value = match value.get_inner_expression() {
             Expression::SequenceExpression(sequence) => match sequence.expressions.split_last() {
@@ -12045,12 +10215,10 @@ impl ReactNames {
         }
     }
 
-    /// Whether `callee` calls the runtime's `function`.
     pub(crate) fn calls(&self, callee: &Expression<'_>, function: &str) -> bool {
         self.export(callee) == Some(function)
     }
 
-    /// The element `callee` creates, if it calls a runtime's element function.
     pub(crate) fn element_call(&self, callee: &Expression<'_>) -> Option<ElementCall> {
         match self.export(callee)? {
             "createElement" => Some(ElementCall::Classic),
@@ -12061,14 +10229,11 @@ impl ReactNames {
         }
     }
 
-    /// Whether `component` is an automatic runtime's `Fragment`, which `<>`
-    /// compiles to.
     pub(crate) fn is_compiled_fragment(&self, component: &Argument<'_>) -> bool {
         component.as_expression().is_some_and(|component| self.export(component) == Some("Fragment"))
     }
 }
 
-/// Collect every candidate tag and createElement call, component-agnostic.
 pub fn collect_usage_facts(program: &Program<'_>) -> Vec<UsageFact> {
     let static_values = crate::eval::Statics::empty();
     let mut collector = FactCollector {
@@ -12098,26 +10263,12 @@ pub fn collect_usage_facts(program: &Program<'_>) -> Vec<UsageFact> {
     collector.finish()
 }
 
-pub fn collect_usage_facts_with_statics(
-    program: &Program<'_>,
-    module: &ModuleRecord<'_>,
-    static_values: &FxHashMap<String, StaticValue>,
-    module_path: &str,
-) -> Vec<UsageFact> {
-    let built = SemanticBuilder::new().build(program).semantic.into_scoping();
-    let direct_eval = string_code(program, &built).direct_eval;
-    let identity_records = if direct_eval { FxHashSet::default() } else { identity_records(program, &built, module) };
-    collect_enriched_usage(built, program, module, &identity_records, static_values, module_path, &[], &[], &[], &[], &BTreeMap::new(), &BTreeSet::new(), direct_eval)
-        .usage
-}
-
 fn attribute_expression<'a, 'b>(
     value: &'b Option<oxc::ast::ast::JSXAttributeValue<'a>>,
 ) -> Option<&'b Expression<'a>> {
     let Some(oxc::ast::ast::JSXAttributeValue::ExpressionContainer(container)) = value else {
         return None;
     };
-    // `{}` holds no expression.
     container.expression.as_expression()
 }
 
@@ -12149,9 +10300,6 @@ fn evaluate_with_statics(
     skipped.is_empty().then(|| crate::eval::plain(&value))
 }
 
-/// Whether `expression` is an explicit `undefined`: `void 0`, or the global
-/// `undefined`, which no binding shadows. Without scoping a reference cannot
-/// be told from a shadowing binding, so it is not one.
 pub(crate) fn is_absent(expression: &Expression<'_>, scoping: Option<&Scoping>) -> bool {
     let shadowed = match crate::chain_walk::unwrap_type_assertions(expression) {
         Expression::Identifier(ident) => !scoping.is_some_and(|scoping| {
@@ -12162,15 +10310,8 @@ pub(crate) fn is_absent(expression: &Expression<'_>, scoping: Option<&Scoping>) 
     crate::eval::is_absent_value(expression, shadowed)
 }
 
-/// The condition a scalar value, or a responsive object's `_`, writes.
 pub(crate) const BASE_CONDITION: &str = "_";
 
-/// The conditions a runtime value can write, when its shape is known: a
-/// value that cannot be an object (a template, a binary or unary
-/// expression, a primitive literal) writes the base, `_`; an object literal
-/// with static keys writes those keys, its explicitly absent entries
-/// excepted; a conditional or logical expression writes what its operands
-/// write. `None` for any other value, which may be any object.
 fn write_conditions(expression: &Expression<'_>, origins: Option<&Scoping>) -> Option<BTreeSet<String>> {
     use oxc::ast::ast::{ObjectPropertyKind, PropertyKind};
     use oxc::syntax::operator::UnaryOperator;
@@ -12219,9 +10360,6 @@ fn write_conditions(expression: &Expression<'_>, origins: Option<&Scoping>) -> O
     }
 }
 
-/// A responsive object holding an explicit `undefined` entry, evaluated
-/// without it; `None` when another entry does not evaluate statically.
-/// `origins` tells the global `undefined` from a shadowing binding.
 fn without_absent_entries(
     object: &oxc::ast::ast::ObjectExpression<'_>,
     static_values: crate::eval::Statics<'_>,
@@ -12249,8 +10387,6 @@ fn without_absent_entries(
     Some(Value::Object(entries))
 }
 
-/// Static values are keyed by top-level names, so a reference may use one
-/// only when it resolves to that root binding, never to a shadowing local.
 struct StaticReferenceGuard<'s> {
     static_values: crate::eval::Statics<'s>,
     scoping: &'s Scoping,
@@ -12273,10 +10409,6 @@ impl<'a> Visit<'a> for StaticReferenceGuard<'_> {
     }
 }
 
-/// The literals `expression` may evaluate to that carry `!important`, in
-/// either spelling: each branch of a conditional or logical expression, and
-/// each entry of a responsive object, that evaluates statically. An entry
-/// keeps its breakpoint, as a runtime entry's lookup spells it.
 fn important_literals(
     expression: &Expression<'_>,
     static_values: crate::eval::Statics<'_>,
@@ -12308,8 +10440,6 @@ fn important_literals(
                 }
             }
         }
-        // Only a literal, or a reference extraction may resolve to one,
-        // can carry `!important` statically.
         expression @ (Expression::StringLiteral(_)
         | Expression::TemplateLiteral(_)
         | Expression::Identifier(_)
@@ -12324,7 +10454,6 @@ fn important_literals(
     }
 }
 
-/// Whether `value`, or an entry of a responsive one, ends with `!important`.
 fn carries_important(value: &Value) -> bool {
     match value {
         Value::String(text) => crate::css_tokens::important_priority(text).is_some(),
@@ -12355,8 +10484,6 @@ fn resolve_tag<'m>(
     }
 }
 
-/// The bindings MDX's usage source (`mdxUsageSource`) destructures from its
-/// provider's components: `const { Card } = _components`.
 fn provided_components(program: &Program<'_>) -> FxHashSet<SymbolId> {
     struct Provided(FxHashSet<SymbolId>);
     impl<'a> Visit<'a> for Provided {
@@ -12373,54 +10500,24 @@ fn provided_components(program: &Program<'_>) -> FxHashSet<SymbolId> {
     provided.0
 }
 
-/// Whether a tag's first name is bound where the module's own bindings do
-/// not reach: a parameter or local of the name, or, for a member path, no
-/// binding at all. Such a tag never names the module's component of that
-/// name.
 fn bound_elsewhere(member: bool, origin: Option<TagOrigin>) -> bool {
     matches!(origin, Some(TagOrigin::Nested)) || (member && matches!(origin, Some(TagOrigin::Undeclared)))
 }
 
-/// How a file's spread wrappers stand in for their targets in the filters:
-/// each wrapper tag is published as its targets, and these say what its
-/// renders and forwarding elements contribute.
 #[derive(Debug, Default, Clone)]
 pub struct WrapperProxies {
-    /// Wrapper tag → one lookup key per path to its targets, with the props
-    /// that path drops. A render records once per path, so a prop one path
-    /// drops still reaches the targets another path spreads it into.
     pub paths: FxHashMap<String, Vec<(String, FxHashSet<String>)>>,
-    /// Opening-element spans of forwarding elements: their spread carries
-    /// exactly the wrapper's renders, so it opens nothing itself.
     pub forwarding: FxHashSet<(u32, u32)>,
-    /// Forwarding elements whose spread may carry nothing: each also renders
-    /// its target with only its own attributes.
     pub may_omit: FxHashSet<(u32, u32)>,
-    /// Forwarding element span → keys its spread may lack, which a `delete`
-    /// takes: a variant of that name it does not write keeps its default.
     pub deleted: FxHashMap<(u32, u32), BTreeSet<String>>,
-    /// Opening-element spans of the forwarding elements of a wrapper that
-    /// `.asComponent()` takes: their spread carries what the component's
-    /// renders forward, which the project proof derives (`Forward`), so it
-    /// opens nothing itself. Only the proof reads that relation; everything
-    /// else counts the spread as open.
     pub derived: FxHashSet<(u32, u32)>,
-    /// Wrapper tag → props every element it forwards to sets itself, where
-    /// no render can replace them: those elements record them, so a render
-    /// that leaves them out keeps no default for them.
     pub settled: FxHashMap<String, FxHashSet<String>>,
-    /// Forwarding element span → attribute → the variant values a named
-    /// prop passes on across the wrapper's renders (`passed_values`).
     pub passed: FxHashMap<(u32, u32), FxHashMap<String, Vec<VariantValue>>>,
 }
 
-/// A lookup key a render records under, with the props that never reach
-/// the components published there.
 type Lookup<'p> = (&'p str, Option<&'p FxHashSet<String>>);
 
 impl WrapperProxies {
-    /// Where a render of `tag`, found under `tag_name`, records: once per
-    /// path for a wrapper, else under `tag_name` with every prop.
     fn lookups<'p>(&'p self, tag: &TagFact, tag_name: &'p str) -> Vec<Lookup<'p>> {
         match tag {
             TagFact::Ident(name) | TagFact::Member(name) if self.paths.contains_key(name) => self.paths[name]
@@ -12432,10 +10529,6 @@ impl WrapperProxies {
     }
 }
 
-/// The variant values the prop `key` takes across `wrapper`'s renders in
-/// `facts`: what each render writes, `Dynamic` where a spread at the render
-/// can deliver it, and `default` (or the target's own, `Default`) where a
-/// render leaves it out.
 pub(crate) fn passed_values(
     facts: &[UsageFact],
     wrapper: &str,
@@ -12466,7 +10559,6 @@ pub(crate) fn passed_values(
     values.into_iter().cloned().collect()
 }
 
-/// Custom-prop scan over collected facts.
 pub fn filter_custom_prop_scan(
     facts: &[UsageFact],
     component_props: &impl Keyed<FxHashSet<String>>,
@@ -12502,8 +10594,6 @@ pub fn filter_custom_prop_scan(
                     .iter()
                     .chain(attr.enumerable_values.iter())
                 {
-                    // Per binding: equally named custom props of two components
-                    // resolve through different configs.
                     let dedup_key = format!(
                         "{}:{}:{}",
                         binding,
@@ -12537,10 +10627,6 @@ pub fn filter_custom_prop_scan(
     }
 }
 
-/// Renders that can deliver any custom prop at runtime — a `{...props}`
-/// spread, a `createElement` call or a clone's overrides — as one dynamic
-/// usage per custom prop, with the render's kind (`spread`,
-/// `create-element`, `clone`).
 pub fn uncertain_custom_renders(
     facts: &[UsageFact],
     component_props: &impl Keyed<FxHashSet<String>>,
@@ -12551,7 +10637,6 @@ pub fn uncertain_custom_renders(
     let mut usages = Vec::new();
     for fact in facts {
         if let UsageFact::CloneUnknown { props: Some(props), .. } = fact {
-            // Each listed override reaches every component with that prop.
             for (binding, custom) in component_props.sorted_entries() {
                 for (prop, _) in props.iter().filter(|(prop, _)| custom.contains(prop)) {
                     if seen.insert((binding.as_str(), prop)) {
@@ -12584,11 +10669,6 @@ pub fn uncertain_custom_renders(
     usages
 }
 
-/// Records the variant and state options a render leaves unsettled. A render
-/// that can deliver any prop at runtime — a `{...props}` spread or a
-/// `createElement` call — keeps every unsettled option; otherwise an
-/// unwritten variant uses its default and an unwritten state stays off.
-/// Custom props take the order-blind path in `uncertain_custom_renders`.
 fn record_unwritten_options(
     result: &mut UsageScanResult,
     fully_open: &mut FxHashSet<String>,
@@ -12597,7 +10677,6 @@ fn record_unwritten_options(
     written: &FxHashSet<&str>,
     open_props: bool,
 ) {
-    // After one render with every option open, another adds nothing.
     if open_props && written.is_empty() && !fully_open.insert(binding.to_string()) {
         return;
     }
@@ -12623,14 +10702,11 @@ fn record_unwritten_options(
     }
 }
 
-/// A map read by key: a plain map, or a file's view of the project's usage
-/// lookup with the file's own entries over it (`Layered`, analyze_css).
 pub trait Keyed<V> {
     fn get(&self, key: &str) -> Option<&V>;
     fn contains_key(&self, key: &str) -> bool {
         self.get(key).is_some()
     }
-    /// Every entry, sorted by key.
     fn sorted_entries(&self) -> Vec<(&String, &V)>;
 }
 
@@ -12645,7 +10721,6 @@ impl<V> Keyed<V> for FxHashMap<String, V> {
     }
 }
 
-/// Variant/state/system-prop usage scan over collected facts.
 pub fn filter_usage_scan(
     facts: &[UsageFact],
     component_props: &impl Keyed<FxHashSet<String>>,
@@ -12661,13 +10736,7 @@ pub fn filter_usage_scan(
 
     for fact in facts {
         match fact {
-            // React gives every render the default props it leaves out: no
-            // option of the component is proven unused. A name that is no
-            // extracted component is someone else's.
             UsageFact::DefaultProps { tag, origin, at, written } => {
-                // A component usage cannot name may be extracted: defaults
-                // written to it reach renders unseen. Reading one changes
-                // nothing (React's own code reads them).
                 let Some((tag_name, resolved_binding)) = resolve_tag(tag, *origin, member_expr_bindings) else {
                     if !*written {
                         continue;
@@ -12717,7 +10786,6 @@ pub fn filter_usage_scan(
                     }
                     continue;
                 };
-                // A wrapper render records once per path to its targets.
                 for (tag_name, dropped) in proxies.lookups(tag, tag_name) {
                     let has_props = component_props.contains_key(tag_name);
                     let has_config = component_configs.contains_key(tag_name);
@@ -12734,7 +10802,6 @@ pub fn filter_usage_scan(
                     let binding = resolved_binding.clone().unwrap_or_else(|| tag_name.to_string());
                     result.rendered_components.insert(binding.clone());
                     if spread.is_some() && !proxies.forwarding.contains(span) && !proxies.derived.contains(span) {
-                        // An element written as a call opens as the call does.
                         let kind = if *written_as_call { "create-element" } else { "spread" };
                         result.open_components.entry(binding.clone()).or_insert(OpenSite { kind, file: None, at: span.0 });
                     }
@@ -12769,9 +10836,6 @@ pub fn filter_usage_scan(
                         let settled = attr.settles(index, *spread);
                         if let Some(props) = active_props {
                             if props.contains(&attr.name) {
-                                // A custom prop's static values belong to the custom
-                                // scan; decided before de-duplication so its usage
-                                // never takes a system usage's slot.
                                 let custom_owned = custom.is_some_and(|c| c.contains(&attr.name));
                                 for value in attr.class_values().filter(|_| !custom_owned) {
                                     let dedup_key = format!(
@@ -12824,8 +10888,6 @@ pub fn filter_usage_scan(
                                     written.insert(attr.name.as_str());
                                 }
                                 let passed = passed.and_then(|passed| passed.get(&attr.name));
-                                // A runtime value proven one of a few literals
-                                // selects each option a literal of them would.
                                 let proven: Option<Vec<VariantValue>> = match (&attr.variant_class, attr.proven_values()) {
                                     (VariantValue::Dynamic, Some(values)) => Some(values.map(value_variant).collect()),
                                     _ => None,
@@ -12855,10 +10917,6 @@ pub fn filter_usage_scan(
                         }
                     }
 
-                    // A forwarding element's spread carries exactly the wrapper's
-                    // renders, which are recorded at the render; one whose
-                    // spread may carry nothing also renders with only its own
-                    // attributes.
                     let omitted = proxies.may_omit.contains(span);
                     if let Some(config) = component_configs
                         .get(tag_name)
@@ -12873,10 +10931,6 @@ pub fn filter_usage_scan(
                             spread.is_some() && !omitted,
                         );
                     }
-                    // A prop the wrapper deletes from its rest, or one the
-                    // element writes after its spread as nothing or a value
-                    // that may be nullish, replaces what the callers pass:
-                    // the render may leave it out whatever they write.
                     let after_spread = spread.map_or(&attrs[..0], |before| &attrs[before..]);
                     let left_out: BTreeSet<&str> = proxies
                         .deleted
@@ -12942,8 +10996,6 @@ pub fn filter_usage_scan(
                     None
                 };
                 if let Some(binding) = resolved {
-                    // A props object usage reads in full writes what it lists,
-                    // and through a rest only what that rest can carry.
                     match writes.as_ref().filter(|_| !*clone) {
                         Some(writes) => {
                             let active = component_props.get(binding.as_str());
@@ -12973,8 +11025,6 @@ pub fn filter_usage_scan(
                             result.open_components.entry(binding.clone()).or_insert(OpenSite { kind: "create-element", file: None, at: *at });
                         }
                     }
-                    // Literal system props take their static classes as a
-                    // JSX attribute's do.
                     if let Some(active) = component_props.get(binding.as_str()) {
                         let custom = custom_props.get(binding.as_str());
                         for (prop_name, value) in literals {
@@ -13013,8 +11063,6 @@ pub fn filter_usage_scan(
                                 });
                             }
                         }
-                        // A clone keeps the element's own props, recorded
-                        // where the element is written.
                         if !*clone || props.is_none() {
                             record_unwritten_options(
                                 &mut result,
@@ -13031,8 +11079,6 @@ pub fn filter_usage_scan(
                     uncertain(&mut result, None);
                 }
             }
-            // Overrides usage can list reach every component that declares
-            // them; the warning covers the ones it cannot.
             UsageFact::CloneUnknown { props: Some(props), .. } => {
                 result.cloned_props.extend(props.iter().map(|(key, _)| key.clone()));
                 for (binding, config) in component_configs.sorted_entries() {
@@ -13060,25 +11106,16 @@ pub fn filter_usage_scan(
     result
 }
 
-/// The Animus builder's methods and terminals.
 const BUILDER_METHODS: [&str; 10] =
     ["styles", "variant", "compound", "states", "system", "props", "extend", "asElement", "asComponent", "asClass"];
 
-/// A reference to the Animus builder in a file analyzed for usage only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BuilderReference {
-    /// 1-based position of the member or import.
     pub line: usize,
     pub column: usize,
-    /// The builder method, or the import.
     pub name: String,
 }
 
-/// Every reference to the Animus builder `program` makes: a member whose
-/// property is a builder method, read, called or destructured, static or
-/// through a literal key, and any import from an Animus authoring package.
-/// Strings, templates and comments hold none. A key built at runtime
-/// (`ds['sty' + 'les']`) is not seen.
 pub(crate) fn builder_references(program: &Program<'_>) -> Vec<(Span, String)> {
     struct References(Vec<(Span, String)>);
     impl<'a> Visit<'a> for References {
@@ -13094,15 +11131,12 @@ pub(crate) fn builder_references(program: &Program<'_>) -> Vec<(Span, String)> {
             }
             oxc::ast_visit::walk::walk_computed_member_expression(self, member);
         }
-        // MDX has no use for the system package: any import of it, named,
-        // default or namespace, reaches the builder's style declarations.
         fn visit_import_declaration(&mut self, import: &oxc::ast::ast::ImportDeclaration<'a>) {
             let Some(source) = import.source.value.as_str() else { return };
             if is_animus_system_specifier(source) {
                 self.0.push((import.span, format!("import from {source}")));
             }
         }
-        // A builder method destructured, as `const { styles: s } = ds`.
         fn visit_binding_property(&mut self, property: &oxc::ast::ast::BindingProperty<'a>) {
             self.method_key(&property.key);
             oxc::ast_visit::walk::walk_binding_property(self, property);
@@ -13133,16 +11167,11 @@ pub(crate) fn builder_references(program: &Program<'_>) -> Vec<(Span, String)> {
     }
     let mut references = References(Vec::new());
     references.visit_program(program);
-    // The walk meets an outer member before the chain inside it.
     references.0.sort_by_key(|(span, _)| span.start);
     references.0
 }
 
-/// Each `createSystem(…)` call whose callee no import, declaration or
-/// parameter binds in any enclosing scope. The system loader evaluates a
-/// system file without auto-imports, so the name is undefined there.
 pub(crate) fn unbound_create_system_calls(program: &Program<'_>) -> Vec<Span> {
-    // A `\u` escape can spell the name, as `create\u0053ystem`.
     let text = program.source_text;
     if !text.contains("createSystem") && !text.contains("\\u") {
         return Vec::new();
@@ -13171,557 +11200,12 @@ pub(crate) fn unbound_create_system_calls(program: &Program<'_>) -> Vec<Span> {
     calls.spans
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::jsx_scan::{scan_jsx, scan_jsx_usage};
-    use crate::owned_ast::{OwnedAst, ParseCounter};
-
-    type ConfigFixture<'a> = (&'a str, &'a [(&'a str, &'a [&'a str])], &'a [&'a str]);
-
-    fn parse(source: &str) -> OwnedAst {
-        let counter = ParseCounter::new(0);
-        OwnedAst::parse("test.tsx".into(), source.to_string(), &counter)
-    }
-
-    fn props(entries: &[(&str, &[&str])]) -> FxHashMap<String, FxHashSet<String>> {
-        entries
-            .iter()
-            .map(|(k, vs)| {
-                (
-                    k.to_string(),
-                    vs.iter().map(|v| v.to_string()).collect::<FxHashSet<_>>(),
-                )
-            })
-            .collect()
-    }
-
-    fn configs(entries: &[ConfigFixture<'_>]) -> FxHashMap<String, ComponentUsageConfig> {
-        entries
-            .iter()
-            .map(|(k, variants, states)| {
-                (
-                    k.to_string(),
-                    ComponentUsageConfig {
-                        variants: variants
-                            .iter()
-                            .map(|(vp, opts)| {
-                                (
-                                    vp.to_string(),
-                                    (opts.iter().map(|o| o.to_string()).collect(), None),
-                                )
-                            })
-                            .collect(),
-                        states: states.iter().map(|s| s.to_string()).collect(),
-                    },
-                )
-            })
-            .collect()
-    }
-
-    /// The fact path must reproduce the direct scanners' output on the same
-    /// input, field by field.
-    fn assert_paths_agree(
-        source: &str,
-        component_props: &FxHashMap<String, FxHashSet<String>>,
-        component_configs: &FxHashMap<String, ComponentUsageConfig>,
-        member_expr_bindings: &FxHashMap<String, String>,
-    ) {
-        let ast = parse(source);
-        let program = ast.program();
-        let facts = collect_usage_facts(program);
-
-        let direct = scan_jsx(program, component_props, member_expr_bindings);
-        let filtered = filter_custom_prop_scan(
-            &facts,
-            component_props,
-            member_expr_bindings,
-            &WrapperProxies::default(),
-        );
-        assert_eq!(
-            format!("{:?}", direct.static_usages),
-            format!("{:?}", filtered.static_usages),
-            "scan_jsx static usages diverge on: {source}"
-        );
-        assert_eq!(
-            format!("{:?}", direct.dynamic_usages),
-            format!("{:?}", filtered.dynamic_usages),
-            "scan_jsx dynamic usages diverge on: {source}"
-        );
-
-        let direct = scan_jsx_usage(
-            program,
-            component_props,
-            component_configs,
-            member_expr_bindings,
-        );
-        let filtered = filter_usage_scan(
-            &facts,
-            component_props,
-            &FxHashMap::default(),
-            component_configs,
-            member_expr_bindings,
-            &WrapperProxies::default(),
-        );
-        assert_eq!(
-            format!("{:?}", direct.system_prop_usages),
-            format!("{:?}", filtered.system_prop_usages),
-            "usage system props diverge on: {source}"
-        );
-        assert_eq!(
-            format!("{:?}", direct.dynamic_prop_usages),
-            format!("{:?}", filtered.dynamic_prop_usages),
-            "usage dynamic props diverge on: {source}"
-        );
-        assert_eq!(
-            format!("{:?}", direct.residue_sites),
-            format!("{:?}", filtered.residue_sites),
-            "usage residue sites diverge on: {source}"
-        );
-        assert_eq!(
-            format!("{:?}", direct.variant_usages),
-            format!("{:?}", filtered.variant_usages),
-            "variant usages diverge on: {source}"
-        );
-        assert_eq!(
-            format!("{:?}", direct.state_usages),
-            format!("{:?}", filtered.state_usages),
-            "state usages diverge on: {source}"
-        );
-        let mut a: Vec<_> = direct.rendered_components.iter().collect();
-        let mut b: Vec<_> = filtered.rendered_components.iter().collect();
-        a.sort();
-        b.sort();
-        assert_eq!(a, b, "rendered components diverge on: {source}");
-        assert_eq!(
-            direct.identity_uncertain, filtered.identity_uncertain,
-            "identity uncertainty diverges on: {source}"
-        );
-    }
-
-    fn enriched_result(source: &str) -> UsageScanResult {
-        let ast = parse(source);
-        let program = ast.program();
-        let statics = crate::eval::collect_complete_static_values(program, "test.tsx");
-        let facts = collect_usage_facts_with_statics(program, ast.module_record(), &statics, "test.tsx");
-        filter_usage_scan(
-            &facts,
-            &props(&[("Box", &["p", "display", "mt"])]),
-            &FxHashMap::default(),
-            &configs(&[]),
-            &FxHashMap::default(),
-            &WrapperProxies::default(),
-        )
-    }
-
-    fn sorted_usage_values(result: &UsageScanResult) -> Vec<(String, String)> {
-        let mut values = result
-            .system_prop_usages
-            .iter()
-            .map(|usage| {
-                (
-                    usage.prop_name.clone(),
-                    serde_json::to_string(&usage.value).unwrap(),
-                )
-            })
-            .collect::<Vec<_>>();
-        values.sort();
-        values
-    }
-
-    #[test]
-    fn enrichment_resolves_local_identifier_member_and_responsive_object() {
-        let result = enriched_result(
-            r#"
-            const GAP = 24;
-            const Tokens = { lg: 32 };
-            export const App = () => (
-              <>
-                <Box p={GAP} />
-                <Box p={Tokens.lg} />
-                <Box mt={{ _: GAP, sm: 16 }} />
-              </>
-            );
-            "#,
-        );
-
-        assert_eq!(
-            sorted_usage_values(&result),
-            vec![
-                ("mt".to_string(), r#"{"_":24,"sm":16}"#.to_string()),
-                ("p".to_string(), "24".to_string()),
-                ("p".to_string(), "32".to_string()),
-            ]
-        );
-        assert!(result.dynamic_prop_usages.is_empty());
-        assert!(result.residue_sites.is_empty());
-    }
-
-    #[test]
-    fn enrichment_enumerates_static_conditional_arms_without_residue() {
-        let result = enriched_result(
-            r#"
-            export const App = () => (
-              <>
-                <Box display={open ? 'block' : 'none'} />
-                <Box display={other ? 'block' : 'block'} />
-              </>
-            );
-            "#,
-        );
-
-        assert_eq!(
-            sorted_usage_values(&result),
-            vec![
-                ("display".to_string(), r#""block""#.to_string()),
-                ("display".to_string(), r#""none""#.to_string()),
-            ]
-        );
-        assert!(result.dynamic_prop_usages.is_empty());
-        assert!(result.residue_sites.is_empty());
-    }
-
-    #[test]
-    fn enrichment_enumerates_static_logical_defaults_and_keeps_residue() {
-        let result = enriched_result(
-            r#"
-            export const App = () => (
-              <>
-                <Box p={pad ?? 8} />
-                <Box p={gap || 4} />
-              </>
-            );
-            "#,
-        );
-
-        assert_eq!(
-            sorted_usage_values(&result),
-            vec![
-                ("p".to_string(), "4".to_string()),
-                ("p".to_string(), "8".to_string()),
-            ]
-        );
-        assert_eq!(result.dynamic_prop_usages.len(), 1);
-        assert_eq!(result.residue_sites.len(), 2);
-        assert!(result
-            .residue_sites
-            .iter()
-            .all(|site| site.kind == DynamicExpressionKind::Logical));
-    }
-
-    #[test]
-    fn enrichment_rejects_partial_conditional_and_unsupported_joins() {
-        let result = enriched_result(
-            r#"
-            const PARTIAL = { _: unknown, sm: 16 };
-            export const App = () => (
-              <>
-                <Box p={cond ? unknown : 8} />
-                <Box p={a && 8} />
-                <Box p={getGap()} />
-                <Box p={base + 4} />
-                <Box mt={{ _: unknown, sm: 16 }} />
-                <Box mt={PARTIAL} />
-              </>
-            );
-            "#,
-        );
-
-        assert!(
-            result.system_prop_usages.is_empty(),
-            "unexpected static usages: {:?}",
-            result.system_prop_usages
-        );
-        assert_eq!(result.dynamic_prop_usages.len(), 2);
-        assert_eq!(result.residue_sites.len(), 6);
-    }
-
-    #[test]
-    fn enrichment_retains_dynamic_for_shadowed_static_names() {
-        let result = enriched_result(
-            r#"
-            const GAP = 24;
-            export const App = (GAP) => <Box p={GAP} />;
-            "#,
-        );
-
-        assert!(
-            result.system_prop_usages.is_empty(),
-            "shadowed GAP must not resolve to the top-level static: {:?}",
-            result.system_prop_usages
-        );
-        assert_eq!(result.dynamic_prop_usages.len(), 1);
-        assert_eq!(result.residue_sites.len(), 1);
-        assert_eq!(
-            result.residue_sites[0].kind,
-            DynamicExpressionKind::Identifier
-        );
-    }
-
-    #[test]
-    fn enrichment_rejects_inline_objects_with_captured_transforms() {
-        let result = enriched_result(
-            r#"
-            export const App = () => (
-              <Box mt={{ _: 8, transform: () => 24 }} />
-            );
-            "#,
-        );
-
-        assert!(
-            result.system_prop_usages.is_empty(),
-            "captured transform must keep the whole JSX object dynamic: {:?}",
-            result.system_prop_usages
-        );
-        assert_eq!(result.dynamic_prop_usages.len(), 1);
-        assert_eq!(result.residue_sites.len(), 1);
-        assert_eq!(
-            result.residue_sites[0].kind,
-            DynamicExpressionKind::ResponsiveObjectDynamic
-        );
-    }
-
-    #[test]
-    fn paths_agree_static_dynamic_and_skip() {
-        assert_paths_agree(
-            r#"
-            export const App = () => (
-              <>
-                <Box p={4} m="8" color={dynamicColor} hidden={} aria-x="y" />
-                <Box p={4} />
-                <div p={4} />
-              </>
-            );
-            "#,
-            &props(&[("Box", &["p", "m", "color"])]),
-            &configs(&[]),
-            &FxHashMap::default(),
-        );
-    }
-
-    #[test]
-    fn paths_agree_variants_states_and_defaults() {
-        assert_paths_agree(
-            r#"
-            export const App = () => (
-              <>
-                <Btn size="sm" loading />
-                <Btn tone={maybe ? 'a' : 'b'} />
-              </>
-            );
-            "#,
-            &props(&[]),
-            &configs(&[(
-                "Btn",
-                &[("size", &["sm", "lg"]), ("tone", &["a", "b"])],
-                &["loading"],
-            )]),
-            &FxHashMap::default(),
-        );
-    }
-
-    #[test]
-    fn paths_agree_member_expressions_and_create_element() {
-        let mut bindings = FxHashMap::default();
-        bindings.insert("Family.Slot".to_string(), "FamilySlot".to_string());
-        assert_paths_agree(
-            r#"
-            const a = createElement(Box, { p: 4 });
-            const b = React.createElement(Family.Slot, null);
-            const c = createElement('div', null);
-            export const App = () => <Family.Slot px={2} />;
-            "#,
-            &props(&[("Box", &["p"]), ("FamilySlot", &["px"])]),
-            &configs(&[("Box", &[], &[])]),
-            &bindings,
-        );
-    }
-
-    #[test]
-    fn create_element_unattributable_facts_distinguish_dynamic_from_native_string() {
-        let cases = [
-            (
-                "const App = () => createElement(getComponent(), null);",
-                true,
-            ),
-            ("const App = () => createElement('div', null);", false),
-        ];
-
-        for (source, expected_uncertain) in cases {
-            let ast = parse(source);
-            let facts = collect_usage_facts(ast.program());
-            let filtered = filter_usage_scan(
-                &facts,
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &WrapperProxies::default(),
-            );
-            let direct = scan_jsx_usage(
-                ast.program(),
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-            );
-
-            assert_eq!(
-                filtered.identity_uncertain, expected_uncertain,
-                "fact path misclassified: {source}"
-            );
-            assert_eq!(
-                direct.identity_uncertain, expected_uncertain,
-                "direct scanner misclassified: {source}"
-            );
-        }
-    }
-
-    #[test]
-    fn create_element_lowercase_identifier_is_uncertain_in_raw_and_enriched_facts() {
-        let source = "const App = () => createElement(component, null);";
-        let ast = parse(source);
-        let statics = crate::eval::collect_complete_static_values(ast.program(), "test.tsx");
-        let raw = collect_usage_facts(ast.program());
-        let enriched = collect_usage_facts_with_statics(ast.program(), ast.module_record(), &statics, "test.tsx");
-
-        for (label, facts) in [("raw", raw), ("enriched", enriched)] {
-            let filtered = filter_usage_scan(
-                &facts,
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &WrapperProxies::default(),
-            );
-            assert!(
-                filtered.identity_uncertain,
-                "{label} facts must retain lowercase createElement identifier uncertainty"
-            );
-        }
-    }
-
-    #[test]
-    fn paths_agree_spread_and_namespaced_attrs() {
-        assert_paths_agree(
-            r#"
-            export const App = () => <Box {...rest} xml:lang="en" p={8} />;
-            "#,
-            &props(&[("Box", &["p"])]),
-            &configs(&[]),
-            &FxHashMap::default(),
-        );
-    }
-
-    fn option_usages(source: &str) -> (Vec<(String, VariantValue)>, Vec<String>) {
-        let skel = configs(&[("Skel", &[("shape", &["line", "block"])], &["loading"])]);
-        assert_paths_agree(source, &props(&[]), &skel, &FxHashMap::default());
-        let ast = parse(source);
-        let facts = collect_usage_facts(ast.program());
-        let result = filter_usage_scan(
-            &facts,
-            &props(&[]),
-            &FxHashMap::default(),
-            &skel,
-            &FxHashMap::default(),
-            &WrapperProxies::default(),
-        );
-        let mut variants: Vec<_> = result
-            .variant_usages
-            .iter()
-            .map(|u| (u.variant_prop.clone(), u.value.clone()))
-            .collect();
-        variants.sort();
-        let mut states: Vec<_> = result.state_usages.iter().map(|u| u.state_name.clone()).collect();
-        states.sort();
-        (variants, states)
-    }
-
-    #[test]
-    fn spread_keeps_the_options_it_can_reach() {
-        let pair = |prop: &str, value: VariantValue| (prop.to_string(), value);
-        let line = || VariantValue::Literal("line".to_string());
-        let wrapper = "const W = (p) => <Skel {...p} />;";
-        assert_eq!(
-            option_usages(wrapper),
-            (vec![pair("shape", VariantValue::Dynamic)], vec!["loading".to_string()])
-        );
-
-        let settled_after = "const W = (p) => <Skel {...p} shape=\"line\" loading={false} />;";
-        assert_eq!(
-            option_usages(settled_after),
-            (vec![pair("shape", line())], vec!["loading".to_string()])
-        );
-
-        let overridable_before = "const W = (p) => <Skel shape=\"line\" {...p} />;";
-        assert_eq!(
-            option_usages(overridable_before),
-            (
-                vec![pair("shape", line()), pair("shape", VariantValue::Dynamic)],
-                vec!["loading".to_string()]
-            )
-        );
-
-        let no_spread = "const A = () => <Skel shape=\"line\" />;";
-        assert_eq!(option_usages(no_spread), (vec![pair("shape", line())], vec![]));
-
-        let open = (vec![pair("shape", VariantValue::Dynamic)], vec!["loading".to_string()]);
-        let defaults = (vec![pair("shape", VariantValue::Default)], vec![]);
-        assert_eq!(option_usages("const e = createElement(Skel, props);"), open);
-        // A spread after a listed key can override it, as in JSX.
-        assert_eq!(
-            option_usages("const e = createElement(Skel, { shape: 'line', ...rest });"),
-            option_usages("const e = <Skel shape=\"line\" {...rest} />;")
-        );
-        assert_eq!(option_usages("const e = createElement(Skel);"), defaults);
-        assert_eq!(option_usages("const e = createElement(Skel, null);"), defaults);
-        assert_eq!(
-            option_usages("const e = createElement(Skel, { shape: 'line', loading: true });"),
-            (vec![pair("shape", line())], vec!["loading".to_string()])
-        );
-
-        // Repeated open renders of one component record its options once.
-        let repeated = "const W = (a, b) => <><Skel {...a} /><Skel {...b} /></>;\n\
-                        const e = createElement(Skel, props);";
-        assert_eq!(option_usages(repeated), open);
-    }
-
-    #[test]
-    fn paths_agree_on_per_site_dynamic_residue() {
-        assert_paths_agree(
-            r#"
-            export const App = () => (
-              <>
-                <Box p={first} />
-                <Box p={second()} />
-              </>
-            );
-            "#,
-            &props(&[("Box", &["p"])]),
-            &configs(&[]),
-            &FxHashMap::default(),
-        );
-    }
-}
-
-
-/// Function-local `const` aliases of module-scope components rendered only
-/// as JSX tags (`const Unit = wide ? Panel.Root : Row; <Unit />`): such an
-/// element renders one of the candidates with the tag's props, so it stands
-/// for each, and the alias's initializer hands nothing on. An alias used any
-/// other way (handed on, spread, put in an object, returned, captured by a
-/// nested function that does any of those), or declared with `let`, is
-/// none, and escapes as before.
 #[derive(Debug, Default)]
 pub(crate) struct LocalAliases {
-    /// Each alias element's opening, by where it starts: the tags it may
-    /// render, each with where its root is bound.
     pub elements: FxHashMap<u32, Vec<(String, TagOrigin)>>,
-    /// Where the aliases' leaves start, in order: the references an alias
-    /// carries to its elements, which hand nothing on.
     pub leaves: Vec<u32>,
 }
 
-/// What an alias's initializer may be.
 enum AliasLeaf {
     Tag(String, TagOrigin),
     Alias(SymbolId),
@@ -13741,8 +11225,6 @@ impl LocalAliases {
         if aliases.is_empty() {
             return Self::default();
         }
-        // An alias with a reference that is neither a JSX tag nor another
-        // alias's leaf is none, and so is one of a local that is no alias.
         let mut other: FxHashSet<SymbolId> = FxHashSet::default();
         let mut uses = Vec::new();
         for (symbol, (leaves, _)) in &aliases {
@@ -13759,7 +11241,6 @@ impl LocalAliases {
                 }
             }
         }
-        // An alias handed on hands on every alias it names.
         let mut pending: Vec<SymbolId> = other.iter().copied().collect();
         while let Some(symbol) = pending.pop() {
             for leaf in aliases.get(&symbol).map(|(leaves, _)| leaves.as_slice()).unwrap_or_default() {
@@ -13810,7 +11291,6 @@ impl LocalAliases {
         found
     }
 
-    /// `usage` with each alias element standing for every tag it may render.
     pub(crate) fn rewrite(&self, usage: Vec<UsageFact>) -> Vec<UsageFact> {
         if self.elements.is_empty() {
             return usage;
@@ -13837,7 +11317,6 @@ impl LocalAliases {
         out
     }
 
-    /// Whether the reference at `span` is an alias's leaf.
     pub(crate) fn followed(&self, span: oxc::span::Span) -> bool {
         self.leaves.binary_search(&span.start).is_ok()
     }
@@ -13845,21 +11324,13 @@ impl LocalAliases {
 
 struct AliasScan<'s> {
     scoping: &'s Scoping,
-    /// Each candidate alias: its initializer's leaves and where they start.
     aliases: FxHashMap<SymbolId, (Vec<AliasLeaf>, Vec<u32>)>,
-    /// The candidates' leaf references, which are theirs.
     leaf_references: FxHashSet<oxc::semantic::ReferenceId>,
-    /// Each JSX opening tag's name reference, with the element's start.
     openings: FxHashMap<oxc::semantic::ReferenceId, u32>,
-    /// Each JSX closing tag's name reference.
     closings: FxHashSet<oxc::semantic::ReferenceId>,
 }
 
 impl<'a> AliasScan<'_> {
-    /// The leaves of an alias's initializer: module-scope bindings, their
-    /// static members, or other local `const`s, through conditional and
-    /// logical choices; false for anything else. An element of a leaf is
-    /// judged as that tag written in place.
     fn leaves(
         &self,
         init: &Expression<'a>,
@@ -13938,7 +11409,6 @@ impl<'a> Visit<'a> for AliasScan<'_> {
     }
 }
 
-/// The reference a JSX element's plain name makes (`Unit` in `<Unit>`).
 fn jsx_name_reference(name: &JSXElementName<'_>) -> Option<oxc::semantic::ReferenceId> {
     match name {
         JSXElementName::IdentifierReference(name) => name.reference_id.get(),

@@ -1,9 +1,3 @@
-/**
- * Where a bundler writes, as one model: the directories it fills and the
- * files it writes by exact name. Discovery excludes both, and the Rollup
- * family's render check reads both, so the two never classify output
- * differently.
- */
 import { relative, resolve, sep } from 'path';
 
 import { outputExclusion, REPLACEABLE_DEFAULT_EXCLUDE } from './core-options';
@@ -16,8 +10,6 @@ import { isPathWithinRoot } from './source-identity';
 
 import type { ManifestDiagnostic } from './manifest-diagnostics';
 
-/** Absolute paths. A file target names only itself: an output written
- *  beside sources excludes none of them. */
 export interface OutputTargets {
   dirs: string[];
   files: string[];
@@ -27,14 +19,11 @@ export function noOutputTargets(): OutputTargets {
   return { dirs: [], files: [] };
 }
 
-/** One bundler output's `dir` or `file`, against `base`. */
 interface NamedOutput {
   dir?: string;
   file?: string;
 }
 
-/** Each output's named directory or file; one naming neither writes to
- *  `fallbackDir` when there is one. */
 function targetsOf(
   base: string,
   outputs: readonly NamedOutput[],
@@ -51,7 +40,6 @@ function targetsOf(
   return targets;
 }
 
-/** The targets of Rollup's or Rolldown's output options at render. */
 export function rollupOutputTargets(output: NamedOutput): OutputTargets {
   return targetsOf(process.cwd(), [output]);
 }
@@ -62,8 +50,6 @@ interface ViteBuildLike {
   rolldownOptions?: { output?: NamedOutput | NamedOutput[] };
 }
 
-/** Every Vite environment's outputs, as Vite's own `getResolvedOutDirs`
- *  reads them: each output's `dir`, else the environment's `outDir`. */
 export function viteOutputTargets(config: {
   root: string;
   build: ViteBuildLike;
@@ -86,7 +72,6 @@ export function viteOutputTargets(config: {
   );
 }
 
-/** esbuild's `outdir`, or its exact `outfile`. */
 export function esbuildOutputTargets(options: {
   outdir?: string;
   outfile?: string;
@@ -97,8 +82,6 @@ export function esbuildOutputTargets(options: {
   ]);
 }
 
-/** webpack's `output.path`, up to its first segment holding a template
- *  placeholder (`out/[fullhash]` writes under `out`). */
 export function webpackOutputTargets(outputPath?: string): OutputTargets {
   if (outputPath === undefined) return noOutputTargets();
   const segments = outputPath.split(sep);
@@ -115,8 +98,6 @@ export function mergeOutputTargets(all: OutputTargets[]): OutputTargets {
   };
 }
 
-/** The Session's structural exclusions: every target inside the root. A
- *  directory that is the root excludes nothing; its files still can. */
 export function outputExclusions(
   root: string,
   targets: OutputTargets
@@ -127,10 +108,6 @@ export function outputExclusions(
   });
 }
 
-/** The analysed files a build's targets hold, as the render check reports
- *  them: a file target the analysis read is the build's own earlier
- *  output; a file inside a directory target is earlier output or a source
- *  the bundler writes beside, which the check cannot tell apart. */
 export function analysedOutputs(
   root: string,
   targets: OutputTargets,
@@ -171,7 +148,6 @@ export function analysedOutputs(
       );
 }
 
-/** Directory names build tools write into, which source rarely uses. */
 const OUTPUT_DIR_NAMES: ReadonlySet<string> = new Set([
   'dist',
   'build',
@@ -191,24 +167,10 @@ const OUTPUT_DIR_NAMES: ReadonlySet<string> = new Set([
   '.cache',
 ]);
 
-/** The share of the analysed source, by bytes, output-named trees must hold
- *  to report, and the least they must hold: startup cost follows bytes, and
- *  a build's minified bundles are few files and most of the bytes. A tree
- *  holding less than a quarter of that least, such as a small source folder
- *  named `build`, is not counted. */
 const OUTPUT_TREE_SHARE = 0.25;
 const OUTPUT_TREE_BYTES = 256 * 1024;
 const OUTPUT_TREE_LEAST_BYTES = OUTPUT_TREE_BYTES / 4;
 
-/**
- * Why a build's analysed set looks dominated by build output, or null: the
- * trees under a directory named as build tools name their output (the first
- * such directory on each path), each holding 64 KiB, that together hold a
- * quarter of the analysed source and 256 KiB. Read from the paths and
- * sources discovery already holds. `exclude` is the user's list, which the
- * suggested one extends; with none, the message names the defaults a list
- * replaces. Reported about the largest tree.
- */
 export function outputTreesDiagnostic(
   entries: ReadonlyArray<{ path: string; source: string }>,
   exclude: readonly string[] | undefined

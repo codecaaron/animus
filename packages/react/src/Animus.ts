@@ -26,15 +26,7 @@ import type {
   RequiredForward,
 } from './types/component';
 
-/**
- * React binding runtime: inherits every cascade method (`.styles`, `.variant`,
- * `.compound`, `.states`, `.system`, `.props`, `.asClass`, `_buildComponentConfig`)
- * from `AnimusChain` and adds only the React terminals (`asElement`, `asComponent`,
- * and bound `extend`).
- */
 class ReactAnimusRuntime extends AnimusChain {
-  // `protected` keeps the terminals' bound `extend` working while keeping the
-  // call off every builder stage: mid-chain there is no component to extend.
   protected extend() {
     return new AnimusExtended(
       this.propRegistry,
@@ -62,11 +54,8 @@ class ReactAnimusRuntime extends AnimusChain {
 
   asComponent(
     AsComponent: ComponentType<any>,
-    // `unknown`: a refused call's options type `forward` as the message.
     options?: { forward?: unknown }
   ) {
-    // SAFETY: runtime forwarding passes through valid `true | readonly string[]`
-    // options after compile-time validation on the public interface.
     const forward = options?.forward as true | readonly string[] | undefined;
     const config = {
       ...this._buildComponentConfig(),
@@ -113,8 +102,6 @@ export interface AnimusWithAll<
     CustomProps
   >;
 
-  // The constraint stays the fixed `ComponentType<any>`: an inferred `P` in
-  // `C extends ComponentType<P>` silently stops checking the argument.
   asComponent<C extends ComponentType<any>>(
     AsComponent: C
   ): AnimusWrappedComponent<
@@ -127,8 +114,6 @@ export interface AnimusWithAll<
     ActiveGroups,
     CustomProps
   >;
-  // Forwarding reads the builder's names from the receiver, so the
-  // classes' own type parameters never carry the check.
   asComponent<
     C extends ComponentType<any>,
     const F extends ForwardOption<This['variants'], This['statesConfig']>,
@@ -172,7 +157,6 @@ declare module '@animus-ui/core' {
   }
 }
 
-/** The React chain root: the shared cascade ladder with React's terminals. */
 export type Animus<
   PropRegistry extends Record<string, SystemProp>,
   GroupRegistry extends Record<string, (keyof PropRegistry)[]>,
@@ -233,16 +217,12 @@ export interface AnimusWithAllConstructor {
 function asReactAnimusConstructor(ctor: {
   readonly prototype: object;
 }): AnimusConstructor {
-  // SAFETY: `ReactAnimusRuntime` subclasses `AnimusChain` and implements the
-  // React terminals (`asElement`, `asComponent`, bound `extend`).
   return ctor as AnimusConstructor;
 }
 
 function asReactAnimusWithAllConstructor(ctor: {
   readonly prototype: object;
 }): AnimusWithAllConstructor {
-  // SAFETY: `ReactAnimusRuntime` accepts the 8-argument `AnimusWithAll`
-  // constructor signature and implements all React terminal methods.
   return ctor as AnimusWithAllConstructor;
 }
 

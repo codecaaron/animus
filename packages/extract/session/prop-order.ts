@@ -1,12 +1,3 @@
-/**
- * The prop-order file the `animus/prop-order` Oxlint rule reads: each
- * analysed component's accepted props in authoring order, each tag a file
- * writes that renders one of them, and the content hash of every file the
- * analysis read, which the rule compares with the disk before it trusts
- * the rest. Loads nothing of the engine or the session: the lint rule
- * imports it.
- */
-
 import { relative, sep } from 'path';
 
 import type {
@@ -14,29 +5,17 @@ import type {
   ProjectManifest,
 } from '../pipeline/manifest-schema';
 
-/** Bumped when the file's shape or its order's meaning changes. */
 export const PROP_ORDER_SCHEMA_VERSION = 2;
 
 export interface PropOrderFile {
   schemaVersion: number;
-  /** Root-relative path, `/`-separated → the md5 of the text the analysis
-   *  read, or '' for a system input that was absent. */
   files: Record<string, string>;
-  /** Component id → its accepted props, by rank. */
   components: Record<string, ManifestOrderedProp[]>;
-  /** Root-relative path → tag as written there → component id. */
   tags: Record<string, Record<string, string>>;
 }
 
 export const posixPath = (path: string): string => path.split(sep).join('/');
 
-/**
- * The file for one analysis: its analysed sources, by root-relative path,
- * and the other files its result depends on, by absolute path. A file an
- * adapter rewrote before analysis (MDX, Svelte) is analysed under another
- * path, which no disk file hashes to, so the stamp and the tags leave it
- * out.
- */
 export function buildPropOrderFile(
   rootDir: string,
   manifest: ProjectManifest,
@@ -63,7 +42,6 @@ export function buildPropOrderFile(
   return { schemaVersion: PROP_ORDER_SCHEMA_VERSION, files, components, tags };
 }
 
-/** A value JSON can hold. */
 type JsonValue =
   | string
   | number
@@ -72,8 +50,6 @@ type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-// A JSON value's kind, without `typeof`: a string, a number and an object
-// are each the only JSON values equal to their own conversion.
 const isText = (value: JsonValue | undefined): value is string =>
   String(value) === value;
 const isCount = (value: JsonValue | undefined): value is number =>
@@ -106,7 +82,6 @@ function decodeOrderedProp(value: JsonValue): ManifestOrderedProp | null {
   return prop;
 }
 
-/** A JSON object whose every value is a string, or null. */
 function decodeTextRecord(
   value: JsonValue | undefined
 ): Record<string, string> | null {
@@ -119,8 +94,6 @@ function decodeTextRecord(
   return record;
 }
 
-/** The prop-order file `text` holds, or null when it holds anything else:
- *  JSON of another shape, or not JSON. */
 export function decodePropOrderFile(text: string): PropOrderFile | null {
   let value: JsonValue;
   try {

@@ -452,10 +452,6 @@ describe('createComposedFamilyWithContext()', () => {
     ).toThrow(/No "Root" slot found/);
   });
 
-  // Contract: with `requireRoot`, a member rendered outside its Root throws
-  // in development, naming the member and the Root, in the authored and the
-  // extracted form alike; one inside renders, a portalled one included; a
-  // family without it keeps standalone members valid.
   it('requireRoot: a member outside its Root throws, one inside or portalled renders, in both forms', () => {
     const forms = [
       composeWithContext(

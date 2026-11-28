@@ -1,5 +1,3 @@
-/** Entries classify committed-baseline drift for a privileged refresh only;
- *  they never make an ordinary stale-baseline run pass. */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -7,8 +5,6 @@ import type { Divergence, RegisterCategory, RegisterEntry } from './types';
 
 const REGISTER_PATH = join(import.meta.dirname, '../register.json');
 
-// Derived from the union so the runtime gate cannot drift from the type:
-// adding or retiring a category fails to compile until this table matches.
 const REGISTER_CATEGORIES = new Set<string>(
   Object.keys({
     'intentional-correctness': true,

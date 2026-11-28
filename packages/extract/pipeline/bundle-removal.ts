@@ -3,62 +3,38 @@ import { transform as lcssTransform } from 'lightningcss';
 import type { ManifestComponentDescriptor } from './manifest-schema';
 import type { Rule, Selector } from 'lightningcss';
 
-/** A class's component class: the name before a derived suffix
- *  (`{class}--size-sm`), or the name itself. */
 export function classStem(name: string): string {
   const stem = name.indexOf('--');
   return stem > 0 ? name.slice(0, stem) : name;
 }
 
-/** Output files whose bytes no script reads as text: images, fonts, audio
- *  and video, by extension. */
 const MEDIA_FILE =
   /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp3|mp4|m4a|wav|ogg|oga|webm|flac|mov)$/i;
 
-/** Whether an output file is media, whose bytes no script reads as text. */
 export function isMediaFile(fileName: string): boolean {
   return MEDIA_FILE.test(fileName);
 }
 
-/** A data URL's media type that is no text: an image other than SVG, a
- *  font, audio or video. */
 const MEDIA_TYPE =
   /^(?:image\/(?!svg\+xml)|font\/|audio\/|video\/|application\/(?:font-|x-font-))/i;
 
-/** A data URL as a script, page or style sheet writes it: its media type,
- *  whether base64, and its literal payload, up to a quote, a parenthesis,
- *  space or a template substitution (`${…}`), whose text is evidence where
- *  it is written. */
 const DATA_URL =
   /data:([\w.+-]+\/[\w.+-]+)?((?:;[\w.+-]+=[\w.+-]+)*)(;base64)?,([^\s"'`()<>\\$]*)/gi;
 
-/** One output file: a text's code, or another file's bytes. */
 export type OutputFile =
   | { fileName: string; code: string }
   | { fileName: string; bytes: Uint8Array };
 
-/** One text the output can read class names from: a file's, or a data
- *  URL's payload, under the output file it is written in. */
 export interface EvidenceText {
   fileName: string;
   text: string;
 }
 
-/** What a build's output can read class names from. */
 export interface OutputEvidence {
-  /** Each readable output text and decoded data URL payload. */
   texts: EvidenceText[];
-  /** The first file or data URL whose bytes are no UTF-8 text, which the
-   *  scan cannot read; `null` when every one is read. */
   unreadable: string | null;
 }
 
-/**
- * Everything the build's output can read class names from, as text: each
- * output file but `skipped` (Animus's own style sheets) and media files,
- * and the decoded payload of every data URL in them, nested too. Bytes no
- * UTF-8 text spells are `unreadable`, and removal then keeps everything.
- */
 export function outputEvidence(
   files: Iterable<OutputFile>,
   skipped: ReadonlySet<string>
@@ -83,7 +59,6 @@ export function outputEvidence(
       if (type !== undefined && MEDIA_TYPE.test(type)) continue;
       const origin = `a data URL in ${next.origin}`;
       try {
-        // Base64 stops at the first character outside its alphabet.
         const text = base64
           ? decoder.decode(
               Buffer.from(/^[A-Za-z0-9+/=_-]*/.exec(payload!)![0], 'base64')
@@ -98,19 +73,8 @@ export function outputEvidence(
   return { texts, unreadable: null };
 }
 
-/** A class name a scan can prove absent: one only ASCII letters, digits,
- *  `_` and `-` spell, which no output escapes. */
 const PROVABLE_NAME = /^[A-Za-z0-9_-]+$/;
 
-/**
- * Which of `classNames` the build's output may name: each one whose exact
- * spelling occurs anywhere in an output text, and each one the scan cannot
- * prove absent. A name with any other character (`Café`, `$Box`) may be
- * spelled escaped (`\u00e9`, `\$`, `&#233;`, `%C3%A9`), so it always
- * counts as named, as does a name without a `-`. Every occurrence of a name
- * starts with its prefix, its text through the first `-` (`animus-`, a
- * `shortClassNames` prefix), so only the text there is read.
- */
 export function shippedClasses(
   texts: Iterable<string>,
   classNames: Iterable<string>
@@ -138,8 +102,6 @@ export function shippedClasses(
         at !== -1 && found < candidates.size;
         at = text.indexOf(prefix, at + 1)
       ) {
-        // A name occurring here spells only provable characters, so it
-        // lies within the run of them that starts here.
         provable.lastIndex = at;
         const run = provable.exec(text)![0].length;
         for (const size of sizes) {
@@ -156,25 +118,11 @@ export function shippedClasses(
   return shipped;
 }
 
-/**
- * The components whose definition no output file holds, which can never
- * render: a component's transformed definition names its class as a string
- * literal, so a build that drops the definition drops every use of the
- * class. Kept are a component the output names (`shipped`), one
- * `staticCss` declares, and every component sharing a kept one's class.
- * A kept extension keeps no parent: its CSS is a full copy of what it
- * inherits under its own class, and it renders that class alone, so a
- * parent's rules serve only where the output names the parent's class too
- * (`asComponent(Parent)`, for one). Returns each removed component's id
- * and class.
- */
 export function unbundledComponents(
   components: Record<string, ManifestComponentDescriptor>,
   shipped: ReadonlySet<string>,
   staticCssBindings: ReadonlySet<string>
 ): Map<string, string> {
-  // CSS belongs to a class, which copies of one definition share: a class
-  // any kept component carries stays, whatever other id carries it too.
   const keptClasses = new Set(
     Object.values(components)
       .filter(
@@ -193,18 +141,14 @@ export function unbundledComponents(
   return removed;
 }
 
-/** Why a removed component's rule stayed. */
 export type KeptRuleReason = 'shared-list' | 'nested' | 'conditional';
 
-/** Which reason a class keeps when several rules stay for different ones. */
 const KEPT_RANK = {
   conditional: 0,
   nested: 1,
   'shared-list': 2,
 } satisfies Record<KeptRuleReason, number>;
 
-/** Notes in `kept` that a rule naming `name` stayed for `reason`, unless a
- *  higher-ranked reason is already noted. */
 export function noteKept(
   kept: Map<string, KeptRuleReason>,
   name: string,
@@ -216,35 +160,13 @@ export function noteKept(
   }
 }
 
-/** What removing components' rules did to one style sheet. */
 export interface RuleRemoval {
-  /** The sheet without the removed rules; `null` when no rule goes. */
   css: string | null;
-  /** Each removed class at least one of whose rules went. */
   went: Set<string>;
-  /** Why the sheet stays whole, though some of its rules would go: a cut
-   *  that would change a rule kept; `null` otherwise. */
   refused: string | null;
-  /** Each removed class a kept rule names, and why that rule stayed:
-   *  another selector in its list needs no removed class
-   *  (`'shared-list'`), the rule holds nested rules removal cannot prove
-   *  unused (`'nested'`), or the class sits only where a selector can match
-   *  without it, or in a pseudo's argument removal does not read, such as
-   *  `:host()` (`'conditional'`). */
   kept: Map<string, KeptRuleReason>;
 }
 
-/**
- * The classes of `classes` that `selector` needs an element to carry: each
- * one it names outside a pseudo-class's argument, or a class derived from
- * one (`{class}--…`), and those an `:is()` or `:where()` needs where every
- * alternative in it needs one, since such a list matches only what one of
- * its alternatives matches. A nested rule's `&` needs what its parent
- * rule's selectors all need (`parent`), since the element it stands for
- * matches the parent; none where they need none or are unknown. Empty
- * when the selector may match without any. `:not()` and `:has()` never
- * need one.
- */
 function neededClasses(
   selector: Selector,
   classes: ReadonlySet<string>,
@@ -272,8 +194,6 @@ function neededClasses(
   return needed;
 }
 
-/** Calls `visit` with every class name `selector` holds, inside any
- *  pseudo-class's or pseudo-element's argument too. */
 function eachClass(selector: Selector, visit: (name: string) => void): void {
   for (const part of selector) {
     if (part.type === 'class') visit(part.name);
@@ -295,8 +215,6 @@ function eachClass(selector: Selector, visit: (name: string) => void): void {
   }
 }
 
-/** Where each line of `css` starts, as CSS breaks lines: at `\n`,
- *  `\r\n`, `\r` and `\f`. */
 function lineStarts(css: string): number[] {
   const starts = [0];
   for (let i = 0; i < css.length; i++) {
@@ -307,8 +225,6 @@ function lineStarts(css: string): number[] {
   return starts;
 }
 
-/** The index of the end of `css`'s string that opens at `at`, its closing
- *  quote, escapes skipped; -1 when it never closes. */
 function stringEnd(css: string, at: number): number {
   const quote = css[at];
   for (let i = at + 1; i < css.length; i++) {
@@ -318,20 +234,13 @@ function stringEnd(css: string, at: number): number {
   return -1;
 }
 
-/** `url(` written before an unquoted argument. */
 const UNQUOTED_URL = /(?<![\w-])url\((?!\s*["'])/iy;
 
-/** Whether the `(` at `at` opens an unquoted `url()`, whose argument may
- *  hold a brace. */
 function unquotedUrl(css: string, at: number): boolean {
   UNQUOTED_URL.lastIndex = at - 3;
   return at >= 3 && UNQUOTED_URL.test(css);
 }
 
-/** The index of the last character of the token at `at` when it is one
- *  whose text is no CSS syntax: an escape, a string, a comment or an
- *  unquoted `url()` argument, any of which may hold braces or `@`. `at`
- *  for any other character; -1 for one that never closes. */
 function literalEnd(css: string, at: number): number {
   const c = css[at];
   if (c === '\\') return at + 1;
@@ -350,11 +259,6 @@ function literalEnd(css: string, at: number): number {
   return at;
 }
 
-/**
- * The index just past the rule that starts at `start`: past the `}` that
- * closes the block it opens, outside its literals (`literalEnd`). -1 when
- * no block closes.
- */
 function ruleEnd(css: string, start: number): number {
   let depth = 0;
   for (let i = start; i < css.length; i++) {
@@ -373,15 +277,8 @@ function ruleEnd(css: string, start: number): number {
   return -1;
 }
 
-/** `@charset`, as an at-rule's name. */
 const CHARSET = /@charset/iy;
 
-/**
- * Whether `css` declares its encoding: it starts with a byte-order mark,
- * which the first rule's range would take with it, or holds `@charset`
- * outside its literals, which a cut could bring to the start of the file,
- * where it decides how a browser reads the bytes.
- */
 function declaresEncoding(css: string): boolean {
   if (css.charCodeAt(0) === 0xfeff) return true;
   if (!/@charset/i.test(css)) return false;
@@ -398,7 +295,6 @@ function declaresEncoding(css: string): boolean {
   return false;
 }
 
-/** The rules nested in `rule`. */
 function childRules(rule: Rule): Rule[] {
   switch (rule.type) {
     case 'style':
@@ -416,18 +312,12 @@ function childRules(rule: Rule): Rule[] {
   }
 }
 
-/** A rule's own content and how many rules it holds (`children`), without
- *  the rules themselves or any source location, to compare a sheet's rules
- *  before and after removal: a cut that took or left a brace changes what
- *  some rule holds. */
 function ruleKey(rule: Rule, children: number): string {
   return `${children}:${JSON.stringify(rule, (key, value) =>
     key === 'loc' || key === 'rules' ? undefined : value
   )}`;
 }
 
-/** Calls `visit` with every rule of `css`, in source order; a rule `visit`
- *  returns `[]` for is not looked inside. */
 function eachRule(css: string, visit: (rule: Rule) => [] | void): void {
   lcssTransform({
     filename: 'animus-bundle-removal.css',
@@ -436,9 +326,6 @@ function eachRule(css: string, visit: (rule: Rule) => [] | void): void {
   });
 }
 
-/** A rule of a sheet as `visitedForm` reads it: a statement (`@import …;`),
- *  a grouping rule whose rules it reads in turn, or any other rule, taken
- *  whole with what it nests. */
 interface SheetRule {
   start: number;
   end: number;
@@ -446,8 +333,6 @@ interface SheetRule {
   rules: SheetRule[];
 }
 
-/** The at-rules that only group rules, whose rules `visitedForm` reads one
- *  by one. */
 const GROUPING = new Set(['media', 'supports', 'container', 'layer']);
 
 const CLOSER = { '(': ')', '[': ']', '{': '}' } as const;
@@ -461,8 +346,6 @@ const isWhitespace = (c: string | undefined) =>
 const isHex = (c: string | undefined) =>
   c !== undefined && /^[0-9a-fA-F]$/.test(c);
 
-/** Whether `code` is a CSS name code point: a letter, digit, `_`, `-` or
- *  any non-ASCII. */
 function isNameCode(code: number): boolean {
   return (
     (code >= 0x61 && code <= 0x7a) ||
@@ -474,8 +357,6 @@ function isNameCode(code: number): boolean {
   );
 }
 
-/** The index past the escape whose `\` is at `at`, and the code point it
- *  stands for (CSS Syntax §4.3.7); null where `\` starts no escape. */
 function cssEscape(
   css: string,
   at: number
@@ -497,15 +378,6 @@ function cssEscape(
   return { end: isWhitespace(css[i]) ? i + 1 : i, value };
 }
 
-/**
- * The index past the token at `at` where it is one whose text holds no
- * rule structure: a comment, a string, a name with its escapes, or an
- * unquoted `url()` (CSS Syntax §4.3), `at + 1` for any other character,
- * and -1 where the text is one no exact reading of rule boundaries
- * survives: an unclosed comment, a bad string or url, a `\` that escapes
- * nothing. A name `url` before a quoted argument ends before its `(`, which
- * opens a block as any other `(` does.
- */
 function tokenEnd(css: string, at: number): number {
   const c = css[at]!;
   if (c === '/' && css[at + 1] === '*') {
@@ -538,7 +410,6 @@ function tokenEnd(css: string, at: number): number {
     } else break;
   }
   if (i === at) return -1;
-  // After `@` or `#` the name is an at-rule's or a hash, never `url`.
   const ident = css[at - 1] !== '@' && css[at - 1] !== '#';
   if (!ident || value.toLowerCase() !== 'url' || css[i] !== '(') return i;
   let j = i + 1;
@@ -569,10 +440,6 @@ function tokenEnd(css: string, at: number): number {
   return -1;
 }
 
-/** The index past the token at `at` inside a rule, `open` holding the
- *  closers of the blocks it sits in: a bracket opens or closes one, and
- *  any other token is read whole (`tokenEnd`). -1 where a closer is not
- *  the one its block asks. */
 function blockStep(css: string, at: number, open: string[]): number {
   const c = css[at];
   if (c === '(' || c === '[' || c === '{') {
@@ -585,12 +452,6 @@ function blockStep(css: string, at: number, open: string[]): number {
   return tokenEnd(css, at);
 }
 
-/**
- * The rules of `css` from `from`, up to the `}` that closes the grouping
- * rule they sit in (`nested`) or the end of the sheet, and where they
- * end; null where a block does not close as its opener asks, a rule ends
- * without a block, or `tokenEnd` finds no exact reading.
- */
 function sheetRules(
   css: string,
   from: number,
@@ -650,17 +511,11 @@ function sheetRules(
   }
 }
 
-/** A UTF-16 surrogate without its pair. */
 const LONE_SURROGATE =
   /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
-/** A class written as `.name`, or a `\` or a comment's opening, either
- *  of which may write any class: `.\64 ead` names `dead`, and so does a
- *  dot, a comment and `dead`. */
 const CLASS_OR_ESCAPE = /\.([\w\u0080-\uffff-]+)|\\|\/\*/g;
 
-/** Where `css` writes a class of `classes` (or one derived from one), or
- *  an escape or a comment, in order. */
 function removedMarks(css: string, classes: ReadonlySet<string>): number[] {
   const marks: number[] = [];
   for (const match of css.matchAll(CLASS_OR_ESCAPE)) {
@@ -671,7 +526,6 @@ function removedMarks(css: string, classes: ReadonlySet<string>): number[] {
   return marks;
 }
 
-/** Whether a mark of `marks` falls in [`start`, `end`). */
 function marked(marks: readonly number[], start: number, end: number): boolean {
   let low = 0;
   let high = marks.length;
@@ -683,8 +537,6 @@ function marked(marks: readonly number[], start: number, end: number): boolean {
   return low < marks.length && marks[low]! < end;
 }
 
-/** `text` as one rule naming no class, `x{}` and spaces, each line break
- *  where it was, so every later character keeps its line and column. */
 function placeholder(text: string): string {
   let filled = 0;
   return text.replace(/[^\n\r\f]+/g, (run) => {
@@ -694,18 +546,6 @@ function placeholder(text: string): string {
   });
 }
 
-/**
- * `css` as the removal visitor needs to read it: each run of rules side by
- * side that write no class of `classes`, nor an escape or comment, as one placeholder
- * rule of the same length and lines. Such a rule can neither go nor name a
- * kept class, and nothing removal cuts reaches into it, so the visitor
- * gives the same answer over fewer rules, at the same locations. A run
- * keeps its grouping rule non-empty, so a `@media` keeps what removal
- * leaves of it. `css` itself where its rule boundaries do not read exactly
- * (`sheetRules`), it holds a NUL or a lone surrogate (which Lightning CSS
- * reads as U+FFFD, a class name the marks would miss), or most of it
- * names a removed class.
- */
 function visitedForm(css: string, classes: ReadonlySet<string>): string {
   if (css.includes('\0') || LONE_SURROGATE.test(css)) return css;
   const read = sheetRules(css, 0, false);
@@ -740,8 +580,6 @@ function visitedForm(css: string, classes: ReadonlySet<string>): string {
   return sheet + css.slice(from);
 }
 
-/** The pseudo-classes and pseudo-elements every browser that reads
- *  `@layer`, and so any Animus sheet, supports unprefixed. */
 const BASELINE_PSEUDO_CLASSES = new Set([
   'hover',
   'active',
@@ -795,7 +633,6 @@ const BASELINE_PSEUDO_ELEMENTS = new Set([
   'backdrop',
   'file-selector-button',
 ]);
-/** A language tag with no wildcard: `en`, `zh-Hant-TW`. */
 const PLAIN_LANGUAGE_RANGE = /^[a-z]{1,8}(?:-[a-z0-9]{1,8})*$/i;
 const BASELINE_COMBINATORS = new Set([
   'child',
@@ -804,17 +641,6 @@ const BASELINE_COMBINATORS = new Set([
   'later-sibling',
 ]);
 
-/**
- * Whether every browser that reads the sheet reads `selector`: a style
- * rule's list is dropped whole where one of its selectors is unknown, so
- * cutting an unknown selector out would apply the rest where it applied
- * nowhere. Its parts are classes, ids, types, attributes, the universal
- * selector, the four plain combinators, and the pseudo-classes and
- * pseudo-elements above, unprefixed, with an `nth-…` taking no `of`. An
- * attribute takes no named namespace and no `s` flag, and a `:lang()` one
- * plain language range: Chromium 149 and 156 reject `[x=y s]` and
- * `:lang(en,fr)`, though Lightning CSS reads both.
- */
 function baselineSelector(selector: Selector): boolean {
   return selector.every((part) => {
     switch (part.type) {
@@ -864,12 +690,6 @@ function baselineSelector(selector: Selector): boolean {
   });
 }
 
-/**
- * Where each selector of the list of the style rule at `start` sits in
- * `css`: from after the comma before it (or the rule's start) to the comma
- * after it (or the `{` that opens the block), a comma counting only
- * outside brackets, parentheses and literals. `null` where no block opens.
- */
 function selectorSpans(
   css: string,
   start: number
@@ -898,14 +718,6 @@ function selectorSpans(
   return null;
 }
 
-/**
- * The dead selectors of a style rule some of whose selectors need no
- * removed class: each that needs one (`needs`), is read by every browser
- * that reads the sheet, and holds no `&`. Returns the text to cut, each
- * run of dead selectors with the comma that joins it to the list, the
- * selectors left, and the removed classes the cut ones need. `null` where
- * none goes, or the list does not read as one span per selector.
- */
 function deadBranches(
   css: string,
   start: number,
@@ -926,8 +738,6 @@ function deadBranches(
     if (!dead[a]) continue;
     let b = a;
     while (b + 1 < dead.length && dead[b + 1]) b++;
-    // A run before a live selector goes with the comma after it; a run
-    // ending the list, with the comma before it.
     cuts.push(
       b + 1 < spans.length
         ? [spans[a]![0], spans[b + 1]![0]]
@@ -942,16 +752,6 @@ function deadBranches(
   };
 }
 
-/**
- * `css` without each rule all of whose selectors need an element carrying
- * one of `classes` (or a class derived from one, `{class}--…`), and without
- * each `@media`, `@supports` or `@container` rule that removal empties. A
- * rule with another selector stays whole. The rules that go are cut from
- * the text, never reprinted, so every rule kept is byte for byte what the
- * build wrote; when the sheet then reads as anything but its rules less
- * those cut, or declares its encoding, it stays whole (`refused`). Throws
- * when the sheet does not parse.
- */
 export function removeComponentRules(
   css: string,
   classes: ReadonlySet<string>
@@ -965,16 +765,6 @@ export function removeComponentRules(
     selectors.map((selector) => neededClasses(selector, classes, parent));
   const everyNeeds = (needs: string[][]) =>
     needs.every((needed) => needed.length > 0);
-  // The classes the style rules in `rule` need when it goes, nested ones
-  // too, since Lightning CSS visits nothing inside a rule a visitor drops;
-  // `null` when it stays. A style rule goes when every selector of it needs
-  // a removed class and every rule nested in it goes too; `parent` is what
-  // the enclosing style rule's selectors all need. A nested rule's `&` may
-  // match outside its parent (`:not(&)`), so it goes only where its
-  // selector needs a removed class, `&` counting outside a pseudo-class
-  // only; the declarations nested in a style rule are that rule's. A
-  // `@media`, `@supports` or `@container` rule goes when removal empties it,
-  // since it then applies nothing.
   const goneClasses = (
     rule: Rule,
     parent: readonly string[] = []
@@ -1003,16 +793,10 @@ export function removeComponentRules(
           ? gone
           : null;
       default:
-        // An emptied `@layer` block stays, nested in a style rule too, since
-        // it still places its layer in the layer order; a second minifying
-        // pass would drop the emptied at-rules, but would also rewrite such
-        // a block and what else it finds.
         return null;
     }
   };
   const starts = lineStarts(css);
-  // Where a rule the visitor drops starts, and the classes it takes; `null`
-  // for a rule that stays.
   const drops = (
     rule: Rule
   ): { loc: { line: number; column: number }; gone: string[] } | null => {
@@ -1031,9 +815,7 @@ export function removeComponentRules(
   const offsetOf = ({ line, column }: { line: number; column: number }) =>
     (starts[line] ?? Number.NaN) + column - 1;
   const cutStarts: number[] = [];
-  // The text cut out of a kept rule's selector list: its dead selectors.
   const branchCuts: Array<[number, number]> = [];
-  // Style rules nested in a style rule, whose lists removal leaves whole.
   const nestedStyles = new Set<number>();
   const keys: string[] = [];
   const visit = (rule: Rule): [] | void => {
@@ -1067,14 +849,11 @@ export function removeComponentRules(
       for (const name of branches.gone) went.add(name);
       selectors = branches.live;
     }
-    // A cut list must read back as exactly its live selectors.
     keys.push(
       ruleKey({ ...rule, value: { ...rule.value, selectors } }, children.length)
     );
     const needs = needsOf(selectors);
     const needed = new Set(needs.flat());
-    // Every selector needing a removed class, the rule stayed for a rule
-    // nested in it.
     const nested = everyNeeds(needs);
     for (const selector of selectors) {
       eachClass(selector, (name) => {
@@ -1097,8 +876,6 @@ export function removeComponentRules(
     keys.length = 0;
     eachRule(sheet, visit);
   };
-  // The visitor reads only the rules that write a removed class, after the
-  // whole sheet parses, so a sheet that does not still throws.
   let sheet = visitedForm(css, classes);
   if (sheet === css) readRules(css);
   else {
@@ -1116,7 +893,6 @@ export function removeComponentRules(
   if (cutStarts.length === 0 && branchCuts.length === 0) {
     return { css: null, went, kept, refused: null };
   }
-  // Nothing goes from a sheet that stays whole.
   const refuse = (why: string): RuleRemoval => ({
     css: null,
     went: new Set(),
@@ -1150,10 +926,6 @@ export function removeComponentRules(
     return left + text.slice(at);
   };
   const trimmed = cutFrom(css);
-  // The trimmed sheet must read as the same rules, each holding the same
-  // number, in the same order, less those cut, and each cut list as its
-  // live selectors alone: a cut that ended anywhere else changed a rule
-  // kept.
   const after: string[] = [];
   try {
     eachRule(sheet === css ? trimmed : cutFrom(sheet), (rule) => {

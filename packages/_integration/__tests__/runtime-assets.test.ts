@@ -4,10 +4,6 @@ import { expect, test } from 'vitest';
 
 import { analyzeProject, inlineTables } from './run-pipeline';
 
-/**
- * A scale value holding asset() reaches runtime configs as a root variable
- * the global sheet declares, so the sheets' substitution step resolves it.
- */
 const assetSystem = () => {
   const theme = createTheme()
     .addScale({

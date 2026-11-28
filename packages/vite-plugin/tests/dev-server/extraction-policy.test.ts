@@ -1,10 +1,4 @@
-/**
- * @vitest-environment node
- *
- * Build strictness in development: a classified unsupported declaration warns
- * by default, and under explicit strictness or an `error` entry it is reported
- * as an error. The dev server keeps publishing either way.
- */
+/** @vitest-environment node */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { probeEnginePrerequisites } from '../../../extract/tests/engine-prerequisites';
@@ -19,8 +13,6 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const CODE = 'animus.variant.unsupported-config-reference';
 
-/** `Button` with its whole variant config passed through an identifier the
- *  module writes to. */
 function wholeAxisButtonSource(padding: string): string {
   return `import { ds } from './ds';
 
@@ -43,7 +35,6 @@ it('dev-server policy prerequisites are materialized', (context) => {
 
 const suite = prerequisites.ok ? describe : describe.skip;
 
-/** How each level reports the unsupported Button: the trace channel and line. */
 const WARNS = {
   channel: 'log.warn',
   line: /⚠ src\/Button\.ts:\d+:\d+: Button not extracted/,
@@ -53,8 +44,6 @@ const ERRORS = {
   line: /\[animus\] strict: 1 error diagnostic\(s\)/,
 } as const;
 
-// The level decides only how the record is reported: the dev server keeps
-// publishing at every level, and only a build fails.
 suite.each([
   ['omitted strictness', {}, WARNS],
   ['false strictness', { strict: false }, WARNS],
@@ -94,7 +83,6 @@ suite.each([
     expect(line).toMatch(report.line);
     expect(line).toContain('src/Button.ts');
 
-    // A later edit still publishes beside the unsupported declaration.
     await createWatcherBarrier(fixture.writeSentinel, adapter.read, () =>
       renderTrace(adapter)
     )();
@@ -103,8 +91,6 @@ suite.each([
   });
 });
 
-// A failed build-strictness check, not a diagnostic: development reports it
-// and keeps publishing, as it does an error-level diagnostic.
 suite('development with strictness and an unresolved asset() specifier', () => {
   let fixture: DevFixture;
   let adapter: DevServerAdapter;

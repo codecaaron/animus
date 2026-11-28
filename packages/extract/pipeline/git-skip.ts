@@ -9,7 +9,6 @@ import { isPathWithinRoot } from './source-identity';
 import type { ExtensionOrder } from './native-resolution';
 import type { HostReadings } from './probe-evidence';
 
-/** The rule an exclusion's explanation names for a path git keeps out. */
 export const GIT_SKIPPED =
   'git: ignored, or in a checkout of its own (analyzeIgnored analyses it)';
 
@@ -24,14 +23,6 @@ const git = (rootDir: string, args: string[]): string =>
     maxBuffer: 256 * 1024 * 1024,
   });
 
-/**
- * Whether git ignores each path under `rootDir` that exists now, or null
- * where no repository holds the root or git cannot run. One `git ls-files`
- * reads every rule git applies: each `.gitignore`, `.git/info/exclude`, the
- * global `core.excludesFile`, and their negations. A tracked file is never
- * ignored, and a root git ignores itself lists as `./`, which names no path
- * below it. Keys are root-relative with `/`.
- */
 export function readGitIgnored(
   rootDir: string
 ): ((key: string) => boolean) | null {
@@ -48,8 +39,6 @@ export function readGitIgnored(
   } catch {
     return null;
   }
-  // Every entry ends in NUL: a listing that does not is cut short, and
-  // answers nothing.
   if (listing !== '' && !listing.endsWith('\0')) return null;
   const dirs = new Set<string>();
   const files = new Set<string>();
@@ -71,8 +60,6 @@ export function readGitIgnored(
   };
 }
 
-/** Whether git ignores `key` under `rootDir` now: for a path created after
- *  `readGitIgnored` listed what exists. Not where git cannot say. */
 function gitIgnoresNow(rootDir: string, key: string): boolean {
   try {
     execFileSync('git', ['check-ignore', '-q', '--', key], {
@@ -85,9 +72,6 @@ function gitIgnoresNow(rootDir: string, key: string): boolean {
   }
 }
 
-/** The `.gitignore` files git reads for `rootDir` and the repository's
- *  exclude file, whose edits change what it ignores, with the repository's
- *  top and that exclude file; none outside a repository. */
 function gitIgnoreInputs(
   rootDir: string
 ): { inputs: string[]; top: string; exclude: string } | null {
@@ -107,16 +91,12 @@ function gitIgnoreInputs(
   } catch {
     return null;
   }
-  // A linked worktree's exclude file is absolute; a checkout's is relative.
   const excludeFile = resolve(real, exclude);
   const inputs = new Set([excludeFile]);
-  // The root's own and its ancestors' up to the repository's top.
   for (let dir = real; ; dir = dirname(dir)) {
     inputs.add(join(dir, '.gitignore'));
     if (dir === top || dirname(dir) === dir) break;
   }
-  // Each one below the root that git reads: in a directory it does not
-  // ignore.
   try {
     for (const entry of git(real, [
       'ls-files',
@@ -129,15 +109,10 @@ function gitIgnoreInputs(
     ]).split('\0')) {
       if (entry !== '') inputs.add(join(real, entry));
     }
-  } catch {
-    // The root's own and its ancestors' still hold.
-  }
+  } catch {}
   return { inputs: [...inputs], top, exclude: excludeFile };
 }
 
-/** Whether a directory path could hold one an `analyzeIgnored` pattern
- *  names: below a glob's literal leading segments, or anywhere for a
- *  substring pattern. */
 function mayMatchBelow(patterns: readonly string[]): (key: string) => boolean {
   const prefixes = patterns.map((raw) => {
     let pattern = raw.split('\\').join('/');
@@ -161,15 +136,12 @@ function mayMatchBelow(patterns: readonly string[]): (key: string) => boolean {
     );
 }
 
-/** Why a pass analyses everything git keeps out. */
 type FailedOpen =
   | { why: 'rounds' }
   | { why: 'load'; sites: readonly string[]; hostLists: boolean };
 
-/** Top-level paths listed in a skip's account. */
 const TOP_LEVEL_SHOWN = 8;
 
-/** The top-level directories and files of `paths`, a directory with `/`. */
 function topLevel(paths: readonly string[]): string {
   const tops = [
     ...new Set(
@@ -183,49 +155,20 @@ function topLevel(paths: readonly string[]): string {
   return `in ${tops.slice(0, TOP_LEVEL_SHOWN).join(', ')}${more > 0 ? `, +${more} more` : ''}`;
 }
 
-/**
- * What git keeps out of one session's analysis, and what it lets back in:
- * paths git ignores and directories below the root that are git checkouts of
- * their own (a worktree's `.git` file or a clone's `.git` directory), except
- * where an analysed file imports them or `analyzeIgnored` names them.
- *
- * Each full pass reads git's listing afresh (`beginPass`), and each walk
- * reads it again before it starts (`beginWalk`), since git lists only what
- * exists. After a walk a path the walk did not see is asked of git once.
- */
 export class GitSkip {
-  /** Whether git decides anything: off where `analyzeIgnored` names
-   *  everything. */
   private authority = false;
-  /** Why this pass analyses everything git keeps out, where it failed
-   *  open: past the round bound, or for the loads the host cannot list, as
-   *  `describeLoad` names them, and whether it lists any load. */
   private open: FailedOpen | null = null;
-  /** Each path the walk kept out as git ignores it, root-relative: a
-   *  directory once. */
   private skipped = new Set<string>();
-  /** Checkouts of their own the walk entered, `analyzeIgnored` naming a
-   *  path in each, and whose other paths it kept out. */
   private enteredCheckouts = new Set<string>();
-  /** The repository's top and exclude file, where a repository holds the
-   *  root. */
   private repository: { top: string; exclude: string } | null = null;
   private rootDir = '';
   private ignored: ((key: string) => boolean) | null = null;
-  /** The files the last walk found; null while git's listing is current. */
   private walked: Set<string> | null = null;
-  /** What git said of each path created since the last walk. */
   private sinceWalk = new Map<string, boolean>();
-  /** Each directory decided, and whether it is a checkout of its own. */
   private checkouts = new Map<string, boolean>();
   private skippedCheckouts: string[] = [];
-  /** Root-relative files kept out that an analysed file imports. */
   private pulled = new Set<string>();
-  /** The candidates of each probe base no file opened at the last analysis:
-   *  a file created at one is one an analysed file imports. */
   private awaited = new Set<string>();
-  /** The `.gitignore` and exclude files whose edits change what git keeps
-   *  out; empty outside a repository. */
   inputs: string[] = [];
   private readonly kept: (full: string, rel: string) => boolean;
   private readonly keptBelow: ((key: string) => boolean) | null;
@@ -241,10 +184,6 @@ export class GitSkip {
     this.everything = (analyzeIgnored ?? []).includes('**');
   }
 
-  /** Starts a full pass with `pulled` already let back in. Git decides
-   *  only where it answers: with no repository, or a git that fails, nothing
-   *  is kept out, a nested checkout included. False then, unless
-   *  `analyzeIgnored` names everything. */
   beginPass(rootDir: string, pulled: Iterable<string> = []): boolean {
     this.rootDir = rootDir;
     this.open = null;
@@ -260,8 +199,6 @@ export class GitSkip {
     return this.authority || this.everything;
   }
 
-  /** Before a walk: git's listing covers every path that exists now. A git
-   *  that fails now keeps nothing out. */
   beginWalk(): void {
     if (this.walked !== null && this.ignored !== null) {
       this.ignored = readGitIgnored(this.rootDir);
@@ -272,13 +209,11 @@ export class GitSkip {
     this.skippedCheckouts = [];
   }
 
-  /** After a walk that found `files` (root-relative). */
   endWalk(files: Iterable<string>): void {
     this.walked = new Set([...files].map(posixKey));
     this.sinceWalk = new Map();
   }
 
-  /** Lets `paths` back in for this pass. */
   pull(paths: Iterable<string>): void {
     for (const path of paths) this.pulled.add(path);
   }
@@ -287,7 +222,6 @@ export class GitSkip {
     return [...this.pulled].sort();
   }
 
-  /** The rest of this pass analyses everything git keeps out. */
   failOpen(open: FailedOpen): void {
     this.open = open;
   }
@@ -296,8 +230,6 @@ export class GitSkip {
     return this.authority && this.open === null;
   }
 
-  /** Whether `path` is a file whose creation, edit or removal changes what
-   *  git ignores: a `.gitignore` in the repository, or its exclude file. */
   isIgnoreInput(path: string): boolean {
     const repository = this.repository;
     if (repository === null) return false;
@@ -309,8 +241,6 @@ export class GitSkip {
     );
   }
 
-  /** Whether `analyzeIgnored` lets a path back in: a file it names, or a
-   *  directory one it names may lie below, which the walk then enters. */
   private keptAnyway(full: string, rel: string, key: string): boolean {
     if (this.kept(full, rel)) return true;
     return (
@@ -320,8 +250,6 @@ export class GitSkip {
     );
   }
 
-  /** Whether git keeps a path out: ignored, or below a checkout of its
-   *  own, and neither imported nor named by `analyzeIgnored`. */
   skips(full: string, rel: string): boolean {
     if (!this.deciding) return false;
     const key = posixKey(rel);
@@ -333,8 +261,6 @@ export class GitSkip {
     return skipped && !this.keptAnyway(full, rel, key);
   }
 
-  /** `skips`, for the walk: a path it keeps out counts in `summary`, as a
-   *  path git ignores, or under the checkout of its own it lies in. */
   walkSkips(full: string, rel: string): boolean {
     const skipped = this.skips(full, rel);
     if (!skipped) return false;
@@ -352,8 +278,6 @@ export class GitSkip {
     return true;
   }
 
-  /** Whether the walk leaves out a directory it reached: a checkout of its
-   *  own. Records the directory for `skips`. */
   skipsDirectory(full: string, rel: string): boolean {
     if (!this.deciding) return false;
     if (!this.isCheckout(full)) return false;
@@ -371,8 +295,6 @@ export class GitSkip {
     return checkout;
   }
 
-  /** The directory below the root, a checkout of its own, that `full`
-   *  lies in; null where none holds it. */
   private checkoutOf(full: string): string | null {
     if (!isPathWithinRoot(this.rootDir, full)) return null;
     for (
@@ -385,8 +307,6 @@ export class GitSkip {
     return null;
   }
 
-  /** Whether git ignores a path created after its listing: asked once per
-   *  path. */
   private ignoredSinceWalk(key: string): boolean {
     if (this.ignored === null || this.walked === null || this.walked.has(key)) {
       return false;
@@ -399,9 +319,6 @@ export class GitSkip {
     return ignored;
   }
 
-  /** How an analysis reads what git keeps out (`HostReadings`): a probe the
-   *  host opens at a kept-out file wants it, unless `excluded` keeps it out
-   *  anyway, and each probe base no file opens is awaited. */
   readings(
     order: ExtensionOrder,
     excluded: (full: string, rel: string) => boolean
@@ -424,8 +341,6 @@ export class GitSkip {
     };
   }
 
-  /** The verbose account of a full pass that took `rounds`, the earlier
-   *  ones `earlierMs`; null where git kept nothing out. */
   summary(rounds: number, earlierMs: number): string | null {
     if (this.open?.why === 'rounds') {
       return (

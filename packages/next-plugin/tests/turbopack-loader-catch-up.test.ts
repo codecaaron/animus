@@ -1,17 +1,26 @@
 import { contentHash } from '@animus-ui/extract/pipeline';
 import { artifactHash } from '@animus-ui/extract/session';
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from 'fs';
 import { join } from 'path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 
 import { nativeFunctions } from '../../extract/tests/native-functions';
+import { engineDouble } from './webpack-watch/engine-double';
 
 const mocks = {
   loadSystemModule: vi.fn(),
@@ -20,16 +29,22 @@ const mocks = {
   transformFile: vi.fn(),
 };
 
-const engineDouble = () => ({
-  ...nativeFunctions(),
-  loadSystemModule: mocks.loadSystemModule,
-  extractModuleFacts: () => '{"files":{},"parseCount":0}',
-  analyzeProject: mocks.analyzeProject,
-  clearAnalysisCache: mocks.clearAnalysisCache,
-  transformFile: mocks.transformFile,
+const engine = engineDouble(mocks);
+
+vi.mock('@animus-ui/extract/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@animus-ui/extract/session')>()),
+  engineHandle: () => engine,
+}));
+
+const fsMock = vi.hoisted(() => ({ readFileSync: vi.fn() }));
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>();
+  fsMock.readFileSync.mockImplementation(actual.readFileSync);
+  return { ...actual, readFileSync: fsMock.readFileSync };
 });
 
-setEngineApiOverride(engineDouble);
+const realFs = await vi.importActual<typeof import('fs')>('fs');
 
 import {
   ANALYSIS_COMMIT_ARTIFACT,
@@ -43,21 +58,23 @@ import {
   sessionArtifactDir,
   stylesPath,
 } from '../../extract/session/session-paths';
-import { setEngineApiOverride } from '../../extract/session/singleton';
 import {
   disposeTempRoots,
   makeComponent,
   makeManifest,
   makeTempRoot,
 } from '../../extract/tests/session/session-fixtures';
-import animusTurbopackLoader, {
-  __setTurbopackLoaderEngineApiForTests,
-  __setTurbopackLoaderFsForTests,
-  __resetTurbopackLoaderStateForTests,
-} from '../src/turbopack-loader';
 
 import type { AnalysisStatus } from '../../extract/session/session-paths';
 import type { TurbopackLoaderOptions } from '../src/turbopack-loader';
+
+let animusTurbopackLoader: typeof import('../src/turbopack-loader').default;
+
+async function startWorker(): Promise<void> {
+  vi.resetModules();
+  ({ default: animusTurbopackLoader } =
+    await import('../src/turbopack-loader'));
+}
 
 const SESSION_ID = 'session-under-test';
 const OLD_SOURCE = 'export const c = 1;\n';
@@ -222,7 +239,7 @@ async function expectRejection(
   return rejection;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   mocks.loadSystemModule.mockReset();
   mocks.analyzeProject
     .mockReset()
@@ -236,13 +253,12 @@ beforeEach(() => {
         hasComponents: true,
       })
     );
-  __resetTurbopackLoaderStateForTests?.();
-  __setTurbopackLoaderEngineApiForTests?.(engineDouble);
 });
 
+beforeAll(startWorker);
+
 afterEach(() => {
-  __setTurbopackLoaderEngineApiForTests?.(null);
-  __setTurbopackLoaderFsForTests?.(null);
+  fsMock.readFileSync.mockImplementation(realFs.readFileSync);
   disposeTempRoots();
 });
 
@@ -256,9 +272,7 @@ describe('retried artifact reads (design D1 read half)', () => {
 
     let commitReads = 0;
     let torn = false;
-    // A Proxy over the real reader keeps every overload the seam declares;
-    // the apply trap only stages the tear.
-    const tearingReadFileSync = new Proxy(readFileSync, {
+    const tearingReadFileSync = new Proxy(realFs.readFileSync, {
       apply: (target, thisArg, callArgs) => {
         const bytes = target.apply(thisArg, callArgs);
         if (String(callArgs[0]).endsWith(ANALYSIS_COMMIT_ARTIFACT)) {
@@ -275,10 +289,7 @@ describe('retried artifact reads (design D1 read half)', () => {
         return bytes;
       },
     });
-    __setTurbopackLoaderFsForTests!({
-      existsSync: (p) => existsSync(p),
-      readFileSync: tearingReadFileSync,
-    });
+    fsMock.readFileSync.mockImplementation(tearingReadFileSync);
 
     const { code } = await runLoader({ root, source: NEW_SOURCE });
     const g2Inputs = buildInputs([{ path: 'src/C.tsx', source: NEW_SOURCE }]);
@@ -316,6 +327,44 @@ describe('retried artifact reads (design D1 read half)', () => {
     utimesSync(commitPath, stat.atime, stat.mtime);
     await runLoader({ root, source: NEW_SOURCE });
     expect(mocks.analyzeProject.mock.calls.length).toBe(after1 + 1);
+  });
+
+  test('fails closed when a commit references a missing payload (torn set is never consumed)', async () => {
+    const root = makeTempRoot('animus-turbo-protocol-');
+    const { sessionDir } = writeGeneration(root, {
+      files: [{ path: 'src/C.tsx', source: OLD_SOURCE }],
+    });
+    rmSync(analysisInputsPath(sessionDir));
+    await expect(runLoader({ root, source: OLD_SOURCE })).rejects.toThrow(
+      /ANIMUS_ARTIFACT_READ_TORN/
+    );
+  });
+
+  test('fails closed when the committed manifest does not parse', async () => {
+    const root = makeTempRoot('animus-turbo-protocol-');
+    const sessionDir = sessionArtifactDir(root, SESSION_ID);
+    mkdirSync(sessionDir, { recursive: true });
+    const manifestBytes = '{"files":';
+    const inputsBytes = '{"filesJson":';
+    const stylesBytes = '';
+    writeFileSync(manifestPath(sessionDir), manifestBytes);
+    writeFileSync(analysisInputsPath(sessionDir), inputsBytes);
+    writeFileSync(stylesPath(sessionDir), stylesBytes);
+    writeFileSync(
+      analysisCommitPath(sessionDir),
+      JSON.stringify({
+        schema: 1,
+        sessionId: SESSION_ID,
+        generation: 1,
+        replacementEpoch: 'e1',
+        manifestHash: artifactHash(nativeFunctions(), manifestBytes),
+        inputsHash: artifactHash(nativeFunctions(), inputsBytes),
+        stylesHash: artifactHash(nativeFunctions(), stylesBytes),
+      })
+    );
+    await expect(runLoader({ root, source: OLD_SOURCE })).rejects.toThrow(
+      /ANIMUS_ARTIFACT_READ_TORN/
+    );
   });
 });
 
@@ -435,8 +484,6 @@ describe('catch-up decision table (design D3 — verbatim)', () => {
       pending: [['src/C.tsx', contentHash(NEW_SOURCE)]],
       deadlineAt: Date.now() + CONFIGURED_DEBOUNCE_MS + STATUS_WATCHDOG_MS,
     });
-    // 2.6s lands past the default-debounce ceiling (~2.1s) and well inside
-    // the published deadline: a healthy in-flight analysis.
     setTimeout(() => {
       writeGeneration(root, {
         generation: 2,
@@ -558,7 +605,10 @@ describe('style-only end-to-end through the real session writer', () => {
 
     const { ExtractionSession } =
       await import('../../extract/session/extraction-session');
-    const session = new ExtractionSession({ system: './src/system.ts' });
+    const session = new ExtractionSession(
+      { system: './src/system.ts' },
+      { engine }
+    );
     session.rootDir = root;
     session.persistAnalysisInputs = true;
     await session.runFullPipeline();
@@ -610,7 +660,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
   const parentSource = (step: number) =>
     `const STEP = ${step};\nexport const Parent = animus.props({ w: { property: 'width', transform: (v) => v * STEP } }).asElement('div');\n`;
 
-  /** Each replayed generation is distinct, and Child extends Parent. */
   function lineageManifest(filesJson: string): string {
     return JSON.stringify(
       makeManifest({
@@ -637,7 +686,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     ];
   }
 
-  /** Generation 1 holds STEP 3 while the parent on disk already reads 4. */
   function seedEditedParent() {
     const root = makeTempRoot('animus-turbo-lineage-');
     const { sessionDir } = writeGeneration(root, {
@@ -649,10 +697,9 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     return { root, sessionDir };
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.stubEnv('NODE_ENV', 'development');
-    // A worker started under it.
-    __resetTurbopackLoaderStateForTests?.();
+    await startWorker();
     mocks.analyzeProject.mockImplementation(({ filesJson }) =>
       lineageManifest(filesJson)
     );
@@ -708,8 +755,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
   const PARENT_ON_BASE = `import { Base } from './Base';\nconst STEP = 4;\nexport const Parent = Base.extend().props({ w: { property: 'width', transform: (v) => v * STEP } }).asElement('div');\n`;
   const unrelatedSource = (n: number) => `export const u = ${n};\n`;
 
-  /** One manifest for every generation: only analyzed content can move the
-   *  extension's output. Parent extends Base once its source says so. */
   function fixedManifest(filesJson: string): string {
     const onBase = filesJson.includes('Base.extend()');
     return JSON.stringify(
@@ -743,7 +788,6 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     ];
   }
 
-  /** Commits `files` as `generation` with their sources on disk. */
   function commit(
     root: string,
     generation: number,
@@ -844,8 +888,7 @@ describe('extensions re-deliver with the generation of the file they extend', ()
         pending: [[PARENT, contentHash(parentSource(4))]],
       });
       vi.stubEnv('NODE_ENV', value);
-      // A worker started under it.
-      __resetTurbopackLoaderStateForTests?.();
+      await startWorker();
 
       const { code, dependencies } = await childAt(root);
       const plain = `${CHILD_SOURCE}/* via ${fixedManifest(
@@ -856,9 +899,7 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     }
   );
 
-  /** An edited parent on disk under an idle status: the dev path depends on
-   *  the parent and carries lineage, the build path does neither. */
-  function editedParentAtRest(development: boolean, nodeEnv: string) {
+  async function editedParentAtRest(development: boolean, nodeEnv: string) {
     mocks.analyzeProject.mockImplementation(({ filesJson }) =>
       fixedManifest(filesJson)
     );
@@ -867,8 +908,7 @@ describe('extensions re-deliver with the generation of the file they extend', ()
     writeFileSync(join(root, PARENT), parentSource(4));
     writeStatus(sessionDir, { state: 'idle', pending: [] });
     vi.stubEnv('NODE_ENV', nodeEnv);
-    // A worker started under it.
-    __resetTurbopackLoaderStateForTests?.();
+    await startWorker();
     const plain = `${CHILD_SOURCE}/* via ${fixedManifest(
       buildInputs(fixedGeneration(parentSource(3), 1)).filesJson
     )} */`;
@@ -886,14 +926,14 @@ describe('extensions re-deliver with the generation of the file they extend', ()
   }
 
   test('a loader configured in the build phase takes the build path even with NODE_ENV=development', async () => {
-    const { root, plain, run } = editedParentAtRest(false, 'development');
+    const { root, plain, run } = await editedParentAtRest(false, 'development');
     const { code, dependencies } = await run();
     expect(code).toBe(plain);
     expect(dependencies).not.toContain(join(root, PARENT));
   });
 
   test('a loader configured under next dev takes the dev path whatever NODE_ENV says', async () => {
-    const { root, plain, run } = editedParentAtRest(true, 'production');
+    const { root, plain, run } = await editedParentAtRest(true, 'production');
     const { code, dependencies } = await run();
     expect(code).not.toBe(plain);
     expect(dependencies).toContain(join(root, PARENT));

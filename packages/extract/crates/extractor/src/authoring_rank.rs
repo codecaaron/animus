@@ -1,11 +1,3 @@
-//! The system props' authoring order the prop-order file publishes: of two
-//! props whose rules can set one CSS property on an element, the one that
-//! takes effect comes later. That is the prop superseding the other, which
-//! the runtime applies in its place, else the one whose rule the system
-//! layer emits later (`render_utility_layer`). Props whose order their
-//! values decide, or whose rules a component admits in a cycle, share a
-//! group, which the lint rule never reorders within.
-
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
@@ -15,20 +7,13 @@ use crate::declarations::{reset_set, utility_rule_key};
 use crate::property_names::ContextualVarsMap;
 use crate::theme::PropConfigMap;
 
-/// How one prop's rules apply relative to another's on one element.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Applies {
     Before,
     After,
-    /// Their values decide.
     Either,
 }
 
-/// A utility rule a prop can emit: the properties it resets, and its place
-/// among the system layer's rules. Where two places are equal, the rules'
-/// conditions or class names, so their values, order them: a declaration's
-/// consuming rule precedes the atomic rules of its condition but follows a
-/// base one from a breakpoint.
 struct Rule {
     resets: BTreeSet<String>,
     place: (usize, Reverse<usize>, String),
@@ -41,9 +26,6 @@ impl Rule {
     }
 }
 
-/// The rules a prop's values can emit: a declaration prop's consuming rule
-/// per member, or a value prop's one rule, with its current variable and, for a value that reads
-/// it (`writes_current_var`), without.
 fn rules(name: &str, config: &PropConfigMap, contextual_vars: &ContextualVarsMap) -> Vec<Rule> {
     let Some(prop) = config.get(name) else {
         return Vec::new();
@@ -62,8 +44,6 @@ fn rules(name: &str, config: &PropConfigMap, contextual_vars: &ContextualVarsMap
     rules
 }
 
-/// How `a`'s rules apply relative to `b`'s where they share a property, if
-/// they ever do.
 fn applies(a: &[Rule], b: &[Rule]) -> Option<Applies> {
     let mut found = None;
     for (ra, rb) in a.iter().flat_map(|ra| b.iter().map(move |rb| (ra, rb))) {
@@ -83,15 +63,9 @@ fn applies(a: &[Rule], b: &[Rule]) -> Option<Applies> {
     found
 }
 
-/// How each system prop's rules apply relative to each other's, built once
-/// per analysis; a component's order is drawn from the props it admits.
 pub(crate) struct SystemPrecedence {
-    /// System prop → its registration position.
     positions: FxHashMap<String, usize>,
-    /// By registration position: whether the first prop's rules can apply
-    /// before the second's, which is both ways where their values decide.
     before: Vec<Vec<bool>>,
-    /// Admitted positions → their order (`order`).
     orders: FxHashMap<Vec<usize>, Vec<(usize, usize)>>,
 }
 
@@ -110,7 +84,6 @@ impl SystemPrecedence {
         let mut before = vec![vec![false; names.len()]; names.len()];
         for a in 0..names.len() {
             for b in a + 1..names.len() {
-                // The runtime skips a superseded prop, whatever the cascade.
                 let outcome = if supersedes(b, a) { Some(Applies::Before) } else { applies(&rules[a], &rules[b]) };
                 before[a][b] = matches!(outcome, Some(Applies::Before | Applies::Either));
                 before[b][a] = matches!(outcome, Some(Applies::After | Applies::Either));
@@ -120,11 +93,6 @@ impl SystemPrecedence {
         SystemPrecedence { positions, before, orders: FxHashMap::default() }
     }
 
-    /// The admitted system props in authoring order, each with its group:
-    /// the first registered of the props nothing else must precede, then the
-    /// rest. Props that apply in a cycle or in an order their values decide
-    /// share a group, in registration order; a prop the system does not
-    /// register comes last, by name.
     pub(crate) fn order<'a>(&mut self, admitted: &[&'a str]) -> Vec<(&'a str, usize)> {
         let (mut known, mut unknown): (Vec<_>, Vec<_>) = admitted
             .iter()
@@ -142,17 +110,11 @@ impl SystemPrecedence {
     }
 }
 
-/// Nodes `0..positions.len()`, registered in that order, as (node, group):
-/// each group a strongly connected set of the graph where a node points at
-/// every node whose rules apply after its own and both ways where the
-/// values decide, the groups in dependency order, the first registered
-/// first among those free.
 fn grouped_order(positions: &[usize], before: &[Vec<bool>]) -> Vec<(usize, usize)> {
     let len = positions.len();
     let edge = |a: usize, b: usize| before[positions[a]][positions[b]];
     let components = strongly_connected(len, &edge);
     let count = components.iter().max().map_or(0, |last| last + 1);
-    // Each component's nodes, in registration order.
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
     for (node, component) in components.iter().enumerate() {
         members[*component].push(node);
@@ -184,7 +146,6 @@ fn grouped_order(positions: &[usize], before: &[Vec<bool>]) -> Vec<(usize, usize
     order
 }
 
-/// Each node's strongly connected component (Tarjan).
 fn strongly_connected(len: usize, edge: &impl Fn(usize, usize) -> bool) -> Vec<usize> {
     struct Walk<'e, E> {
         edge: &'e E,

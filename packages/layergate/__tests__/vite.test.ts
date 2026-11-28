@@ -57,7 +57,6 @@ async function builtCss(
   at: { root?: string; preserveSymlinks?: boolean } = {}
 ): Promise<string> {
   writeFileSync(join(root, 'main.js'), main);
-  // SAFETY: a build with no watcher and one environment returns one output.
   const output = (await build({
     root: at.root ?? root,
     logLevel: 'silent',
@@ -77,12 +76,10 @@ async function builtCss(
 
 const count = (css: string, text: string) => css.split(text).length - 1;
 
-/** The layer statement around `selector`'s rule, or null for none. */
 function layerOf(css: string, selector: string): string | null {
   return layerAt(css, css.indexOf(selector));
 }
 
-/** The layer statement around the rule at offset `at`, or null for none. */
 function layerAt(css: string, at: number): string | null {
   let depth = 0;
   for (let index = at; index >= 0; index--) {
@@ -101,9 +98,6 @@ function layerAt(css: string, at: number): string | null {
 }
 
 describe('layergate/vite', () => {
-  // Contract: one delivery per stylesheet. A declared sheet is delivered by
-  // `virtual:layergate`, and an ordinary import of it, by any spelling,
-  // reaches the same unit rather than a second, unlayered copy.
   test('delivers a declared and imported sheet once', async () => {
     const css = await builtCss(
       "import 'virtual:layergate';\nimport './styles/declared.css';\nimport 'owned/a.css';\nimport './node_modules/owned/a.css';\n",
@@ -116,9 +110,6 @@ describe('layergate/vite', () => {
     expect(layerOf(css, '.owned-nested{')).toBe('vendor');
   });
 
-  // Contract: only what the plan names is owned. A listed dependency's CSS
-  // imported from JS is layered; another package's, the app's own CSS and
-  // CSS Modules are left to Vite.
   test('owns only declared sheets and listed dependencies', async () => {
     const css = await builtCss(
       "import 'owned/a.css';\nimport 'other/b.css';\nimport './styles/app.css';\nimport s from './styles/x.module.css';\nconsole.log(s);\n",
@@ -131,10 +122,6 @@ describe('layergate/vite', () => {
     expect(layerOf(css, '._moduled_')).toBeNull();
   });
 
-  // Contract: no unlayered copy of an owned file escapes through a
-  // stylesheet Vite loads itself: an app sheet's own `@import` of a declared
-  // sheet or an owned dependency is inlined layered, its own rules stay
-  // unlayered. The declared copy and this one may both remain.
   test('layers an owned file an app sheet imports', async () => {
     const css = await builtCss(
       "import 'virtual:layergate';\nimport './styles/app-imports.css';\n",
@@ -147,8 +134,6 @@ describe('layergate/vite', () => {
     expect(layerOf(css, '.app-own-rule{')).toBeNull();
   });
 
-  // Contract: an app sheet's imports are read as the parser reads them, so
-  // an uppercase or escaped `@import` of an owned file is layered too.
   test('layers an owned file an app sheet imports in any spelling', async () => {
     const css = await builtCss(
       "import 'virtual:layergate';\nimport './styles/app-escaped.css';\n",
@@ -161,9 +146,6 @@ describe('layergate/vite', () => {
     expect(layerOf(css, '.app-escaped{')).toBeNull();
   });
 
-  // Contract: declared sheets come first, in their declared order, even
-  // when the app imports a later one before anything imports
-  // `virtual:layergate`.
   test('keeps the declared order against an earlier authored import', async () => {
     const css = await builtCss("import './styles/second.css';\n", {
       sheets: ['./styles/first.css', './styles/second.css'],
@@ -173,8 +155,6 @@ describe('layergate/vite', () => {
     expect(css.indexOf('.first{')).toBeLessThan(css.indexOf('.second{'));
   });
 
-  // Contract: the app is the app by realpath: reached through a symlinked
-  // root under `resolve.preserveSymlinks`, its own CSS is not a dependency.
   test('keeps app CSS its own through a symlinked root', async () => {
     const linked = join(mkdtempSync(join(tmpdir(), 'layergate-link-')), 'app');
     symlinkSync(realpathSync(root), linked);
@@ -187,8 +167,6 @@ describe('layergate/vite', () => {
     expect(layerOf(css, '.owned-a{')).toBe('vendor');
   });
 
-  // Contract: an owned sheet's `@import` of a package resolves as a CSS
-  // import does: its `style` entry, never its script entry.
   test('resolves a nested package import as CSS', async () => {
     const css = await builtCss("import 'virtual:layergate';\n", {
       sheets: ['./styles/uses-style-field.css'],
@@ -199,9 +177,6 @@ describe('layergate/vite', () => {
 });
 
 describe('layergate/vite in dev', () => {
-  // Contract: a stylesheet an HTML link loads in development, requested
-  // as `?direct`, is finished as any other: what it reaches of a declared
-  // sheet, through another sheet and a supports condition, is layered.
   test('finishes a stylesheet an HTML link loads', async () => {
     const server = await createServer({
       root,
@@ -224,9 +199,6 @@ describe('layergate/vite in dev', () => {
     }
   });
 
-  // Contract: an installed owned file is watched while a finished
-  // stylesheet reads it: one its stylesheet stops importing is no longer
-  // watched, and one deleted and created again is watched again.
   test('watches the installed files a unit reads, and only those', async () => {
     const entry = join(root, 'node_modules/owned/a.css');
     const nested = join(root, 'node_modules/owned/nested.css');
@@ -239,7 +211,6 @@ describe('layergate/vite in dev', () => {
     });
     const changes: string[] = [];
     server.watcher.on('change', (file) => changes.push(file));
-    // The watcher reports files by realpath.
     const real = (file: string) =>
       join(realpathSync(dirname(file)), basename(file));
     const changed = (file: string) => changes.includes(real(file));
@@ -248,14 +219,12 @@ describe('layergate/vite in dev', () => {
       const id = `${realpathSync(entry)}?layergate`;
       await environment.transformRequest(id);
 
-      // Deleted and created again, the file is watched again.
       unlinkSync(nested);
       await vi.waitUntil(() => changed(nested), { timeout: 5000 });
       changes.length = 0;
       writeFileSync(nested, '.owned-recreated{color:red}\n');
       await vi.waitUntil(() => changed(nested), { timeout: 5000 });
 
-      // Dropped from the graph, it is no longer watched.
       writeFileSync(entry, '.owned-a{color:red}\n');
       await vi.waitUntil(() => changed(entry), { timeout: 5000 });
       await vi.waitUntil(

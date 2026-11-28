@@ -12,21 +12,17 @@ import { until } from './scenario';
 import type { AddressInfo } from 'net';
 import type { ViteDevServer } from 'vite-plus';
 
-/** A free loopback port: each server's HMR socket needs its own. */
 function reserveHmrPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createNetServer();
     probe.on('error', reject);
     probe.listen(0, '127.0.0.1', () => {
-      // SAFETY: a listening net.Server bound to a numeric port and IP host
-      // reports a TCP AddressInfo, never a Unix-socket string.
       const { port } = probe.address() as AddressInfo;
       probe.close(() => resolve(port));
     });
   });
 }
 
-/** What each of the two servers is started with. */
 interface ReplacedServerConfig {
   root: string;
   configFile: false;
@@ -36,7 +32,6 @@ interface ReplacedServerConfig {
   plugins: ReturnType<typeof animusExtract>[];
 }
 
-/** The plugin's resolved stylesheet id; `\0` is Vite's virtual marker. */
 const STYLES_ID = '\0virtual:animus/styles.css';
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -44,9 +39,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-// Contract: a plugin instance reused with a replacement dev server watches
-// the system's outside-root modules on the new server too, so their edits
-// still reach the served CSS.
 test("a replacement dev server watches the system's outside-root modules", async () => {
   const fixture = createDevFixture();
   cleanups.push(() => fixture.dispose());
@@ -65,11 +57,8 @@ test("a replacement dev server watches the system's outside-root modules", async
       readFileSync(themePath, 'utf8').replace(`'${INITIAL_BRAND_HEX}'`, 'brand')
   );
 
-  // One plugin object, as a host that restarts its server keeps it.
   const plugin = animusExtract({ system: './src/ds.ts' });
   const start = async (): Promise<ViteDevServer> => {
-    // SAFETY: vite-plus runs Vite's server and consumes the same plugin hooks;
-    // only the nominal declarations differ.
     const startServer = createServer as (
       config: ReplacedServerConfig
     ) => Promise<ViteDevServer>;
@@ -87,8 +76,6 @@ test("a replacement dev server watches the system's outside-root modules", async
     return server;
   };
   const staticCss = async (server: ViteDevServer): Promise<string> => {
-    // As the adapter reads it: the graph node first, as import analysis
-    // registers it, then the module.
     const environment = server.environments.client;
     await environment.moduleGraph.ensureEntryFromUrl(STYLES_ID, false);
     const result = await environment.transformRequest(STYLES_ID);
