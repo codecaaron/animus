@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,6 +97,42 @@ check(
   'check finds the unsaved component',
   file?.components.some((component) => component.name === 'Draft') === true
 );
+
+const checkRoot = join(lane, 'fixtures', 'check-root');
+const checkOut = mkdtempSync(join(tmpdir(), 'animus-rollup-check-'));
+try {
+  const built = run(['build', '--root', checkRoot, '--out-dir', checkOut]);
+  const fromBuild = [
+    ...built.stderr.matchAll(
+      /^\[animus\] [⚠✖ℹ] (\S+?\.tsx)\b.*\[([\w.-]+)\]$/gmu
+    ),
+  ]
+    .map(([, path, code]) => `${path} ${code}`)
+    .sort();
+  const rechecked = run([
+    'check',
+    '--root',
+    checkRoot,
+    join(checkRoot, 'Card.tsx'),
+    join(checkRoot, 'Badge.tsx'),
+  ]);
+  const fromCheck = (parsed(rechecked)?.files ?? [])
+    .flatMap((entry) =>
+      [...entry.tokenMisses, ...entry.diagnostics].map(
+        (diagnostic) => `${entry.file} ${diagnostic.code}`
+      )
+    )
+    .sort();
+  check(
+    'check reports for a source what build reports for it',
+    fromBuild.includes('Card.tsx animus.property.self-reference') &&
+      fromCheck.join() === fromBuild.join() &&
+      rechecked.status === built.status,
+    `build ${built.status} ${JSON.stringify(fromBuild)}, check ${rechecked.status} ${JSON.stringify(fromCheck)}`
+  );
+} finally {
+  rmSync(checkOut, { recursive: true, force: true });
+}
 
 const exported = run([
   'tokens',

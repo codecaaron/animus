@@ -1164,7 +1164,7 @@ fn extract_system_config<'js>(
         .map_err(|e| format!("contextualVarsJson not found: {}", e))?;
     let declaration_scales_json: Option<String> = serialized.get("declarationScalesJson").ok();
     let property_records_json: Option<String> = serialized.get("propertyRecordsJson").ok();
-    let theme_values = read_theme_values(ctx, &theme_obj)?;
+    let theme_values = read_theme_values(ctx, &theme_obj);
 
     if system_obj
         .get::<_, Function>("getVocabularyRecord")
@@ -1505,7 +1505,9 @@ const THEME_VALUES: &str = r#"(() => {
   const root = (initial !== null && modes[initial]) || {};
   const opacity = (base, modifier) => {
     if (modifier === undefined) return base;
-    const alpha = /^\d+(?:\.\d+)?$/.test(modifier) && Number(modifier) <= 100 ? Number(modifier) : Number.parseInt(modifier, 10);
+    const percentage = /^\d+(?:\.\d+)?$/.test(modifier) && Number(modifier) <= 100;
+    const integer = /^\+?\d+$/.test(modifier) && Number(modifier) <= 4294967295;
+    const alpha = percentage || integer ? Number(modifier) : Number.NaN;
     if (Number.isNaN(alpha)) return base;
     if (alpha === 0) return 'transparent';
     return alpha === 100 ? base : `color-mix(in srgb, ${base} ${alpha}%, transparent)`;
@@ -1544,11 +1546,14 @@ const THEME_VALUES: &str = r#"(() => {
   });
 })()"#;
 
-fn read_theme_values<'js>(ctx: &rquickjs::Ctx<'js>, theme: &Object<'js>) -> Result<Option<String>, String> {
+fn read_theme_values<'js>(ctx: &rquickjs::Ctx<'js>, theme: &Object<'js>) -> Option<String> {
     let _ = ctx.globals().set("__theme_ref", theme.clone());
     let result = ctx.eval::<Option<String>, _>(THEME_VALUES.as_bytes());
     let _ = ctx.globals().remove("__theme_ref");
-    result.map_err(|e| format!("theme value record evaluation failed: {}", e))
+    result.unwrap_or_else(|_| {
+        ctx.catch();
+        None
+    })
 }
 
 struct VocabularyWires {

@@ -1,6 +1,14 @@
+use std::collections::BTreeMap;
+
+use animus_system_loader::module_table::{ExportLookup, ImportName, ModuleIndex, Terminal};
 use oxc::ast::ast::{CallExpression, ExportSpecifier, Expression, IdentifierReference, Program, StaticMemberExpression};
 use oxc::ast_visit::Visit;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::analyze_css::CssInputs;
+use crate::facts::FileFacts;
+use crate::identity::LocalId;
+use crate::link::ProjectLinks;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RegisteredUse {
@@ -55,4 +63,86 @@ pub(crate) fn scan(program: &Program<'_>, locals: &FxHashMap<String, String>) ->
     uses.found.sort();
     uses.found.dedup();
     uses.found
+}
+
+fn terminals(lookup: ExportLookup<LocalId>) -> Vec<Terminal<LocalId>> {
+    match lookup {
+        ExportLookup::Resolved(terminal) => vec![terminal],
+        ExportLookup::Ambiguous(known) | ExportLookup::Incomplete { known, .. } => known,
+        ExportLookup::Absent => Vec::new(),
+    }
+}
+
+pub(crate) fn unbounded<'c>(
+    collections: &FxHashSet<&'c str>,
+    files: &BTreeMap<String, FileFacts>,
+    inputs: &CssInputs,
+    links: &ProjectLinks,
+) -> FxHashSet<&'c str> {
+    let mut declared: FxHashMap<(ModuleIndex, LocalId), &'c str> = FxHashMap::default();
+    for module in links.modules() {
+        for (name, binding) in &links.record(module).local_exports {
+            if let Some(&collection) = collections.get(name.as_str()) {
+                declared.insert((module, *binding), collection);
+            }
+        }
+    }
+    let mut open: FxHashSet<&'c str> =
+        collections.iter().copied().filter(|collection| !declared.values().any(|held| held == collection)).collect();
+    let exported_by = |module: ModuleIndex| -> Vec<&'c str> {
+        links
+            .exported_names(module)
+            .names
+            .iter()
+            .flat_map(|name| terminals(links.resolve_export_at(module, name)))
+            .filter_map(|terminal| match terminal {
+                Terminal::Local { module, binding } => declared.get(&(module, binding)).copied(),
+                _ => None,
+            })
+            .collect()
+    };
+    for module in links.modules() {
+        for name in links.exported_names(module).names {
+            for terminal in terminals(links.resolve_export_at(module, &name)) {
+                match terminal {
+                    Terminal::Local { module: at, binding } => {
+                        if let Some(&collection) = declared.get(&(at, binding)) {
+                            if at != module || name != collection {
+                                open.insert(collection);
+                            }
+                        }
+                    }
+                    Terminal::Namespace(target) => open.extend(exported_by(target)),
+                    Terminal::External { .. } => {}
+                }
+            }
+        }
+        for import in &links.record(module).imports {
+            let named = match &import.name {
+                ImportName::Name(name) => collections.get(name.as_str()).copied(),
+                ImportName::Namespace => None,
+            };
+            let mut bounded = false;
+            for terminal in terminals(links.resolve_request(module, import.request, &import.name)) {
+                match terminal {
+                    Terminal::Local { module, binding } => bounded |= declared.contains_key(&(module, binding)),
+                    Terminal::Namespace(target) => open.extend(exported_by(target)),
+                    Terminal::External { .. } => {}
+                }
+            }
+            if let Some(collection) = named.filter(|_| !bounded) {
+                open.insert(collection);
+            }
+        }
+    }
+    for (path, ff) in files {
+        for load in &ff.module_loads {
+            for loaded in crate::analyze_css::loaded_modules(path, load, files, inputs) {
+                if let Some(module) = links.module(loaded) {
+                    open.extend(exported_by(module));
+                }
+            }
+        }
+    }
+    open
 }

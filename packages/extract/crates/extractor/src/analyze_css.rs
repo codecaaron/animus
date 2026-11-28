@@ -562,7 +562,9 @@ impl CssDiagnostic {
                 if let Some(found) = site.find(source) {
                     self.offset = Some(found.start);
                     self.value = source.get(found.start as usize..found.end as usize).map(str::to_string);
-                    self.property.get_or_insert(found.key);
+                    if let Some(key) = found.key {
+                        self.property.get_or_insert(key);
+                    }
                 }
             }
         }
@@ -3595,7 +3597,7 @@ impl FeatureScan<'_> {
             let seek = |written: Written| Seek { key: Some(authored_key(property)), written, breakpoint: None, origin: origin.clone() };
             if let Some(record) = self.finding(format!("property:{property}"), emitted.clone(), || format!("'{property}'")) {
                 self.found.push(
-                    record.concerning(property).written(&declaration.value).because("unsupported-property").seeking(seek(Written::Any)),
+                    record.concerning(property).because("unsupported-property").seeking(seek(Written::Any)),
                 );
             }
             for function in value_functions(&declaration.value) {
@@ -3604,7 +3606,6 @@ impl FeatureScan<'_> {
                     self.found.push(
                         record
                             .concerning(property)
-                            .written(&declaration.value)
                             .because("unsupported-function")
                             .seeking(seek(Written::Contains(format!("{function}(")))),
                     );
@@ -3624,9 +3625,9 @@ impl FeatureScan<'_> {
             }
             for (name, prelude) in group.conditions.iter().filter_map(at_rule_of) {
                 if let Some(record) = self.finding(format!("at-rule:{name}"), prelude.to_string(), || format!("@{name}")) {
-                    self.found.push(record.written(prelude).because("unsupported-at-rule").seeking(Seek {
+                    self.found.push(record.because("unsupported-at-rule").seeking(Seek {
                         key: Some(prelude.to_string()),
-                        written: Written::Any,
+                        written: Written::Key,
                         breakpoint: None,
                         origin: origin.clone(),
                     }));
@@ -5299,10 +5300,18 @@ fn route_values<'u>(
         .collect()
 }
 
-fn used_registered_blocks(blocks: &Value, files: &BTreeMap<String, FileFacts>) -> Value {
+fn used_registered_blocks(
+    blocks: &Value,
+    files: &BTreeMap<String, FileFacts>,
+    inputs: &CssInputs,
+    links: &crate::link::ProjectLinks,
+) -> Value {
+    let collections: FxHashSet<&str> = blocks.as_object().into_iter().flatten().map(|(name, _)| name.as_str()).collect();
+    let open = crate::registered_uses::unbounded(&collections, files, inputs, links);
     let uses: FxHashSet<&crate::registered_uses::RegisteredUse> = files.values().flat_map(|ff| &ff.registered_uses).collect();
     let used = |collection: &str, key: &str| {
-        uses.iter().any(|used| used.collection == collection && used.key.as_deref().is_none_or(|used| used == key))
+        open.contains(collection)
+            || uses.iter().any(|used| used.collection == collection && used.key.as_deref().is_none_or(|used| used == key))
     };
     let kept: serde_json::Map<String, Value> = blocks
         .as_object()
@@ -11330,10 +11339,10 @@ fn run_with_system_floor(
         });
     }
     let mut combined_global = global_css_raw;
-    let view_transitions = if inputs.dev_mode {
+    let view_transitions = if inputs.dev_mode || !unseen.is_empty() {
         inputs.view_transition_blocks.clone()
     } else {
-        inputs.view_transition_blocks.as_ref().map(|blocks| used_registered_blocks(blocks, files))
+        inputs.view_transition_blocks.as_ref().map(|blocks| used_registered_blocks(blocks, files, inputs, links))
     };
     let registered: [(&Option<Value>, crate::theme::BlockResolver, &str); 3] = [
         (&inputs.keyframes_blocks, crate::theme::resolve_keyframes_block, "keyframes"),
@@ -17476,6 +17485,23 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             let mut dev = test_inputs();
             dev.dev_mode = true;
             assert_eq!(kept_options_with(&entries, &dev), every, "{app}");
+        }
+    }
+
+    #[test]
+    fn a_variant_option_forced_through_static_css_is_emitted_whether_or_not_the_variant_has_a_default() {
+        for recipe in [RECIPE.to_string(), RECIPE.replace("defaultVariant: 'md', ", "")] {
+            for (app, forced, sizes) in [
+                ("<R />", r#"{"components":{"R":{"variants":"*"}}}"#, vec!["sm", "md", "lg"]),
+                ("<R />", r#"{"components":{"R":{"variants":{"size":"*"}}}}"#, vec!["sm", "md", "lg"]),
+                ("<R size=\"sm\" />", r#"{"components":{"R":{"variants":{"size":["lg"]}}}}"#, vec!["sm", "lg"]),
+            ] {
+                let app = format!("import {{ R }} from './r';\nexport const App = () => {app};\n");
+                let mut inputs = test_inputs();
+                inputs.static_css = Some(crate::forced_usage::StaticCssConfig::parse(forced).unwrap());
+                let kept = kept_options_with(&[("r.tsx", recipe.as_str()), ("app.tsx", app.as_str())], &inputs);
+                assert_eq!(kept.0, sizes, "{recipe}{app}{forced}");
+            }
         }
     }
 

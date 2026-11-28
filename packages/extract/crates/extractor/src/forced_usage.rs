@@ -201,7 +201,7 @@ pub fn build_forced_injection(
                             );
                         }
                         ListOrAll::List(options) => {
-                            let (declared_options, default_option) = &cfg.variants[prop];
+                            let (declared_options, _) = &cfg.variants[prop];
                             for option in options {
                                 if !declared_options.contains(option) {
                                     warn(
@@ -215,13 +215,11 @@ pub fn build_forced_injection(
                                     );
                                     continue;
                                 }
-                                if default_option.is_some() {
-                                    out.scan.variant_usages.push(VariantUsage {
-                                        component_binding: name.clone(),
-                                        variant_prop: prop.clone(),
-                                        value: VariantValue::Literal(option.clone()),
-                                    });
-                                }
+                                out.scan.variant_usages.push(VariantUsage {
+                                    component_binding: name.clone(),
+                                    variant_prop: prop.clone(),
+                                    value: VariantValue::Literal(option.clone()),
+                                });
                                 record_forced_variant(&mut out, name, prop, option, observed);
                             }
                         }
@@ -333,14 +331,12 @@ fn force_variant_prop_all(
     cfg: &ComponentUsageConfig,
     observed: &UsageLedger,
 ) {
-    let (options, default_option) = &cfg.variants[prop];
-    if default_option.is_some() {
-        out.scan.variant_usages.push(VariantUsage {
-            component_binding: binding.to_string(),
-            variant_prop: prop.to_string(),
-            value: VariantValue::Dynamic,
-        });
-    }
+    let (options, _) = &cfg.variants[prop];
+    out.scan.variant_usages.push(VariantUsage {
+        component_binding: binding.to_string(),
+        variant_prop: prop.to_string(),
+        value: VariantValue::Dynamic,
+    });
     let mut sorted: Vec<&String> = options.iter().collect();
     sorted.sort();
     for option in sorted {

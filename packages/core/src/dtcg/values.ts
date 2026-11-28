@@ -288,6 +288,12 @@ export function cssToColor(
       `${describe(css)} has no DTCG color form; write it as hex or as a color function with numeric components`
     );
   }
+  const { alpha } = color;
+  if (typeof alpha === 'number' && (alpha < 0 || alpha > 1)) {
+    fail(
+      `${describe(css)} has alpha ${alpha}; a DTCG color alpha is from 0 to 1`
+    );
+  }
   return color;
 }
 
@@ -457,6 +463,11 @@ export function cssToCubicBezier(fail: Fail, css: string | number): number[] {
     points.some((point) => point === undefined)
   ) {
     fail(`${describe(css)} is not a cubic-bezier() function`);
+  }
+  if ([points[0], points[2]].some((x) => x === undefined || x < 0 || x > 1)) {
+    fail(
+      `${describe(css)} has an x outside 0 to 1, which a DTCG cubic Bézier cannot hold`
+    );
   }
   return points as number[];
 }

@@ -247,7 +247,8 @@ export function createEngineApi(deps: EngineAdapterDeps): () => EngineApi {
           return { code: source, hasComponents: false };
         }
         const sent = sentMap?.get(path);
-        if (sent !== undefined && sent !== source && !store.getDriftWarned()) {
+        const drifted = sent !== undefined && sent !== source;
+        if (drifted && !store.getDriftWarned()) {
           store.setDriftWarned(true);
           // eslint-disable-next-line no-console
           console.warn(
@@ -255,9 +256,9 @@ export function createEngineApi(deps: EngineAdapterDeps): () => EngineApi {
           );
         }
         const result = JSON.parse(
-          engine.transformFile(path, sourceMapSource)
+          engine.transformFile(path, drifted ? undefined : sourceMapSource)
         ) as TransformFileResult;
-        if (result.annotated && sent !== undefined && sent !== source) {
+        if (result.annotated && drifted) {
           return { code: source, hasComponents: false };
         }
         return result;

@@ -21,7 +21,7 @@ export interface ContractRule<
 
 export interface ContractRuleEntry {
   readonly when?: Readonly<
-    Record<string, string | readonly string[] | undefined>
+    Record<string, string | boolean | readonly (string | boolean)[] | undefined>
   >;
   readonly whenTag?: string | readonly string[];
   readonly attrs?: Readonly<Record<string, string>>;
@@ -50,11 +50,17 @@ export type VariantOptionMap<V> = {
     : never;
 };
 
-export type ContractValues<T> = T extends readonly (infer Item extends string)[]
-  ? Item
-  : T extends string
-    ? T
-    : never;
+type ContractValue<Value> = Value extends true | 'true'
+  ? true | 'true'
+  : Value extends false | 'false'
+    ? false | 'false'
+    : Value extends string
+      ? Value
+      : never;
+
+export type ContractValues<T> = ContractValue<
+  T extends readonly (infer Item)[] ? Item : T
+>;
 
 export type ContractTagMatches<BoundTag extends string, WhenTag> = [
   WhenTag,

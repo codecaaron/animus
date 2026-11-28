@@ -1,10 +1,13 @@
 export interface SourceMap {
   version: number;
   file?: string;
+  sourceRoot?: string;
   sources: string[];
   sourcesContent?: (string | null)[];
   names: string[];
   mappings: string;
+  ignoreList?: number[];
+  x_google_ignoreList?: number[];
 }
 
 export type CodeEdit = readonly [start: number, end: number, text: string];
@@ -136,10 +139,40 @@ function shiftMappings(
   return encode(lines);
 }
 
+function identityMap(
+  code: string,
+  source: string,
+  edits: readonly CodeEdit[]
+): SourceMap {
+  const starts = lineStarts(code);
+  const columns = starts.map(() => new Set([0]));
+  const offsets = [
+    ...[...code.matchAll(/\w+|[^\w\s]/g)].map((match) => match.index),
+    ...edits.flatMap(([start, end]) => [start, end]),
+  ];
+  for (const offset of offsets) {
+    const line = countAtOrBefore(starts, offset) - 1;
+    columns[line]!.add(offset - starts[line]!);
+  }
+  return {
+    version: 3,
+    sources: [source],
+    names: [],
+    mappings: encode(
+      columns.map((set, line) =>
+        [...set]
+          .sort((a, b) => a - b)
+          .map((column) => [column, 0, line, column])
+      )
+    ),
+  };
+}
+
 export function editCode(
   code: string,
   edits: readonly CodeEdit[],
-  map: SourceMap | null
+  map: SourceMap | null,
+  source?: string
 ): MappedCode {
   if (edits.length === 0) return { code, map };
   const sorted = [...edits].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -150,12 +183,14 @@ export function editCode(
     cursor = end;
   }
   edited += code.slice(cursor);
-  if (map === null) return { code: edited, map: null };
+  const base =
+    map ?? (source === undefined ? null : identityMap(code, source, sorted));
+  if (base === null) return { code: edited, map: null };
   return {
     code: edited,
     map: {
-      ...map,
-      mappings: shiftMappings(code, edited, sorted, map.mappings),
+      ...base,
+      mappings: shiftMappings(code, edited, sorted, base.mappings),
     },
   };
 }
@@ -203,7 +238,13 @@ export function chainSourceMap(
         continue;
       }
       const origin = originalAt(inputLines, segment[2]!, segment[3]!);
-      if (origin === undefined) continue;
+      const last = chainedLine[chainedLine.length - 1];
+      if (origin === undefined) {
+        if (last !== undefined && last.length !== 1) {
+          chainedLine.push([segment[0]!]);
+        }
+        continue;
+      }
       const name =
         origin.length === 5
           ? previous.names[origin[4]!]
@@ -212,7 +253,6 @@ export function chainSourceMap(
             : undefined;
       const chained = [segment[0]!, origin[1]!, origin[2]!, origin[3]!];
       if (name !== undefined) chained.push(nameOf(name));
-      const last = chainedLine[chainedLine.length - 1];
       if (
         last !== undefined &&
         last.length === chained.length &&
@@ -231,6 +271,11 @@ export function chainSourceMap(
     mappings: encode(lines),
   };
   if (map.file !== undefined) result.file = map.file;
+  if (previous.sourceRoot) result.sourceRoot = previous.sourceRoot;
   if (previous.sourcesContent) result.sourcesContent = previous.sourcesContent;
+  if (previous.ignoreList) result.ignoreList = previous.ignoreList;
+  if (previous.x_google_ignoreList) {
+    result.x_google_ignoreList = previous.x_google_ignoreList;
+  }
   return result;
 }

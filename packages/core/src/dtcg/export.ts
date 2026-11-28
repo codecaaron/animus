@@ -27,6 +27,7 @@ import {
 
 import type { SerializedTheme, ThemeManifest } from '../types/theme';
 import type {
+  ColorFallback,
   DTCGMetadata,
   GroupMetadata,
   LayerMetadata,
@@ -68,7 +69,16 @@ const STRUCTURAL: ReadonlySet<string> = new Set([
 ]);
 
 const COLOR_SYNTAX = /^(?:#|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\()/;
-const MEASURE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(px|rem|ms|s)$/i;
+const MEASURE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(px|rem|ms|s)$/;
+
+function fallbackHex(
+  fallback: ColorFallback | undefined,
+  text: Leaf
+): string | undefined {
+  return fallback !== undefined && fallback.css === String(text).trim()
+    ? fallback.hex
+    : undefined;
+}
 
 function ownValue(theme: DTCGExportableTheme, key: string): DTCGJson {
   const descriptor: { value?: DTCGJson } | undefined =
@@ -106,10 +116,15 @@ function leafSegments(
   }
 }
 
-function keySegments(scale: string, keys: string[]): string[][] {
+function keySegments(
+  scale: string,
+  keys: string[],
+  rooted: (path: string) => boolean
+): string[][] {
   return keys.map((key) => {
     const segments = [scale, ...key.split('.')];
-    return keys.some((other) => other.startsWith(`${key}.`))
+    return keys.some((other) => other.startsWith(`${key}.`)) ||
+      rooted(`${segments.join('.')}.$root`)
       ? [...segments, '$root']
       : segments;
   });
@@ -210,12 +225,13 @@ class Exporter {
   }
 
   typeOf(token: ExportToken): DTCGTokenType {
+    const { value } = token;
+    const target = typeof value === 'string' ? aliasTarget(value) : undefined;
     const recorded = token.metadata?.$type;
-    if (recorded !== undefined) return recorded;
+    if (recorded !== undefined && target === undefined) return recorded;
     const fail: Fail = failure('toDTCG', token.path);
     if (token.kind === 'breakpoint') return 'dimension';
     if (token.segments[0] === 'colors') return 'color';
-    const { value } = token;
     if (token.kind === 'typography') {
       const fields = isRecord(value) ? Object.keys(value).sort().join(',') : '';
       if (fields !== Object.keys(TYPOGRAPHY_FIELDS).sort().join(',')) {
@@ -227,7 +243,6 @@ class Exporter {
     }
     if (typeof value === 'number') return 'number';
     if (typeof value !== 'string') return fail('has no token value');
-    const target = aliasTarget(value);
     if (target !== undefined) {
       const found = this.byAnimusPath.get(target);
       if (found === undefined)
@@ -239,7 +254,7 @@ class Exporter {
       return type;
     }
     if (COLOR_SYNTAX.test(value)) return 'color';
-    const unit = MEASURE.exec(value)?.[1]?.toLowerCase();
+    const unit = MEASURE.exec(value)?.[1];
     if (unit === 'px' || unit === 'rem') return 'dimension';
     if (unit === 'ms' || unit === 's') return 'duration';
     if (value.startsWith('cubic-bezier(')) return 'cubicBezier';
@@ -252,14 +267,14 @@ class Exporter {
     fail: Fail,
     text: Leaf,
     type: DTCGTokenType,
-    hex: string | undefined
+    fallback: ColorFallback | undefined
   ): DTCGJson {
     const target =
       typeof text === 'string' ? aliasTarget(text.trim()) : undefined;
     if (target !== undefined) return this.translate(fail, target);
     switch (type) {
       case 'color':
-        return cssToColor(fail, text, hex);
+        return cssToColor(fail, text, fallbackHex(fallback, text));
       case 'dimension':
         return cssToMeasure(fail, text, DIMENSION_UNITS, 'dimension');
       case 'duration':
@@ -328,7 +343,9 @@ class Exporter {
     };
     switch (type) {
       case 'shadow': {
-        const layers = splitTopLevel(text, ',').map((layer, index, all) => {
+        const texts = splitTopLevel(text, ',');
+        const listed = token.metadata?.list === true || texts.length > 1;
+        const layers = texts.map((layer, index) => {
           const layerTarget = aliasTarget(layer);
           if (layerTarget !== undefined)
             return this.translate(fail, layerTarget);
@@ -338,7 +355,7 @@ class Exporter {
             inset ? words.slice(1) : words,
             5
           );
-          const prefix = all.length > 1 ? `${index}.` : '';
+          const prefix = listed ? `${index}.` : '';
           const parts = this.fields(
             fail,
             token,
@@ -348,7 +365,7 @@ class Exporter {
           );
           return inset ? { ...parts, inset: true } : parts;
         });
-        return layers.length === 1 ? layers[0] : layers;
+        return listed ? layers : layers[0];
       }
       case 'border': {
         const [width, style, ...color] = minimum(splitTopLevel(text, ' '), 3);
@@ -481,7 +498,7 @@ function modeValue(
   const inPalette =
     isRecord(palette) && walkDotPath(palette, value) !== undefined;
   return !inPalette
-    ? cssToColor(fail, value, token.metadata?.hex)
+    ? cssToColor(fail, value, fallbackHex(token.metadata?.hex, value))
     : exporter.translate(fail, `colors.${value}`);
 }
 
@@ -519,10 +536,15 @@ export function toDTCG(theme: DTCGExportableTheme): DTCGDocument {
   }
   const declarations = ownValue(theme, '__declarationScales');
   if (isRecord(declarations)) {
+    const rooted = (path: string) => metadata.base.tokens[path] !== undefined;
     for (const [name, values] of Object.entries(declarations)) {
       if (!isRecord(values)) continue;
       const keys = Object.keys(values);
-      for (const [index, segments] of keySegments(name, keys).entries()) {
+      for (const [index, segments] of keySegments(
+        name,
+        keys,
+        rooted
+      ).entries()) {
         const value = values[keys[index]];
         if (!isRecord(value)) continue;
         tokens.push({

@@ -41,7 +41,7 @@ const LEGACY_PROTOCOL_VERSIONS = [
   '2025-03-26',
   '2024-11-05',
 ];
-const SUPPORTED = [...MODERN_PROTOCOL_VERSIONS, ...LEGACY_PROTOCOL_VERSIONS];
+const BATCHING_PROTOCOL_VERSION = '2025-03-26';
 const PROTOCOL_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
 const SERVER_INFO_KEY = 'io.modelcontextprotocol/serverInfo';
 const UNSUPPORTED_PROTOCOL_VERSION = -32022;
@@ -253,20 +253,20 @@ export async function runMcpServer(
   const send = (message: JsonRecord): void => {
     output.write(`${JSON.stringify(message)}\n`);
   };
-  const respond = (
+  const response = (
     id: string | number | null,
     outcome: { result: JsonRecord } | { error: RpcError }
-  ): void => {
-    send(
-      'result' in outcome
-        ? { jsonrpc: '2.0', id, result: outcome.result }
-        : {
-            jsonrpc: '2.0',
-            id,
-            error: JSON.parse(JSON.stringify(outcome.error)) as JsonRecord,
-          }
-    );
-  };
+  ): JsonRecord =>
+    'result' in outcome
+      ? { jsonrpc: '2.0', id, result: outcome.result }
+      : {
+          jsonrpc: '2.0',
+          id,
+          error: JSON.parse(JSON.stringify(outcome.error)) as JsonRecord,
+        };
+  const invalid = (): JsonRecord =>
+    response(null, { error: { code: -32600, message: 'Invalid Request' } });
+  let negotiated: string | null = null;
 
   const handle = async (message: RpcMessage): Promise<JsonRecord> => {
     const params = message.params;
@@ -275,7 +275,7 @@ export async function runMcpServer(
       throw new ProtocolError(
         UNSUPPORTED_PROTOCOL_VERSION,
         'Unsupported protocol version',
-        { supported: SUPPORTED, requested: modern }
+        { supported: MODERN_PROTOCOL_VERSIONS, requested: modern }
       );
     }
     const finish = (result: JsonRecord): JsonRecord =>
@@ -289,12 +289,12 @@ export async function runMcpServer(
     switch (message.method) {
       case 'initialize': {
         const asked = params?.protocolVersion;
+        negotiated =
+          typeof asked === 'string' && LEGACY_PROTOCOL_VERSIONS.includes(asked)
+            ? asked
+            : LEGACY_PROTOCOL_VERSIONS[0]!;
         return {
-          protocolVersion:
-            typeof asked === 'string' &&
-            LEGACY_PROTOCOL_VERSIONS.includes(asked)
-              ? asked
-              : LEGACY_PROTOCOL_VERSIONS[0]!,
+          protocolVersion: negotiated,
           capabilities: { tools: {} },
           serverInfo,
           instructions: INSTRUCTIONS,
@@ -302,7 +302,7 @@ export async function runMcpServer(
       }
       case 'server/discover':
         return finish({
-          supportedVersions: SUPPORTED,
+          supportedVersions: MODERN_PROTOCOL_VERSIONS,
           capabilities: { tools: {} },
           instructions: INSTRUCTIONS,
         });
@@ -352,44 +352,59 @@ export async function runMcpServer(
     }
   };
 
-  let queue = Promise.resolve();
-  const lines = createInterface({ input, crlfDelay: Infinity });
-  for await (const line of lines) {
-    if (line.trim() === '') continue;
-    let message: RpcMessage;
-    try {
-      message = JSON.parse(line) as RpcMessage;
-    } catch {
-      respond(null, { error: { code: -32700, message: 'Parse error' } });
-      continue;
-    }
+  const reply = async (message: JsonValue): Promise<JsonRecord | null> => {
     if (
       message === null ||
       typeof message !== 'object' ||
       Array.isArray(message)
     ) {
-      respond(null, { error: { code: -32600, message: 'Invalid Request' } });
+      return invalid();
+    }
+    const rpc: RpcMessage = message;
+    if (typeof rpc.method !== 'string') {
+      return rpc.id === undefined ? invalid() : null;
+    }
+    const id = rpc.id;
+    if (id === undefined) return null;
+    try {
+      return response(id, { result: await handle(rpc) });
+    } catch (error) {
+      return response(id, {
+        error:
+          error instanceof ProtocolError
+            ? { code: error.code, message: error.message, data: error.data }
+            : { code: -32603, message: String(error) },
+      });
+    }
+  };
+
+  let queue = Promise.resolve();
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (line.trim() === '') continue;
+    let message: JsonValue;
+    try {
+      message = JSON.parse(line) as JsonValue;
+    } catch {
+      send(response(null, { error: { code: -32700, message: 'Parse error' } }));
       continue;
     }
-    if (typeof message.method !== 'string') {
-      if (message.id === undefined) {
-        respond(null, { error: { code: -32600, message: 'Invalid Request' } });
-      }
-      continue;
-    }
-    const id = message.id;
-    if (id === undefined) continue;
     queue = queue.then(async () => {
-      try {
-        respond(id, { result: await handle(message) });
-      } catch (error) {
-        respond(id, {
-          error:
-            error instanceof ProtocolError
-              ? { code: error.code, message: error.message, data: error.data }
-              : { code: -32603, message: String(error) },
-        });
+      if (
+        Array.isArray(message) &&
+        message.length > 0 &&
+        negotiated === BATCHING_PROTOCOL_VERSION
+      ) {
+        const replies: JsonRecord[] = [];
+        for (const entry of message) {
+          const answer = await reply(entry);
+          if (answer !== null) replies.push(answer);
+        }
+        if (replies.length > 0) output.write(`${JSON.stringify(replies)}\n`);
+        return;
       }
+      const answer = await reply(message);
+      if (answer !== null) send(answer);
     });
   }
   await queue;

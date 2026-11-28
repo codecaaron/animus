@@ -1,0 +1,4 @@
+{
+  "system": "./ds.ts",
+  "diagnostics": { "animus.property.self-reference": "error" }
+}

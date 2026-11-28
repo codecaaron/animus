@@ -1023,7 +1023,8 @@ export const unpluginFactory: UnpluginFactory<AnimusUnpluginOptions> = (
           output = editCode(
             output.code,
             devDefineEdits(output.code, state.mode === 'development'),
-            output.map
+            output.map,
+            request.wanted && output.code === code ? filePath : undefined
           );
         }
         if (output.code === code) return null;

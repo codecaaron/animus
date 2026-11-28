@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { createTheme } from '../src';
 import { fromDTCG, toDTCG } from '../src/dtcg';
+
+import type { DTCGObject } from '../src/dtcg';
 
 const px = (value: number) => ({ value, unit: 'px' });
 const rgb = (r: number, g: number, b: number, hex?: string) => ({
@@ -226,6 +229,27 @@ const themed = {
   ],
 };
 
+const resolver = (
+  base: DTCGObject[],
+  contexts: { [context: string]: DTCGObject[] } = {},
+  after: DTCGObject[] = []
+) => ({
+  version: '2025.10',
+  sets: { base: { sources: base }, after: { sources: after } },
+  modifiers: Object.keys(contexts).length > 0 ? { mode: { contexts } } : {},
+  resolutionOrder: [
+    { $ref: '#/sets/base' },
+    ...(Object.keys(contexts).length > 0 ? [{ $ref: '#/modifiers/mode' }] : []),
+    { $ref: '#/sets/after' },
+  ],
+});
+
+const oklch = (components: number[], hex: string) => ({
+  colorSpace: 'oklch',
+  components,
+  hex,
+});
+
 function snapshot(theme: ReturnType<ReturnType<typeof fromDTCG>['build']>) {
   return {
     data: { ...theme },
@@ -284,7 +308,299 @@ describe('DTCG import and export', () => {
       { colors: { fg: { $type: 'color', $value: '{colors.missing}' } } },
       /'colors\.fg' aliases \{colors\.missing\}, which names no token/,
     ],
+    [
+      'colors.red, a token in one set and a group in a set after the modifier',
+      resolver(
+        [{ colors: { $type: 'color', red: { $value: rgb(255, 0, 0) } } }],
+        { light: [{}] },
+        [
+          {
+            colors: { red: { dark: { $type: 'color', $value: rgb(1, 0, 0) } } },
+          },
+        ]
+      ),
+      /'colors\.red' is a token in one source and a group in another/,
+    ],
+    [
+      'colors.red, a token in the base and a group in a context',
+      resolver(
+        [{ colors: { $type: 'color', red: { $value: rgb(255, 0, 0) } } }],
+        {
+          light: [
+            {
+              colors: {
+                red: { dark: { $type: 'color', $value: rgb(1, 0, 0) } },
+              },
+            },
+          ],
+          dark: [
+            {
+              colors: {
+                red: { dark: { $type: 'color', $value: rgb(2, 0, 0) } },
+              },
+            },
+          ],
+        }
+      ),
+      /'colors\.red' is a token in one source and a group in another/,
+    ],
+    [
+      'colors.red, a group in the base and a token in a context',
+      resolver(
+        [
+          {
+            colors: {
+              $type: 'color',
+              red: { dark: { $value: rgb(1, 0, 0) } },
+            },
+          },
+        ],
+        {
+          light: [
+            { colors: { red: { $type: 'color', $value: rgb(255, 0, 0) } } },
+          ],
+        }
+      ),
+      /'colors\.red' is a token in one source and a group in another/,
+    ],
   ])('rejects %s, naming its path', (_, source, message) => {
     expect(() => fromDTCG(source)).toThrow(message);
+  });
+
+  it.each([
+    [
+      'from a group in an earlier source of the set',
+      resolver([
+        { colors: { $type: 'color', red: { $value: rgb(255, 0, 0) } } },
+        { colors: { blue: { $value: rgb(0, 0, 255) } } },
+      ]),
+    ],
+    [
+      'from a group in a later source of the set',
+      resolver([
+        { colors: { red: { $value: rgb(255, 0, 0) } } },
+        { colors: { $type: 'color', blue: { $value: rgb(0, 0, 255) } } },
+      ]),
+    ],
+    [
+      'from a group in a set before the one holding the token',
+      resolver(
+        [{ colors: { $type: 'color', red: { $value: rgb(255, 0, 0) } } }],
+        {},
+        [{ colors: { blue: { $value: rgb(0, 0, 255) } } }]
+      ),
+    ],
+  ])('resolves an inherited $type %s', (_, source) => {
+    expect(fromDTCG(source).build()).toMatchObject({
+      colors: { red: '#ff0000', blue: '#0000ff' },
+    });
+  });
+
+  it('resolves the $type of a token a context adds to a base group', () => {
+    const theme = fromDTCG(
+      resolver(
+        [{ colors: { $type: 'color', red: { $value: rgb(255, 0, 0) } } }],
+        {
+          light: [{ colors: { fg: { $value: rgb(0, 0, 255) } } }],
+          dark: [{ colors: { fg: { $value: '{colors.red}' } } }],
+        }
+      )
+    ).build();
+    expect(theme).toMatchObject({
+      modes: { light: { fg: '#0000ff' }, dark: { fg: 'red' } },
+    });
+  });
+
+  it.each([
+    [
+      'a color',
+      {
+        colors: {
+          $type: 'color',
+          brand: { $value: oklch([0.7, 0.1, 200], '#12a4b0') },
+        },
+      },
+      { name: 'colors', values: { brand: 'oklch(0.3 0.2 30)' } },
+      {
+        colors: {
+          brand: {
+            $type: 'color',
+            $value: { colorSpace: 'oklch', components: [0.3, 0.2, 30] },
+          },
+        },
+      },
+    ],
+    [
+      'a shadow color',
+      {
+        shadows: {
+          lift: {
+            $type: 'shadow',
+            $value: {
+              color: oklch([0.7, 0.1, 200], '#12a4b0'),
+              offsetX: px(0),
+              offsetY: px(1),
+              blur: px(2),
+              spread: px(0),
+            },
+          },
+        },
+      },
+      {
+        name: 'shadows',
+        values: { lift: '0px 1px 2px 0px oklch(0.3 0.2 30)' },
+      },
+      {
+        shadows: {
+          lift: {
+            $type: 'shadow',
+            $value: {
+              offsetX: px(0),
+              offsetY: px(1),
+              blur: px(2),
+              spread: px(0),
+              color: { colorSpace: 'oklch', components: [0.3, 0.2, 30] },
+            },
+          },
+        },
+      },
+    ],
+    [
+      'a shadow whose color is unchanged',
+      {
+        shadows: {
+          lift: {
+            $type: 'shadow',
+            $value: {
+              color: oklch([0.7, 0.1, 200], '#12a4b0'),
+              offsetX: px(0),
+              offsetY: px(1),
+              blur: px(2),
+              spread: px(0),
+            },
+          },
+        },
+      },
+      {
+        name: 'shadows',
+        values: { lift: '0px 4px 2px 0px oklch(0.7 0.1 200)' },
+      },
+      {
+        shadows: {
+          lift: {
+            $type: 'shadow',
+            $value: {
+              offsetX: px(0),
+              offsetY: px(4),
+              blur: px(2),
+              spread: px(0),
+              color: oklch([0.7, 0.1, 200], '#12a4b0'),
+            },
+          },
+        },
+      },
+    ],
+  ])(
+    'exports the hex fallback of %s only while its value is the one imported',
+    (_, source, scale, expected) => {
+      const theme = fromDTCG(source)
+        .addScale({
+          name: scale.name,
+          values: scale.values as { [key: string]: string },
+          emit: true,
+        })
+        .build();
+      expect(toDTCG(theme)).toEqual(expected);
+    }
+  );
+
+  it('types a token by its alias target once its value becomes an alias', () => {
+    const theme = fromDTCG({
+      space: { $type: 'dimension', 4: { $value: px(4) } },
+      ratios: { $type: 'number', golden: { $value: 1.618 } },
+    })
+      .addScale({ name: 'ratios', values: { golden: '{space.4}' }, emit: true })
+      .build();
+    expect(toDTCG(theme)).toEqual({
+      space: { 4: { $type: 'dimension', $value: px(4) } },
+      ratios: { golden: { $type: 'dimension', $value: '{space.4}' } },
+    });
+  });
+
+  it.each([
+    [
+      'a one-layer shadow list',
+      {
+        shadows: {
+          lift: {
+            $type: 'shadow',
+            $value: [
+              {
+                color: oklch([0.5, 0.1, 200], '#336699'),
+                offsetX: px(0),
+                offsetY: px(1),
+                blur: px(2),
+                spread: px(0),
+              },
+            ],
+          },
+        },
+      },
+    ],
+    [
+      'a typography group holding only $root',
+      {
+        type: {
+          title: {
+            $description: 'Titles',
+            $root: {
+              $type: 'typography',
+              $value: {
+                fontFamily: 'Georgia',
+                fontSize: px(24),
+                fontWeight: 600,
+                letterSpacing: px(0),
+                lineHeight: 1.2,
+              },
+            },
+          },
+        },
+      },
+    ],
+  ])('round-trips %s', (_, source) => {
+    expect(toDTCG(fromDTCG(source).build())).toEqual(source);
+  });
+
+  it.each([
+    [
+      'space.s',
+      createTheme().addScale({
+        name: 'space',
+        values: { s: '10PX' },
+        emit: true,
+      }),
+      /'space\.s' holds "10PX", which has no DTCG type/,
+    ],
+    [
+      'colors.veil',
+      createTheme().addColors({ veil: 'oklch(0.5 0.1 200 / 1.5)' }),
+      /'colors\.veil' "oklch\(0\.5 0\.1 200 \/ 1\.5\)" has alpha 1\.5/,
+    ],
+    [
+      'colors.haze',
+      createTheme().addColors({ haze: 'rgb(0 0 0 / 150%)' }),
+      /'colors\.haze' "rgb\(0 0 0 \/ 150%\)" has alpha 1\.5/,
+    ],
+    [
+      'easings.out',
+      createTheme().addScale({
+        name: 'easings',
+        values: { out: 'cubic-bezier(1.2, 0, 0.2, 1)' },
+        emit: true,
+      }),
+      /'easings\.out' "cubic-bezier\(1\.2, 0, 0\.2, 1\)" has an x outside 0 to 1/,
+    ],
+  ])('refuses to export %s, which would not import', (_, builder, message) => {
+    expect(() => toDTCG(builder.build())).toThrow(message);
   });
 });
