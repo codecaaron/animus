@@ -9,6 +9,7 @@ import type {
 import {
   type AbstractParser,
   type AbstractProps,
+  type ContractRuleEntry,
   type CSSProps,
   type SelectorAliasProps,
   type SystemProp,
@@ -25,6 +26,7 @@ import {
 } from '@animus-ui/core/binding';
 
 import type { AnimusExtended } from '../AnimusExtended';
+import type { ContractProps } from './contract';
 
 declare const ConsumerProps: unique symbol;
 declare const VariantConfigBrand: unique symbol;
@@ -43,6 +45,7 @@ type ExtendFn<
   S,
   AG,
   CP,
+  Rules extends readonly ContractRuleEntry[],
 > = {
   extend: () => AnimusExtended<
     PR,
@@ -51,7 +54,8 @@ type ExtendFn<
     V & Record<string, VariantConfig>,
     S & Record<string, {}>,
     AG & Record<string, true>,
-    CP & Record<string, SystemProp>
+    CP & Record<string, SystemProp>,
+    Rules
   >;
 };
 
@@ -99,8 +103,15 @@ type AnimusNativeProps<
   S,
   AG,
   CP extends Record<string, SystemProp>,
+  Rules extends readonly ContractRuleEntry[],
 > = Omit<ComponentPropsWithRef<E>, AnimusManagedKeys<PR, GR, V, S, AG, CP>> &
-  AnimusOwnProps<PR, GR, V, S, AG, CP>;
+  AnimusOwnProps<PR, GR, V, S, AG, CP> &
+  ContractProps<
+    Rules,
+    E extends string ? E : string,
+    V,
+    ComponentPropsWithRef<E>
+  >;
 
 type AnimusConsumerProps<
   El extends keyof JSX.IntrinsicElements,
@@ -110,7 +121,10 @@ type AnimusConsumerProps<
   S,
   AG,
   CP extends Record<string, SystemProp>,
-> = AnimusNativeProps<El, PR, GR, V, S, AG, CP> & { as?: AsTarget | undefined };
+  Rules extends readonly ContractRuleEntry[],
+> = AnimusNativeProps<El, PR, GR, V, S, AG, CP, Rules> & {
+  as?: AsTarget | undefined;
+};
 
 type ElementFor<As extends AsTarget, El extends keyof JSX.IntrinsicElements> = [
   AsTarget,
@@ -127,16 +141,35 @@ export type AnimusComponent<
   S,
   AG,
   CP extends Record<string, SystemProp>,
+  Rules extends readonly ContractRuleEntry[] = readonly [],
 > = ForwardRefExoticComponent<
-  AnimusNativeProps<El, PR, GR, V, S, AG, CP> & { as?: El | undefined }
+  AnimusNativeProps<El, PR, GR, V, S, AG, CP, Rules> & { as?: El | undefined }
 > &
   (<As extends AsTarget>(
-    props: AnimusNativeProps<ElementFor<As, El>, PR, GR, V, S, AG, CP> & {
+    props: AnimusNativeProps<
+      ElementFor<As, El>,
+      PR,
+      GR,
+      V,
+      S,
+      AG,
+      CP,
+      Rules
+    > & {
       as?: As | undefined;
     }
   ) => ReactNode) &
-  ExtendFn<PR, GR, BS, V, S, AG, CP> & {
-    readonly [ConsumerProps]: AnimusConsumerProps<El, PR, GR, V, S, AG, CP>;
+  ExtendFn<PR, GR, BS, V, S, AG, CP, Rules> & {
+    readonly [ConsumerProps]: AnimusConsumerProps<
+      El,
+      PR,
+      GR,
+      V,
+      S,
+      AG,
+      CP,
+      Rules
+    >;
     readonly [VariantConfigBrand]: V;
     readonly variantDefaults: Readonly<Record<string, string>>;
   };
@@ -220,6 +253,7 @@ type AnimusWrappedConsumerProps<
   AG,
   CP extends Record<string, SystemProp>,
   RK extends string,
+  Rules extends readonly ContractRuleEntry[],
 > = DistributiveOmit<
   ComponentPropsWithRef<C>,
   Exclude<AnimusManagedKeys<PR, GR, V, S, AG, CP>, 'as' | 'asChild'>
@@ -238,7 +272,8 @@ type AnimusWrappedConsumerProps<
           VariantProps<V>[K & keyof VariantProps<V>],
           undefined
         >;
-      });
+      }) &
+  ContractProps<Rules, string, V, ComponentPropsWithRef<C>>;
 
 export type AnimusWrappedComponent<
   C extends ComponentType<any>,
@@ -250,10 +285,11 @@ export type AnimusWrappedComponent<
   AG,
   CP extends Record<string, SystemProp>,
   RK extends string = never,
+  Rules extends readonly ContractRuleEntry[] = readonly [],
 > = ForwardRefExoticComponent<
-  AnimusWrappedConsumerProps<C, PR, GR, V, S, AG, CP, RK>
+  AnimusWrappedConsumerProps<C, PR, GR, V, S, AG, CP, RK, Rules>
 > &
-  ExtendFn<PR, GR, BS, V, S, AG, CP> & {
+  ExtendFn<PR, GR, BS, V, S, AG, CP, Rules> & {
     readonly [ConsumerProps]: AnimusWrappedConsumerProps<
       C,
       PR,
@@ -262,7 +298,8 @@ export type AnimusWrappedComponent<
       S,
       AG,
       CP,
-      RK
+      RK,
+      Rules
     >;
     readonly [VariantConfigBrand]: V;
     readonly variantDefaults: Readonly<Record<string, string>>;
@@ -300,7 +337,7 @@ export type SharedConfig<Slots extends Record<string, unknown>> = {
 type SealedProps<C> = C extends {
   readonly [ConsumerProps]: infer P;
 }
-  ? Omit<P, 'extend'> & { children?: ReactNode }
+  ? DistributiveOmit<P, 'extend'> & { children?: ReactNode }
   : C extends ForwardRefExoticComponent<infer P>
     ? Omit<P, 'extend'> & {
         className?: string | undefined;
