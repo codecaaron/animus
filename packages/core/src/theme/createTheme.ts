@@ -50,13 +50,20 @@ const COLOR_FUNCTION_PREFIXES = [
   'rgba(',
   'hsl(',
   'hsla(',
+  'hwb(',
   'oklch(',
   'oklab(',
   'lch(',
   'lab(',
   'color(',
   'color-mix(',
-];
+  'light-dark(',
+  'contrast-color(',
+] as const;
+
+type LiteralColor =
+  | `#${string}`
+  | `${(typeof COLOR_FUNCTION_PREFIXES)[number]}${string})`;
 
 function isLiteralColor(value: string): boolean {
   const v = value.trim();
@@ -369,6 +376,42 @@ type VarRefPath<Theme> = {
                 : never)}`
         : never;
 }[Exclude<ThemeScaleKeys<Theme>, `_${string}`>];
+
+type ColorPathOf<T> = T extends { colors: infer Colors }
+  ? {
+      [Key in keyof Colors & (string | number)]: [Colors[Key]] extends [never]
+        ? `${Key}`
+        : Colors[Key] extends `var(--${string})`
+          ? never
+          : `${Key}` | FoldedDefault<`${Key}`>;
+    }[keyof Colors & (string | number)]
+  : never;
+
+type ModeAliasTree<Leaf> = {
+  readonly [alias: string]: Leaf | ModeAliasTree<Leaf>;
+};
+
+type ModeAliasCheck<Aliases, Target> = {
+  [Key in keyof Aliases]: Aliases[Key] extends string
+    ? string extends Aliases[Key]
+      ? Aliases[Key]
+      : Aliases[Key] extends Target
+        ? Aliases[Key]
+        : Target
+    : Aliases[Key] extends Record<string, unknown>
+      ? ModeAliasCheck<Aliases[Key], Target>
+      : Target;
+};
+
+type ModeConfigCheck<Config, Target> = {
+  [Mode in keyof Config]: ModeAliasCheck<Config[Mode], Target>;
+};
+
+type WidenModeAliases<Aliases> = {
+  [Key in keyof Aliases]: Aliases[Key] extends string
+    ? string
+    : WidenModeAliases<Aliases[Key]>;
+};
 
 type OpenString<S extends string> = {} extends Record<S, true> ? true : false;
 
@@ -687,6 +730,7 @@ export class ThemeBuilder<
   T extends Record<string, unknown> = Record<string, unknown>,
   Emitted extends EmittedNames = NoEmitted,
   Stage extends ThemeBuilderStage = 'inherit',
+  Modes extends string = string,
 > {
   declare readonly [THEME_STAGE_BRAND]?: Stage;
 
@@ -708,7 +752,7 @@ export class ThemeBuilder<
     type Merged = OrderedOmit<T, 'breakpoints'> &
       Record<'breakpoints', { [K in keyof BP]: BP[K] }>;
     type Next = { [K in keyof Merged]: Merged[K] };
-    return new ThemeBuilder<Next, Emitted, 'extend'>(
+    return new ThemeBuilder<Next, Emitted, 'extend', Modes>(
       copyState(this._state, nextTheme)
     );
   }
@@ -741,7 +785,8 @@ export class ThemeBuilder<
         >
       >,
       WithEmitted<Emitted, EmittedThemeScalesOf<ThemeSourceOf<Source>>>,
-      Stage
+      Stage,
+      string
     >(copyState(this._state, nextTheme));
     next._state.declarationScales = overlayDeclarationScales(
       this._state.declarationScales,
@@ -757,7 +802,7 @@ export class ThemeBuilder<
   }
 
   extend<Source extends object>(
-    this: ThemeBuilder<T, Emitted, 'inherit'>,
+    this: ThemeBuilder<T, Emitted, 'inherit', Modes>,
     source: Source
   ): ThemeBuilder<
     WithDeclarationScales<
@@ -768,7 +813,8 @@ export class ThemeBuilder<
       >
     >,
     WithEmitted<Emitted, EmittedThemeScalesOf<ExtendedThemeSourceOf<Source>>>,
-    'inherit'
+    'inherit',
+    string
   > {
     const themeHalf: Record<string, unknown> = isLibraryBundle(source)
       ? (((source as { theme?: unknown }).theme ??
@@ -845,7 +891,8 @@ export class ThemeBuilder<
         >
       >,
       WithEmitted<Emitted, EmittedThemeScalesOf<ExtendedThemeSourceOf<Source>>>,
-      'inherit'
+      'inherit',
+      string
     >(copyState(this._state, nextTheme));
     next._state.extendProvenance = provenance;
     next._state.extendCount = sourceIndex;
@@ -913,20 +960,32 @@ export class ThemeBuilder<
     const next = new ThemeBuilder<
       Next,
       WithEmitted<Emitted, Record<'colors', true>>,
-      'extend'
+      'extend',
+      Modes
     >(copyState(this._state, nextTheme));
     next._state.emittedScales.add('colors');
     return next;
   }
 
   addColorModes<
-    Config extends Record<string, Record<string, unknown>>,
-    AliasKeys extends LiteralPaths<Config[keyof Config], '.', '_'> =
-      LiteralPaths<Config[keyof Config], '.', '_'>,
+    Config extends Record<
+      string,
+      ModeAliasTree<ColorPathOf<T> | LiteralColor | (string & {})>
+    >,
+    AliasKeys extends LiteralPaths<
+      WidenModeAliases<Config[keyof Config]>,
+      '.',
+      '_'
+    > = LiteralPaths<WidenModeAliases<Config[keyof Config]>, '.', '_'>,
   >(
-    initialMode: string,
-    modeConfig: Config,
-    options?: ColorModeOptions<Config>
+    initialMode: (keyof Config & string) | Modes,
+    modeConfig: Config extends ModeConfigCheck<
+      Config,
+      ColorPathOf<T> | LiteralColor
+    >
+      ? Config
+      : ModeConfigCheck<Config, ColorPathOf<T> | LiteralColor>,
+    options?: ColorModeOptions<Config, Modes>
   ) {
     const nestedColors = (this._state.theme.colors || {}) as Record<
       string,
@@ -978,9 +1037,12 @@ export class ThemeBuilder<
       AliasKeys;
     type Merged = OrderedOmit<T, 'colors'> & Record<'colors', ColorsWithModes>;
     type Next = { [K in keyof Merged]: Merged[K] };
-    return new ThemeBuilder<Next, Emitted, 'extend'>(
-      copyState(this._state, nextTheme)
-    );
+    return new ThemeBuilder<
+      Next,
+      Emitted,
+      'extend',
+      Modes | (keyof Config & string)
+    >(copyState(this._state, nextTheme));
   }
 
   addScale<
@@ -1027,7 +1089,7 @@ export class ThemeBuilder<
       ? NewScale
       : Flatten<MergeRecord<ExistingScale, NewScale>>;
     type Next = Flatten<OrderedOmit<T, Key> & Record<Key, NextScale>>;
-    const next = new ThemeBuilder<Next, NextEmitted, 'extend'>(
+    const next = new ThemeBuilder<Next, NextEmitted, 'extend', Modes>(
       copyState(this._state, nextTheme)
     );
     if (emit) next._state.emittedScales.add(name);
@@ -1082,7 +1144,7 @@ export class ThemeBuilder<
       OrderedOmit<T, '__declarationScales'> &
         Record<'__declarationScales', NextScales>
     >;
-    const next = new ThemeBuilder<Next, Emitted, 'extend'>(
+    const next = new ThemeBuilder<Next, Emitted, 'extend', Modes>(
       copyState(this._state, this._state.theme)
     );
     const merged = replace
@@ -1119,7 +1181,7 @@ export class ThemeBuilder<
         : T[K];
     };
 
-    const next = new ThemeBuilder<WithPhantoms, Emitted, 'extend'>(
+    const next = new ThemeBuilder<WithPhantoms, Emitted, 'extend', Modes>(
       copyState(this._state, this._state.theme)
     );
     const source: PropertySource = { method: 'declareContextualVars' };
@@ -1155,7 +1217,7 @@ export class ThemeBuilder<
     });
     type NextScale = Flatten<MergeRecord<T[Key], ReturnType<Fn>>>;
     type Next = Flatten<OrderedOmit<T, Key> & Record<Key, NextScale>>;
-    return new ThemeBuilder<Next, Emitted, 'extend'>(
+    return new ThemeBuilder<Next, Emitted, 'extend', Modes>(
       copyState(this._state, nextTheme)
     );
   }
@@ -1409,7 +1471,9 @@ export class ThemeBuilder<
 type EmptyTheme = { breakpoints: Record<string, number> };
 
 export function createTheme() {
-  return new ThemeBuilder<EmptyTheme>(createState());
+  return new ThemeBuilder<EmptyTheme, NoEmitted, 'inherit', never>(
+    createState()
+  );
 }
 
 interface SerializedDeclarationScale {

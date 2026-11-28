@@ -45,6 +45,24 @@ pub enum UnevaluatedKind {
     CapturedTransform,
 }
 
+impl UnevaluatedKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ComputedKey => "computed-key",
+            Self::Call => "call",
+            Self::Spread => "spread",
+            Self::Reference => "reference",
+            Self::Function => "function",
+            Self::Template => "template",
+            Self::Operator => "operator",
+            Self::Accessor => "accessor",
+            Self::Selector => "selector",
+            Self::Unsupported => "unsupported",
+            Self::CapturedTransform => "captured-transform",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StaticValue {
     Null,

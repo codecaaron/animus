@@ -108,6 +108,7 @@ export interface NapiSystemConfig {
   positionTryBlocks?: string
   viewTransitionBlocks?: string
   vocabularyWitnesses?: string
+  themeValues?: string
   dependencies: Array<string>
   missing?: Array<string>
   sourceThemeManifests?: string

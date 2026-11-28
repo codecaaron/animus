@@ -26,6 +26,7 @@ import type {
   ThemedCSSPropMap,
   ThemedPropValue,
   ThemedVariantOptions,
+  UnprefixedSelectorAlias,
   VariantConfig,
   VariantKeyOf,
 } from '@animus-ui/core';
@@ -159,6 +160,19 @@ export interface ContractRule<
   readonly require?: ContractRequirement;
   readonly dischargedByState?: readonly StateKeys[];
 }
+
+type NoExtraKeys<Value, Allowed> = {
+  readonly [K in Exclude<keyof Value, keyof Allowed>]: never;
+};
+
+type ExactContractRule<Rule, VMap> = Rule &
+  NoExtraKeys<Rule, ContractRule> &
+  (Rule extends { readonly require: infer Requirement }
+    ? { readonly require: NoExtraKeys<Requirement, ContractRequirement> }
+    : unknown) &
+  (Rule extends { readonly when: infer When }
+    ? { readonly when: NoExtraKeys<When, VMap> }
+    : unknown);
 
 export interface ContractRuleEntry {
   readonly when?: Readonly<
@@ -1242,7 +1256,7 @@ export interface EffectUiTerminals<
   C extends readonly ContractRuleEntry[] = readonly [],
 > extends EffectUiTerminalMethods<PR, GR, BS, V, S, AG, CP, C> {
   contract<const Rule extends ContractRule<VariantOptionMap<V>, StateKeyOf<S>>>(
-    rule: Rule
+    rule: ExactContractRule<Rule, VariantOptionMap<V>>
   ): EffectUiTerminals<PR, GR, BS, V, S, AG, CP, readonly [...C, Rule]>;
 }
 
@@ -1416,7 +1430,11 @@ export interface EffectUiSystemBuilder<
     Sels
   >;
   addSelectors<const Map extends Record<`_${string}`, string>>(
-    selectors: Map
+    selectors: Map & {
+      [K in keyof Map]: K extends `_${string}`
+        ? Map[K]
+        : UnprefixedSelectorAlias<`${K & (string | number)}`>;
+    }
   ): EffectUiSystemBuilder<PR, GR, Conds, Sels | (keyof Map & string)>;
   addConditions<const Map extends Record<`_${string}`, AtRuleValue>>(
     conditions: Map

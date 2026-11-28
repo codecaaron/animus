@@ -93,7 +93,7 @@ fn process_stage(
         stage
             .skipped
             .iter()
-            .map(|(key, reason)| skip_warning(binding, key, reason)),
+            .map(|skip| skip_warning(binding, &skip.property, &skip.reason)),
     );
     let Some(value) = &stage.value else {
         return Ok(());

@@ -162,6 +162,11 @@ export const reservedSelector = createCoreSystem().addSelectors({
   // @ts-expect-error
   _print: '&:hover',
 });
+export const unprefixedSelector = createCoreSystem().addSelectors({
+  _peerFocus: '.peer:focus ~ &',
+  // @ts-expect-error
+  peerHover: '.peer:hover ~ &',
+});
 export const conditionValue = createCoreSystem().addConditions({
   // @ts-expect-error
   _wide: '(min-width: 80rem)',

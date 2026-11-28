@@ -18,6 +18,7 @@ import type { EngineApi } from './engine-adapter';
 import type { HostExtensionPolicy } from './host-extensions';
 import type { PrefixNameConflict } from './prefix';
 import type { InvalidPropertyRegistration } from './property-registrations';
+import type { JsonBlock } from './tsconfig-paths';
 import type { WorkspacePackages } from './workspace-packages';
 
 export interface SystemConfig {
@@ -46,6 +47,59 @@ export interface SystemConfig {
   contextualProperties?: string[];
   prefixNameConflicts?: PrefixNameConflict[];
   generatedNamesJson?: string;
+  themeValuesJson?: string | null;
+}
+
+export interface SystemColorModes {
+  attribute: string;
+  modes: string[];
+  default: string | null;
+  systemPreference: { light: string; dark: string } | null;
+  values: Record<string, Record<string, string>>;
+}
+
+export interface SystemThemeValues {
+  values: Record<string, string>;
+  colorModes: SystemColorModes | null;
+}
+
+export function systemThemeValues(
+  system: Pick<SystemConfig, 'themeValuesJson'>
+): SystemThemeValues {
+  if (!system.themeValuesJson) return { values: {}, colorModes: null };
+  return parseInternalWire<SystemThemeValues>(
+    system.themeValuesJson,
+    "themeValuesJson (the theme's token values and color modes)"
+  );
+}
+
+export interface RegisteredKeyframes {
+  collection: string;
+  key: string;
+  name: string;
+  reference: string;
+  frames: Record<string, JsonBlock>;
+}
+
+export function registeredKeyframes(
+  system: Pick<SystemConfig, 'keyframesJson'>
+): RegisteredKeyframes[] {
+  if (!system.keyframesJson) return [];
+  const collections = parseInternalWire<
+    Record<
+      string,
+      Record<string, { name: string; frames: Record<string, JsonBlock> }>
+    >
+  >(system.keyframesJson, 'keyframesJson (the registered keyframes)');
+  return Object.entries(collections).flatMap(([collection, entries]) =>
+    Object.entries(entries).map(([key, { name, frames }]) => ({
+      collection,
+      key,
+      name,
+      reference: `${collection}.${key}`,
+      frames,
+    }))
+  );
 }
 
 export interface SystemLoadReads {
@@ -224,6 +278,7 @@ export function loadSystemConfig(
     dependencies: config.dependencies ?? [],
     missing: config.missing ?? [],
     sourceThemeManifestsJson: config.sourceThemeManifests || null,
+    themeValuesJson: config.themeValues || null,
   };
   if (declarationScalesJson)
     system.declarationScalesJson = declarationScalesJson;

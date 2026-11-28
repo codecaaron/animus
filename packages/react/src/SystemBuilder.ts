@@ -22,6 +22,7 @@ import {
   type SerializedConfig,
   type SystemBuilderStage,
   type SystemProp,
+  type UnprefixedSelectorAlias,
   type VocabularyNameCollision,
   type VocabularyRecord,
 } from '@animus-ui/core';
@@ -191,9 +192,11 @@ export interface SystemBuilder<
 
   addSelectors<S extends Record<`_${string}`, string>>(
     selectors: S & {
-      [K in keyof S]: K extends BuiltInConditionAlias | NarrowedAliases<Conds>
-        ? ReservedByConditionRegistry<K & string>
-        : S[K];
+      [K in keyof S]: K extends `_${string}`
+        ? K extends BuiltInConditionAlias | NarrowedAliases<Conds>
+          ? ReservedByConditionRegistry<K>
+          : S[K]
+        : UnprefixedSelectorAlias<`${K & (string | number)}`>;
     }
   ): SystemBuilder<
     PropReg,

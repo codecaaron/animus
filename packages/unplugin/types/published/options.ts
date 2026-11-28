@@ -64,10 +64,7 @@ export type _Options = [
   Assert<Equal<typeof named, typeof animusUnplugin>>,
   Assert<Equal<IsAny<typeof animusUnplugin>, false>>,
   Assert<
-    Equal<
-      Parameters<typeof animusRollup>,
-      [options?: AnimusUnpluginOptions | undefined]
-    >
+    Equal<Parameters<typeof animusRollup>, [options: AnimusUnpluginOptions]>
   >,
   Assert<
     Equal<Parameters<typeof animusRollup>, Parameters<typeof animusWebpack>>
@@ -84,12 +81,7 @@ export type _Options = [
       Parameters<typeof animusRollup>
     >
   >,
-  Assert<
-    Equal<
-      Parameters<typeof unpluginFactory>[0],
-      AnimusUnpluginOptions | undefined
-    >
-  >,
+  Assert<Equal<Parameters<typeof unpluginFactory>[0], AnimusUnpluginOptions>>,
   Assert<Equal<typeof FONT_PRELOADS_ASSET_NAME, 'animus-font-preloads.json'>>,
   Assert<Equal<ReturnType<typeof renderFontPreloads>, string>>,
   Assert<Equal<keyof FontPreload, 'href' | 'type' | 'faces' | 'fetchpriority'>>,
@@ -105,6 +97,8 @@ export const accepted = [
 
 // @ts-expect-error
 export const missingSystem: AnimusUnpluginOptions = { watch: true };
+// @ts-expect-error
+export const noOptions = animusRollup();
 // @ts-expect-error
 export const unknownKey = animusRollup({ system: './ds.ts', sistem: './x' });
 // @ts-expect-error

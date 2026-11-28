@@ -7,5 +7,6 @@ export default createConfigWithDeclarations({
     './src/compose.ts',
     './src/composeWithContext.ts',
     './src/appearance.ts',
+    './src/viewTransition.ts',
   ],
 });

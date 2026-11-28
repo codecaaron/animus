@@ -139,3 +139,40 @@ export const declarationMember = createTheme().addDeclarationScale({
   // @ts-expect-error
   values: { loud: { backgroundColor: true } },
 });
+export const modeUnknownToken = colored.addColorModes('paper', {
+  // @ts-expect-error
+  paper: { fg: 'nope' },
+});
+export const modeNonStringAlias = colored.addColorModes('paper', {
+  // @ts-expect-error
+  paper: { fg: 12 },
+});
+export const modeNestedUnknownToken = colored.addColorModes('paper', {
+  // @ts-expect-error
+  paper: { surface: { _: 'nope' } },
+});
+export const modeUnknownInitial = colored.addColorModes(
+  // @ts-expect-error
+  'nocturne',
+  { paper: { fg: 'ink' } }
+);
+export const basedOnUnknownBase = colored.addColorModes(
+  'paper',
+  { paper: { fg: 'ink' }, midnight: { fg: 'bone' } },
+  // @ts-expect-error
+  { basedOn: { midnight: 'nocturne' } }
+);
+export const modeAccepted = colored
+  .addColorModes(
+    'paper',
+    {
+      paper: { fg: 'brand.500', glow: 'light-dark(#fff, #000)' },
+      midnight: { fg: '#f5f2ea', glow: 'contrast-color(#2563eb)' },
+    },
+    { basedOn: { midnight: 'paper' } }
+  )
+  .addColorModes(
+    'midnight',
+    { sepia: { fg: 'bone' } },
+    { basedOn: { sepia: 'midnight' } }
+  );

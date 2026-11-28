@@ -267,3 +267,16 @@ export const contractRequirement = chain.contract({
   // @ts-expect-error
   require: { attr: ['href'] },
 });
+export const contractKeyBesideValid = chain.contract({
+  require: { attrs: ['href'] },
+  // @ts-expect-error
+  requires: { attrs: ['href'] },
+});
+export const contractRequirementBesideValid = chain.contract({
+  // @ts-expect-error
+  require: { attrs: ['href'], anyAttrs: ['title'] },
+});
+export const selectorPrefix = createSystem().addSelectors({
+  // @ts-expect-error
+  peerHover: '.peer:hover ~ &',
+});

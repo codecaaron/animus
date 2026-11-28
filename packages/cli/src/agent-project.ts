@@ -1,8 +1,5 @@
-import {
-  createEngineApi,
-  isEngineTransformExtension,
-} from '@animus-ui/extract/pipeline';
-import { engineApi, engineFactory } from '@animus-ui/extract/session';
+import { isEngineTransformExtension } from '@animus-ui/extract/pipeline';
+import { engineApi } from '@animus-ui/extract/session';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
@@ -16,13 +13,11 @@ import {
 import { checkReport } from './check';
 import { describeSystem, groupRegistry } from './describe';
 
-import type { CheckAnalysis, CheckedSource, CheckReport } from './check';
+import type { CheckedSource, CheckReport } from './check';
 import type { ResolvedCliConfig } from './config';
 import type { AnimusDescription } from './describe';
 import type {
-  AnalyzeProjectInputs,
-  EngineApi,
-  ExtractorEngine,
+  FullProjectManifest,
   SystemConfig,
 } from '@animus-ui/extract/pipeline';
 import type {
@@ -36,7 +31,6 @@ export interface CheckInput {
 }
 
 interface LoadedState {
-  inputs: AnalyzeProjectInputs;
   system: SystemConfig;
   description: AnimusDescription;
   stamps: Map<string, number>;
@@ -55,29 +49,11 @@ function modifiedAt(path: string): number {
 export class AgentProject {
   private session: ExtractionSession | null = null;
   private state: LoadedState | null = null;
-  private captured: AnalyzeProjectInputs | null = null;
-  private checkEngine: ExtractorEngine | null = null;
-  private readonly checker: EngineApi;
 
   constructor(
     readonly config: ResolvedCliConfig,
     private readonly logger: SessionLogger
-  ) {
-    this.checker = createEngineApi({
-      label: 'animus check',
-      loadNativeEngine: engineFactory,
-      store: {
-        getEngine: () => this.checkEngine,
-        setEngine: (engine) => {
-          this.checkEngine = engine;
-        },
-        getSentSources: () => null,
-        setSentSources: () => {},
-        getDriftWarned: () => true,
-        setDriftWarned: () => {},
-      },
-    })();
-  }
+  ) {}
 
   get root(): string {
     return this.config.root;
@@ -95,13 +71,8 @@ export class AgentProject {
           verbose: false,
         },
       };
-      const session = createCliSession(
-        run,
-        {
-          logger: this.logger,
-          engine: () => this.capturingEngine(session),
-        },
-        (line) => this.logger.info(line)
+      const session = createCliSession(run, { logger: this.logger }, (line) =>
+        this.logger.info(line)
       );
       session.persistArtifacts = false;
       session.hostSubstitutesAssets = true;
@@ -109,20 +80,18 @@ export class AgentProject {
       this.session = session;
     }
     const session = this.session;
-    this.captured = null;
     try {
       await session.runFullPipeline();
     } catch (error) {
       throw new ExtractionFailure(String(error));
     }
     const publication = session.publication;
-    const inputs = this.captured;
-    if (publication === null || inputs === null) {
+    if (publication === null || session.analysisInputs === null) {
       throw new EnvironmentFailure('The analysis published no result');
     }
     const analysed = JSON.parse(
       engineApi(session.key).fullManifestJson?.() ?? publication.manifestJson
-    ) as CheckAnalysis;
+    ) as FullProjectManifest;
     const stamps = new Map<string, number>();
     for (const path of [
       ...session.heldSources.keys(),
@@ -132,7 +101,6 @@ export class AgentProject {
       stamps.set(absolute, modifiedAt(absolute));
     }
     this.state = {
-      inputs,
       system: publication.system,
       description: describeSystem(
         this.root,
@@ -141,17 +109,6 @@ export class AgentProject {
         analysed
       ),
       stamps,
-    };
-  }
-
-  private capturingEngine(session: ExtractionSession): EngineApi {
-    const api = engineApi(session.key);
-    return {
-      ...api,
-      analyzeProject: (inputs, probeEvidence) => {
-        this.captured = inputs;
-        return api.analyzeProject(inputs, probeEvidence);
-      },
     };
   }
 
@@ -191,31 +148,15 @@ export class AgentProject {
       }
       return { file: posixPath(relative(this.root, absolute)), source: text };
     });
-    const named = new Map(sources.map((entry) => [entry.file, entry]));
-    const corpus = (
-      JSON.parse(state.inputs.filesJson) as Array<{
-        path: string;
-        source: string;
-        hash?: string;
-      }>
-    ).filter((entry) => !named.has(entry.path));
-    let manifestJson: string;
+    let analysis: FullProjectManifest;
     try {
-      manifestJson = this.checker.analyzeProject({
-        ...state.inputs,
-        filesJson: JSON.stringify([
-          ...corpus,
-          ...sources.map(({ file, source }) => ({ path: file, source })),
-        ]),
-        devMode: true,
-      });
+      analysis = this.session!.analyzeWith(
+        sources.map(({ file, source }) => ({ path: file, source })),
+        { devMode: true }
+      );
     } catch (error) {
       throw new ExtractionFailure(String(error));
     }
-    const analysis = JSON.parse(
-      this.checker.fullManifestJson?.() ?? manifestJson
-    ) as CheckAnalysis;
-    this.checkEngine = null;
     return checkReport(
       this.root,
       sources,
@@ -229,7 +170,6 @@ export class AgentProject {
   }
 
   close(): void {
-    this.checkEngine = null;
     this.session?.close();
     this.session = null;
     this.state = null;

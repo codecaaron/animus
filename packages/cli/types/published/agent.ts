@@ -17,12 +17,17 @@ import type {
   DescribedComponent,
   DescribedCondition,
   DescribedGroup,
+  DescribedKeyframes,
   DescribedProp,
   DescribedScale,
   DescribedSelector,
   DescribedToken,
   DescribedVariant,
 } from '@animus-ui/cli';
+import type {
+  JsonBlock,
+  ManifestDiagnosticReason,
+} from '@animus-ui/extract/pipeline';
 
 export type _Describe = [
   Assert<Equal<IsAny<AnimusDescription>, false>>,
@@ -40,10 +45,11 @@ export type _Describe = [
       | 'props'
       | 'selectors'
       | 'conditions'
+      | 'keyframes'
       | 'components'
     >
   >,
-  Assert<Equal<AnimusDescription['schema'], 1>>,
+  Assert<Equal<AnimusDescription['schema'], 2>>,
   Assert<Equal<AnimusDescription['breakpoints'], DescribedBreakpoint[]>>,
   Assert<Equal<AnimusDescription['colorModes'], DescribedColorModes | null>>,
   Assert<Equal<AnimusDescription['scales'], DescribedScale[]>>,
@@ -52,10 +58,29 @@ export type _Describe = [
   Assert<Equal<AnimusDescription['props'], DescribedProp[]>>,
   Assert<Equal<AnimusDescription['selectors'], DescribedSelector[]>>,
   Assert<Equal<AnimusDescription['conditions'], DescribedCondition[]>>,
+  Assert<Equal<AnimusDescription['keyframes'], DescribedKeyframes[]>>,
   Assert<Equal<AnimusDescription['components'], DescribedComponent[]>>,
   Assert<Equal<keyof DescribedBreakpoint, 'name' | 'value'>>,
-  Assert<Equal<keyof DescribedColorModes, 'attribute' | 'modes' | 'default'>>,
+  Assert<
+    Equal<
+      keyof DescribedColorModes,
+      'attribute' | 'modes' | 'default' | 'systemPreference'
+    >
+  >,
   Assert<Equal<DescribedColorModes['default'], string | null>>,
+  Assert<
+    Equal<
+      DescribedColorModes['systemPreference'],
+      { light: string; dark: string } | null
+    >
+  >,
+  Assert<
+    Equal<
+      keyof DescribedKeyframes,
+      'reference' | 'collection' | 'key' | 'name' | 'frames'
+    >
+  >,
+  Assert<Equal<DescribedKeyframes['frames'], Record<string, JsonBlock>>>,
   Assert<Equal<keyof DescribedScale, 'name' | 'tokens'>>,
   Assert<Equal<DescribedScale['tokens'], DescribedToken[]>>,
   Assert<
@@ -111,7 +136,7 @@ export type _Describe = [
 export type _Check = [
   Assert<Equal<IsAny<CheckReport>, false>>,
   Assert<Equal<keyof CheckReport, 'schema' | 'root' | 'ok' | 'files'>>,
-  Assert<Equal<CheckReport['schema'], 1>>,
+  Assert<Equal<CheckReport['schema'], 2>>,
   Assert<Equal<CheckReport['files'], CheckedFile[]>>,
   Assert<
     Equal<
@@ -145,6 +170,9 @@ export type _Check = [
       | 'level'
       | 'component'
       | 'message'
+      | 'property'
+      | 'value'
+      | 'reason'
       | 'token'
       | 'dropped'
       | 'line'
@@ -152,6 +180,8 @@ export type _Check = [
     >
   >,
   Assert<Equal<CheckDiagnostic['code'], string | null>>,
+  Assert<Equal<CheckDiagnostic['property'], string | null>>,
+  Assert<Equal<CheckDiagnostic['reason'], ManifestDiagnosticReason | null>>,
   Assert<Equal<CheckDiagnostic['level'], CheckLevel>>,
   Assert<Equal<CheckDiagnostic['line'], number | null>>,
   Assert<
@@ -160,12 +190,14 @@ export type _Check = [
       | 'component'
       | 'property'
       | 'reason'
+      | 'message'
       | 'value'
       | 'level'
       | 'line'
       | 'column'
     >
   >,
+  Assert<Equal<CheckedSkip['reason'], ManifestDiagnosticReason | null>>,
   Assert<
     Equal<
       keyof CheckedDynamicProp,

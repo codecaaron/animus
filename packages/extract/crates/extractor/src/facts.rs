@@ -39,7 +39,7 @@ pub struct StageFacts {
     pub method: String,
     pub value: Option<Value>,
     pub second_value: Option<Value>,
-    pub skipped: Vec<(String, String)>,
+    pub skipped: Vec<SkippedFact>,
     pub captured: Vec<CapturedTransformFact>,
     pub eval_error: Option<String>,
     #[serde(skip)]
@@ -54,6 +54,19 @@ pub struct StageFacts {
     pub block_keys: Vec<KeySource>,
     #[serde(skip)]
     pub skipped_at: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SkippedFact {
+    pub property: String,
+    pub reason: String,
+    pub code: &'static str,
+}
+
+impl SkippedFact {
+    pub(crate) fn new(property: String, reason: String, kind: crate::static_value::UnevaluatedKind) -> Self {
+        Self { property, reason, code: kind.code() }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -202,12 +215,12 @@ impl StageFacts {
         }
         skip.parent.push(skip.key.clone());
         self.skipped_at.push(skip.parent);
-        self.skipped.push((skip.key, skip.reason));
+        self.skipped.push(SkippedFact::new(skip.key, skip.reason, skip.kind));
     }
 
     fn record_unevaluated(&mut self, value: &mut StaticValue) {
         for (path, unevaluated) in eval::take_unevaluated_segments(value) {
-            self.skipped.push((path.join("."), unevaluated.clause));
+            self.skipped.push(SkippedFact::new(path.join("."), unevaluated.clause, unevaluated.kind));
             self.skipped_at.push(path);
         }
     }
@@ -421,6 +434,8 @@ pub struct FileFacts {
     pub declaration_roots: BTreeMap<String, String>,
     #[serde(skip)]
     pub global_keys: BTreeMap<String, Vec<KeySource>>,
+    #[serde(skip)]
+    pub registered_uses: Vec<crate::registered_uses::RegisteredUse>,
     #[serde(skip)]
     pub object_members: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(skip)]
@@ -1205,6 +1220,7 @@ pub(crate) fn structural_facts(ast: &OwnedAst, lowered: &crate::link::Lowered, o
         props_forwarding,
         declaration_roots: const_initializers.roots,
         global_keys: BTreeMap::new(),
+        registered_uses: Vec::new(),
         object_members: const_initializers.objects,
         facades: const_initializers.facades,
         unsafe_object_uses,

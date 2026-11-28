@@ -46,6 +46,8 @@ pub mod loads;
 pub mod module_specifiers;
 pub mod system_membership;
 pub mod usage_facts;
+pub(crate) mod value_site;
+pub mod registered_uses;
 pub mod chain_walk;
 pub mod css;
 pub(crate) mod css_tokens;
@@ -93,6 +95,7 @@ pub struct NapiSystemConfig {
     pub position_try_blocks: Option<String>,
     pub view_transition_blocks: Option<String>,
     pub vocabulary_witnesses: Option<String>,
+    pub theme_values: Option<String>,
     pub dependencies: Vec<String>,
     pub missing: Option<Vec<String>>,
     pub source_theme_manifests: Option<String>,
@@ -146,6 +149,7 @@ pub fn load_system_module(
         position_try_blocks: config.position_try_blocks,
         view_transition_blocks: config.view_transition_blocks,
         vocabulary_witnesses: config.vocabulary_witnesses,
+        theme_values: config.theme_values,
         dependencies: config.dependencies,
         missing: Some(config.missing),
         source_theme_manifests: config.source_theme_manifests,

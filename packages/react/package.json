@@ -50,6 +50,10 @@
     "./appearance": {
       "types": "./dist/appearance.d.ts",
       "import": "./dist/appearance.js"
+    },
+    "./view-transition": {
+      "types": "./dist/viewTransition.d.ts",
+      "import": "./dist/viewTransition.js"
     }
   },
   "publishConfig": {

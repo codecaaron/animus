@@ -2,14 +2,16 @@ import { effectiveLevel } from '@animus-ui/extract/pipeline';
 
 import { describeComponents } from './describe';
 
-import type { AnalysedProject, DescribedComponent } from './describe';
+import type { DescribedComponent } from './describe';
 import type {
   DiagnosticLevels,
+  FullProjectManifest,
   ManifestComponentSheets,
   ManifestDiagnostic,
+  ManifestDiagnosticReason,
 } from '@animus-ui/extract/pipeline';
 
-export const CHECK_SCHEMA = 1;
+export const CHECK_SCHEMA = 2;
 
 export interface CheckReport {
   schema: typeof CHECK_SCHEMA;
@@ -41,6 +43,9 @@ export interface CheckDiagnostic {
   level: CheckLevel;
   component: string | null;
   message: string;
+  property: string | null;
+  value: string | null;
+  reason: ManifestDiagnosticReason | null;
   token: string | null;
   dropped: string | null;
   line: number | null;
@@ -50,7 +55,8 @@ export interface CheckDiagnostic {
 export interface CheckedSkip {
   component: string;
   property: string | null;
-  reason: string;
+  reason: ManifestDiagnosticReason | null;
+  message: string;
   value: string | null;
   level: CheckLevel;
   line: number | null;
@@ -68,18 +74,6 @@ export interface CheckedDynamicProp {
 export interface CheckedSource {
   file: string;
   source: string;
-}
-
-export interface CheckAnalysis extends AnalysedProject {
-  diagnostics: ManifestDiagnostic[];
-  usageResidue: Array<{
-    binding: string;
-    prop: string;
-    file: string;
-    span: { start: number; end: number };
-    kind: string;
-  }>;
-  component_fragments: Record<string, ManifestComponentSheets>;
 }
 
 export interface CheckPolicy {
@@ -140,6 +134,9 @@ function checkDiagnostic(
     level,
     component: diagnostic.component || null,
     message: diagnostic.message,
+    property: diagnostic.property ?? null,
+    value: diagnostic.value ?? null,
+    reason: diagnostic.reason ?? null,
     token: diagnostic.token ?? null,
     dropped: diagnostic.dropped ?? null,
     line: diagnostic.line ?? null,
@@ -147,44 +144,10 @@ function checkDiagnostic(
   };
 }
 
-function literalForms(dropped: string): string[] {
-  if (!dropped.startsWith('"')) return [dropped];
-  try {
-    const text = String(JSON.parse(dropped));
-    return [`'${text}'`, `"${text}"`, `\`${text}\``];
-  } catch {
-    return [dropped];
-  }
-}
-
-function pinpoint(
-  source: Buffer,
-  span: [number, number] | undefined,
-  dropped: string | undefined
-): Partial<SourcePoint> {
-  if (span === undefined || dropped === undefined || dropped === '') return {};
-  const found: number[] = [];
-  for (const form of literalForms(dropped)) {
-    const needle = Buffer.from(form, 'utf8');
-    let at = source.indexOf(needle, span[0]);
-    while (at !== -1 && at + needle.length <= span[1]) {
-      const before = source[at - 1];
-      const after = source[at + needle.length];
-      const bounded = (byte: number | undefined) =>
-        byte === undefined || !/[\w.$-]/.test(String.fromCharCode(byte));
-      if (bounded(before) && bounded(after)) found.push(at);
-      at = source.indexOf(needle, at + 1);
-    }
-  }
-  return found.length === 1 ? locate(source, found[0]!) : {};
-}
-
-const SKIP_MESSAGE = /property '([^']+)' — (.+)$/;
-
 export function checkReport(
   root: string,
   sources: readonly CheckedSource[],
-  analysis: CheckAnalysis,
+  analysis: FullProjectManifest,
   registry: Record<string, string[]>,
   policy: CheckPolicy
 ): CheckReport {
@@ -200,12 +163,12 @@ export function checkReport(
       const level = effectiveLevel(diagnostic, policy);
       if (level === 'off') continue;
       if (diagnostic.code === SKIPPED_VALUE || diagnostic.kind === 'skip') {
-        const parsed = SKIP_MESSAGE.exec(diagnostic.message);
         skipped.push({
           component: diagnostic.component,
-          property: parsed?.[1] ?? null,
-          reason: parsed?.[2] ?? diagnostic.message,
-          value: diagnostic.dropped ?? null,
+          property: diagnostic.property ?? null,
+          reason: diagnostic.reason ?? null,
+          message: diagnostic.message,
+          value: diagnostic.value ?? diagnostic.dropped ?? null,
           level,
           line: diagnostic.line ?? null,
           column: diagnostic.column ?? null,
@@ -214,13 +177,7 @@ export function checkReport(
         diagnostic.token !== undefined ||
         TOKEN_CODES.has(diagnostic.code ?? '')
       ) {
-        const span = analysis.fileFacts[file]?.chains.find(
-          (chain) => chain.descriptor.binding === diagnostic.component
-        )?.descriptor.span;
-        tokenMisses.push({
-          ...checkDiagnostic(diagnostic, level),
-          ...pinpoint(bytes, span, diagnostic.dropped),
-        });
+        tokenMisses.push(checkDiagnostic(diagnostic, level));
       } else {
         diagnostics.push(checkDiagnostic(diagnostic, level));
       }
