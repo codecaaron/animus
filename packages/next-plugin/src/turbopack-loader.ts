@@ -204,7 +204,7 @@ function readStatus(sessionDir: string): AnalysisStatus | null {
 }
 
 const hasReadableDeadline = (status: AnalysisStatus): boolean =>
-  Object.prototype.toString.call(status.deadlineAt) === '[object Number]';
+  typeof status.deadlineAt === 'number';
 
 const CATCHUP_POLL_INITIAL_MS = 10;
 const CATCHUP_POLL_MAX_MS = 25;

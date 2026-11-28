@@ -49,10 +49,7 @@ interface NativeEngineModuleCandidate {
 function parseNativeEngineModule(
   candidate: NativeEngineModuleCandidate
 ): NativeModule {
-  if (
-    Object.prototype.toString.call(candidate.ExtractEngine) !==
-    '[object Function]'
-  ) {
+  if (typeof candidate.ExtractEngine !== 'function') {
     throw new TypeError('extractor NAPI module is missing ExtractEngine');
   }
   // SAFETY: the value comes from the repository-owned extractor.js bridge, and
@@ -216,8 +213,8 @@ function toEngineError<Thrown>(thrown: Thrown): Error {
   const error = new Error(String(thrown));
   const stack =
     thrown instanceof Object && 'stack' in thrown ? thrown.stack : null;
-  if (Object.prototype.toString.call(stack) === '[object String]') {
-    error.stack = String(stack);
+  if (typeof stack === 'string') {
+    error.stack = stack;
   }
   return error;
 }

@@ -24,15 +24,15 @@ export function isJsonObject(value: JsonValue): value is JsonObject {
 }
 
 export function isJsonString(value: JsonValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 export function isJsonNumber(value: JsonValue): value is number {
-  return Object.prototype.toString.call(value) === '[object Number]';
+  return typeof value === 'number';
 }
 
 export function isJsonBoolean(value: JsonValue): value is boolean {
-  return Object.prototype.toString.call(value) === '[object Boolean]';
+  return typeof value === 'boolean';
 }
 
 export function parseJsonObject(bytes: string, boundary: string): JsonObject {

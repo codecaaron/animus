@@ -46,7 +46,7 @@ type EntryPointValue =
   | { [condition: string]: EntryPointValue };
 
 function isEntryPointText(value: EntryPointValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 function isConditionBlock(

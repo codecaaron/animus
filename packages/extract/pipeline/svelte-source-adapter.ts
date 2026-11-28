@@ -201,15 +201,8 @@ const isCompilerReference = <Value>(
 ): value is Value & (SvelteCompilerRecord | Function) =>
   Object(value) === value;
 
-const isCompilerCallable = <Value>(value: Value): value is Value & Function => {
-  if (!isCompilerReference(value)) return false;
-  try {
-    Function.prototype.toString.call(value);
-    return true;
-  } catch {
-    return false;
-  }
-};
+const isCompilerCallable = <Value>(value: Value): value is Value & Function =>
+  typeof value === 'function';
 
 const isCompilerRecord = <Value>(
   value: Value

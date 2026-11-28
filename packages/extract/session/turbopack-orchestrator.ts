@@ -51,10 +51,7 @@ function errnoCode<Thrown>(error: Thrown): string | null {
 /** A primitive string, decided by the intrinsic tag. `Object(value) !== value`
  *  rejects boxed strings and a forged `Symbol.toStringTag`. */
 function isIntrinsicString<Value>(value: Value): value is Value & string {
-  return (
-    Object(value) !== value &&
-    Object.prototype.toString.call(value) === '[object String]'
-  );
+  return typeof value === 'string';
 }
 
 /** A directory tree under watch; closing it closes every watcher in it. */

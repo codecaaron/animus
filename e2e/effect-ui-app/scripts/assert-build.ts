@@ -45,7 +45,7 @@ function parseDependencyMap(
 
   const entries: [string, string][] = [];
   for (const [dependency, version] of Object.entries(value)) {
-    if (Object.prototype.toString.call(version) !== '[object String]') {
+    if (typeof version !== 'string') {
       throw new AssertionError(
         `Effect UI canary manifest dependency ${field}.${dependency} must have a string version`
       );

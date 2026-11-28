@@ -124,7 +124,7 @@ const loaderOf = (entry: UseEntry) =>
  *  without `auto`; or `icss: true`. */
 function allModules({ modules, icss }: ModuleOptions): boolean {
   if (icss === true || modules === true) return true;
-  if (Object.prototype.toString.call(modules) === '[object String]') {
+  if (typeof modules === 'string') {
     return true;
   }
   return (

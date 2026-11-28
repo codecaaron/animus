@@ -54,7 +54,7 @@ let nextSlotId = 0;
 function isFunctionValue(
   value: string | null | EffectUiViewFunction
 ): value is EffectUiViewFunction {
-  return Object.prototype.toString.call(value) === '[object Function]';
+  return typeof value === 'function';
 }
 
 function isBuilderTarget(
@@ -62,9 +62,9 @@ function isBuilderTarget(
 ): target is EffectUiBuilderLike {
   return (
     'forward' in target &&
-    Object.prototype.toString.call(target.forward) === '[object Function]' &&
+    typeof target.forward === 'function' &&
     'tag' in target &&
-    Object.prototype.toString.call(target.tag) === '[object String]'
+    typeof target.tag === 'string'
   );
 }
 
@@ -141,11 +141,11 @@ function matchesExpected(
   actual: EffectUiStyleValue,
   expected: string | readonly string[]
 ): boolean {
-  if (Object.prototype.toString.call(actual) !== '[object String]') {
+  if (typeof actual !== 'string') {
     return false;
   }
   if (Array.isArray(expected)) {
-    return expected.includes(String(actual));
+    return expected.includes(actual);
   }
   return actual === expected;
 }

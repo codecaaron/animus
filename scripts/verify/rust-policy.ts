@@ -194,7 +194,7 @@ function isTable(
 }
 
 function isText(value: CargoMetadataValue | undefined): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 // Absent `[package.metadata]` or an empty `ignored` array is compliant.

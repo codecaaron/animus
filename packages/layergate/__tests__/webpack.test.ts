@@ -211,8 +211,8 @@ function compiler(
   const entry = join(root, `${output}.mjs`);
   writeFileSync(
     entry,
-    Object.prototype.toString.call(sheets) === '[object String]'
-      ? String(sheets)
+    typeof sheets === 'string'
+      ? sheets
       : Object.entries(sheets)
           .map(
             ([name, request], index) =>

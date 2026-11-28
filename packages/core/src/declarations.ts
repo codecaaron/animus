@@ -54,11 +54,11 @@ function isRecord(
 }
 
 function isText(value: AuthoredDeclarationValue): value is string {
-  return tagOf(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 function isFiniteNumber(value: AuthoredDeclarationValue): value is number {
-  return tagOf(value) === '[object Number]' && Number.isFinite(value);
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
 export function isDeclarationProp(
@@ -160,7 +160,7 @@ function describeLeaf(value: AuthoredDeclarationValue): string {
   if (value === undefined) return 'undefined';
   if (Array.isArray(value)) return 'an array';
   if (isRecord(value)) return 'a nested record';
-  if (tagOf(value) === '[object Number]') return String(value);
+  if (typeof value === 'number') return String(value);
   return tagOf(value).slice(8, -1).toLowerCase();
 }
 

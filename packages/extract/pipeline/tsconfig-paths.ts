@@ -98,10 +98,7 @@ function isJsonKeyed(
 /** A JSON string, excluding the boxed `String` object, which no path join
  *  accepts. */
 export function isJsonString(value: JsonValue | undefined): value is string {
-  return (
-    Object(value) !== value &&
-    Object.prototype.toString.call(value) === '[object String]'
-  );
+  return typeof value === 'string';
 }
 
 interface TsconfigNode {

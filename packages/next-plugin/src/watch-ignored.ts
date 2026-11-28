@@ -27,12 +27,11 @@ export interface WatchOptions {
 /** The value arrives from a consumer's `next.config`, so the union above is a
  *  model of what webpack accepts, not a proof about the value in hand. */
 const isWatchIgnoreString = (ignored: WatchIgnored): ignored is string =>
-  Object.prototype.toString.call(ignored) === '[object String]';
+  typeof ignored === 'string';
 
 const isWatchIgnoreMatcher = (
   ignored: WatchIgnored
-): ignored is WatchIgnoreMatcher =>
-  Object.prototype.toString.call(ignored) === '[object Function]';
+): ignored is WatchIgnoreMatcher => typeof ignored === 'function';
 
 /** A glob as Watchpack compiles it (`glob-to-regexp` with `globstar` and
  *  `extended`, then matching the path or anything under it). */

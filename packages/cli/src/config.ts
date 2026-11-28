@@ -93,15 +93,8 @@ const isConfigReference = <Value>(
   value: Value
 ): value is Value & (ConfigRecord | Function) => Object(value) === value;
 
-const isConfigCallable = <Value>(value: Value): value is Value & Function => {
-  if (!isConfigReference(value)) return false;
-  try {
-    Function.prototype.toString.call(value);
-    return true;
-  } catch {
-    return false;
-  }
-};
+const isConfigCallable = <Value>(value: Value): value is Value & Function =>
+  typeof value === 'function';
 
 const isConfigRecord = <Value>(value: Value): value is Value & ConfigRecord =>
   isConfigReference(value) && !Array.isArray(value) && !isConfigCallable(value);

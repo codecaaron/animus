@@ -333,13 +333,10 @@ type CoreOptionValue =
  * Options are foreign JS, so a boxed `String`/`Boolean` must not pass: a
  * boxed value never behaves as the primitive its consumers expect.
  */
-const isString = (value: unknown): value is string =>
-  Object(value) !== value &&
-  Object.prototype.toString.call(value) === '[object String]';
+const isString = (value: unknown): value is string => typeof value === 'string';
 
 const isBoolean = (value: unknown): value is boolean =>
-  Object(value) !== value &&
-  Object.prototype.toString.call(value) === '[object Boolean]';
+  typeof value === 'boolean';
 
 const isVerbose = (value: unknown): value is boolean | 'trace' =>
   isBoolean(value) || value === 'trace';

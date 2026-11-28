@@ -358,7 +358,7 @@ function isBuilderLike(value: KitPartValue): value is EffectUiBuilderLike {
 }
 
 function isFunction(value: KitPartValue): value is PartFn {
-  return Object.prototype.toString.call(value) === '[object Function]';
+  return typeof value === 'function';
 }
 
 function applyClosureVariants(
@@ -373,7 +373,7 @@ function applyClosureVariants(
     // on their derived prototype.
     const host = next as StyleMethodHost;
     const method = host[key];
-    if (Object.prototype.toString.call(method) === '[object Function]') {
+    if (typeof method === 'function') {
       // SAFETY: verified callable variant method on the derived prototype.
       next = (method as (val: EffectUiStyleValue) => EffectUiBuilderLike).call(
         next,

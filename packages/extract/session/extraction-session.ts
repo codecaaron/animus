@@ -352,10 +352,7 @@ interface SessionArtifactRecords {
 /** Brands values read back off DISK. `Object(value) !== value` rejects
  *  boxed primitives; the tag is unspoofable by `Symbol.toStringTag`. */
 function isDiskString<Value>(value: Value): value is Value & string {
-  return (
-    Object(value) !== value &&
-    Object.prototype.toString.call(value) === '[object String]'
-  );
+  return typeof value === 'string';
 }
 
 /** Rejection of an attempt whose corpus holds an aborted parse. */
@@ -432,10 +429,7 @@ function misspelledHostSources(
 }
 
 function isDiskNumber<Value>(value: Value): value is Value & number {
-  return (
-    Object(value) !== value &&
-    Object.prototype.toString.call(value) === '[object Number]'
-  );
+  return typeof value === 'number';
 }
 
 /** The session's own system-props file, imported by absolute path: what a

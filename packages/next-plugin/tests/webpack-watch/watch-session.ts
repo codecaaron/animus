@@ -115,7 +115,7 @@ function initializeFixtureWebpackModule(
   candidate: FixtureWebpackModuleCandidate
 ): void {
   if (candidate.init === undefined) return;
-  if (Object.prototype.toString.call(candidate.init) !== '[object Function]') {
+  if (typeof candidate.init !== 'function') {
     throw new TypeError('fixture webpack module has an invalid init export');
   }
   // SAFETY: The function tag validates the optional init method; calling it
@@ -128,10 +128,7 @@ export function loadFixtureWebpack(webpackPath: string): FixtureWebpack {
   // Next 15 ships `{ init, webpack }` (init required before use); Next 16's
   // compiled bundle exposes the same surface via lazy getters with no init.
   initializeFixtureWebpackModule(webpackModule);
-  if (
-    Object.prototype.toString.call(webpackModule.webpack) !==
-    '[object Function]'
-  ) {
+  if (typeof webpackModule.webpack !== 'function') {
     throw new TypeError('fixture webpack module has an invalid webpack export');
   }
   // SAFETY: The post-init function tag establishes the callable webpack
@@ -557,7 +554,7 @@ function scopeWatcherToProjectFiles(
         entry instanceof RegExp ? entry.test(path) : path === entry
       );
     }
-    if (Object.prototype.toString.call(base) === '[object Function]') {
+    if (typeof base === 'function') {
       // SAFETY: WatchIgnored admits one callable variant, and the function tag
       // distinguishes it once null, RegExp, and array are excluded.
       return Boolean((base as WatchIgnoreMatcher)(path));

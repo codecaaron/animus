@@ -326,7 +326,7 @@ function isJsonObject(value: JsonValue | undefined): value is JsonObject {
 }
 
 function isJsonString(value: JsonValue | undefined): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 function readJson(path: string): JsonValue | undefined {

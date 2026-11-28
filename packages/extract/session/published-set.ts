@@ -34,11 +34,11 @@ function isPublishedSetRecord(
 }
 
 function isPublishedSetString(value: PublishedSetJsonValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 function isPublishedSetNumber(value: PublishedSetJsonValue): value is number {
-  return Object.prototype.toString.call(value) === '[object Number]';
+  return typeof value === 'number';
 }
 
 export interface CommitRecord {

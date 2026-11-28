@@ -47,7 +47,7 @@ function isAttwBlock(value: AttwValue): value is AttwBlock {
 }
 
 function isAttwText(value: AttwValue): value is string {
-  return Object.prototype.toString.call(value) === '[object String]';
+  return typeof value === 'string';
 }
 
 interface AttwProblem {
