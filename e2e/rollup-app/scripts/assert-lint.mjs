@@ -41,6 +41,7 @@ try {
       rules: {
         'animus/diagnostics-warn': 'warn',
         'animus/no-raw-token-value': 'warn',
+        'animus/no-unused-variant': 'warn',
       },
     })
   );
@@ -62,6 +63,19 @@ try {
       `lint: no strict-token-miss finding at Card.tsx:4:20:\n${lint.stdout}${lint.stderr}`
     );
   }
+  const unused = findings.filter(
+    ({ code }) => code === 'animus(no-unused-variant)'
+  );
+  if (
+    unused.length !== 1 ||
+    !unused[0].message.startsWith("Variant option 'lg' of 'size'") ||
+    unused[0].labels[0]?.span.line !== 7 ||
+    unused[0].labels[0]?.span.column !== 49
+  ) {
+    throw new Error(
+      `lint: no single unused-variant finding at Card.tsx:7:49:\n${lint.stdout}${lint.stderr}`
+    );
+  }
   const fix = spawnSync(oxlint, ['-c', config, '--fix', card], {
     cwd: lane,
     encoding: 'utf-8',
@@ -73,7 +87,7 @@ try {
     );
   }
   console.log(
-    'lint: the token miss is reported at Card.tsx:4:20 and --fix writes its token'
+    'lint: the token miss is reported at Card.tsx:4:20 and --fix writes its token; the unused option lg at Card.tsx:7:49'
   );
 } finally {
   rmSync(root, { recursive: true, force: true });

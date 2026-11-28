@@ -10699,6 +10699,8 @@ fn record_unwritten_options(
                 });
             }
         }
+    } else {
+        result.states_known.insert(binding.to_string());
     }
 }
 

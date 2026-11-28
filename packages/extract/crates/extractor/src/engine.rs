@@ -1381,6 +1381,7 @@ impl ExtractEngine {
         if let Some(provenance) = &mut css.slot_provenance {
             provenance.locate(&mut lines);
         }
+        crate::reconcile::locate_lines(&mut css.reconciliation, &mut lines);
         self.css = Some(css);
         clock.mark("post");
         let manifest = self.manifest_json(false);
@@ -5465,11 +5466,11 @@ export const App = () => <Box tone="red" />;
             let end = css[at..].find('}')? + at + 1;
             Some(css[at..end].to_string())
         };
-        for gone in [0, 3] {
+        for gone in [0, 3, 4] {
             assert_eq!(rule(&pruned, gone), None, "compound {gone} kept:\n{pruned}");
         }
         let all = css(source("<Tag size='lg' busy /><Tag size='md' tone='loud' />"));
-        for kept in [1, 2, 4, 5] {
+        for kept in [1, 2, 5] {
             let kept_rule = rule(&pruned, kept);
             assert!(kept_rule.is_some(), "compound {kept} dropped:\n{pruned}");
             assert_eq!(kept_rule, rule(&all, kept), "compound {kept} changed");

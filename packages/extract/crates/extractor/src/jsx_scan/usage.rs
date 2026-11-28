@@ -55,6 +55,8 @@ pub struct UsageScanResult {
     pub residue_sites: Vec<UsageResidueSite>,
     pub variant_usages: Vec<VariantUsage>,
     pub state_usages: Vec<StateUsage>,
+    #[serde(skip)]
+    pub states_known: FxHashSet<String>,
     pub rendered_components: FxHashSet<String>,
     #[serde(skip)]
     pub identity_uncertain: bool,

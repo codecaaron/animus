@@ -132,7 +132,11 @@ import { LazyWatchKeys } from '../pipeline/watch-keys';
 import { writeAtomically } from '../pipeline/write-atomically';
 import { COALESCING_WINDOW_MS } from './coalescing-window';
 import { buildPropOrderFile } from './prop-order';
-import { buildDiagnosticsFile, buildTokensFile } from './publish-lint-files';
+import {
+  buildDiagnosticsFile,
+  buildTokensFile,
+  buildUnusedFile,
+} from './publish-lint-files';
 import {
   checkLockLiveness,
   holdDirectoryClaim,
@@ -166,6 +170,7 @@ import {
   lintFilePath,
   PROP_ORDER_ARTIFACT,
   TOKENS_ARTIFACT,
+  UNUSED_ARTIFACT,
   systemPropsPath,
 } from './session-paths';
 import {
@@ -214,7 +219,7 @@ import type {
 } from '../pipeline/index';
 import type { FullProjectManifest } from '../pipeline/manifest-schema';
 import type { ExtractModuleFactsResult } from '../pipeline/source-ingestion';
-import type { DiagnosticsFile, TokensFile } from './lint-files';
+import type { DiagnosticsFile, TokensFile, UnusedFile } from './lint-files';
 import type { PropOrderFile } from './prop-order';
 import type { LintInputs } from './publish-lint-files';
 import type { SessionResolutionContext } from './resolve-packages';
@@ -3283,7 +3288,7 @@ export class ExtractionSession {
 
   private writeLintFile(
     name: string,
-    payload: PropOrderFile | DiagnosticsFile | TokensFile
+    payload: PropOrderFile | DiagnosticsFile | TokensFile | UnusedFile
   ): boolean {
     const path = lintFilePath(this.rootDir!, name);
     const content = `${JSON.stringify(payload)}\n`;
@@ -3337,6 +3342,7 @@ export class ExtractionSession {
         TOKENS_ARTIFACT,
         buildTokensFile(inputs, manifest, fileFacts ?? {}, system)
       ),
+      this.writeLintFile(UNUSED_ARTIFACT, buildUnusedFile(inputs, manifest)),
     ];
     if (written.every(Boolean)) {
       this.lintFilesWrittenTo = join(inputs.rootDir, ANIMUS_ARTIFACT_DIR);

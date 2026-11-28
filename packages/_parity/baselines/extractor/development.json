@@ -2,7 +2,7 @@
   "corpusSha256": "d2dc8c6395d524b51bee1fc0f0bee357a0d042223ae09b90b063e668bbc9cdc4",
   "engine": "extractor",
   "mode": "development",
-  "refreshIntent": "core-react-package-split-20261127",
+  "refreshIntent": "prune-unselected-options-20261128",
   "surfaceSchemaSha256": "43eb1265e97aab8497c11ca05e8a4159a6d4f4b69a6837a704e1d96fa75eb108",
   "units": {
     "extract-all": {

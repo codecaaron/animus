@@ -41,6 +41,8 @@ export const DIAGNOSTICS_ARTIFACT = 'diagnostics.json';
 
 export const TOKENS_ARTIFACT = 'tokens.json';
 
+export const UNUSED_ARTIFACT = 'unused.json';
+
 export function lintFilePath(rootDir: string, name: string): string {
   return join(rootDir, ANIMUS_ARTIFACT_DIR, name);
 }

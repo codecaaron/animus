@@ -22,7 +22,7 @@ export function App() {
         <Button size="medium" intent="secondary">
           Medium Secondary
         </Button>
-        <Button size="large" intent="danger">
+        <Button size="large" intent="danger" disabled>
           Large Danger
         </Button>
       </Stack>

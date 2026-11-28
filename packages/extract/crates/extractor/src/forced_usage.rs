@@ -127,6 +127,11 @@ pub fn build_forced_injection(
             out.report.components_forced += 1;
             out.report.details.push(EliminatedDetail {
                 component: name.clone(),
+                file: None,
+                prop: None,
+                at: None,
+                kept_elsewhere: false,
+                index: 0,
                 kind: "forced".to_string(),
                 name: None,
                 reason: "component kept: forced by staticCss (not rendered in any analyzed file)"
@@ -360,6 +365,11 @@ fn record_forced_variant(
         out.report.variants_forced += 1;
         out.report.details.push(EliminatedDetail {
             component: binding.to_string(),
+            file: None,
+            prop: Some(prop.to_string()),
+            at: None,
+            kept_elsewhere: false,
+            index: 0,
             kind: "forced".to_string(),
             name: Some(option.to_string()),
             reason: format!(
@@ -389,6 +399,11 @@ fn push_forced_state(
         out.report.states_forced += 1;
         out.report.details.push(EliminatedDetail {
             component: binding.to_string(),
+            file: None,
+            prop: None,
+            at: None,
+            kept_elsewhere: false,
+            index: 0,
             kind: "forced".to_string(),
             name: Some(state.to_string()),
             reason: "state kept: forced by staticCss".to_string(),

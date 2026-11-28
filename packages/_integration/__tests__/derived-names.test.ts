@@ -24,7 +24,9 @@ export const Child = Parent.extend().compound({ size: 'sm' }, { display: 'inline
 export const App = ({ v }) => (
   <>
     <Parent size="sm" tone={v} x-tone={v} lift={v} raise={v} __proto__={v} />
+    <Parent size="lg" />
     <Child size="lg" tone={v} />
+    <Child size="sm" />
   </>
 );`;
   const { manifest, css } = runPipeline([{ path, source }]);

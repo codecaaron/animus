@@ -23,6 +23,17 @@ pub struct ChainStage {
     pub method: String,
     pub arg_span: (u32, u32),
     pub second_arg_span: Option<(u32, u32)>,
+    #[serde(skip)]
+    pub method_at: u32,
+    #[serde(skip)]
+    pub keys: Vec<StageKey>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StageKey {
+    pub axis: Option<String>,
+    pub name: String,
+    pub at: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -59,11 +59,21 @@ export interface ManifestCrossFileFacts {
   stateNames: Record<string, string[]>;
 }
 
+export interface ManifestDefinitionAt {
+  file: string;
+  line?: number;
+  column?: number;
+}
+
 export interface ManifestEliminatedDetail {
   component: string;
+  file: string | null;
   kind: string;
+  prop: string | null;
   name: string | null;
   reason: string;
+  at: ManifestDefinitionAt | null;
+  kept_elsewhere: boolean;
 }
 
 export interface ManifestReconciliationReport {
