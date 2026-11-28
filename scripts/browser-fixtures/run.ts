@@ -15,6 +15,7 @@ import {
   VIEWPORT_WIDTH,
   type FixtureCase,
 } from './cases';
+import { equivalenceCases } from './equivalence';
 import { scopeBlockCases } from './scope-blocks';
 import { slotVariableCases } from './slot-variables';
 
@@ -79,8 +80,9 @@ async function showcaseCases(): Promise<FixtureCase[]> {
 async function main(): Promise<void> {
   const cases = [
     ...PLATFORM_CASES,
-    ...slotVariableCases(ROOT),
+    ...slotVariableCases(),
     ...scopeBlockCases(ROOT),
+    ...equivalenceCases(),
     ...(await showcaseCases()),
   ];
   const browser = await chromium.launch();

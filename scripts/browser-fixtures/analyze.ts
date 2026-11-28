@@ -2,7 +2,12 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createEngineApi } from '../../packages/extract/pipeline/index';
+import {
+  assembleStylesheet,
+  createEngineApi,
+  postProcessCss,
+  resolveLightningTargets,
+} from '../../packages/extract/pipeline/index';
 
 import type { ExtractorEngine } from '../../packages/extract/pipeline/index';
 
@@ -68,4 +73,18 @@ export function analyzeFixture({
     transformSourcesJson: null,
   });
   return JSON.parse(manifestJson);
+}
+
+export function fixtureStylesheet(
+  manifest: { css: string; sheets: { global: string } },
+  variableCss: string
+): string {
+  return postProcessCss(
+    assembleStylesheet({
+      variableCss,
+      globalCss: manifest.sheets.global,
+      componentCss: manifest.css,
+    }),
+    { minify: true, targets: resolveLightningTargets(undefined, ROOT) }
+  );
 }

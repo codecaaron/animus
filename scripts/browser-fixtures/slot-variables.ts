@@ -1,13 +1,7 @@
 import { createSystem, createTheme } from '../../packages/core/src/index';
 import { resolveClasses } from '../../packages/core/src/runtime/resolveClasses';
-import {
-  applyUnitFallback,
-  assembleStylesheet,
-  buildDynamicPropConfig,
-  postProcessCss,
-  resolveLightningTargets,
-} from '../../packages/extract/pipeline/index';
-import { analyzeFixture } from './analyze';
+import { buildDynamicPropConfig } from '../../packages/extract/pipeline/index';
+import { analyzeFixture, fixtureStylesheet } from './analyze';
 
 import type { FixtureCase, Probe } from './cases';
 
@@ -27,7 +21,7 @@ export const App = ({ n }) => <><Box p={n} /><Slide pl={n} /></>;`;
 type SlotValue = string | Partial<Record<'_' | 'sm' | 'md', string>>;
 type Props = Partial<Record<'p' | 'pl', SlotValue>>;
 
-export function slotVariableCases(root: string): FixtureCase[] {
+export function slotVariableCases(): FixtureCase[] {
   const theme = createTheme()
     .addBreakpoints({ sm: 600, md: 800 })
     .build()
@@ -46,14 +40,7 @@ export function slotVariableCases(root: string): FixtureCase[] {
     theme,
     config,
   });
-  const css = postProcessCss(
-    assembleStylesheet({
-      variableCss: theme.variableCss,
-      globalCss: manifest.sheets.global,
-      componentCss: applyUnitFallback(manifest.css),
-    }),
-    { minify: true, targets: resolveLightningTargets(undefined, root) }
-  );
+  const css = fixtureStylesheet(manifest, theme.variableCss);
   const dynamicPropConfig = buildDynamicPropConfig(manifest.dynamic_props);
   const resolve = (binding: string, props: Props) => {
     const { classes, dynamicStyle } = resolveClasses(
