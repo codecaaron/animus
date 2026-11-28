@@ -1,8 +1,6 @@
 import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { animusExtract } from '@animus-ui/vite-plugin';
-import mdx from '@mdx-js/rollup';
 import react from '@vitejs/plugin-react';
-import remarkGfm from 'remark-gfm';
 import { defineConfig } from 'vite';
 
 import { theme } from './src/ds';
@@ -33,14 +31,7 @@ export default defineConfig({
     },
   },
   plugins: [
-    {
-      enforce: 'pre',
-      ...mdx({
-        remarkPlugins: [remarkGfm],
-        providerImportSource: '@mdx-js/react',
-      }),
-    },
-    react({ include: /\.(mdx|js|jsx|ts|tsx)$/ }),
+    react(),
     animusExtract({
       system: './src/ds.ts',
       appearanceBootstrap,

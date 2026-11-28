@@ -42,14 +42,6 @@ jobs:
       - name: Lint
         run: bunx vp run verify:lint
 
-      - name: NAPI loading contract check
-        run: |
-          if grep -rn "require('@animus-ui/extract')" packages/_integration/__tests__/; then
-            echo "ERROR: require('@animus-ui/extract') in _integration tests violates the NAPI loading contract."
-            echo "Use require('../../extract/extractor.js') instead. See packages/_integration/CLAUDE.md."
-            exit 1
-          fi
-
   # ─── Rust unit tests (debug profile, no NAPI binary) ─────
   test-rust:
     runs-on: ubuntu-latest
@@ -232,18 +224,6 @@ jobs:
           bunx vp run @animus-ui/showcase#verify:build
           bunx vp run @animus-ui/showcase#verify:assert
 
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-showcase
-          path: packages/showcase/.receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-          if-no-files-found: error
-
   # ─── Next consumer lane (build + assert on every push) ──
   verify-next:
     needs: [build-extract]
@@ -276,18 +256,6 @@ jobs:
           bunx vp run @animus-ui/next-app#verify:assert
           bunx vp run @animus-ui/next-app#verify:prefixed
 
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-next
-          path: e2e/next-app/.receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-          if-no-files-found: error
-
   # ─── Vite consumer lane (build + assert on every push) ──
   verify-vite:
     needs: [build-extract]
@@ -319,23 +287,6 @@ jobs:
           bunx vp run @animus-ui/vite-app#verify:build
           bunx vp run @animus-ui/vite-app#verify:assert
           bunx vp run @animus-ui/vite-app#verify:prefixed
-
-      - name: List lane receipts (diagnosing empty artifact)
-        # The receipt writes locally and next-app's analog uploads fine;
-        # this ls decides where the CI-side write goes missing. Flip the
-        # upload below to if-no-files-found: error once diagnosed.
-        run: ls -la e2e/vite-app/.receipts/ || echo "receipts dir absent"
-
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-vite
-          path: e2e/vite-app/.receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
 
   # ─── Supported Worker consumer release gate ────────────
   verify-workers:
@@ -396,18 +347,6 @@ jobs:
 
       - name: Packed consumer lane
         run: bunx vp run verify:packed
-
-      - name: Upload lane receipts
-        uses: actions/upload-artifact@v7
-        with:
-          name: receipts-packed
-          path: e2e/packed-app/.staging/receipts/
-          # .receipts is a dot-directory: upload-artifact excludes hidden
-          # files by default even when the path names the hidden dir (the
-          # v0.1.3 receipts outage; also the likely cause of the original
-          # empty verify-vite artifact).
-          include-hidden-files: true
-          if-no-files-found: error
 
   # ─── Speed gate (only where a release publishes) ────────
   bench:

@@ -48,9 +48,6 @@ tsconfig.tsbuildinfo
 # NAPI build artifacts (binary only — index.js and index.d.ts are committed)
 *.node
 
-# code-hygiene cascade postmortem audit (truncated per-run)
-.hygiene/
-
 # Agents
 .claude
 # Shared Markdown tracker; this checkout keeps an ignored link.
@@ -64,18 +61,10 @@ tsconfig.tsbuildinfo
 
 tmp
 
-# Live oxlint test fixtures (scripts/hygiene/delete-unused.test.ts) are
-# DELIBERATELY NOT ignored here. `vp lint --no-ignore` disables `.eslintignore`
-# / `--ignore-path` / `--ignore-pattern` only — it does NOT disable .gitignore,
-# so any fixture path listed here is skipped by the linter ("No files found to
-# lint", number_of_files: 0) and the live-integration gate silently inspects
-# nothing. The former `.live-test-fixtures-*` entry did exactly that. The tests
-# create `livetestfixtures-*` at the repo root and remove them in a `finally`.
-
 # packed consumer lane staging (verify:packed)
 e2e/packed-app/.staging/
 
-# per-lane verification receipts (verify:assert:* — increment 06)
+# verify:browser-fixtures receipt
 .receipts/
 # internal notes stay ignored; the consumer contract page SHIPS
 # (openspec: standalone-extraction-cli inc 07 — a bare `docs` dir pattern

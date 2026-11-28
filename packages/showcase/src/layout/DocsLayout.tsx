@@ -2,7 +2,6 @@ import { Outlet } from 'react-router-dom';
 
 import { compose } from '@animus-ui/react';
 
-import { DocsContentProvider } from '../components/docs/MDXProvider';
 import { PageNav } from '../components/docs/PageNav';
 import { PageToc } from '../components/docs/PageToc';
 import { Sidebar } from '../components/docs/Sidebar';
@@ -104,6 +103,14 @@ const LayoutToc = ds
   })
   .asElement('aside');
 
+const ContentWrapper = ds
+  .styles({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0,
+  })
+  .asElement('div');
+
 const Layout = compose(
   {
     Root: LayoutRoot,
@@ -121,9 +128,9 @@ export function DocsLayout() {
         <Sidebar />
       </Layout.Sidebar>
       <Layout.Content>
-        <DocsContentProvider>
+        <ContentWrapper>
           <Outlet />
-        </DocsContentProvider>
+        </ContentWrapper>
         <PageNav />
       </Layout.Content>
       <Layout.Toc>

@@ -4,12 +4,10 @@ import {
   findJsFiles,
   readAllConcat,
   readRequiredCss,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import svelteManifest from 'svelte/package.json' with { type: 'json' };
 
 import manifest from '../package.json' with { type: 'json' };
 
@@ -112,23 +110,6 @@ function ruleBody(css: string, selector: string): string | undefined {
     if (selectors.includes(selector)) return match[2];
   }
   return undefined;
-}
-
-function emitLaneReceipt(): void {
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-svelte.json'),
-    {
-      lane: '@animus-ui/svelte-app#verify:assert',
-      host: 'svelte',
-      hostVersion: svelteManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'vite.config.ts'),
-    }
-  );
-  console.log(
-    `[svelte-app:assert] receipt → .receipts/verify-assert-svelte.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
 }
 
 function assertFrameworkNeutralArtifact(
@@ -268,8 +249,6 @@ async function main(): Promise<void> {
   console.log(
     `[svelte-app:assert] client CSS and SSR runtime matched ${gapClass}; literal loud, dynamic offset, React runtime, and builder code were absent from production artifacts`
   );
-
-  emitLaneReceipt();
 }
 
 await main();

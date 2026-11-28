@@ -11,7 +11,6 @@ const typescriptTestTargets = [
   'packages/cli/tests',
   'packages/unplugin/tests',
   'packages/layergate/__tests__',
-  'packages/oracle/__tests__',
   'packages/extract/tests/session',
   'packages/extract/tests/bundle-removal.test.ts',
   'packages/extract/tests/css-keywords.test.ts',
@@ -73,7 +72,6 @@ const temporaryProtectedCoreAntiSlopOverride = {
     'packages/core/src/runtime/is-dev.ts',
     'packages/react/src/runtime/is-dev.ts',
     'packages/core/src/runtime/resolveClasses.ts',
-    'packages/core/src/runtime/witness.ts',
     'packages/core/src/scales/createScale.ts',
     'packages/core/src/selectors.ts',
     'packages/core/src/theme/createTheme.ts',
@@ -95,18 +93,15 @@ const temporaryProtectedCoreAntiSlopOverride = {
     'anti-slop/no-chained-type-assertions': 'off',
     'anti-slop/no-conditional-empty-object-spread': 'off',
     'anti-slop/no-known-value-widening': 'off',
-    'anti-slop/no-module-mocking': 'off',
     'anti-slop/no-object-parameters': 'off',
     'anti-slop/no-reflect-apply': 'off',
     'anti-slop/no-reflect-get': 'off',
-    'anti-slop/no-runtime-typeof': 'off',
     'anti-slop/no-shape-in-symbol-names': 'off',
     'anti-slop/no-unknown-parameters': 'off',
     'anti-slop/no-unknown-returns': 'off',
     'anti-slop/no-unknown-type-aliases': 'off',
     'anti-slop/no-unsafe-dictionary-type': 'off',
     'anti-slop/no-widen-then-assert': 'off',
-    'anti-slop/require-safety-comment-for-type-assertion': 'off',
   },
 } satisfies OxlintOverride;
 
@@ -127,18 +122,15 @@ export default defineConfig({
       'anti-slop/no-chained-type-assertions': 'error',
       'anti-slop/no-conditional-empty-object-spread': 'error',
       'anti-slop/no-known-value-widening': 'error',
-      'anti-slop/no-module-mocking': 'error',
       'anti-slop/no-object-parameters': 'error',
       'anti-slop/no-reflect-apply': 'error',
       'anti-slop/no-reflect-get': 'error',
-      'anti-slop/no-runtime-typeof': 'error',
       'anti-slop/no-shape-in-symbol-names': 'error',
       'anti-slop/no-unknown-parameters': 'error',
       'anti-slop/no-unknown-returns': 'error',
       'anti-slop/no-unknown-type-aliases': 'error',
       'anti-slop/no-unsafe-dictionary-type': 'error',
       'anti-slop/no-widen-then-assert': 'error',
-      'anti-slop/require-safety-comment-for-type-assertion': 'error',
       'react/react-in-jsx-scope': 'off',
       'import/no-unassigned-import': 'off',
       'react-hooks/exhaustive-deps': 'error',
@@ -151,7 +143,6 @@ export default defineConfig({
       '**/node_modules/**',
       '**/.next/**',
       '**/.animus/**',
-      '**/.hygiene/**',
       '**/.wrangler/**',
       '**/.react-router/**',
       '**/dist/**',
@@ -224,12 +215,6 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/oracle/src/cli.ts', 'packages/oracle/src/cli/**'],
-        rules: {
-          'no-console': 'off',
-        },
-      },
-      {
         files: [
           'packages/next-plugin/src/**/*.ts',
           'packages/vite-plugin/src/**/*.ts',
@@ -275,7 +260,6 @@ export default defineConfig({
       '**/node_modules/**',
       '**/.next/**',
       '**/.animus/**',
-      '**/.hygiene/**',
       '**/.wrangler/**',
       '**/.react-router/**',
       '**/dist/**',
@@ -294,8 +278,6 @@ export default defineConfig({
       'packages/extract/crates/extractor/index.d.ts',
       // Byte-precise fixtures; formatting destroys the properties they test.
       'packages/_parity/corpus/**',
-      // Snapshots of emitted .animus output; formatting diverges them from it.
-      'packages/oracle/__tests__/fixtures/**',
       // repowise rewrites this file in its own formatting on every run.
       '.vscode/extensions.json',
       'tools/oxlint/anti-slop/**',
@@ -317,7 +299,6 @@ export default defineConfig({
       '**/target/**',
       '**/.next/**',
       '**/.animus/**',
-      '**/.hygiene/**',
       '**/.wrangler/**',
       '**/.react-router/**',
       '**/tmp/**',
@@ -436,10 +417,6 @@ export default defineConfig({
         // two drift independently by design, so neither folds into the other.
         command:
           "vp run build:extractor && vp run build:ts && vp run verify && vp run --fail-if-no-match -F './e2e/*' -F '!animus-packed-app' -F './packages/showcase' verify && vp run verify:parity && vp run verify:integration && vp run verify:hygiene:rust && vp run verify:packed",
-        cache: false,
-      },
-      hygiene: {
-        command: 'bash scripts/hygiene/run.sh',
         cache: false,
       },
       'test:run': {

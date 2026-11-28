@@ -9,10 +9,8 @@ import {
   assertSystemSchemeGuard,
   findCssFiles,
   findJsFiles,
-  installedHostVersion,
   layerBlock,
   readAllConcat,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -21,24 +19,6 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SHOWCASE_ROOT = resolve(REPO_ROOT, 'packages', 'showcase');
 const DIST = resolve(SHOWCASE_ROOT, 'dist');
-
-function emitLaneReceipt(): void {
-  const receipt = writeLaneReceipt(
-    resolve(SHOWCASE_ROOT, '.receipts', 'verify-assert-showcase.json'),
-    {
-      lane: '@animus-ui/showcase#verify:assert',
-      host: 'vite',
-      hostVersion: installedHostVersion(SHOWCASE_ROOT, 'vite'),
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(SHOWCASE_ROOT, 'vite.config.ts'),
-      engineConfigLabel: 'packages/showcase/vite.config.ts',
-    }
-  );
-  console.log(
-    `[showcase:assert] receipt → packages/showcase/.receipts/verify-assert-showcase.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
-}
 
 async function main(): Promise<void> {
   const cssFiles = await findCssFiles(DIST);
@@ -110,8 +90,6 @@ async function main(): Promise<void> {
   console.log(
     `[showcase:assert] ${cssFiles.length} CSS file(s), ${jsFiles.length} JS file(s) validated — all assertions passed`
   );
-
-  emitLaneReceipt();
 }
 
 main().catch((err) => {

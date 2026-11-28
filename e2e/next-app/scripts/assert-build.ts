@@ -20,9 +20,7 @@ import {
   layerBlock,
   readAllConcat,
   systemSchemeVariableSpans,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
-import nextManifest from 'next/package.json' with { type: 'json' };
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,25 +40,6 @@ async function assertDir(path: string, label: string): Promise<void> {
       `${label}: ${path} does not exist or is not a directory`
     );
   }
-}
-
-function emitLaneReceipt(): void {
-  // Engine identity is derived by writeLaneReceipt from the fixture config,
-  // never spelled here; hostVersion is the installed host, not a range.
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-next.json'),
-    {
-      lane: '@animus-ui/next-app#verify:assert',
-      host: 'next',
-      hostVersion: nextManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'next.config.ts'),
-    }
-  );
-  console.log(
-    `[next-app:assert] receipt → .receipts/verify-assert-next.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
 }
 
 async function main(): Promise<void> {
@@ -191,8 +170,6 @@ async function main(): Promise<void> {
   console.log(
     `[next-app:assert] ${cssFiles.length} CSS file(s), ${jsFiles.length} JS file(s), App+Pages routers present, bootstrap placed in Pages Router only (${appHtmlFiles.length} App Router document(s) clean) — all assertions passed`
   );
-
-  emitLaneReceipt();
 }
 
 main().catch((err) => {

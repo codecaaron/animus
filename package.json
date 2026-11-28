@@ -12,7 +12,6 @@
     "packages/extract",
     "packages/next-plugin",
     "packages/layergate",
-    "packages/oracle",
     "packages/properties",
     "packages/react",
     "packages/showcase",

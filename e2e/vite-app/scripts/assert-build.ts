@@ -24,13 +24,11 @@ import {
   layerBlockBody,
   readAllConcat,
   systemSchemeVariableSpans,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
 import { createAppearanceBootstrap } from '@animus-ui/core/bootstrap';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import viteManifest from 'vite/package.json' with { type: 'json' };
 
 import { theme } from '../src/ds';
 
@@ -89,25 +87,6 @@ function assertGlobalBaseline(css: string): void {
       { missing }
     );
   }
-}
-
-function emitLaneReceipt(): void {
-  // Engine identity is derived by writeLaneReceipt from the fixture config,
-  // never spelled here; hostVersion is the installed host, not a range.
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-vite.json'),
-    {
-      lane: '@animus-ui/vite-app#verify:assert',
-      host: 'vite',
-      hostVersion: viteManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'vite.config.ts'),
-    }
-  );
-  console.log(
-    `[vite-app:assert] receipt → .receipts/verify-assert-vite.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
 }
 
 async function main(): Promise<void> {
@@ -325,8 +304,6 @@ async function main(): Promise<void> {
   console.log(
     `[vite-app:assert] ${cssFiles.length} CSS file(s), ${jsFiles.length} JS file(s) validated — all assertions passed`
   );
-
-  emitLaneReceipt();
 }
 
 main().catch((err) => {

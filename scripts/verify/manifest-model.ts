@@ -25,12 +25,3 @@ export function readManifest(path: string): PackageManifest {
   // optional, so no key is asserted present.
   return JSON.parse(readFileSync(path, 'utf8')) as PackageManifest;
 }
-
-export type RootTask = {
-  command?: string;
-  dependsOn?: string[];
-};
-
-export type TaskGraphConfig = {
-  run?: { tasks?: Record<string, RootTask> };
-};

@@ -7,17 +7,12 @@ import {
   assertNoPlaceholders,
   findCssFiles,
   findJsFiles,
-  installedHostVersion,
   layerBlock,
   readAllConcat,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
 import { readFile, stat } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import type { LaneHost } from '@animus-ui/assertions';
 
 // The manifest is copied into the isolated staging install, so no workspace
 // dependency is declared here; `@animus-ui/assertions` resolves by hoisting.
@@ -28,80 +23,6 @@ const STAGING = resolve(
 );
 const VITE_DIST = resolve(STAGING, 'dist');
 const NEXT_DIR = resolve(STAGING, '.next');
-
-/** Each installed plugin's configuration entry, required from the staging
- *  install as a consumer's config would load it. */
-const requireFromStaging = createRequire(resolve(STAGING, 'package.json'));
-
-/**
- * Proves the installed plugin's engine gate runs, not only that its text
- * shipped: the retired v1 and an unknown v3 each fail at the entry as a
- * configuration error, before anything loads the native module.
- */
-function assertEngineGate(
-  name: string,
-  entry: (options: { system: string; engine: string }) => void
-): void {
-  for (const engine of ['v1', 'v3']) {
-    let thrown: Error | null = null;
-    try {
-      entry({ system: './src/ds.ts', engine });
-    } catch (error) {
-      thrown = error instanceof Error ? error : new Error(String(error));
-    }
-    if (thrown?.name !== 'AnimusConfigError') {
-      throw new AssertionError(
-        `installed ${name} accepted engine '${engine}' at its entry: its ` +
-          `engine gate did not run`,
-        { name, engine, thrown: thrown?.message ?? null }
-      );
-    }
-  }
-}
-
-function emitLaneReceipts(): void {
-  assertEngineGate('@animus-ui/vite-plugin', (options) => {
-    requireFromStaging('@animus-ui/vite-plugin').animusExtract(options);
-  });
-  assertEngineGate('@animus-ui/next-plugin', (options) => {
-    requireFromStaging('@animus-ui/next-plugin').withAnimus(options);
-  });
-
-  const lanes: ReadonlyArray<{
-    host: LaneHost;
-    lane: string;
-    file: string;
-    config: string;
-  }> = [
-    {
-      host: 'vite',
-      lane: 'verify:packed:vite',
-      file: 'packed-vite.json',
-      config: 'vite.config.ts',
-    },
-    {
-      host: 'next',
-      lane: 'verify:packed:next',
-      file: 'packed-next.json',
-      config: 'next.config.ts',
-    },
-  ];
-
-  for (const { host, lane, file, config } of lanes) {
-    const receipt = writeLaneReceipt(resolve(STAGING, 'receipts', file), {
-      lane,
-      host,
-      hostVersion: installedHostVersion(STAGING, host),
-      mode: 'production',
-      packageForm: 'packed',
-      engineConfigPath: resolve(STAGING, config),
-      engineConfigLabel: `.staging/${config}`,
-    });
-    console.log(
-      `[packed-app:assert] receipt → .staging/receipts/${file} (${receipt.lane}=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-    );
-  }
-}
 
 async function assertDir(path: string, label: string): Promise<void> {
   try {
@@ -202,8 +123,6 @@ async function main(): Promise<void> {
   await assertViteOutput();
   await assertNextOutput();
   console.log('[packed-app:assert] all assertions passed');
-
-  emitLaneReceipts();
 }
 
 main().catch((err) => {

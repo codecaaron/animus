@@ -4,9 +4,7 @@ import {
   findJsFiles,
   readAllConcat,
   readRequiredCss,
-  writeLaneReceipt,
 } from '@animus-ui/assertions';
-import effectUiManifest from '@effect/ui/package.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -105,23 +103,6 @@ function classToken(tag: string, pattern: RegExp, label: string): string {
     );
   }
   return matches[0];
-}
-
-function emitLaneReceipt(): void {
-  const receipt = writeLaneReceipt(
-    resolve(APP_ROOT, '.receipts', 'verify-assert-effect-ui.json'),
-    {
-      lane: '@animus-ui/effect-ui-app#verify:assert',
-      host: 'effect-ui',
-      hostVersion: effectUiManifest.version,
-      mode: 'production',
-      packageForm: 'workspace',
-      engineConfigPath: resolve(APP_ROOT, 'vite.config.ts'),
-    }
-  );
-  console.log(
-    `[effect-ui-app:assert] receipt → .receipts/verify-assert-effect-ui.json (engine=${receipt.engineLoaded}, default=${receipt.engineDefault}, override=${receipt.engineOverride})`
-  );
 }
 
 function assertFrameworkNeutralArtifact(
@@ -433,8 +414,6 @@ async function main(): Promise<void> {
     compactedCss.includes('var(--collapsible-panel-height)'),
     'kitVars.collapsible.panel.height.ref must extract into Panel CSS'
   );
-
-  emitLaneReceipt();
   console.log('[effect-ui-app:assert] all assertions passed');
 }
 

@@ -486,10 +486,5 @@ NODE
 cleanup_svelte_staging
 trap - EXIT
 
-# ── 9. Repo-side positional assertions + packed receipts ────────────
-# The receipt owner is the assert script, not this shell: engine identity may
-# only be recorded through `writeLaneReceipt`'s config-absence guard
-# (@animus-ui/assertions), so the guard and the recorded engine constants
-# cannot drift apart. It also owns the installed-plugin retirement probe, which
-# reads the same staging tree.
+# ── 9. Repo-side positional assertions ──────────────────────────────
 exec bun run e2e/packed-app/scripts/assert-build.ts
