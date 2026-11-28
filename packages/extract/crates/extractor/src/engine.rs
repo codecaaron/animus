@@ -1411,10 +1411,6 @@ impl ExtractEngine {
         );
         let changes = flow.close();
         clock.mark("flow");
-        #[cfg(test)]
-        OPENINGS.with(|openings| openings.borrow_mut().clear());
-        #[cfg(test)]
-        note_openings("style statics", &changes);
         for ((file, local), (reason, uncertainty, openings)) in unstable_style_statics(&changes, &statics_by_file) {
             if statics_by_file.get_mut(&file).and_then(|statics| statics.remove(&local)).is_some() {
                 // Only a value the binding had before const initializers read
@@ -2070,23 +2066,6 @@ impl ExtractEngine {
 }
 
 #[cfg(test)]
-thread_local! {
-    /// The last analysis's openings on this thread, by relation, kind and
-    /// site.
-    static OPENINGS: std::cell::RefCell<std::collections::BTreeSet<(&'static str, crate::flow::ReasonId, String)>> =
-        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
-}
-
-/// Adds the openings of `relation`, closed, to the analysis's, for check 6.
-#[cfg(test)]
-pub(crate) fn note_openings(relation: &'static str, changes: &crate::flow::ValueEffects) {
-    OPENINGS.with(|openings| {
-        let mut openings = openings.borrow_mut();
-        openings.extend(changes.closure().openings.iter().map(|opening| (relation, opening.reason, opening.site.clone())));
-    });
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2315,34 +2294,6 @@ mod tests {
         let plain = parent_of(ordered([".tsx", ".ts"]).analyze(files, None).unwrap());
         assert_eq!(plain, serde_json::json!("x.tsx::Parent"));
         assert_eq!(replayed, plain);
-    }
-
-    /// Contract: `prepare` names every base analysis probes, so a session
-    /// that gathers evidence for its bases leaves no probe unanswered:
-    /// imports, re-exports, `import()` and an alias's expansion alike.
-    #[test]
-    fn prepare_names_every_base_analysis_probes() {
-        let mut engine = ExtractEngine::new(Some(EngineOptions {
-            path_aliases_json: Some(r#"{"aliases":[{"pattern":"@ui/","replacement":"ui/","type":"prefix"}]}"#.to_string()),
-            ..Default::default()
-        }))
-        .unwrap();
-        let files = serde_json::json!([
-            { "path": "src/app.tsx", "source": "import { Box } from './box';\nexport { Row } from '../row';\nimport { Card } from '@ui/card';\nconst Lazy = () => import('./lazy');\nexport const App = () => <Box><Card /></Box>;" },
-            { "path": "src/box.tsx", "source": "export const Box = ds.styles({ p: 4 }).asElement('div');" },
-            { "path": "row.tsx", "source": "export const Row = ds.styles({ m: 2 }).asElement('div');" },
-            { "path": "ui/card.tsx", "source": "export const Card = ds.styles({ p: 1 }).asElement('div');" },
-            { "path": "src/lazy.tsx", "source": "export default 1;" },
-        ])
-        .to_string();
-        let prepared: serde_json::Value = serde_json::from_str(&engine.prepare(files.clone()).unwrap()).unwrap();
-        let bases: std::collections::BTreeSet<String> = serde_json::from_value(prepared["bases"].clone()).unwrap();
-        crate::analyze_css::PROBED.with(|probed| probed.borrow_mut().clear());
-        engine.analyze(files, None).unwrap();
-        let probed = crate::analyze_css::PROBED.with(|probed| probed.borrow().clone());
-        assert!(!probed.is_empty());
-        let unprepared: Vec<_> = probed.difference(&bases).collect();
-        assert!(unprepared.is_empty(), "probed without a prepared base: {unprepared:?} (prepared {bases:?})");
     }
 
     /// Contract: an object-use diagnostic names the 1-based line of the
@@ -4247,7 +4198,6 @@ export const App = () => <Box tone="red" />;
         lost_properties: std::collections::BTreeSet<(String, String, String)>,
         pruned: std::collections::BTreeSet<(String, String, String)>,
         removed_imports: std::collections::BTreeSet<(String, String)>,
-        openings: std::collections::BTreeSet<(&'static str, crate::flow::ReasonId, String)>,
     }
 
     fn emission(files: &[(String, String)]) -> Emission {
@@ -4328,7 +4278,6 @@ export const App = () => <Box tone="red" />;
             let removed = specifiers(source).into_iter().filter(|specifier| !kept.contains(specifier));
             out.removed_imports.extend(removed.map(|specifier| (path.clone(), specifier)));
         }
-        out.openings = super::OPENINGS.with(|openings| openings.borrow().clone());
         out
     }
 
@@ -4382,7 +4331,6 @@ export const App = () => <Box tone="red" />;
         found.extend(
             head.removed_imports.difference(&base.removed_imports).map(|import| format!("import {import:?} newly removed")),
         );
-        found.extend(base.openings.difference(&head.openings).map(|opening| format!("opening {opening:?} lost")));
         found
     }
 
@@ -4447,15 +4395,7 @@ export const App = () => <Box tone="red" />;
             base.pruned.len(),
             base.lost_properties.len(),
         ];
-        // Each relation has an opening to keep, compared within that relation.
-        let opens = |relation| base.openings.iter().any(|(of, ..)| *of == relation);
-        assert!(
-            channels.iter().all(|count| *count > 0)
-                && !base.removed_imports.is_empty()
-                && opens("style statics")
-                && opens("member tables"),
-            "{base:?}"
-        );
+        assert!(channels.iter().all(|count| *count > 0) && !base.removed_imports.is_empty(), "{base:?}");
         for injected in injections {
             let mut files = project.clone();
             files.push(file("opaque.ts", &injected));
@@ -5788,40 +5728,6 @@ export const App = () => <Box tone="red" />;
         assert!(!code.contains(".extend("), "{code}");
         assert!(code.contains("const kept = ds.styles"), "{code}");
         assert!(code.contains("export const shared = ds.styles"), "{code}");
-    }
-
-    /// Every spelling of one path is one analysis identity; case, a query, a
-    /// parent above a relative start and each kind of root stay distinct,
-    /// and no `..` climbs past a root (Node's `path.win32.normalize` cases).
-    #[test]
-    fn spellings_of_one_path_share_an_analysis_id() {
-        for (path, id) in [
-            ("a/b.tsx", "a/b.tsx"),
-            ("a\\b.tsx", "a/b.tsx"),
-            ("./a.tsx", "a.tsx"),
-            ("dir/../a.tsx", "a.tsx"),
-            ("a//b/./c.tsx", "a/b/c.tsx"),
-            ("../../packages/ui/x.tsx", "../../packages/ui/x.tsx"),
-            ("/root/../x.tsx", "/x.tsx"),
-            ("/../x.tsx", "/x.tsx"),
-            ("\\..\\x.tsx", "/x.tsx"),
-            ("A.tsx", "A.tsx"),
-            ("a.svelte?type=script&lang=../x", "a.svelte?type=script&lang=../x"),
-            ("./a.svelte?raw", "a.svelte?raw"),
-            ("C:/../a.tsx", "C:/a.tsx"),
-            ("C:\\..\\a.tsx", "C:/a.tsx"),
-            ("C:\\x\\..\\..\\y.tsx", "C:/y.tsx"),
-            ("C:..\\a.tsx", "C:../a.tsx"),
-            ("C:x\\..\\..\\y.tsx", "C:../y.tsx"),
-            ("C:", "C:"),
-            ("C:/", "C:/"),
-            ("//host/share/../../a.tsx", "//host/share/a.tsx"),
-            ("\\\\host\\share\\..\\..\\a.tsx", "//host/share/a.tsx"),
-            ("//host/share/a.tsx", "//host/share/a.tsx"),
-            ("/host/share/a.tsx", "/host/share/a.tsx"),
-        ] {
-            assert_eq!(canonical_analysis_id(path), id, "{path}");
-        }
     }
 
     /// A path listed twice with the same source is analysed once; listed

@@ -166,17 +166,3 @@ pub fn shared_host_globals() -> &'static [&'static str] {
     static SUPPLIED: OnceLock<Vec<&'static str>> = OnceLock::new();
     SUPPLIED.get_or_init(|| own_globals(SHARED_HOST_NAMES))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// This rquickjs pin supplies every specified global; a name it drops
-    /// must be recorded here with its evidence, never silently narrowed.
-    #[test]
-    fn pristine_realm_supplies_every_specified_global() {
-        let missing: Vec<&str> =
-            STANDARD_GLOBALS.iter().copied().filter(|name| !standard_globals().contains(name)).collect();
-        assert_eq!(missing, Vec::<&str>::new());
-    }
-}

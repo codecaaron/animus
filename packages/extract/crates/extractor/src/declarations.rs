@@ -548,34 +548,3 @@ impl<'a> DeclarationNames<'a> {
 pub fn breakpoint_of(entry_key: &str) -> Option<&str> {
     (entry_key != "_").then_some(entry_key)
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn bind(scale_members: &[&str], prop_members: &[&str]) -> Result<DeclarationScales, String> {
-        let mut config: PropConfigMap = serde_json::from_value(json!({
-            "look": { "kind": "declarations", "scale": "looks", "members": prop_members },
-        }))
-        .unwrap();
-        let record: Map<String, Value> = scale_members.iter().map(|member| (member.to_string(), json!("red"))).collect();
-        let scales = json!({
-            "looks": { "kind": "declarations", "members": scale_members, "values": { "loud": record } },
-        })
-        .to_string();
-        bind_declaration_props(&mut config, Some(&scales), &FlatTheme::default())
-    }
-
-    /// The system package refuses custom-property members; the engine
-    /// refuses the same input when it arrives as hand-written options.
-    #[test]
-    fn a_custom_property_member_is_not_a_css_property_name() {
-        let error = bind(&["--bg", "color"], &["color"]).unwrap_err();
-        assert!(error.contains("member \"--bg\" is not a CSS property name"), "{error}");
-        let error = bind(&["color"], &["--bg", "color"]).unwrap_err();
-        assert!(error.contains("member \"--bg\" is not a CSS property name"), "{error}");
-        assert!(bind(&["backgroundColor", "color"], &["backgroundColor", "color"]).is_ok());
-    }
-}

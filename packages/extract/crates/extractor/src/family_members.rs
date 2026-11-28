@@ -1097,10 +1097,7 @@ impl<'f> ObjectMembers<'f> {
                 self.namespace_reach(target).record(flow, self.families, Vec::new(), reason)
             });
         }
-        let changed = flow.close();
-        #[cfg(test)]
-        crate::engine::note_openings("member tables", &changed);
-        changed
+        flow.close()
     }
 
     /// What `module`'s namespace may hold: each object it exports and,

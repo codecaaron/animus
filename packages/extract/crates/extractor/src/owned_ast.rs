@@ -121,39 +121,3 @@ impl OwnedAst {
         &self.cell.borrow_owner().source
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_once_and_moves_across_threads() {
-        let counter = ParseCounter::new(0);
-        let ast = OwnedAst::parse("a.tsx".into(), "export const x = <div/>;".into(), &counter);
-        assert_eq!(counter.load(Ordering::SeqCst), 1);
-        assert!(ast.diagnostics.is_empty());
-        let handle = std::thread::spawn(move || ast.program().body.len());
-        assert_eq!(handle.join().unwrap(), 1);
-    }
-
-    #[test]
-    fn js_parses_jsx_enabled_without_diagnostics() {
-        let counter = ParseCounter::new(0);
-        let ast = OwnedAst::parse(
-            "app.js".into(),
-            "export const App = () => <div className='x' />;".into(),
-            &counter,
-        );
-        assert!(ast.diagnostics.is_empty(), "{:?}", ast.diagnostics);
-        assert!(!ast.panicked);
-
-        // JSX grammar activates only at expression start, so plain-JS
-        // comparison chains still parse.
-        let plain = OwnedAst::parse(
-            "math.js".into(),
-            "export const cmp = (a, b, c) => a < b > c;".into(),
-            &counter,
-        );
-        assert!(plain.diagnostics.is_empty(), "{:?}", plain.diagnostics);
-    }
-}

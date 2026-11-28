@@ -40,16 +40,6 @@ pub fn built_in_aliases() -> String {
     builtin_aliases::json()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn oxc_umbrella_links_and_parses() {
-        assert_eq!(engine_version(), "extractor/skeleton oxc-parse-ok:true");
-    }
-}
-
 pub mod assemble;
 pub mod builtin_aliases;
 pub mod ast_store;

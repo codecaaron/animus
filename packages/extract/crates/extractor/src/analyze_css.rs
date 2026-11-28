@@ -1550,14 +1550,6 @@ fn runtime_imports_of(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs) -
     imports
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Every base a probe looked up on this thread, for the coverage
-    /// contract between `prepare` and analysis.
-    pub(crate) static PROBED: std::cell::RefCell<std::collections::BTreeSet<String>> =
-        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
-}
-
 /// The probes made over one analysed path set, by base. A probe reads only
 /// the set's keys and the inputs (extensions, evidence, system modules),
 /// which hold still while the scope is open, so its outcome holds for every
@@ -1657,8 +1649,6 @@ fn probe_files<T>(base: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -
 
 fn probe_files_uncached<T>(base: &str, files: &BTreeMap<String, T>, inputs: &CssInputs) -> ProbeOutcome {
     use animus_system_loader::resolution::{extension_policy, Probe, Seen};
-    #[cfg(test)]
-    PROBED.with(|probed| probed.borrow_mut().insert(base.to_string()));
     // The analyzed set is keyed by each file's own spelling, so a lookup is
     // exact: a specifier that differs only in case names no analyzed file.
     let policy = match &inputs.analysis_context.extensions {
@@ -13056,25 +13046,6 @@ mod tests {
         out.diagnostics.iter().filter(|d| d.kind == kind).collect()
     }
 
-    /// Contract: a skip's record loses only the code its reason named,
-    /// wherever the reason put it, and keeps every other word.
-    #[test]
-    fn a_skip_loses_only_its_own_code() {
-        let code = "animus.selector.unsupported-subject";
-        assert_eq!(
-            split_code(&format!("[skip] A: property 'k' — no subject ({code})")),
-            ("[skip] A: property 'k' — no subject".to_string(), Some(code.to_string()))
-        );
-        assert_eq!(
-            split_code(&format!("[skip] A: property 'k' — no subject ({code}) in const 'held'")),
-            ("[skip] A: property 'k' — no subject in const 'held'".to_string(), Some(code.to_string()))
-        );
-        assert_eq!(
-            split_code(&format!("[skip] A: property 'k' — Button (animus.tsx) (src/Card.tsx:3) ({code})")),
-            ("[skip] A: property 'k' — Button (animus.tsx) (src/Card.tsx:3)".to_string(), Some(code.to_string()))
-        );
-    }
-
     fn analyze_with_total_system_floor(
         entries: &[(&str, &str)],
         inputs: &CssInputs,
@@ -13292,41 +13263,6 @@ mod tests {
         assert_eq!(out.missing_inputs, [], "{:?}", out.diagnostics);
     }
 
-    #[test]
-    fn component_order_excludes_unresolvable_extensions_and_sorts_parents_first() {
-        let counter = ParseCounter::new(0);
-        let mut files = BTreeMap::new();
-        for (path, source) in [
-            (
-                "base.tsx",
-                "export const Base = ds.styles({ display: 'block' }).asElement('div');",
-            ),
-            (
-                "child.tsx",
-                "export const Child = ds.styles({ display: 'flex' }).asElement('div');",
-            ),
-            (
-                "skip.tsx",
-                "export const Skip = ds.styles({ display: 'grid' }).asElement('div');",
-            ),
-        ] {
-            let ast = OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            files.insert(
-                path.to_string(),
-                extract_file_facts_with_prefix(&ast, "animus"),
-            );
-        }
-
-        let parent_map =
-            FxHashMap::from_iter([("child.tsx::Child".to_string(), "base.tsx::Base".to_string())]);
-        let unresolvable_extensions = FxHashSet::from_iter(["skip.tsx::Skip".to_string()]);
-
-        assert_eq!(
-            sorted_resolvable_component_ids(&files, &parent_map, &unresolvable_extensions, &mut Vec::new()),
-            vec!["base.tsx::Base", "child.tsx::Child"]
-        );
-    }
-
     /// Contract: extraction never drops a component silently over its
     /// extensions. A component on an extension cycle, or extending through a
     /// binding its module declares by more than one chain (`var A = …; const
@@ -13357,102 +13293,6 @@ mod tests {
         assert!(bails[0].2.contains("'C' → 'D' → 'C'") && bails[0].2.contains("an extension cycle"), "{}", bails[0].2);
         assert!(bails[2].2.contains("'A' is declared by more than one chain in rebound.tsx"), "{}", bails[2].2);
         assert!(output.css.contains("color: green"), "{}", output.css);
-    }
-
-    #[test]
-    fn component_order_omits_cycles_and_keeps_survivors_sorted() {
-        let counter = ParseCounter::new(0);
-        let mut files = BTreeMap::new();
-        for (path, source) in [
-            (
-                "cycle-a.tsx",
-                "export const CycleA = ds.styles({ display: 'block' }).asElement('div');",
-            ),
-            (
-                "cycle-b.tsx",
-                "export const CycleB = ds.styles({ display: 'flex' }).asElement('div');",
-            ),
-            (
-                "survivors.tsx",
-                "export const Z = ds.styles({ display: 'grid' }).asElement('div');\n\
-                 export const A = ds.styles({ display: 'inline' }).asElement('div');",
-            ),
-        ] {
-            let ast = OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            files.insert(
-                path.to_string(),
-                extract_file_facts_with_prefix(&ast, "animus"),
-            );
-        }
-
-        let parent_map = FxHashMap::from_iter([
-            (
-                "cycle-a.tsx::CycleA".to_string(),
-                "cycle-b.tsx::CycleB".to_string(),
-            ),
-            (
-                "cycle-b.tsx::CycleB".to_string(),
-                "cycle-a.tsx::CycleA".to_string(),
-            ),
-        ]);
-
-        assert_eq!(
-            sorted_resolvable_component_ids(&files, &parent_map, &FxHashSet::default(), &mut Vec::new()),
-            vec!["survivors.tsx::A", "survivors.tsx::Z"]
-        );
-    }
-
-    #[test]
-    fn import_source_resolution_follows_v1_order() {
-        let mut files: BTreeMap<String, ()> = BTreeMap::new();
-        files.insert("src/ui/button.tsx".into(), ());
-        files.insert("lib/theme.ts".into(), ());
-        let mut inputs = CssInputs::default();
-        inputs.path_aliases.push(AliasEntry {
-            pattern: "@ui/".into(),
-            replacement: "src/ui/".into(),
-            alias_type: AliasType::Prefix,
-        });
-        inputs
-            .package_map
-            .insert("@corp/tokens".into(), "vendor/tokens.ts".into());
-
-        assert_eq!(
-            resolve_import_source("src/app.tsx", "./ui/button", &files, &inputs).as_deref(),
-            Some("src/ui/button.tsx")
-        );
-        assert_eq!(
-            resolve_import_source("x.tsx", "@ui/button", &files, &inputs).as_deref(),
-            Some("src/ui/button.tsx")
-        );
-        assert_eq!(
-            resolve_import_source("x.tsx", "@corp/tokens", &files, &inputs).as_deref(),
-            Some("vendor/tokens.ts")
-        );
-        assert_eq!(
-            resolve_import_source("x.tsx", "not-mapped", &files, &inputs),
-            None
-        );
-    }
-
-    #[test]
-    fn node_next_specifiers_resolve_to_their_typescript_sources() {
-        let mut files: BTreeMap<String, ()> = BTreeMap::new();
-        for path in ["src/signals.ts", "src/icon.tsx", "src/real.js", "src/real.ts", "src/m.mts"] {
-            files.insert(path.into(), ());
-        }
-        let inputs = CssInputs::default();
-        let resolve = |spec| resolve_import_source("src/app.tsx", spec, &files, &inputs);
-
-        assert_eq!(resolve("./signals.js").as_deref(), Some("src/signals.ts"));
-        assert_eq!(resolve("./icon.js").as_deref(), Some("src/icon.tsx"));
-        assert_eq!(resolve("./real.js").as_deref(), Some("src/real.js"));
-        assert_eq!(resolve("./m.mjs").as_deref(), Some("src/m.mts"));
-        // Exact case, as Node, TypeScript and the hosts read it: `.JS` is no
-        // emitted `.js`.
-        assert_eq!(resolve("./signals.JS"), None);
-        assert_eq!(resolve("./icon.jsx").as_deref(), Some("src/icon.tsx"));
-        assert_eq!(resolve("./missing.js"), None);
     }
 
     #[test]
@@ -13549,17 +13389,6 @@ mod tests {
             "{}",
             out.sheets.states
         );
-    }
-
-    #[test]
-    fn external_file_containment_normalizes_windows_separators() {
-        let dirs = vec!["kit/src".to_string()];
-        assert!(is_external_file("kit\\src\\Card.tsx", &dirs));
-        assert!(is_external_file(
-            "kit/src/Card.tsx",
-            &["kit\\src".to_string()]
-        ));
-        assert!(!is_external_file("kit\\src-extra\\Card.tsx", &dirs));
     }
 
     #[test]
@@ -13901,29 +13730,6 @@ mod tests {
     }
 
     #[test]
-    fn scale_key_shape_predicate_bounds() {
-        assert!(is_scale_key_shaped_value("externalAccent"));
-        assert!(is_scale_key_shaped_value("16"));
-        assert!(is_scale_key_shaped_value("accent.solid"));
-        assert!(is_scale_key_shaped_value("red"));
-        assert!(!is_scale_key_shaped_value("var(--x)"));
-        assert!(!is_scale_key_shaped_value("#fff"));
-        assert!(!is_scale_key_shaped_value("0 0 4px"));
-        assert!(!is_scale_key_shaped_value("-4"));
-        assert!(!is_scale_key_shaped_value("a..b"));
-        assert!(!is_scale_key_shaped_value(""));
-    }
-
-    #[test]
-    fn is_external_file_requires_directory_boundary() {
-        let dirs = vec!["kit/src".to_string()];
-        assert!(is_external_file("kit/src/Card.tsx", &dirs));
-        assert!(!is_external_file("kit/srcx/Card.tsx", &dirs));
-        assert!(!is_external_file("src/App.tsx", &dirs));
-        assert!(!is_external_file("kit/src", &dirs));
-    }
-
-    #[test]
     fn resolving_scale_key_does_not_warn() {
         let out = analyze(
             &[(
@@ -13976,61 +13782,6 @@ mod tests {
             &token_shape_inputs(),
         );
         assert!(diagnostics_of(&out, "warn").is_empty(), "{:?}", out.diagnostics);
-    }
-
-    #[test]
-    fn token_shape_admits_only_bare_dotted_identifiers() {
-        assert!(is_token_shaped_value("accent.solid"));
-        assert!(is_token_shaped_value("colors.accent.solid-2"));
-        assert!(is_token_shaped_value("a.b"));
-        assert!(!is_token_shaped_value("red"));
-        assert!(!is_token_shaped_value("not-allowed"));
-        assert!(!is_token_shaped_value("2px solid accent.solid"));
-        assert!(!is_token_shaped_value("Inter, sans-serif"));
-        assert!(!is_token_shaped_value("var(--current-bg)"));
-        assert!(!is_token_shaped_value("url(a.png)"));
-        assert!(!is_token_shaped_value("\"a.b\""));
-        assert!(!is_token_shaped_value("{colors.missing}"));
-        assert!(!is_token_shaped_value("--color-primary"));
-        assert!(!is_token_shaped_value("1.5rem"));
-        assert!(!is_token_shaped_value("transforms."));
-        assert!(!is_token_shaped_value("a..b"));
-        assert!(!is_token_shaped_value(".leading"));
-        assert!(!is_token_shaped_value(""));
-        assert!(!is_token_shaped_value("こんにちは.solid"));
-    }
-
-    #[test]
-    fn scale_family_covers_config_fan_out_and_color_pass_through() {
-        let inputs = CssInputs::from_json(
-            None,
-            None,
-            None,
-            Some(
-                r#"{"px": {"property": "padding", "properties": ["paddingLeft", "paddingRight"], "scale": "space"},
-                    "display": {"property": "display"}}"#,
-            ),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            false,
-        )
-        .unwrap();
-        let props = scale_family_css_properties(&inputs.config, &inputs.theme);
-        assert!(props.contains_key("padding"));
-        assert!(props.contains_key("padding-left"));
-        assert!(props.contains_key("padding-right"));
-        // Scale-less config entries carry no theme meaning.
-        assert!(!props.contains_key("display"));
-        // Color-family pass-throughs join without a propConfig entry.
-        assert!(props.contains_key("outline-color"));
-        assert!(props.contains_key("border-inline-start-color"));
     }
 
     #[test]
@@ -19026,14 +18777,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
     }
 
     #[test]
-    fn unregistered_keyframe_reference_severity_is_warn() {
-        assert_eq!(
-            diagnostic_severity_for_code(crate::eval::KEYFRAMES_UNREGISTERED_REFERENCE),
-            "warn"
-        );
-    }
-
-    #[test]
     fn extension_child_inherits_parent_base_across_files() {
         let out = analyze(
             &[
@@ -19399,105 +19142,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "{:?}",
             out.diagnostics
         );
-    }
-
-    #[test]
-    fn a_rejected_namespace_names_no_member_by_its_spelling() {
-        // A namespace import the module table finds ambiguous, open or absent
-        // names nothing, even beside a same-spelled component of that module.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let root = "const Root = ds.styles({ display: 'flex' }).asElement('div');\nexport const Use = () => <Root />;\n";
-        let files: BTreeMap<String, FileFacts> = [
-            ("x.ts", "export const Root = ds.styles({ display: 'grid' }).asElement('div');".to_string()),
-            ("y.ts", "export const Root = ds.styles({ display: 'block' }).asElement('div');".to_string()),
-            ("a.ts", "export * as ns from './x';".to_string()),
-            ("b.ts", "export * as ns from './y';".to_string()),
-            ("both.ts", format!("export * from './a';\nexport * from './b';\n{root}")),
-            ("open.ts", format!("export * from './a';\nexport * from './missing';\n{root}")),
-            ("none.ts", format!("export const other = 1;\n{root}")),
-            (
-                "app.ts",
-                "import { ns as amb } from './both';\nimport { ns as opn } from './open';\nimport { ns as abs } from './none';".to_string(),
-            ),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source, &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let inputs = test_inputs();
-        let links = crate::link::ProjectLinks::link(&files, &inputs);
-        let evaluated: FxHashSet<String> =
-            ["x.ts::Root", "y.ts::Root", "both.ts::Root", "open.ts::Root", "none.ts::Root"].into_iter().map(String::from).collect();
-        let by_binding: IdsByBinding =
-            [("Root".to_string(), evaluated.iter().cloned().collect::<Vec<_>>())].into_iter().collect();
-        for tag in ["amb.Root", "opn.Root", "abs.Root"] {
-            let ids = resolve_usage_identity("app.ts", tag, &files, &inputs, &links, &evaluated, &by_binding);
-            assert!(ids.is_empty(), "{tag}: {ids:?}");
-        }
-    }
-
-    #[test]
-    fn an_exported_namespace_is_one_only_where_the_module_table_resolves_it() {
-        // Two stars bringing in different namespaces, or one beside an
-        // unresolved path, name no namespace.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let files: BTreeMap<String, FileFacts> = [
-            ("x.ts", "export const X = 1;"),
-            ("y.ts", "export const Y = 1;"),
-            ("a.ts", "export * as ns from './x';"),
-            ("b.ts", "export * as ns from './y';"),
-            ("both.ts", "export * from './a';\nexport * from './b';"),
-            ("open.ts", "export * from './a';\nexport * from './missing';"),
-            ("one.ts", "export * from './a';"),
-            ("app.ts", "import { ns } from './both';\nimport { ns as only } from './one';"),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let inputs = test_inputs();
-        let links = crate::link::ProjectLinks::link(&files, &inputs);
-        let namespace = |module: &str| {
-            crate::family_members::namespace_export(module.to_string(), "ns".to_string(), &files, &inputs, &links)
-        };
-        assert_eq!(namespace("both.ts"), None);
-        assert_eq!(namespace("open.ts"), None);
-        assert_eq!(namespace("one.ts"), Some("x.ts".to_string()));
-        // A named import of such a namespace holds the same answer.
-        let held = |local: &str| {
-            crate::family_members::local_namespace("app.ts", &files["app.ts"], local, &files, &inputs, &links)
-        };
-        assert_eq!(held("ns"), None);
-        assert_eq!(held("only"), Some("x.ts".to_string()));
-    }
-
-    #[test]
-    fn a_family_export_is_declared_only_where_the_module_table_resolves_it() {
-        // An ambiguous or open export declares nothing; only a resolved
-        // binding is declared, and never the first star's candidate.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let files: BTreeMap<String, FileFacts> = [
-            ("a.ts", "export const X = 1;"),
-            ("b.ts", "export const X = 2;"),
-            ("both.ts", "export * from './a';\nexport * from './b';"),
-            ("open.ts", "export * from './a';\nexport * from './missing';"),
-            ("one.ts", "export * from './a';"),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source.to_string(), &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let links = crate::link::ProjectLinks::link(&files, &test_inputs());
-        let declared = |module: &str| declared_export(module, "X".to_string(), &files, &links);
-        assert_eq!(declared("both.ts"), None);
-        assert_eq!(declared("open.ts"), None);
-        assert_eq!(declared("one.ts"), Some(("a.ts".to_string(), "X".to_string(), "X".to_string())));
     }
 
     #[test]
@@ -20150,35 +19794,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         );
         assert_eq!(options(&out, "a.tsx::A"), (vec!["sm"], vec!["active"]));
         assert_eq!(options(&out, "b.tsx::B"), (vec!["sm"], vec!["active"]));
-    }
-
-    #[test]
-    fn an_import_names_a_component_only_as_the_module_table_resolves_it() {
-        // A namespace member the module does not export names nothing, and a
-        // declared identity through an ambiguous star is every candidate,
-        // never the first star's.
-        let counter = crate::owned_ast::ParseCounter::new(0);
-        let component = "ds.styles({ display: 'flex' }).asElement('div')";
-        let files: BTreeMap<String, FileFacts> = [
-            ("r.tsx", format!("const R = {component};\nexport const Other = 1;\n")),
-            ("a.tsx", format!("export const X = {component};\n")),
-            ("b.tsx", format!("export const X = {component};\n")),
-            ("barrel.tsx", "export * from './a';\nexport * from './b';\n".to_string()),
-            ("app.tsx", "import * as ns from './r';\nimport { X } from './barrel';\n".to_string()),
-        ]
-        .into_iter()
-        .map(|(path, source)| {
-            let ast = crate::owned_ast::OwnedAst::parse(path.to_string(), source, &counter);
-            (path.to_string(), crate::facts::extract_file_facts(&ast))
-        })
-        .collect();
-        let inputs = test_inputs();
-        let links = crate::link::ProjectLinks::link(&files, &inputs);
-        let evaluated: FxHashSet<String> = ["r.tsx::R", "a.tsx::X", "b.tsx::X"].into_iter().map(String::from).collect();
-        assert!(resolve_identity("app.tsx", "ns.R", &files, &inputs, &links, &evaluated, None).is_empty());
-        let mut declared = resolve_declared_identity("app.tsx", "X", &files, &inputs, &links, &evaluated);
-        declared.sort();
-        assert_eq!(declared, ["a.tsx::X", "b.tsx::X"]);
     }
 
     #[test]

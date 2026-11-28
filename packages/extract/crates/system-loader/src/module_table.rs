@@ -137,26 +137,8 @@ impl Names {
     }
 }
 
-/// Whether a module namespace has a `then` member.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NamespaceThen<B> {
-    /// Closed: no route brings in `then`, or the routes that do disagree.
-    Absent,
-    Present(Terminal<B>),
-    Incomplete(Vec<Opening>),
-}
-
 pub const LINK_ABSENT_IMPORT: &str = "LINK_ABSENT_IMPORT";
 pub const LINK_AMBIGUOUS_IMPORT: &str = "LINK_AMBIGUOUS_IMPORT";
-
-/// An import or indirect export that names no export, or an ambiguous one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkError {
-    pub code: &'static str,
-    pub module: ModuleIndex,
-    pub request: RequestId,
-    pub name: String,
-}
 
 /// How far an opening's unanalysed code can reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -434,39 +416,6 @@ impl<B: Clone + Eq + Ord> ModuleTable<B> {
         openings.sort();
         openings.dedup();
         (members, openings)
-    }
-
-    /// Whether `module`'s namespace has a `then` member.
-    pub fn namespace_has_then(&self, module: ModuleIndex) -> NamespaceThen<B> {
-        match self.resolve_export(module, "then") {
-            ExportLookup::Resolved(terminal) => NamespaceThen::Present(terminal),
-            ExportLookup::Absent | ExportLookup::Ambiguous(_) => NamespaceThen::Absent,
-            ExportLookup::Incomplete { openings, .. } => NamespaceThen::Incomplete(openings),
-        }
-    }
-
-    /// Each import and indirect export of `module` that names no export of
-    /// an analysed module, or an ambiguous one. Outside modules and open
-    /// stars fail nothing.
-    pub fn link_errors(&self, module: ModuleIndex) -> Vec<LinkError> {
-        let record = &self.modules[module];
-        let imports = record.imports.iter().filter_map(|import| match &import.name {
-            ImportName::Name(name) => Some((import.request, name)),
-            ImportName::Namespace => None,
-        });
-        let reexports = record.indirect_exports.iter().map(|(_, request, name)| (*request, name));
-        imports
-            .chain(reexports)
-            .filter_map(|(request, name)| {
-                let Request::Module(target) = &record.requests[request] else { return None };
-                let code = match self.resolve_export(*target, name) {
-                    ExportLookup::Absent => LINK_ABSENT_IMPORT,
-                    ExportLookup::Ambiguous(_) => LINK_AMBIGUOUS_IMPORT,
-                    ExportLookup::Resolved(_) | ExportLookup::Incomplete { .. } => return None,
-                };
-                Some(LinkError { code, module, request, name: name.clone() })
-            })
-            .collect()
     }
 
     /// Every open star and unresolved request, with its exposure: with no

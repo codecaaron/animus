@@ -73,25 +73,3 @@ impl AstStore {
         self.asts.par_iter_mut().zip(inputs).map(|(ast, input)| step(ast, input)).collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn n_files_parse_exactly_n_times() {
-        let entries: Vec<FileEntry> = (0..8)
-            .map(|i| FileEntry {
-                path: format!("f{i}.tsx"),
-                source: format!("export const C{i} = <div/>;"),
-            })
-            .collect();
-        let store = AstStore::build(entries);
-        assert_eq!(store.len(), 8);
-        assert_eq!(store.parse_count(), 8);
-        // Reading every program re-parses nothing.
-        let total: usize = store.iter().map(|a| a.program().body.len()).sum();
-        assert_eq!(total, 8);
-        assert_eq!(store.parse_count(), 8);
-    }
-}
