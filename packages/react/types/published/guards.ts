@@ -12,6 +12,9 @@ export type Equal<A, B> =
 export type Assert<T extends true> = T;
 export type IsNever<T> = [T] extends [never] ? true : false;
 export type IsOpenString<T> = string extends T ? true : false;
+export type RequiredKeys<T> = {
+  [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
+}[keyof T];
 
 // @ts-expect-error
 export type _EqualTellsUnionFromString = Assert<Equal<'a' | 'b', string>>;
@@ -33,4 +36,5 @@ export type _GuardsHold = [
   Assert<IsAny<any>>,
   Assert<IsNever<never>>,
   Assert<IsOpenString<string>>,
+  Assert<Equal<RequiredKeys<{ a: 1; b?: 2; c: 3 | undefined }>, 'a' | 'c'>>,
 ];
