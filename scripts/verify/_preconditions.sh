@@ -21,18 +21,20 @@ require_fresh_napi() {
     echo "ERROR: extractor binary missing. Run: vp run build:extractor" >&2
     return 1
   fi
+  local crate_dir=packages/extract/crates/extractor
+  local rust_inputs=() rust_input
+  while IFS= read -r rust_input; do
+    case "$rust_input" in
+      ../*) rust_inputs+=("packages/extract/crates/${rust_input#../}") ;;
+      *) rust_inputs+=("$crate_dir/$rust_input") ;;
+    esac
+  done < <(awk '/^const INPUTS/ { listing = 1 } listing { print } listing && /\];/ { exit }' "$crate_dir/build.rs" 2>/dev/null | grep -o '"[^"]*"' | tr -d '"')
+  if [ "${#rust_inputs[@]}" -eq 0 ]; then
+    echo "ERROR: could not check the extractor binary's freshness: no INPUTS list in $crate_dir/build.rs. Run: vp run build:extractor" >&2
+    return 1
+  fi
   local newest_input find_status=0
-  newest_input=$(find \
-    packages/extract/crates/extractor/src \
-    packages/extract/crates/extractor/build.rs \
-    packages/extract/crates/extractor/Cargo.toml \
-    packages/extract/crates/extractor/Cargo.lock \
-    packages/extract/crates/extractor/rust-toolchain.toml \
-    packages/extract/crates/system-loader/src \
-    packages/extract/crates/system-loader/Cargo.toml \
-    packages/extract/crates/system-loader/Cargo.lock \
-    packages/extract/crates/system-loader/rust-toolchain.toml \
-    -type f -newer "$napi_binary" -print -quit) || find_status=$?
+  newest_input=$(find "${rust_inputs[@]}" -type f -newer "$napi_binary" -print -quit) || find_status=$?
   if [ "$find_status" -ne 0 ]; then
     echo "ERROR: could not check the extractor binary's freshness: reading its Rust inputs failed (find exit $find_status). Run: vp run build:extractor" >&2
     return 1
@@ -65,6 +67,35 @@ require_fresh_package_dist() {
     echo "ERROR: package name missing in $package_manifest" >&2
     return 1
   fi
+  local source_listing
+  if ! source_listing=$(bun -e "
+    import { existsSync, readFileSync } from 'node:fs';
+    import { dirname, join, relative, resolve } from 'node:path';
+    const packageDir = resolve(process.argv[1]);
+    let config = join(packageDir, 'tsconfig.build.json');
+    if (!existsSync(config)) config = join(packageDir, 'tsconfig.json');
+    let include;
+    while (existsSync(config) && !relative(packageDir, config).startsWith('..')) {
+      const parsed = JSON.parse(readFileSync(config, 'utf8'));
+      if (parsed.include) { include = parsed.include; break; }
+      if (!parsed.extends) break;
+      config = resolve(dirname(config), parsed.extends);
+    }
+    const roots = new Set((include ?? []).map((pattern) => pattern.replace(/^\.\//, '').split('/')[0]));
+    if (roots.size === 0) { console.error('no include in its tsconfig.build.json or tsconfig.json'); process.exit(1); }
+    console.log([...roots].join('\n'));
+  " "$package_dir" 2>&1); then
+    echo "ERROR: could not read the source directories of $package_dir: $source_listing" >&2
+    return 1
+  fi
+  local source_paths=() source_root
+  while IFS= read -r source_root; do
+    if [ ! -e "$package_dir/$source_root" ]; then
+      echo "ERROR: $package_dir/$source_root, a source directory its tsconfig includes, is missing" >&2
+      return 1
+    fi
+    source_paths+=("$package_dir/$source_root")
+  done <<< "$source_listing"
   local fix_cmd="bun run --filter '$package_name' build:ts"
   local dist_entry=""
   local candidate
@@ -78,10 +109,14 @@ require_fresh_package_dist() {
     echo "ERROR: $package_dir/dist/ missing. Run: $fix_cmd" >&2
     return 1
   fi
-  local newest_src
-  newest_src=$(find "$package_dir/src" \( -name '*.ts' -o -name '*.tsx' \) -newer "$dist_entry" -print -quit 2>/dev/null || true)
+  local newest_src find_status=0
+  newest_src=$(find "${source_paths[@]}" \( -name '*.ts' -o -name '*.tsx' \) -newer "$dist_entry" -print -quit) || find_status=$?
+  if [ "$find_status" -ne 0 ]; then
+    echo "ERROR: could not check $package_dir/dist/ freshness: reading ${source_paths[*]} failed (find exit $find_status). Run: $fix_cmd" >&2
+    return 1
+  fi
   if [ -n "$newest_src" ]; then
-    echo "ERROR: $package_dir/dist/ is stale (src newer than dist). Run: $fix_cmd" >&2
+    echo "ERROR: $package_dir/dist/ is stale (source newer than dist: $newest_src). Run: $fix_cmd" >&2
     return 1
   fi
 }
