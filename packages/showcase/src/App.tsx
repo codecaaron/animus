@@ -1,35 +1,11 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 import { DocsLayout } from './layout/DocsLayout';
 import { Shell } from './layout/Shell';
 
 const Home = lazy(() => import('./pages/Home'));
 const Examples = lazy(() => import('./pages/Examples'));
-
-function DocsPlaceholder() {
-  return (
-    <div style={{ padding: '4rem 2rem', textAlign: 'center' }}>
-      <h1
-        style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '2rem' }}
-      >
-        Documentation is offline
-      </h1>
-      <p
-        style={{
-          color: 'var(--color-textMuted)',
-          maxWidth: '46ch',
-          margin: '1rem auto',
-        }}
-      >
-        The system-definition API is still settling, and written guides kept
-        drifting out of truth. They have been removed until the API freezes. The{' '}
-        <Link to="/docs/examples">Examples</Link> are live, extracted code and
-        remain accurate.
-      </p>
-    </div>
-  );
-}
 
 function NotFound() {
   return (
@@ -58,7 +34,7 @@ export default function App() {
             }
           />
           <Route path="docs" element={<DocsLayout />}>
-            <Route index element={<DocsPlaceholder />} />
+            <Route index element={<Navigate to="examples" replace />} />
             <Route
               path="examples"
               element={

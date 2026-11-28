@@ -1,7 +1,7 @@
 {
   "name": "@animus-ui/cli",
   "version": "0.1.1",
-  "description": "Standalone Animus extraction CLI — one-shot builds and artifact emission for any build system",
+  "description": "Standalone Animus extraction CLI",
   "keywords": [
     "animus",
     "cli",

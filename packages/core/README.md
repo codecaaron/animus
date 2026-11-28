@@ -1,46 +1,67 @@
 # @animus-ui/core
 
-The framework-neutral half of Animus: tokens and themes, the system builder,
-the cascade-ordered style chain, prop groups, and class resolution. It imports
-no UI framework. Styles extract to static CSS at build time.
-
-Most projects install a binding, which builds on this package:
-
-- [`@animus-ui/react`](https://github.com/codecaaron/animus/tree/main/packages/react): React components, slot composition, the component runtime.
-- [`@animus-ui/effect-ui`](https://github.com/codecaaron/animus/tree/main/packages/effect-ui): Effect UI element builders.
-
-Use this package directly where no binding fits, such as Svelte or plain
-templates: define styles with `.asClass()` and resolve class names at runtime
-with `@animus-ui/core/class-resolver`.
+The framework-neutral part of Animus: themes, systems, the style chain and class resolution, with no UI framework dependency. React projects use [`@animus-ui/react`](https://github.com/codecaaron/animus/tree/main/packages/react), which builds on this package.
 
 ## Install
 
 ```bash
 npm install @animus-ui/core
+npm install --save-dev @animus-ui/vite-plugin
 ```
 
-Pair with an extraction driver: `@animus-ui/vite-plugin`,
-`@animus-ui/next-plugin`, `@animus-ui/unplugin`, or the `@animus-ui/cli`.
+## Usage
 
-## Exports
+The system module exports the theme and the sealed system:
 
-| Path                                    | What it holds                                                                |
-| --------------------------------------- | ---------------------------------------------------------------------------- |
-| `@animus-ui/core`                       | `createTheme`, `createSystem`, the style chain ending in `.asClass()`, types |
-| `@animus-ui/core/groups`                | Pre-built prop groups: `space`, `color`, `typography`, `layout`, and more    |
-| `@animus-ui/core/class-resolver`        | `createClassResolver`: class resolution with no component runtime            |
-| `@animus-ui/core/runtime`               | For binding packages: what a component runtime imports, without the builder  |
-| `@animus-ui/core/binding`               | For binding packages: the chain's runtime class and its config helpers       |
-| `@animus-ui/core/appearance`            | The stored color-mode record and its write path                              |
-| `@animus-ui/core/appearance/controller` | `createColorModeController`                                                  |
-| `@animus-ui/core/appearance/svelte`     | `colorModeStore`: the controller as a Svelte store                           |
-| `@animus-ui/core/bootstrap`             | `createAppearanceBootstrap`: build-time only                                 |
+```ts
+// src/ds.ts
+import { createSystem, createTheme } from '@animus-ui/core';
 
-## Writing a binding
+export const theme = createTheme().build();
 
-A binding adds its terminals to the chain and inherits every earlier step. It
-registers one key on `ChainTerminals` by module augmentation, then names its
-chain root as `ChainRoot<'its-key', PropRegistry, GroupRegistry>`. At runtime
-it subclasses `AnimusChain`, from `@animus-ui/core/binding`, and its component
-runtime imports only `@animus-ui/core/runtime`. `@animus-ui/react` is the
-reference.
+export const ds = createSystem().build().seal();
+```
+
+`.asClass()` ends a chain in a class resolver, which returns the class names for a set of props:
+
+```ts
+// src/notice.ts
+import { ds } from './ds';
+
+export const notice = ds
+  .styles({ display: 'block' })
+  .variant({
+    prop: 'tone',
+    defaultVariant: 'quiet',
+    variants: {
+      quiet: { borderStyle: 'solid' },
+      loud: { borderStyle: 'double' },
+    },
+  })
+  .asClass();
+
+const className = notice({ tone: 'loud' });
+```
+
+Without `@animus-ui/react` installed, point the extracted code at this package's resolver:
+
+```ts
+// vite.config.ts
+import { animusExtract } from '@animus-ui/vite-plugin';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [
+    animusExtract({
+      system: './src/ds.ts',
+      runtimeImport: '@animus-ui/core/class-resolver',
+    }),
+  ],
+});
+```
+
+Source: https://github.com/codecaaron/animus
+
+## License
+
+MIT
