@@ -62,3 +62,25 @@ export const App = () => <Ring />;
 `;
   expect(reported({ safari: 15 << 16 }, outlined)).toEqual([]);
 });
+
+test("an unsupported at-rule is reported at the at-rule's key", () => {
+  const queried = `import { ds } from './setup';
+export const Grid = ds
+  .styles({
+    '@container (min-width: 10px)': { display: 'grid' },
+  })
+  .asElement('div');
+export const App = () => <Grid />;
+`;
+  const lacking = reported({ safari: 15 << 16 }, queried).filter(
+    (d) => d.reason === 'unsupported-at-rule'
+  );
+  expect(lacking).toHaveLength(1);
+  expect(lacking[0]).toMatchObject({
+    component: 'Grid',
+    line: 4,
+    column: 5,
+    value: "'@container (min-width: 10px)'",
+  });
+  expect(lacking[0]!.property).toBeUndefined();
+});

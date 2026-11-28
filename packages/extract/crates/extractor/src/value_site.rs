@@ -1,6 +1,6 @@
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{Expression, ObjectExpression, ObjectPropertyKind};
-use oxc::span::{GetSpan, SourceType};
+use oxc::span::{GetSpan, SourceType, Span};
 use serde_json::Value;
 
 use crate::chain_walk::{unwrap_type_assertions, ChainStage};
@@ -10,6 +10,7 @@ pub(crate) enum Written {
     Equals(Value),
     Contains(String),
     Any,
+    Key,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +30,7 @@ pub(crate) struct ValueSite {
 pub(crate) struct Found {
     pub start: u32,
     pub end: u32,
-    pub key: String,
+    pub key: Option<String>,
 }
 
 impl Seek {
@@ -44,7 +45,7 @@ impl Seek {
                 .map(|value| crate::eval::plain(&value))
         };
         match &self.written {
-            Written::Any => true,
+            Written::Any | Written::Key => true,
             Written::Equals(wanted) => literal().is_some_and(|found| same_value(&found, wanted)),
             Written::Contains(text) => literal().is_some_and(|found| found.as_str().is_some_and(|found| found.contains(text.as_str()))),
         }
@@ -108,7 +109,10 @@ impl ValueSite {
     }
 
     fn in_object(&self, object: &ObjectExpression<'_>) -> Option<Found> {
-        for (key, value) in properties(object) {
+        for (key, key_span, value) in members(object) {
+            if self.seek.written == Written::Key && self.seek.key.as_deref() == Some(key.as_str()) {
+                return Some(Found { start: key_span.start, end: key_span.end, key: None });
+            }
             if self.seek.key.as_deref().is_none_or(|wanted| wanted == key) {
                 let candidate = match &self.seek.breakpoint {
                     Some(breakpoint) => as_object(value).and_then(|entries| property(entries, breakpoint)),
@@ -116,7 +120,7 @@ impl ValueSite {
                 };
                 if let Some(candidate) = candidate.filter(|candidate| self.seek.matches(candidate)) {
                     let span = candidate.span();
-                    return Some(Found { start: span.start, end: span.end, key });
+                    return Some(Found { start: span.start, end: span.end, key: Some(key) });
                 }
             }
             if let Some(found) = as_object(value).and_then(|nested| self.in_object(nested)) {
@@ -133,13 +137,17 @@ impl Found {
     }
 }
 
-fn properties<'o, 'a>(object: &'o ObjectExpression<'a>) -> impl Iterator<Item = (String, &'o Expression<'a>)> {
+fn members<'o, 'a>(object: &'o ObjectExpression<'a>) -> impl Iterator<Item = (String, Span, &'o Expression<'a>)> {
     object.properties.iter().filter_map(|member| match member {
         ObjectPropertyKind::ObjectProperty(member) if !member.computed => {
-            Some((crate::eval::property_name(&member.key)?.into_owned(), &member.value))
+            Some((crate::eval::property_name(&member.key)?.into_owned(), member.key.span(), &member.value))
         }
         _ => None,
     })
+}
+
+fn properties<'o, 'a>(object: &'o ObjectExpression<'a>) -> impl Iterator<Item = (String, &'o Expression<'a>)> {
+    members(object).map(|(key, _, value)| (key, value))
 }
 
 fn property<'o, 'a>(object: &'o ObjectExpression<'a>, name: &str) -> Option<&'o Expression<'a>> {
