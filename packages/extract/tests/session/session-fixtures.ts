@@ -11,11 +11,6 @@ import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 
-import {
-  buildSystemPropsModule,
-  hashReplacementPlans,
-  snapshotFilePlans,
-} from '../../pipeline';
 import { ExtractionSession } from '../../session/extraction-session';
 import { SESSION_REGISTRY_KEY } from '../../session/singleton';
 
@@ -29,7 +24,6 @@ import type {
   SessionHost,
   SessionOptions,
 } from '../../session/extraction-session';
-import type { CliLockRecord } from '../../session/published-set';
 import type {
   RegistryPublication,
   SessionKey,
@@ -148,9 +142,6 @@ export const BUTTON_SOURCE =
 /** Style-value-only edit — replacement plans unchanged. */
 export const BUTTON_STYLE_EDIT =
   "export const Button = animus.styles({ margin: 16 }).asElement('button');\n";
-/** Config edit — replacement plans move. */
-export const BUTTON_PLAN_EDIT =
-  "export const Button = animus.styles({ margin: 16 }).variant({}).asElement('button');\n";
 
 /**
  * A complete `ProjectManifest` at empty-universe values: the engine
@@ -330,7 +321,7 @@ export const system = createSystem({}).extend(kit);
 
 /** `kitOld` is unreachable from the app's system module, so it is never
  *  admitted as an external root. */
-export interface KitWorkspace {
+interface KitWorkspace {
   parent: string;
   app: string;
   kit: string;
@@ -377,16 +368,6 @@ export function makeSession(
   return session;
 }
 
-export async function startSession(
-  root: string,
-  options: Partial<SessionOptions> = {},
-  host: SessionHost = {}
-): Promise<ExtractionSession> {
-  const session = makeSession(root, options, host);
-  await session.runFullPipeline();
-  return session;
-}
-
 interface AnalyzeProjectRecorder {
   mock: {
     calls: ReadonlyArray<readonly [{ filesJson: string }, ...unknown[]]>;
@@ -395,7 +376,7 @@ interface AnalyzeProjectRecorder {
 
 /** Throws when no call was recorded: an empty answer would compare equal to
  *  a corpus that analyzed nothing. */
-export function lastAnalyzedFiles(
+function lastAnalyzedFiles(
   analyzeProject: AnalyzeProjectRecorder
 ): AnalysisSourceEntry[] {
   const { calls } = analyzeProject.mock;
@@ -418,36 +399,7 @@ export function lastAnalyzedPaths(
   return lastAnalyzedFiles(analyzeProject).map((entry) => entry.path);
 }
 
-export function lockRecord({
-  pid = process.pid,
-  ageMs = 0,
-}: { pid?: number; ageMs?: number } = {}): CliLockRecord {
-  const at = new Date(Date.now() - ageMs).toISOString();
-  return { pid, startedAt: at, heartbeatAt: at };
-}
-
 export type ReplacementPlan = Pick<
   ManifestComponentDescriptor,
   'file' | 'replacement'
 >;
-
-/** Keyed by `<file>::<binding>` component id. */
-export type ReplacementPlans = Record<string, ReplacementPlan>;
-
-const SYSTEM_PROPS_WITNESS = buildSystemPropsModule({
-  systemPropMapJson: '{}',
-  groupRegistryJson: SYSTEM_CONFIG.groupRegistry,
-  dynamicProps: {},
-  admittedTransforms: {},
-  typedSystemProps: [],
-  runtimeTables: undefined,
-});
-
-export function expectedEpoch(
-  components: Record<string, ManifestComponentDescriptor>
-): string {
-  return hashReplacementPlans(
-    snapshotFilePlans({ components }),
-    SYSTEM_PROPS_WITNESS
-  );
-}

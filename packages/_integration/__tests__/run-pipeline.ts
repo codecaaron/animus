@@ -13,7 +13,7 @@ import type {
 } from '@animus-ui/extract/pipeline';
 import type { KeyframeFrameMap } from '@animus-ui/react';
 
-export interface KeyframesCollectionEntry {
+interface KeyframesCollectionEntry {
   name: string;
   frames: KeyframeFrameMap;
 }
