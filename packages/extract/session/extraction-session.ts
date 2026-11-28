@@ -58,6 +58,7 @@ import {
   enforceExternalTokenContracts,
   excludeCollectedPackages,
   extractSystemFilePackages,
+  isDeclarationFile,
   nativeKitSourceRoot,
   nativePackageLocator,
   findPackageRoot,
@@ -1811,7 +1812,11 @@ export class ExtractionSession {
     const discovered = new Set(files);
     for (const rel of git.pulledFiles()) {
       const pulled = resolve(rootDir, rel);
-      if (!discovered.has(pulled) && existsSync(pulled)) {
+      if (
+        !discovered.has(pulled) &&
+        !isDeclarationFile(pulled) &&
+        existsSync(pulled)
+      ) {
         discovered.add(pulled);
         files.push(pulled);
       }
@@ -2493,6 +2498,7 @@ export class ExtractionSession {
     absPath: string,
     scan: { excludeMatcher: ExcludeMatcher; extensionsSet: ReadonlySet<string> }
   ): { key: string; owningRoot: string | null } | null {
+    if (isDeclarationFile(absPath)) return null;
     const ext = extname(absPath);
     const rootDir = this.rootDir!;
     const external =

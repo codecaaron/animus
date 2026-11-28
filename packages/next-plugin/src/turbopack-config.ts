@@ -14,7 +14,9 @@ import {
   SYSTEM_PROPS_ARTIFACT,
   TURBOPACK_SYSTEM_PROPS_ID,
 } from '@animus-ui/extract/session';
-import { join, relative } from 'path';
+import { createHash } from 'crypto';
+import { realpathSync } from 'fs';
+import { join, relative, resolve, sep } from 'path';
 
 import { resolveLoaderPath } from './loader-path';
 
@@ -24,8 +26,15 @@ import type { ManifestDiagnostic } from '@animus-ui/extract/pipeline';
 
 export type TurbopackMode = 'off' | 'auto' | 'on';
 
+type TurbopackPathCondition = { path: RegExp } | { not: { path: RegExp } };
+
+interface TurbopackRuleCondition {
+  any: TurbopackPathCondition[];
+}
+
 export interface TurbopackRule {
   loaders: Array<{ loader: string; options: TurbopackLoaderOptions }>;
+  condition?: TurbopackRuleCondition;
 }
 
 export interface TurbopackConfigFragment {
@@ -49,6 +58,63 @@ export function isTurbopackDevelopment(): boolean {
   return process.env.NODE_ENV === 'development';
 }
 
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+export function turbopackSessionId(args: {
+  rootDir: string;
+  distDir: string;
+  phase: string;
+  engineBuild: string;
+}): string {
+  const root = realPath(args.rootDir);
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify([
+        root,
+        resolve(root, args.distDir),
+        args.phase,
+        args.engineBuild,
+      ])
+    )
+    .digest('hex')
+    .slice(0, 16);
+  return `${digest}-${args.phase}`;
+}
+
+const NODE_MODULES_SEGMENT = '/node_modules/';
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function installedKitPath(dir: string): RegExp | null {
+  const real = realPath(dir).split(sep).join('/');
+  const at = real.lastIndexOf(NODE_MODULES_SEGMENT);
+  if (at === -1) return null;
+  const tail = real.slice(at + NODE_MODULES_SEGMENT.length);
+  return new RegExp(`(?:^|/)node_modules/${escapeRegExp(tail)}/`);
+}
+
+function loaderCondition(kitDirs: readonly string[]): TurbopackRuleCondition {
+  const kits = new Map<string, RegExp>();
+  for (const dir of kitDirs) {
+    const path = installedKitPath(dir);
+    if (path !== null) kits.set(path.source, path);
+  }
+  return {
+    any: [
+      { not: { path: /(?:^|\/)node_modules\// } },
+      ...[...kits.values()].map((path) => ({ path })),
+    ],
+  };
+}
+
 function rootRelativeRequest(rootDir: string, absPath: string): string {
   return `./${relative(rootDir, absPath).replace(/\\/g, '/')}`;
 }
@@ -61,6 +127,7 @@ export function buildTurbopackConfig(args: {
   sessionId: string;
   sessionDir: string;
   development: boolean;
+  kitDirs: readonly string[] | null;
 }): TurbopackConfigFragment {
   const {
     rootDir,
@@ -70,6 +137,7 @@ export function buildTurbopackConfig(args: {
     sessionId,
     sessionDir,
     development,
+    kitDirs,
   } = args;
 
   const loaderOptions: TurbopackLoaderOptions = {
@@ -100,12 +168,13 @@ export function buildTurbopackConfig(args: {
     resolveAlias[specifier] = rootRelativeRequest(rootDir, srcEntry);
   }
 
+  const rule: TurbopackRule = {
+    loaders: [{ loader: loaderPath, options: loaderOptions }],
+  };
+  if (kitDirs !== null) rule.condition = loaderCondition(kitDirs);
+
   return {
-    rules: {
-      [ANIMUS_TURBOPACK_RULE_GLOB]: {
-        loaders: [{ loader: loaderPath, options: loaderOptions }],
-      },
-    },
+    rules: { [ANIMUS_TURBOPACK_RULE_GLOB]: rule },
     resolveAlias,
   };
 }
