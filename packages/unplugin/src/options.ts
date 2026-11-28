@@ -12,6 +12,7 @@ import type {
 
 export interface AnimusUnpluginOptions extends AnimusCoreOptions {
   watch?: boolean;
+  sourcemap?: boolean;
 }
 
 type HostOptionRecord = Partial<AnimusUnpluginOptions>;
@@ -26,13 +27,14 @@ export interface ResolvedHostOptions {
   root: string;
   options: AnimusCoreOptions;
   watch: boolean;
+  sourcemap: boolean;
 }
 
 export function resolveHostOptions(
   raw: AnimusUnpluginOptions | undefined
 ): ResolvedHostOptions {
   const options: HostOptionRecord = raw ?? {};
-  assertKnownOptionKeys(options, ['watch']);
+  assertKnownOptionKeys(options, ['watch', 'sourcemap']);
   if (!hasRequiredSystem(options)) {
     throw new AnimusConfigError(
       'Missing required option `system` — pass `system: "./src/ds.ts"` to ' +
@@ -40,8 +42,13 @@ export function resolveHostOptions(
     );
   }
   const root = options.root ? resolve(options.root) : process.cwd();
-  const { watch, ...core } = options;
-  return { root, options: core, watch: watch === true };
+  const { watch, sourcemap, ...core } = options;
+  return {
+    root,
+    options: core,
+    watch: watch === true,
+    sourcemap: sourcemap !== false,
+  };
 }
 
 export function resolveHostMode(

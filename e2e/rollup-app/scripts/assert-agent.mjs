@@ -96,6 +96,23 @@ check(
   file?.components.some((component) => component.name === 'Draft') === true
 );
 
+const exported = run([
+  'tokens',
+  'export',
+  '--root',
+  '.',
+  '--system',
+  './fixtures/ds-standalone.ts',
+]);
+const tokens = parsed(exported);
+check(
+  'tokens export prints a DTCG document containing the fixture tokens',
+  exported.status === 0 &&
+    tokens?.colors?.gray?.['100']?.$type === 'color' &&
+    tokens.colors.gray['100'].$value?.hex === '#f5f5f5',
+  `got ${exported.status}: ${exported.stderr.slice(-300)}`
+);
+
 if (failures.length > 0) {
   console.error(`\n${failures.length} assertion(s) failed`);
   process.exit(1);

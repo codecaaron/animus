@@ -578,7 +578,7 @@ export const unpluginFactory: UnpluginFactory<AnimusUnpluginOptions> = (
   rawOptions,
   meta
 ) => {
-  const { root, options, watch } = resolveHostOptions(rawOptions);
+  const { root, options, watch, sourcemap } = resolveHostOptions(rawOptions);
   const state = createHostState();
   const buildId = createBuildId();
   let activeSession: ExtractionSession | null = null;
@@ -1002,11 +1002,9 @@ export const unpluginFactory: UnpluginFactory<AnimusUnpluginOptions> = (
       async handler(code, id) {
         await joinPipeline();
         const filePath = moduleFilePath(id);
-        const request = transformMapRequest(
-          this,
-          meta.framework,
-          viteSourceMap
-        );
+        const request: TransformMapRequest = sourcemap
+          ? transformMapRequest(this, meta.framework, viteSourceMap)
+          : { wanted: false };
         let output: MappedCode = { code, map: null };
         const key = state.key;
         if (key !== null && isEngineTransformExtension(filePath)) {
