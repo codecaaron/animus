@@ -655,7 +655,7 @@ const LAYER_KEYS = ['0', '1', '2', '3', '4', '5'] as const;
 type LayerKey = (typeof LAYER_KEYS)[number];
 
 function layerKeyAt(index: number): LayerKey {
-  const key = LAYER_KEYS[index];
+  const key = LAYER_KEYS.at(index);
   if (key === undefined) {
     throw new Error(`ChainStep supports at most ${LAYER_KEYS.length} steps.`);
   }
@@ -720,7 +720,7 @@ export function ChainStep({
     return () => window.removeEventListener('keydown', handler);
   }, [isControlled, controlledClick, activeStep, steps.length]);
 
-  const step = activeStep >= 0 ? steps[activeStep] : null;
+  const step = activeStep >= 0 ? steps.at(activeStep) : null;
   const layerKey = activeStep >= 0 ? layerKeyAt(activeStep) : LAYER_KEYS[0];
 
   return (

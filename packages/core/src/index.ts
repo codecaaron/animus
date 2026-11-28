@@ -115,6 +115,11 @@ export type {
   BuilderClassProps,
   BuilderClassResolver,
 } from './types/class-props.js';
+export type {
+  ContractRequirement,
+  ContractRule,
+  ContractRuleEntry,
+} from './types/contract.js';
 export {
   type Assign,
   type AssignValueIfUnmergable,

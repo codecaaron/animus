@@ -11,8 +11,16 @@ import {
   VariantConfig,
   type AnimusCoreWithAll,
   type ChainRoot,
+  type ContractRule,
+  type ContractRuleEntry,
 } from '@animus-ui/core';
-import { AnimusChain, uncompiledDefinition } from '@animus-ui/core/binding';
+import {
+  AnimusChain,
+  uncompiledDefinition,
+  type ExactContractRule,
+  type StripIndex,
+  type VariantOptionMap,
+} from '@animus-ui/core/binding';
 
 import { AnimusExtended } from './AnimusExtended';
 import { createComponent } from './runtime';
@@ -27,6 +35,14 @@ import type {
 } from './types/component';
 
 class ReactAnimusRuntime extends AnimusChain {
+  contracts: readonly ContractRuleEntry[] = [];
+
+  contract(rule: ContractRuleEntry) {
+    const next = this.spawn({}) as ReactAnimusRuntime;
+    next.contracts = [...this.contracts, rule];
+    return next;
+  }
+
   protected extend() {
     return new AnimusExtended(
       this.propRegistry,
@@ -36,13 +52,15 @@ class ReactAnimusRuntime extends AnimusChain {
       this.statesConfig,
       this.activeGroups,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 
   asElement(component: string) {
     const config = {
       ...this._buildComponentConfig(),
+      ...(this.contracts.length > 0 ? { contracts: this.contracts } : {}),
       uncompiled: uncompiledDefinition(`<${component}>`),
     };
     const Component = createComponent(component, '', config);
@@ -59,6 +77,7 @@ class ReactAnimusRuntime extends AnimusChain {
     const forward = options?.forward as true | readonly string[] | undefined;
     const config = {
       ...this._buildComponentConfig(),
+      ...(this.contracts.length > 0 ? { contracts: this.contracts } : {}),
       ...(forward === undefined ? {} : { forward }),
       uncompiled: uncompiledDefinition(
         `a component wrapping ${AsComponent.displayName || AsComponent.name || 'an anonymous component'}`
@@ -80,6 +99,7 @@ export interface AnimusWithAll<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusCoreWithAll<
   PropRegistry,
   GroupRegistry,
@@ -99,7 +119,8 @@ export interface AnimusWithAll<
     Variants,
     States,
     ActiveGroups,
-    CustomProps
+    CustomProps,
+    Contracts
   >;
 
   asComponent<C extends ComponentType<any>>(
@@ -112,7 +133,9 @@ export interface AnimusWithAll<
     Variants,
     States,
     ActiveGroups,
-    CustomProps
+    CustomProps,
+    never,
+    Contracts
   >;
   asComponent<
     C extends ComponentType<any>,
@@ -131,7 +154,26 @@ export interface AnimusWithAll<
     States,
     ActiveGroups,
     CustomProps,
-    RequiredForward<C, This['variants'], This['statesConfig'], F>
+    RequiredForward<C, This['variants'], This['statesConfig'], F>,
+    Contracts
+  >;
+
+  contract<
+    const Rule extends ContractRule<
+      VariantOptionMap<Variants>,
+      Extract<keyof StripIndex<States>, string>
+    >,
+  >(
+    rule: ExactContractRule<Rule, VariantOptionMap<Variants>>
+  ): AnimusWithAll<
+    PropRegistry,
+    GroupRegistry,
+    BaseStyles,
+    Variants,
+    States,
+    ActiveGroups,
+    CustomProps,
+    readonly [...Contracts, Rule]
   >;
 }
 

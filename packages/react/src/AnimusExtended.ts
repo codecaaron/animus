@@ -4,6 +4,8 @@ import {
   AbstractParser,
   AbstractProps,
   CompoundEntry,
+  type ContractRule,
+  type ContractRuleEntry,
   createClassResolver,
   CSSPropMap,
   CSSProps,
@@ -27,6 +29,9 @@ import {
   uncompiledDefinition,
   withDefaultKey,
   type AdmittedNames,
+  type ExactContractRule,
+  type StripIndex,
+  type VariantOptionMap,
   type StylingNames,
   type SystemPicks,
   type UnadmittedName,
@@ -66,6 +71,7 @@ export class AnimusExtendedWithAll<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > {
   propRegistry = {} as PropRegistry;
   groupRegistry = {} as GroupRegistry;
@@ -75,6 +81,7 @@ export class AnimusExtendedWithAll<
   activeGroups = {} as ActiveGroups;
   custom = {} as CustomProps;
   compounds: CompoundEntry[] = [];
+  contracts: readonly ContractRuleEntry[] = [];
 
   constructor(
     props: PropRegistry,
@@ -84,7 +91,8 @@ export class AnimusExtendedWithAll<
     states: States,
     activeGroups: ActiveGroups,
     custom: CustomProps,
-    compounds: CompoundEntry[] = []
+    compounds: CompoundEntry[] = [],
+    contracts: readonly ContractRuleEntry[] = []
   ) {
     this.propRegistry = props;
     this.groupRegistry = groups;
@@ -94,6 +102,7 @@ export class AnimusExtendedWithAll<
     this.activeGroups = activeGroups;
     this.custom = custom;
     this.compounds = compounds;
+    this.contracts = contracts;
   }
 
   protected extend(): AnimusExtended<
@@ -103,9 +112,19 @@ export class AnimusExtendedWithAll<
     Variants,
     States,
     ActiveGroups,
-    CustomProps
+    CustomProps,
+    Contracts
   > {
-    return new AnimusExtended(
+    return new AnimusExtended<
+      PropRegistry,
+      GroupRegistry,
+      BaseStyles,
+      Variants,
+      States,
+      ActiveGroups,
+      CustomProps,
+      Contracts
+    >(
       this.propRegistry,
       this.groupRegistry,
       this.baseStyles,
@@ -113,13 +132,54 @@ export class AnimusExtendedWithAll<
       this.statesConfig,
       this.activeGroups,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
+    );
+  }
+
+  contract<
+    const Rule extends ContractRule<
+      VariantOptionMap<Variants>,
+      Extract<keyof StripIndex<States>, string>
+    >,
+  >(
+    rule: ExactContractRule<Rule, VariantOptionMap<Variants>>
+  ): AnimusExtendedWithAll<
+    PropRegistry,
+    GroupRegistry,
+    BaseStyles,
+    Variants,
+    States,
+    ActiveGroups,
+    CustomProps,
+    readonly [...Contracts, Rule]
+  > {
+    return new AnimusExtendedWithAll<
+      PropRegistry,
+      GroupRegistry,
+      BaseStyles,
+      Variants,
+      States,
+      ActiveGroups,
+      CustomProps,
+      readonly [...Contracts, Rule]
+    >(
+      this.propRegistry,
+      this.groupRegistry,
+      this.baseStyles,
+      this.variants,
+      this.statesConfig,
+      this.activeGroups,
+      this.custom,
+      this.compounds,
+      [...this.contracts, rule]
     );
   }
 
   asElement<El extends keyof JSX.IntrinsicElements>(component: El) {
     const config = {
       ...this._buildComponentConfig(),
+      ...(this.contracts.length > 0 ? { contracts: this.contracts } : {}),
       uncompiled: uncompiledDefinition(`<${component}>`),
     };
     const Component = createComponent(component, '', config);
@@ -134,7 +194,8 @@ export class AnimusExtendedWithAll<
       Variants,
       States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >;
   }
 
@@ -148,7 +209,9 @@ export class AnimusExtendedWithAll<
     Variants,
     States,
     ActiveGroups,
-    CustomProps
+    CustomProps,
+    never,
+    Contracts
   >;
   asComponent<
     C extends ComponentType<any>,
@@ -167,7 +230,8 @@ export class AnimusExtendedWithAll<
     States,
     ActiveGroups,
     CustomProps,
-    RequiredForward<C, This['variants'], This['statesConfig'], F>
+    RequiredForward<C, This['variants'], This['statesConfig'], F>,
+    Contracts
   >;
   asComponent(
     AsComponent: ComponentType<any>,
@@ -175,6 +239,7 @@ export class AnimusExtendedWithAll<
   ): unknown {
     const config = {
       ...this._buildComponentConfig(),
+      ...(this.contracts.length > 0 ? { contracts: this.contracts } : {}),
       ...(options?.forward === undefined
         ? {}
         : { forward: options.forward as true | readonly string[] }),
@@ -243,6 +308,7 @@ class AnimusExtendedWithSystem<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusExtendedWithAll<
   PropRegistry,
   GroupRegistry,
@@ -250,7 +316,8 @@ class AnimusExtendedWithSystem<
   Variants,
   States,
   ActiveGroups,
-  CustomProps
+  CustomProps,
+  Contracts
 > {
   props<
     NewCustomProps extends Record<string, CustomPropConfig | DeclarationProp>,
@@ -262,7 +329,8 @@ class AnimusExtendedWithSystem<
       Variants,
       States,
       ActiveGroups,
-      Redeclared<CustomProps, NewCustomProps>
+      Redeclared<CustomProps, NewCustomProps>,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -271,7 +339,8 @@ class AnimusExtendedWithSystem<
       this.statesConfig,
       this.activeGroups,
       { ...this.custom, ...config },
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 }
@@ -284,6 +353,7 @@ class AnimusExtendedWithStates<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusExtendedWithSystem<
   PropRegistry,
   GroupRegistry,
@@ -291,7 +361,8 @@ class AnimusExtendedWithStates<
   Variants,
   States,
   ActiveGroups,
-  CustomProps
+  CustomProps,
+  Contracts
 > {
   system<
     PickedKeys extends
@@ -311,7 +382,8 @@ class AnimusExtendedWithStates<
       Variants,
       States,
       Record<PickedKeys, true> & ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -320,7 +392,8 @@ class AnimusExtendedWithStates<
       this.statesConfig,
       deepMerge(this.activeGroups as any, config) as any,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 }
@@ -333,6 +406,7 @@ class AnimusExtendedWithCompounds<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusExtendedWithStates<
   PropRegistry,
   GroupRegistry,
@@ -340,7 +414,8 @@ class AnimusExtendedWithCompounds<
   Variants,
   States,
   ActiveGroups,
-  CustomProps
+  CustomProps,
+  Contracts
 > {
   compound<Props extends AbstractProps>(
     condition: {
@@ -357,7 +432,8 @@ class AnimusExtendedWithCompounds<
       Variants,
       States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -372,7 +448,8 @@ class AnimusExtendedWithCompounds<
           condition: condition as Record<string, string>,
           styles: styles as any,
         },
-      ]
+      ],
+      this.contracts
     );
   }
 
@@ -389,7 +466,8 @@ class AnimusExtendedWithCompounds<
         UnadmittedStates<Props, AdmittedNames<GroupRegistry, ActiveGroups>>) &
         States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -398,7 +476,8 @@ class AnimusExtendedWithCompounds<
       deepMerge(this.statesConfig as any, config) as any,
       this.activeGroups,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 }
@@ -411,6 +490,7 @@ class AnimusExtendedWithVariants<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusExtendedWithCompounds<
   PropRegistry,
   GroupRegistry,
@@ -418,7 +498,8 @@ class AnimusExtendedWithVariants<
   Variants,
   States,
   ActiveGroups,
-  CustomProps
+  CustomProps,
+  Contracts
 > {
   compound<Props extends AbstractProps>(
     condition: {
@@ -435,7 +516,8 @@ class AnimusExtendedWithVariants<
       Variants,
       States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -450,7 +532,8 @@ class AnimusExtendedWithVariants<
           condition: condition as Record<string, string>,
           styles: styles as any,
         },
-      ]
+      ],
+      this.contracts
     );
   }
 
@@ -484,7 +567,8 @@ class AnimusExtendedWithVariants<
       NextVariants,
       States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -495,7 +579,8 @@ class AnimusExtendedWithVariants<
       this.statesConfig,
       this.activeGroups,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 }
@@ -508,6 +593,7 @@ class AnimusExtendedWithBase<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusExtendedWithVariants<
   PropRegistry,
   GroupRegistry,
@@ -515,7 +601,8 @@ class AnimusExtendedWithBase<
   Variants,
   States,
   ActiveGroups,
-  CustomProps
+  CustomProps,
+  Contracts
 > {
   variant<
     Keys extends keyof Props,
@@ -547,7 +634,8 @@ class AnimusExtendedWithBase<
       NextVariants,
       States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -558,7 +646,8 @@ class AnimusExtendedWithBase<
       this.statesConfig,
       this.activeGroups,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 }
@@ -571,6 +660,7 @@ export class AnimusExtended<
   States extends CSSPropMap<AbstractProps, SystemProps<AbstractParser>>,
   ActiveGroups extends Record<string, true>,
   CustomProps extends Record<string, SystemProp>,
+  in out Contracts extends readonly ContractRuleEntry[] = readonly [],
 > extends AnimusExtendedWithBase<
   PropRegistry,
   GroupRegistry,
@@ -578,7 +668,8 @@ export class AnimusExtended<
   Variants,
   States,
   ActiveGroups,
-  CustomProps
+  CustomProps,
+  Contracts
 > {
   styles<Props extends AbstractProps>(
     config: ThemedCSSInputProps<Props, PropRegistry>
@@ -590,7 +681,8 @@ export class AnimusExtended<
       Variants,
       States,
       ActiveGroups,
-      CustomProps
+      CustomProps,
+      Contracts
     >(
       this.propRegistry,
       this.groupRegistry,
@@ -599,7 +691,8 @@ export class AnimusExtended<
       this.statesConfig,
       this.activeGroups,
       this.custom,
-      this.compounds
+      this.compounds,
+      this.contracts
     );
   }
 }

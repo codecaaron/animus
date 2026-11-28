@@ -17,6 +17,8 @@ export type ManifestDiagnostic = {
   dropped?: string;
   property?: string;
   value?: string;
+  feature?: string;
+  emitted?: string;
   reason?: ManifestDiagnosticReason;
 };
 
@@ -25,7 +27,10 @@ export type ManifestDiagnosticReason =
   | 'inherited'
   | 'token-shaped'
   | 'unknown-identifier'
-  | 'unowned-token';
+  | 'unowned-token'
+  | 'unsupported-property'
+  | 'unsupported-function'
+  | 'unsupported-at-rule';
 
 export function locationOf(
   diagnostic: Pick<ManifestDiagnostic, 'file' | 'line' | 'column'>
@@ -501,6 +506,8 @@ export const PROPERTY_TOKEN_COLLISION = 'animus.property.token-collision';
 export const FONT_FACE_PRELOAD_COSTLY = 'animus.style.font-face-preload-costly';
 
 export const LOWERED_DIR_SELECTOR = 'animus.selector.lowered-dir';
+
+export const UNSUPPORTED_FEATURE = 'animus.style.unsupported-feature';
 
 type DiagnosticSeverity = 'error' | 'warn' | 'info';
 

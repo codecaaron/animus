@@ -18,10 +18,13 @@ import {
 
 import { IS_DEV } from './is-dev';
 
+import type { ContractRuleEntry } from '@animus-ui/core';
+
 declare const __ANIMUS_DEV__: boolean | undefined;
 
 interface ComponentConfig extends ClassResolverConfig {
   forward?: true | readonly string[];
+  contracts?: readonly ContractRuleEntry[];
 }
 
 type ElementType = string | React.ComponentType<any>;
@@ -145,6 +148,47 @@ export function renderAsChild(
   return renderSlot(children, props as Record<string, any>, ref);
 }
 
+function matchesExpected(
+  actual: unknown,
+  expected: string | readonly string[]
+): boolean {
+  return typeof expected === 'string'
+    ? actual === expected
+    : expected.includes(actual as string);
+}
+
+function contractAttrs(
+  contracts: readonly ContractRuleEntry[],
+  target: unknown,
+  props: Record<string, any>,
+  variantDefaults: Readonly<Record<string, string>>
+): Record<string, string> | undefined {
+  let attrs: Record<string, string> | undefined;
+  for (const rule of contracts) {
+    if (!rule.attrs) continue;
+    if (rule.whenTag !== undefined) {
+      if (typeof target !== 'string') continue;
+      if (!matchesExpected(target, rule.whenTag)) continue;
+    }
+    let matched = true;
+    for (const [key, expected] of Object.entries(rule.when ?? {})) {
+      if (expected === undefined) continue;
+      if (!matchesExpected(props[key] ?? variantDefaults[key], expected)) {
+        matched = false;
+        break;
+      }
+    }
+    if (!matched) continue;
+    for (const [name, value] of Object.entries(rule.attrs)) {
+      if (props[name] === undefined) {
+        attrs ??= {};
+        attrs[name] ??= value;
+      }
+    }
+  }
+  return attrs;
+}
+
 function joinClassNames(classes: string, className: unknown): string {
   return className ? `${classes} ${className}` : classes;
 }
@@ -156,11 +200,15 @@ function renderElement(
   ref: ForwardedRef<any>,
   classes: string[],
   dynamicStyle: Record<string, string> | undefined,
-  forwardedDefaults: ReadonlyArray<[string, string | boolean]>
+  forwardedDefaults: ReadonlyArray<[string, string | boolean]>,
+  contracts: readonly ContractRuleEntry[] | undefined,
+  variantDefaults: Readonly<Record<string, string>>
 ): ReactElement {
   const ownsElement = typeof element === 'string';
   const target = ownsElement ? props.as || element : element;
   const { className, style } = props;
+  const attrs =
+    contracts && contractAttrs(contracts, target, props, variantDefaults);
   const ownClassName = classes.join(' ');
 
   const domProps: Record<string, any> = {
@@ -172,6 +220,7 @@ function renderElement(
   };
   forwardProps(props, filterProps, domProps);
   for (const [name, value] of forwardedDefaults) domProps[name] ??= value;
+  if (attrs) Object.assign(domProps, attrs);
 
   if (dynamicStyle && !ownsElement && typeof style === 'function') {
     domProps.style = (state: unknown) => ({ ...style(state), ...dynamicStyle });
@@ -211,6 +260,9 @@ export function createComponent(
     ...Object.entries(variantDefaults),
     ...stateProps.map((name): [string, boolean] => [name, false]),
   ].filter(([name]) => forwarded(name));
+  const contracts = componentConfig.contracts?.some((rule) => rule.attrs)
+    ? componentConfig.contracts
+    : undefined;
 
   const Component = forwardRef(
     (props: Record<string, any>, ref: ForwardedRef<any>) => {
@@ -233,6 +285,12 @@ export function createComponent(
           className: joinClassNames(classes.join(' '), props.className),
         };
         forwardProps(props, filterProps, slotProps);
+        if (contracts) {
+          Object.assign(
+            slotProps,
+            contractAttrs(contracts, undefined, props, variantDefaults)
+          );
+        }
         return renderSlot(props.children, slotProps, ref, dynamicStyle);
       }
       return renderElement(
@@ -242,7 +300,9 @@ export function createComponent(
         ref,
         classes,
         dynamicStyle,
-        forwardedDefaults
+        forwardedDefaults,
+        contracts,
+        variantDefaults
       );
     }
   );

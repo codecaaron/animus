@@ -4,7 +4,7 @@ React terminals, slot composition and the component runtime over `@animus-ui/cor
 
 ## What lives here
 
-- `src/Animus.ts` — `ReactAnimusRuntime extends AnimusChain` adds `asElement`, `asComponent` and bound `extend`; the file registers `react` on core's `ChainTerminals` and exports `Animus = ChainRoot<'react', …>`.
+- `src/Animus.ts` — `ReactAnimusRuntime extends AnimusChain` adds `contract`, `asElement`, `asComponent` and bound `extend`; the file registers `react` on core's `ChainTerminals` and exports `Animus = ChainRoot<'react', …>`.
 - `src/AnimusExtended.ts` — the `.extend()` chain of a built component.
 - `src/SystemBuilder.ts` — subclass of core's `CoreSystemBuilder` that mints React roots.
 - `src/runtime/` — `createComponent`, `createComposedFamily`, and this package's own `is-dev.ts` (kept in the runtime chunk; never imported from core). Runtime modules import core only through `@animus-ui/core/runtime`.

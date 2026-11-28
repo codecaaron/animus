@@ -60,6 +60,15 @@ fn same_value(found: &Value, wanted: &Value) -> bool {
 
 impl ValueSite {
     pub(crate) fn find(&self, source: &str) -> Option<Found> {
+        self.find_keyed(source).or_else(|| match (&self.seek.key, &self.seek.written) {
+            (Some(_), Written::Contains(_)) => {
+                Self { seek: Seek { key: None, ..self.seek.clone() }, stages: self.stages.clone() }.find_keyed(source)
+            }
+            _ => None,
+        })
+    }
+
+    fn find_keyed(&self, source: &str) -> Option<Found> {
         self.stages.iter().find_map(|stage| {
             let span = if stage.method == "compound" { stage.second_arg_span? } else { stage.arg_span };
             self.in_stage(&stage.method, source, span)

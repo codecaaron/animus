@@ -8,6 +8,9 @@ import type {
   CreateViewTransitionsFactory,
   ClassResolver,
   CompoundEntry,
+  ContractRequirement,
+  ContractRule,
+  ContractRuleEntry,
   CSSPropMap,
   CSSProps,
   CustomPropConfig,
@@ -32,10 +35,14 @@ import type {
   VariantKeyOf,
 } from '@animus-ui/core';
 import type {
+  ContractTagMatches,
+  ContractValues,
+  ExactContractRule,
   StylingNames,
   SystemPicks,
   UnadmittedName,
   UnadmittedStates,
+  VariantOptionMap,
 } from '@animus-ui/core/binding';
 import type { ClassResolverConfig } from '@animus-ui/core/runtime';
 
@@ -106,14 +113,6 @@ export type RequiredVariantKeys<V> = Extract<
   string
 >;
 
-export type VariantOptionMap<V> = {
-  [K in keyof StripIndex<V>]: StripIndex<V>[K] extends {
-    variants: infer Options;
-  }
-    ? VariantKeyOf<keyof Options>
-    : never;
-};
-
 type InitialVariantState<V> = {
   [K in keyof StripIndex<V>]: DefaultVariantValue<StripIndex<V>[K]>;
 };
@@ -144,71 +143,14 @@ type CustomValueMap<CP extends Record<string, SystemProp>> = {
   >;
 };
 
-export interface ContractRequirement {
-  readonly attrs?: readonly string[];
-  readonly anyAttr?: readonly string[];
-}
-
-export interface ContractRule<
-  VMap = Readonly<Record<string, string>>,
-  StateKeys extends string = string,
-> {
-  readonly when?: {
-    readonly [K in keyof VMap & string]?: VMap[K] | readonly VMap[K][];
-  };
-  readonly whenTag?: string | readonly string[];
-  readonly attrs?: Readonly<Record<string, string>>;
-  readonly require?: ContractRequirement;
-  readonly dischargedByState?: readonly StateKeys[];
-}
-
-type NoExtraKeys<Value, Allowed> = {
-  readonly [K in Exclude<keyof Value, keyof Allowed>]: never;
-};
-
-type ExactContractRule<Rule, VMap> = Rule &
-  NoExtraKeys<Rule, ContractRule> &
-  (Rule extends { readonly require: infer Requirement }
-    ? { readonly require: NoExtraKeys<Requirement, ContractRequirement> }
-    : unknown) &
-  (Rule extends { readonly when: infer When }
-    ? { readonly when: NoExtraKeys<When, VMap> }
-    : unknown);
-
-export interface ContractRuleEntry {
-  readonly when?: Readonly<
-    Record<string, string | readonly string[] | undefined>
-  >;
-  readonly whenTag?: string | readonly string[];
-  readonly attrs?: Readonly<Record<string, string>>;
-  readonly require?: ContractRequirement;
-  readonly dischargedByState?: readonly string[];
-}
-
 interface ObligationUnit {
   readonly attrs: string;
   readonly states: string;
 }
 
-type ToUnion<T> = T extends readonly (infer Item extends string)[]
-  ? Item
-  : T extends string
-    ? T
-    : never;
-
-type TagMatches<BoundTag extends string, WhenTag> = [WhenTag] extends [
-  undefined,
-]
-  ? true
-  : string extends BoundTag
-    ? true
-    : [Extract<BoundTag, ToUnion<WhenTag>>] extends [never]
-      ? false
-      : true;
-
 type WhenEntriesMatch<CurrentV, When> = {
   [K in keyof When & string]: K extends keyof CurrentV
-    ? [Extract<CurrentV[K], ToUnion<When[K]>>] extends [never]
+    ? [Extract<CurrentV[K], ContractValues<When[K]>>] extends [never]
       ? false
       : true
     : false;
@@ -256,7 +198,7 @@ type ActiveObligations<
   ? never
   : C[number] extends infer Rule
     ? Rule extends ContractRuleEntry
-      ? TagMatches<BoundTag, RuleWhenTag<Rule>> extends true
+      ? ContractTagMatches<BoundTag, RuleWhenTag<Rule>> extends true
         ? VariantMatches<CurrentV, RuleWhen<Rule>> extends true
           ? RuleObligations<Rule>
           : never
@@ -1457,6 +1399,10 @@ export interface EffectUiSystemBuilder<
 export type {
   ClassResolverConfig,
   CompoundEntry,
+  ContractRequirement,
+  ContractRule,
+  ContractRuleEntry,
   ResponsiveProp,
   ThemedCSSPropMap,
+  VariantOptionMap,
 };

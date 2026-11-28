@@ -303,15 +303,9 @@ type HighlightLanguage =
   | 'javascript'
   | 'plain';
 
-const HIGHLIGHT_LANGUAGE = {
-  tsx: 'tsx',
-  css: 'css',
-  jsx: 'jsx',
-  typescript: 'typescript',
-  javascript: 'javascript',
-  sh: 'plain',
-  svelte: 'plain',
-} as const satisfies Record<Language, HighlightLanguage>;
+function highlightLanguage(lang: Language): HighlightLanguage {
+  return lang === 'sh' || lang === 'svelte' ? 'plain' : lang;
+}
 
 function detectLanguage(code: string): Language {
   if (
@@ -399,7 +393,7 @@ export function SyntaxBlock({
         <Highlight
           theme={animusTheme}
           code={code}
-          language={HIGHLIGHT_LANGUAGE[lang]}
+          language={highlightLanguage(lang)}
         >
           {({ tokens: tokenLines, getLineProps, getTokenProps }) => (
             <SyntaxPre chrome={hasChrome ? 'true' : 'false'}>
@@ -407,32 +401,27 @@ export function SyntaxBlock({
                 const lineNum = i + 1;
                 const isHighlighted = highlights?.includes(lineNum);
                 const diffType = diffs?.[lineNum];
-                const hasDiff = diffType === '+' || diffType === '-';
+                const diff =
+                  diffType === '+'
+                    ? 'added'
+                    : diffType === '-'
+                      ? 'removed'
+                      : undefined;
                 return (
                   <SyntaxLine
                     // oxlint-disable-next-line react/no-array-index-key
                     key={i}
-                    highlighted={isHighlighted && !hasDiff}
-                    diff={
-                      diffType === '+'
-                        ? 'added'
-                        : diffType === '-'
-                          ? 'removed'
-                          : undefined
-                    }
+                    highlighted={isHighlighted && !diff}
+                    diff={diff}
                     {...getLineProps({ line })}
                   >
                     {diffs && (
-                      <DiffMarker
-                        kind={
-                          diffType === '+'
-                            ? 'added'
-                            : diffType === '-'
-                              ? 'removed'
-                              : 'none'
-                        }
-                      >
-                        {diffType || ' '}
+                      <DiffMarker kind={diff ?? 'none'}>
+                        {diff === 'added'
+                          ? '+'
+                          : diff === 'removed'
+                            ? '-'
+                            : ' '}
                       </DiffMarker>
                     )}
                     {showLineNumbers && (

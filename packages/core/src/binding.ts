@@ -17,6 +17,12 @@ export type {
   VariantProps,
 } from './types/class-props.js';
 export type {
+  ContractTagMatches,
+  ContractValues,
+  ExactContractRule,
+  VariantOptionMap,
+} from './types/contract.js';
+export type {
   AdmittedNames,
   StylingNames,
   SystemPicks,
