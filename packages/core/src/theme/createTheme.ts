@@ -1051,10 +1051,7 @@ export class ThemeBuilder<
   }
 
   addColorModes<
-    Config extends Record<
-      string,
-      ModeAliasTree<ColorPathOf<T, ModeAliases> | LiteralColor | (string & {})>
-    >,
+    Config extends Record<string, ModeAliasTree<LiteralColor | (string & {})>>,
     AliasKeys extends string = ModeAliasKeys<Config>,
     Based extends keyof Config & string = never,
   >(
