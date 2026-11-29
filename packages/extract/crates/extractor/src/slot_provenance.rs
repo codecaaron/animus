@@ -45,6 +45,17 @@ pub struct SlotProvenance {
     pub owners: BTreeMap<String, Vec<SlotOpening>>,
     pub props: BTreeMap<String, Vec<SlotKeeper>>,
     pub components: BTreeMap<String, BTreeMap<String, Vec<SlotOpening>>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub options: BTreeMap<String, Vec<OptionKeeper>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionKeeper {
+    pub axis: String,
+    pub option: Option<String>,
+    #[serde(flatten)]
+    pub opening: SlotOpening,
 }
 
 impl SlotProvenance {
@@ -54,7 +65,8 @@ impl SlotProvenance {
             .iter_mut()
             .chain(self.owners.values_mut().flatten())
             .chain(self.props.values_mut().flatten().map(|keeper| &mut keeper.opening))
-            .chain(self.components.values_mut().flat_map(|props| props.values_mut()).flatten());
+            .chain(self.components.values_mut().flat_map(|props| props.values_mut()).flatten())
+            .chain(self.options.values_mut().flatten().map(|keeper| &mut keeper.opening));
         for opening in openings {
             let (Some(file), Some(at)) = (&opening.file, opening.at) else { continue };
             opening.line = lines.of(file).map(|(_, starts)| starts.line(at as usize));

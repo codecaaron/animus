@@ -26,11 +26,8 @@ pub(crate) struct Lowered {
     pub(crate) loads: Vec<crate::loads::Load>,
     pub(crate) readings: crate::usage_facts::ParamReadings,
     pub(crate) bounded_returns: std::sync::Arc<std::collections::BTreeSet<String>>,
-    pub(crate) dynamic_code: Option<&'static str>,
+    pub(crate) dynamic_code: Option<(&'static str, u32)>,
     pub(crate) direct_eval: bool,
-    pub(crate) trusts_promise: bool,
-    pub(crate) replaces_promise: bool,
-    pub(crate) global_let_goes: Vec<String>,
     pub(crate) loader_escape: Option<&'static str>,
     pub(crate) identity_records: FxHashSet<SymbolId>,
 }
@@ -71,9 +68,6 @@ impl Lowered {
             bounded_returns,
             dynamic_code: strings.reads,
             direct_eval: strings.direct_eval,
-            trusts_promise: strings.trusts_promise,
-            replaces_promise: strings.replaces_promise,
-            global_let_goes: strings.global_let_goes,
             loader_escape,
             identity_records,
         };
@@ -333,7 +327,7 @@ pub(crate) fn record_module_openings(
             }
         }
     }
-    if let Some(how) = ff.dynamic_code {
+    if let Some((how, _)) = ff.dynamic_code {
         let reason = format!("{module} {how}, so code from a string can load and change any module");
         flow.open(ReasonId::DynamicCode, Region::of(RegionAtom::AllExports), reason);
     }

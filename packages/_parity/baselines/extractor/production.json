@@ -2,7 +2,7 @@
   "corpusSha256": "d2dc8c6395d524b51bee1fc0f0bee357a0d042223ae09b90b063e668bbc9cdc4",
   "engine": "extractor",
   "mode": "production",
-  "refreshIntent": "extractor-applies-units-20261128",
+  "refreshIntent": "local-usage-analysis-20261128",
   "surfaceSchemaSha256": "43eb1265e97aab8497c11ca05e8a4159a6d4f4b69a6837a704e1d96fa75eb108",
   "units": {
     "extract-all": {
@@ -1497,10 +1497,7 @@
         "button.tsx": "import { createComponent } from '@animus-ui/react';\nimport 'virtual:animus/styles.css';\nimport { ds } from '../test-system';\n\nexport const Button = /* @__PURE__ */ createComponent('button', 'animus-Button-97cf2b17', {});\n\n"
       },
       "css": "@layer anm-global, anm-base, anm-variants, anm-compounds, anm-states, anm-system, anm-custom;\n\n@layer anm-base {\n  .animus-Button-97cf2b17 {\n    padding-left: 0.5rem;\n    padding-right: 0.5rem;\n    display: inline-flex;\n  }\n}\n\n@layer anm-variants {\n  @layer standalone, composed;\n  @layer composed {\n  }\n}\n\n",
-      "diagnostics": [
-        "app.tsx|warn|<Button>|<Button> is a parameter or a binding inside a function, so the component it holds is chosen at runtime; extraction counts a tag it cannot match to an Animus component as unknown, which keeps whole-component removal off",
-        "usage|warn|whole-component removal|off for this build at no cost, as the analysed source renders or hands on every extracted component: 1 tag in 1 file cannot be matched to an Animus component (1 parameter or binding inside a function), for example <Button> in app.tsx. ANIMUS_DEBUG=1, or the host's verbose option, lists each tag with its file and line"
-      ],
+      "diagnostics": [],
       "hasComponents": {
         "app.tsx": false,
         "button.tsx": true

@@ -165,6 +165,7 @@ export const ShadowedUndefined = ds
   .styles({ cursor: 'cell' })
   .props({ inset: { property: 'width', transform: undefined } })
   .asElement('div');
+export const UseShadowed = ({ n }) => <ShadowedUndefined inset={n} />;
 `,
 };
 

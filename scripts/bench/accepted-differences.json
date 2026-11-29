@@ -16,9 +16,9 @@
   {
     "row": "analysis:showcase",
     "fixture": "showcase-analysis",
-    "baseline": "e9c50c7b0f80abed485d36347694199912e935629e06b75d3657a5427549c67e",
-    "candidate": "95fbfa771dd9b6745746e429ecdde8c17d2c54a1e295f535892ba9a9d166fdc8",
-    "reason": "The extractor now writes units itself, so 61 declarations in the manifest's CSS carry the px a later pass used to add (0 to 0px, font-size: 64 to 64px); no declaration changed otherwise. Diagnostics gained property and value fields and 14 moved to the position of the value they report (#427); each elimination in the report gained file, prop, at and kept_elsewhere (#429)."
+    "baseline": "b49759a27400bf3f7a64aed3c463308f610722ec6fd98ef4ded4837e9586753a",
+    "candidate": "872b11c62610e17f488d7657390066691b64db74e853ffaeb04ad2bfee23f9bf",
+    "reason": "Slot narrowing now runs on the showcase: its two React.lazy bindings settle to their modules' default exports and ordinary code no longer switches usage analysis off. The manifest's CSS is 39,348 bytes smaller (244,040 to 204,692), all of it dynamic-prop slots (system sheet 110,718 to 72,155, custom 1,477 to 562; 138 slot props to 82); the 17 variant options it prunes were already pruned by the reference. Declarations also carry the px the extractor now writes (#435). Diagnostics gained property and value fields and 14 moved to the position of the value they report (#427); each elimination in the report gained file, prop, at and kept_elsewhere (#429)."
   },
   {
     "row": "build:vite-app",

@@ -82,6 +82,7 @@ pub struct WrittenProp {
     pub conditions: Option<std::collections::BTreeSet<String>>,
     pub file: Option<std::sync::Arc<str>>,
     pub at: u32,
+    pub unmatched: Option<String>,
 }
 
 #[derive(Debug, Clone)]

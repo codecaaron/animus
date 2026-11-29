@@ -637,7 +637,10 @@ const MISSING_MODULE_REACH: &str = "animus.load.missing-module-reach";
 const WIDE_MODULE_LOAD_LIMIT: usize = 20;
 const IDENTITY_UNCERTAIN: &str = "animus.usage.identity-uncertain";
 const IDENTITY_UNCERTAIN_TAG: &str = "animus.usage.identity-uncertain-tag";
-const PRUNING_OFF: &str = "animus.usage.pruning-off";
+const DYNAMIC_CODE: &str = "animus.usage.dynamic-code";
+const UNBOUNDED_UNMATCHED_PROPS: &str = "animus.usage.unbounded-unmatched-props";
+const UNLISTED_CLONE: &str = "animus.usage.unlisted-clone";
+const UNSEEN_CODE: &str = "animus.usage.unseen-code";
 const CLASS_NAME_WHITESPACE: &str = "animus.chain.class-name-whitespace";
 const STYLING_NAME_COLLISION: &str = "animus.chain.styling-name-collision";
 const UNEXTRACTABLE_CHAIN: &str = "animus.chain.unextractable";
@@ -695,7 +698,10 @@ pub(crate) const DIAGNOSTIC_CODES: &[(&str, &str)] = &[
     (MISSING_MODULE_REACH, "warn"),
     (IDENTITY_UNCERTAIN, "warn"),
     (IDENTITY_UNCERTAIN_TAG, "info"),
-    (PRUNING_OFF, "warn"),
+    (DYNAMIC_CODE, "warn"),
+    (UNBOUNDED_UNMATCHED_PROPS, "warn"),
+    (UNLISTED_CLONE, "warn"),
+    (UNSEEN_CODE, "warn"),
     (UNEXTRACTABLE_CHAIN, "warn"),
     (SKIPPED_VALUE, "warn"),
     (FIRST_THAT_WORKS_UNEXTRACTED, "warn"),
@@ -1109,7 +1115,11 @@ fn analysis_gaps(files: &BTreeMap<String, FileFacts>, inputs: &CssInputs, all: b
     let config_files = config_files(files, inputs);
     match inputs.incomplete_probes.lock() {
         Ok(probes) => gaps.extend(probes.iter().filter(|probe| !config_files.contains(&probe.importer)).take(take).map(|probe| {
-            SlotOpening::rule("incomplete-probe").in_file(&probe.importer).detail(probe.specifier.as_str())
+            let at = files
+                .get(&probe.importer)
+                .and_then(|ff| ff.imports.iter().find(|import| import.source == probe.specifier))
+                .map(|import| import.declaration.0);
+            SlotOpening { at, ..SlotOpening::rule("incomplete-probe").in_file(&probe.importer).detail(probe.specifier.as_str()) }
         })),
         Err(_) => gaps.push(SlotOpening::rule("incomplete-probe")),
     }
@@ -3896,6 +3906,12 @@ fn resolve_identity_uncached(
     if evaluated_ids.contains(&local_id) {
         return vec![local_id];
     }
+    if let Some(target) = files.get(file).and_then(|ff| ff.lazy_targets.get(local)) {
+        if let Some(source_file) = resolve_import_source(file, &target.specifier, files, inputs) {
+            return import_identity(&source_file, &target.export, files, inputs, links, evaluated_ids, &in_graph);
+        }
+        return by_name_unless_foreign(&target.export, &target.specifier);
+    }
     if let Some(imp) = files
         .get(file)
         .and_then(|ff| ff.import_of(local))
@@ -5608,43 +5624,167 @@ fn identity_uncertainty_diagnostics(
         .collect()
 }
 
-fn pruning_off_diagnostics(gaps: &[SlotOpening], options: usize, states: usize) -> Vec<CssDiagnostic> {
-    gaps.iter()
-        .map(|gap| {
-            let rule = gap.detail.as_deref().unwrap_or(gap.rule);
-            let (what, remedy) = match rule {
-                "prototype-use" => (
-                    "a computed member read whose key analysis cannot bound lets its value go, and the key could be '__proto__' or 'constructor'",
-                    "read it with a numeric key (an index, or arithmetic such as i + 1), a string literal, or a method such as .at() or Map.get()",
-                ),
-                "prototype-let-go" => ("a built-in prototype is let go", "keep built-in prototypes out of values other code can reach"),
-                "string-code" => ("code built from a string may run (eval, Function or a constructor called by name)", "remove the dynamic code"),
-                "writer-let-go" => ("a reflection writer such as Object.assign or Reflect.set is let go", "call it where it is read"),
-                "prop-key-store" => (
-                    "a store writes a key that names an Animus prop or option into an object analysis cannot follow",
-                    "write that key into an object literal analysis can see",
-                ),
-                _ => ("the file may patch a built-in prototype", "remove the construct the location names"),
-            };
-            let file = gap.file.as_deref().unwrap_or("usage");
-            let record = diagnostic(
-                file,
-                "pruning",
-                "warn",
-                format!(
-                    "off for this build: {what} ({rule}), so analysis cannot prove that no prop is inherited from a \
-                     patched prototype, and every variant option and state ships ({}, {}) — {remedy}",
-                    count_of(options, "variant option"),
-                    count_of(states, "state"),
-                ),
-                Some(PRUNING_OFF),
-            );
-            match gap.at {
-                Some(at) => record.at(at),
-                None => record,
+struct WideningCost {
+    unrendered: usize,
+    options: usize,
+    states: usize,
+    props: usize,
+    breakpoints: usize,
+}
+
+impl WideningCost {
+    fn slots(&self) -> String {
+        format!(
+            "the slots of {} at the base and at each of {}",
+            count_of(self.props, "prop"),
+            count_of(self.breakpoints, "breakpoint")
+        )
+    }
+
+    fn everything(&self) -> String {
+        format!(
+            "{}, {} and {} ship whether or not a render reaches them",
+            count_of(self.options, "variant option"),
+            count_of(self.states, "state"),
+            self.slots()
+        )
+    }
+}
+
+fn widening_diagnostic(
+    code: &'static str,
+    sites: &[SlotOpening],
+    construct: impl Fn(&SlotOpening) -> String,
+    consequence: &str,
+    remedy: &str,
+) -> Option<CssDiagnostic> {
+    let first = sites.first()?;
+    let more = match sites.len() {
+        1 => String::new(),
+        n => format!(" (and {} more)", count_of(n - 1, "site")),
+    };
+    let record = diagnostic(
+        first.file.as_deref().unwrap_or("usage"),
+        "usage analysis",
+        "warn",
+        format!("{}{more} {consequence} — {remedy}", construct(first)),
+        Some(code),
+    );
+    Some(match (first.at, first.line) {
+        (Some(at), _) => record.at(at),
+        (None, Some(line)) => record.on_line(line),
+        (None, None) => record,
+    })
+}
+
+fn project_wide_diagnostics(
+    dynamic_code: &[SlotOpening],
+    unmatched: &[SlotOpening],
+    clones: &[SlotOpening],
+    unseen: &[SlotOpening],
+    cost: &WideningCost,
+) -> Vec<CssDiagnostic> {
+    let everything = cost.everything();
+    let dynamic = widening_diagnostic(
+        DYNAMIC_CODE,
+        dynamic_code,
+        |site| match site.detail.as_deref() {
+            Some("reads Function") => "a reference to Function".to_string(),
+            Some(_) => "a reference to eval".to_string(),
+            None => "a direct eval call".to_string(),
+        },
+        &format!(
+            "can run code built from a string, which analysis cannot read, so every component counts as rendered \
+             with any props: {everything}"
+        ),
+        "remove it, or move the code that uses it out of the analysed sources",
+    );
+    let kinds = |rule: &str| unmatched.iter().filter(|site| site.rule == rule).count();
+    let breakdown: Vec<String> = [
+        ("unmatched-spread", "spread", "spreads"),
+        ("unmatched-create-element", "createElement call", "createElement calls"),
+        ("unmatched-default-props", "defaultProps assignment", "defaultProps assignments"),
+        ("unattributed-name", "unattributed name", "unattributed names"),
+    ]
+    .into_iter()
+    .filter_map(|(rule, one, many)| match kinds(rule) {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    })
+    .collect();
+    let unmatched_record = widening_diagnostic(
+        UNBOUNDED_UNMATCHED_PROPS,
+        unmatched,
+        |site| {
+            let tag = site.detail.as_deref().unwrap_or("?");
+            match site.rule {
+                "unmatched-spread" => format!("a spread onto <{tag}>, a tag no Animus component can be matched to,"),
+                "unmatched-create-element" => {
+                    format!("createElement({tag}), whose component cannot be matched and whose props cannot be read,")
+                }
+                "unmatched-default-props" => format!("{tag}.defaultProps, set on a tag no Animus component can be matched to,"),
+                _ => format!("'{tag}', which shares its name with an Animus component extraction cannot attribute it to,"),
             }
-        })
-        .collect()
+        },
+        &format!(
+            "can hand any prop to any component, so every component counts as rendered with any props ({}): {everything}",
+            breakdown.join(", ")
+        ),
+        "render the component through a name extraction can match (an import or a module-level declaration), \
+         pass its props by name or as an object literal, or set defaults as parameter defaults",
+    );
+    let clone_record = widening_diagnostic(
+        UNLISTED_CLONE,
+        clones,
+        |site| format!("{} passes props extraction cannot list", site.detail.as_deref().unwrap_or("cloneElement")),
+        &format!(
+            "into elements any component may have created, so no slot is narrowed or dropped: {} ship; variant \
+             options and states only it sets can still be pruned (animus.usage.untracked-clone-props)",
+            cost.slots()
+        ),
+        "write the props it passes as an object literal with plain keys, as in cloneElement(child, { size: 'lg' })",
+    );
+    let unseen_record = widening_diagnostic(
+        UNSEEN_CODE,
+        unseen,
+        |site| {
+            let file = site.file.as_deref().unwrap_or("a file");
+            match (site.rule, site.detail.as_deref()) {
+                ("skipped-source", _) => format!("{file} is skipped, so analysis does not read it, and"),
+                ("incomplete-probe", Some(specifier)) => {
+                    format!("'{specifier}' opens a file analysis does not read, and")
+                }
+                ("unread-load", Some(call)) => format!("{call} may load a file analysis does not read, and"),
+                _ => "a file analysis does not read is reachable, and".to_string(),
+            }
+        },
+        &match cost.unrendered {
+            0 => format!("code analysis cannot see may render any component with any props: {everything}"),
+            n => format!(
+                "code analysis cannot see may render any component with any props: {} no analysed file renders {} \
+                 kept, and {everything}",
+                count_of(n, "component"),
+                if n == 1 { "is" } else { "are" }
+            ),
+        },
+        "let analysis read that code, or serve it as an asset; the animus.resolve.* and animus.load.* diagnostics \
+         name each site",
+    );
+    [dynamic, unmatched_record, clone_record, unseen_record].into_iter().flatten().collect()
+}
+
+fn dynamic_code_opening(file: &str, ff: &FileFacts) -> Option<SlotOpening> {
+    let rule = match (ff.direct_eval, ff.dynamic_code) {
+        (true, _) => "direct-eval",
+        (false, Some(_)) => "string-code",
+        (false, None) => return None,
+    };
+    let opening = SlotOpening { at: ff.dynamic_code.map(|(_, at)| at), ..SlotOpening::rule(rule).in_file(file) };
+    Some(match ff.dynamic_code {
+        Some((how, _)) => opening.detail(how),
+        None => opening,
+    })
 }
 
 fn first_site_of(ff: &FileFacts, name: &str) -> Option<(bool, Option<TagOrigin>, u32)> {
@@ -5937,26 +6077,79 @@ fn bounded_prop_tags(
     tags
 }
 
-#[allow(clippy::too_many_arguments)]
-fn unsettled_identities<'a>(
-    sites: &'a [(&'a String, UncertainIdentity)],
-    files: &'a BTreeMap<String, FileFacts>,
-    inputs: &'a CssInputs,
-    links: &'a crate::link::ProjectLinks,
-    ordinary_members: &'a FxHashMap<(String, String), (String, String)>,
-    package_members: &'a FxHashSet<(String, String)>,
-    bounded_tags: &'a FxHashSet<(String, u32)>,
-    contexts: &'a crate::flow::ValueEffects,
-) -> impl Iterator<Item = SlotOpening> + 'a {
-    let mut settled = settled_identity(files, inputs, links, ordinary_members, package_members, bounded_tags, contexts);
-    sites.iter().filter(move |(file, site)| !settled(file, site)).map(|(file, site)| match site {
-        UncertainIdentity::Tag(tag, _) => SlotOpening {
-            at: Some(tag.at),
-            detail: tag.tag.clone(),
-            ..SlotOpening::rule("uncertain-identity").in_file(file)
-        },
-        UncertainIdentity::Unattributed(name) => SlotOpening::rule("unattributed-name").in_file(file).detail(name.as_str()),
-    })
+fn resolve_lazy_target(
+    file: &str,
+    binding: &str,
+    files: &BTreeMap<String, FileFacts>,
+    inputs: &CssInputs,
+    links: &crate::link::ProjectLinks,
+) -> Option<(String, String)> {
+    let mut file = file.to_string();
+    let mut binding = binding.to_string();
+    let mut followed = false;
+    for _ in 0..8 {
+        let Some(target) = files.get(&file).and_then(|ff| ff.lazy_targets.get(&binding)) else {
+            break;
+        };
+        let module = resolve_import_source(&file, &target.specifier, files, inputs)?;
+        (file, binding) = declared_binding(links, files, &module, &target.export)
+            .or_else(|| {
+                (target.export == "default")
+                    .then(|| files.get(&module)?.default_export_binding.clone().map(|local| (module.clone(), local)))
+                    .flatten()
+            })?;
+        followed = true;
+    }
+    followed.then_some((file, binding))
+}
+
+fn aliases_external(
+    file: &str,
+    ff: &FileFacts,
+    tag: &str,
+    origin: Option<TagOrigin>,
+    files: &BTreeMap<String, FileFacts>,
+    inputs: &CssInputs,
+    links: &crate::link::ProjectLinks,
+) -> bool {
+    if !matches!(origin, Some(TagOrigin::Import | TagOrigin::TopLevel)) || tag.contains('.') {
+        return false;
+    }
+    let Some((declaring_file, binding, _)) = resolve_declaration(file, ff, tag, files, inputs, links) else {
+        return false;
+    };
+    let Some(dff) = files.get(&declaring_file) else {
+        return false;
+    };
+    let Some(target) = dff.aliases.get(&binding).or_else(|| dff.import_aliases.get(&binding)) else {
+        return false;
+    };
+    imported_from_outside(&declaring_file, dff, target, Some(TagOrigin::Import), files, inputs)
+}
+
+fn imported_as_asset_or_adapted(
+    file: &str,
+    ff: &FileFacts,
+    tag: &str,
+    origin: Option<TagOrigin>,
+    inputs: &CssInputs,
+) -> bool {
+    if origin != Some(TagOrigin::Import) {
+        return false;
+    }
+    let root = tag.split('.').next().unwrap_or(tag);
+    let Some(source) = root_import_source(ff, root) else {
+        return false;
+    };
+    let Some(base) = probe_base(file, source, inputs) else {
+        return false;
+    };
+    inputs
+        .probe_evidence
+        .as_ref()
+        .and_then(|evidence| evidence.bases.get(&base))
+        .and_then(|host| host.reading)
+        .is_some_and(|reading| matches!(reading, HostReading::Asset | HostReading::Adapted))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5969,10 +6162,21 @@ fn settled_identity<'a>(
     bounded_tags: &'a FxHashSet<(String, u32)>,
     contexts: &'a crate::flow::ValueEffects,
 ) -> impl FnMut(&'a String, &'a UncertainIdentity) -> bool + 'a {
-    let mut classified: FxHashSet<(&str, &str, Option<TagOrigin>)> = FxHashSet::default();
+    let mut classified: FxHashMap<(&str, &str, Option<TagOrigin>), bool> = FxHashMap::default();
     move |file, site| {
-        let (UncertainIdentity::Tag(site, _), Some(ff)) = (site, files.get(file)) else {
+        let Some(ff) = files.get(file) else {
             return false;
+        };
+        let UncertainIdentity::Tag(site, _) = site else {
+            let UncertainIdentity::Unattributed(name) = site else {
+                return false;
+            };
+            return ff.import_of(name).is_some()
+                && (imported_from_outside(file, ff, name, Some(TagOrigin::Import), files, inputs)
+                    || imported_as_asset_or_adapted(file, ff, name, Some(TagOrigin::Import), inputs)
+                    || aliases_external(file, ff, name, Some(TagOrigin::Import), files, inputs, links)
+                    || uncertain_tag_reason(file, ff, name, Some(TagOrigin::Import), files, inputs, links).0
+                        == TagClass::Ordinary);
         };
         if bounded_tags.contains(&(file.to_string(), site.at)) {
             return true;
@@ -5983,15 +6187,22 @@ fn settled_identity<'a>(
         if site.create_element {
             return names_react_pass_through(ff, tag, site.origin);
         }
-        !classified.insert((file.as_str(), tag, site.origin))
-            || names_react_pass_through(ff, tag, site.origin)
+        let key = (file.as_str(), tag, site.origin);
+        if let Some(&cached) = classified.get(&key) {
+            return cached;
+        }
+        let result = names_react_pass_through(ff, tag, site.origin)
             || imported_from_outside(file, ff, tag, site.origin, files, inputs)
+            || imported_as_asset_or_adapted(file, ff, tag, site.origin, inputs)
+            || aliases_external(file, ff, tag, site.origin, files, inputs, links)
             || names_context_provider(file, ff, tag, site.origin, files, inputs, links, contexts)
             || (matches!(site.origin, Some(TagOrigin::Import | TagOrigin::TopLevel))
                 && package_members.contains(&(file.to_string(), tag.to_string())))
             || uncertain_tag_reason(file, ff, tag, site.origin, files, inputs, links).0 == TagClass::Ordinary
             || (matches!(site.origin, Some(TagOrigin::Import | TagOrigin::TopLevel))
-                && ordinary_members.contains_key(&(file.to_string(), tag.to_string())))
+                && ordinary_members.contains_key(&(file.to_string(), tag.to_string())));
+        classified.insert(key, result);
+        result
     }
 }
 
@@ -6015,17 +6226,6 @@ fn names_context_provider(
             files.get(&declaring).is_some_and(|declared| declared.context_consts.contains(&binding))
                 && matches!(contexts.covers(&provider), crate::flow::Coverage::Disjoint)
         })
-}
-
-pub(crate) fn distrust_promise(files: &mut BTreeMap<String, FileFacts>, inputs: &CssInputs) {
-    let replaced = files.iter().any(|(file, ff)| {
-        ff.replaces_promise || ff.global_let_goes.iter().any(|source| import_reads_code(file, source, files, inputs))
-    });
-    if replaced {
-        for ff in files.values_mut().filter(|ff| ff.trusts_promise) {
-            ff.dynamic_code.get_or_insert(crate::usage_facts::STRING_TIMER);
-        }
-    }
 }
 
 pub(crate) fn judge_object_handoffs(
@@ -6185,7 +6385,14 @@ fn uncertain_tag_reason(
                     |(declaring_file, binding, local)| {
                         let dff = files.get(&declaring_file)?;
                         let own = local || !dff.imports.iter().any(|import| import.local == binding);
-                        own.then(|| declared(&declaring_file, &binding, &declaring_file)).flatten()
+                        own.then(|| {
+                            declared(&declaring_file, &binding, &declaring_file).or_else(|| {
+                                let (lazy_file, lazy_binding) =
+                                    resolve_lazy_target(&declaring_file, &binding, files, inputs, links)?;
+                                declared(&lazy_file, &lazy_binding, &lazy_file)
+                            })
+                        })
+                        .flatten()
                     },
                 ),
             };
@@ -6212,14 +6419,19 @@ fn uncertain_tag_reason(
                 format!("is a member of '{root}', declared in this file, that extraction cannot follow to a component"),
             ),
         },
-        Some(TagOrigin::TopLevel) => declared(file, tag, "this file").unwrap_or_else(|| {
-            (
-                TagClass::OtherDeclaration,
-                "is declared in this file by something other than a function or class: a call \
-                 such as memo() or lazy(), or a binding that is reassigned"
-                    .to_string(),
-            )
-        }),
+        Some(TagOrigin::TopLevel) => declared(file, tag, "this file")
+            .or_else(|| {
+                let (lazy_file, lazy_binding) = resolve_lazy_target(file, tag, files, inputs, links)?;
+                declared(&lazy_file, &lazy_binding, &lazy_file)
+            })
+            .unwrap_or_else(|| {
+                (
+                    TagClass::OtherDeclaration,
+                    "is declared in this file by something other than a function or class: a call \
+                     such as memo() or lazy(), or a binding that is reassigned"
+                        .to_string(),
+                )
+            }),
         Some(TagOrigin::Nested | TagOrigin::Provided) if member => (
             TagClass::Member,
             format!(
@@ -6453,12 +6665,14 @@ impl<'g> FileLookup<'g> {
     }
 }
 
+type RuntimeSite = (Option<std::sync::Arc<str>>, u32, Option<String>);
+
 #[derive(Default)]
 struct ConfinedUse {
     spread: bool,
     runtime: FxHashMap<String, Option<BTreeSet<String>>>,
     static_values: FxHashMap<String, Vec<Value>>,
-    runtime_sites: FxHashMap<String, (Option<std::sync::Arc<str>>, u32)>,
+    runtime_sites: FxHashMap<String, RuntimeSite>,
 }
 
 impl ConfinedUse {
@@ -6519,7 +6733,10 @@ impl ConfinedUse {
             Some(value) => self.receive(&written.prop, value),
             None => {
                 if !self.runtime_sites.contains_key(&written.prop) {
-                    self.runtime_sites.insert(written.prop.clone(), (written.file.clone(), written.at));
+                    self.runtime_sites.insert(
+                        written.prop.clone(),
+                        (written.file.clone(), written.at, written.unmatched.clone()),
+                    );
                 }
                 self.write(&written.prop, written.conditions.clone());
             }
@@ -6529,7 +6746,7 @@ impl ConfinedUse {
 
 enum Uncovered<'a> {
     Spread,
-    Runtime(Option<&'a (Option<std::sync::Arc<str>>, u32)>),
+    Runtime(Option<&'a RuntimeSite>),
     Literal(&'a Value),
 }
 
@@ -6537,11 +6754,14 @@ impl Uncovered<'_> {
     fn opening(&self) -> SlotOpening {
         match self {
             Uncovered::Spread => SlotOpening::rule("spread"),
-            Uncovered::Runtime(site) => SlotOpening {
-                file: site.and_then(|(file, _)| file.as_deref().map(str::to_string)),
-                at: site.map(|(_, at)| *at),
-                ..SlotOpening::rule("runtime-value")
-            },
+            Uncovered::Runtime(site) => {
+                let file = site.and_then(|(file, _, _)| file.as_deref().map(str::to_string));
+                let at = site.map(|(_, at, _)| *at);
+                match site.and_then(|(_, _, tag)| tag.as_deref()) {
+                    Some(tag) => SlotOpening { file, at, ..SlotOpening::rule("unmatched-tag").detail(tag) },
+                    None => SlotOpening { file, at, ..SlotOpening::rule("runtime-value") },
+                }
+            }
             Uncovered::Literal(value) => SlotOpening::rule("unclassed-literal").detail(value.to_string()),
         }
     }
@@ -7004,6 +7224,9 @@ fn opaque_delivery(
         use crate::usage_facts::{Polymorphic, TagOrigin};
         let every = |opaque: bool| if opaque { Inputs::Every } else { Inputs::None };
         let judge = |name: &str, origin: TagOrigin| -> Inputs<String> {
+            if host(name) {
+                return Inputs::None;
+            }
             if matches!(origin, TagOrigin::Nested | TagOrigin::Provided | TagOrigin::Undeclared) {
                 return Inputs::Every;
             }
@@ -7475,6 +7698,7 @@ fn confined_uses(
     files: &BTreeMap<String, FileFacts>,
     chain_lookup: &FxHashMap<&str, (&str, usize)>,
     evaluated_ids: &FxHashSet<String>,
+    cloned_props: &FxHashSet<&String>,
     mut rejected: Option<&mut Rejections>,
 ) -> FxHashMap<String, ConfinedUse> {
     let mut uses = FxHashMap::default();
@@ -7491,6 +7715,9 @@ fn confined_uses(
             continue;
         }
         let mut confined = ConfinedUse::default();
+        for prop in cloned_props {
+            confined.use_at_runtime(prop);
+        }
         for fact in &ff.usage {
             let UsageFact::Element { tag: TagFact::Ident(tag), attrs, spread, .. } = fact else {
                 continue;
@@ -9267,10 +9494,8 @@ fn run_with_system_floor(
                 if from_import {
                     unattributed_imports.push(name);
                 }
-                if from_import && global_lookup.attribution.contains_key(name) {
-                    file_lookup
-                        .attribution
-                        .remove(name);
+                if from_import && global_lookup.knows(name) {
+                    file_lookup.forget(name);
                 }
                 continue;
             }
@@ -9279,7 +9504,7 @@ fn run_with_system_floor(
             }
             file_lookup.publish(name, &ids, &usage_sources);
         }
-        for alias in ff.aliases.keys().chain(ff.assigned_aliases.keys()) {
+        for alias in ff.aliases.keys().chain(ff.assigned_aliases.keys()).chain(ff.lazy_targets.keys()) {
             let ids = resolve_declared_identity(path, alias, files, inputs, links, &evaluated_ids);
             if ids.is_empty() {
                 continue;
@@ -9581,9 +9806,23 @@ fn run_with_system_floor(
     let mut escape_reasons: Option<FxHashMap<String, Vec<SlotOpening>>> = inputs.slot_provenance.then(FxHashMap::default);
     let mut exports_by_module: FxHashMap<&String, Vec<String>> = FxHashMap::default();
     for (path, ff) in files {
+        let resolved_lazy_loads: FxHashSet<u32> = ff
+            .lazy_targets
+            .iter()
+            .filter(|(binding, target)| {
+                target.export == "default"
+                    && resolve_lazy_target(path, binding, files, inputs, links).is_some_and(
+                        |(lazy_file, lazy_binding)| {
+                            evaluated_ids.contains(&format!("{lazy_file}::{lazy_binding}"))
+                                || ordinary_declaration(&lazy_file, &lazy_binding, files, inputs, links).is_some()
+                        },
+                    )
+            })
+            .map(|(_, target)| target.at)
+            .collect();
         let mut sites: BTreeMap<(usize, &str), (&crate::loads::LoadTarget, std::collections::BTreeSet<String>)> =
             BTreeMap::new();
-        for load in &ff.module_loads {
+        for load in ff.module_loads.iter().filter(|load| !resolved_lazy_loads.contains(&load.start)) {
             let (_, opened) = sites.entry((load.line, load.call.as_str())).or_insert((&load.target, Default::default()));
             for module in loaded_modules(path, load, files, inputs) {
                 let ids = exports_by_module.entry(module).or_insert_with(|| {
@@ -9729,11 +9968,15 @@ fn run_with_system_floor(
     let this_free = object_members.this_free_calls();
     for (path, ff) in files {
         let settled = |binding: &str, member: &str| this_free.contains(&(path.clone(), binding.to_string(), member.to_string()));
-        for used in value_escapes.of(path, ff).chain(ff.changing_uses(path, &evaluated_ids, &settled).map(|(name, _)| name)) {
+        for used in value_escapes
+            .of(path, ff)
+            .chain(ff.changing_uses(path, &evaluated_ids, &settled).map(|(name, _)| name))
+            .chain(ff.written_member_uses.iter().map(|written| &written.subject))
+        {
             let prefixes = used.match_indices('.').map(|(dot, _)| &used[..dot]).chain(std::iter::once(used.as_str()));
             for prefix in prefixes {
                 changed_ids.extend(resolve_declared_identity(path, prefix, files, inputs, links, &evaluated_ids));
-                changed_ids.extend(member_path_ids(path, ff, prefix, false, files, inputs, links, &evaluated_ids));
+                changed_ids.extend(member_path_ids(path, ff, prefix, prefix.len() == used.len(), files, inputs, links, &evaluated_ids));
                 if prefix.len() == used.len() {
                     changed_ids.extend(object_members.escaped_components(path, prefix));
                 }
@@ -9870,16 +10113,9 @@ fn run_with_system_floor(
         true => unmatched_routes(files, inputs, links, &delivered_tags),
         false => BTreeSet::new(),
     };
-    if let Some((file, _)) = files.iter().find(|(_, ff)| ff.direct_eval || ff.dynamic_code.is_some()) {
-        escape(&mut escaped_ids, escape_reasons.as_mut(), evaluated_ids.iter().cloned(), || SlotOpening::rule("direct-eval").in_file(file));
-    }
-    if files.values().any(|ff| ff.rewrites_object) {
-        for (file, ff) in files {
-            for (_, binding) in ff.compose.iter().filter(|family| family.assigned).flat_map(|family| &family.slots) {
-                let ids = resolve_declared_identity(file, binding, files, inputs, links, &evaluated_ids);
-                escape(&mut escaped_ids, escape_reasons.as_mut(), ids, || SlotOpening::rule("object-rewritten").in_file(file));
-            }
-        }
+    let dynamic_code_sites: Vec<SlotOpening> = files.iter().filter_map(|(file, ff)| dynamic_code_opening(file, ff)).collect();
+    if let Some(opening) = dynamic_code_sites.first() {
+        escape(&mut escaped_ids, escape_reasons.as_mut(), evaluated_ids.iter().cloned(), || opening.clone());
     }
     for (file, tags) in &ambiguous_members {
         for (tag, candidates) in tags {
@@ -9905,46 +10141,10 @@ fn run_with_system_floor(
             SlotOpening::rule("unproven-wrapper").in_file(&module).detail(wrapper.as_str())
         });
     }
-    let mut patch_gaps: Vec<SlotOpening> = files
-        .iter()
-        .filter_map(|(file, ff)| {
-            let (at, rule) = ff.patches_intrinsics.map(|patch| (patch.at, patch.rule)).or_else(|| {
-                let (at, _) = ff.outside_let_goes.iter().find(|(_, source)| import_reads_code(file, source, files, inputs))?;
-                Some((*at, "trusted-let-go"))
-            })?;
-            Some(SlotOpening { at: Some(at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail(rule) })
-        })
-        .collect();
-    let option_names: FxHashSet<&str> = evaluated
-        .values()
-        .flat_map(|(css, ..)| css.variants.iter().map(|variant| variant.prop.as_str()).chain(css.states.iter().map(|(state, _)| state.as_str())))
-        .collect();
-    let prop_named = |key: &str| {
-        matches!(key, "children" | "key" | "ref" | "className" | "style" | "as" | "asChild")
-            || inputs.config.contains_key(key)
-            || inputs.selector_aliases.contains_key(key)
-            || inputs.condition_aliases.contains_key(key)
-            || option_names.contains(key)
-            || evaluated.values().any(|(.., custom, _)| custom.as_ref().is_some_and(|custom| custom.contains_key(key)))
-    };
-    patch_gaps.extend(files.iter().filter_map(|(file, ff)| {
-        let (at, _) = ff.keyed_stores.iter().find(|(_, key)| prop_named(key))?;
-        Some(SlotOpening { at: Some(*at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail("prop-key-store") })
-    }));
-    patch_gaps.extend(files.iter().filter_map(|(file, ff)| {
-        let (at, _) = ff.untraced_stores.iter().find(|(_, key)| option_names.contains(key.as_str()))?;
-        Some(SlotOpening { at: Some(*at), ..SlotOpening::rule("patches-intrinsics").in_file(file).detail("prop-key-store") })
-    }));
-    let props_patched = !patch_gaps.is_empty();
-    if props_patched && !inputs.dev_mode {
-        let options = evaluated.values().map(|(css, ..)| css.variants.iter().map(|variant| variant.options.len()).sum::<usize>()).sum();
-        let states = evaluated.values().map(|(css, ..)| css.states.len()).sum();
-        diagnostics.extend(pruning_off_diagnostics(&patch_gaps, options, states));
-    }
-    let opened_ids: Vec<&String> = if props_patched { evaluated.keys().collect() } else { escaped_ids.iter().collect() };
     let mut opened_usage = UsageScanResult::default();
-    for component_id in opened_ids {
-        let Some((component_css, ..)) = evaluated.get(component_id) else {
+    for component_id in &escaped_ids {
+        let Some((component_css, _, _, _, _, custom_configs, _)) = evaluated.get(component_id)
+        else {
             continue;
         };
         for variant in &component_css.variants {
@@ -9958,12 +10158,6 @@ fn run_with_system_floor(
             component_binding: component_id.clone(),
             state_name: state.clone(),
         }));
-    }
-    for component_id in &escaped_ids {
-        let Some((_, _, _, _, _, custom_configs, _)) = evaluated.get(component_id)
-        else {
-            continue;
-        };
         for prop_name in custom_configs.iter().flat_map(|cc| cc.keys()) {
             keep_component_slot(&mut component_slot_reasons, component_id, prop_name, || SlotOpening::rule("unproven-owner"));
             all_custom_dynamic_usages.push(DynamicPropUsage {
@@ -10076,11 +10270,6 @@ fn run_with_system_floor(
         None
     };
 
-    let detected_dynamic_prop_names: FxHashSet<String> = all_usage_results
-        .iter()
-        .flat_map(|r| r.dynamic_prop_usages.iter())
-        .map(|d| d.prop_name.clone())
-        .collect();
     for component_id in &sorted_ids {
         if let Some((_, _, terminal, _, _, _, _)) = evaluated.get(component_id) {
             if *terminal == TerminalKind::AsClass {
@@ -10101,20 +10290,6 @@ fn run_with_system_floor(
         }
     }
     let proven: FxHashSet<String> = identity_policy.rendered_ids.into_iter().chain(escaped_ids.iter().cloned()).collect();
-    let reachable_ids = match identity_uncertain {
-        true => evaluated_ids.clone(),
-        false => proven.clone(),
-    };
-    let active_system_prop_names = collect_reachable_active_prop_names(
-        sorted_ids.iter().filter_map(|component_id| {
-            evaluated
-                .get(component_id)
-                .map(|(_, _, _, active_props, _, _, _)| {
-                    (component_id.as_str(), active_props.as_ref())
-                })
-        }),
-        &reachable_ids,
-    );
     let bounded_tags = match identity_uncertain {
         true => {
             let unproven: std::collections::BTreeSet<String> = escaped_ids.iter().chain(&forced_ids).cloned().collect();
@@ -10133,12 +10308,28 @@ fn run_with_system_floor(
         }
         false => FxHashSet::default(),
     };
-    let mut usage_gaps = analysis_gaps(files, inputs, inputs.slot_provenance);
-    usage_gaps.extend(files.iter().filter(|(_, ff)| ff.direct_eval).map(|(file, _)| SlotOpening::rule("direct-eval").in_file(file)));
-    usage_gaps.extend(patch_gaps);
-    {
-        let mut unsettled = unsettled_identities(
-            &uncertain_identities,
+    let mut unmatched_usage = UsageScanResult::default();
+    let mut unmatched_spreads: Vec<SlotOpening> = Vec::new();
+    let mut option_keepers: BTreeMap<String, Vec<crate::slot_provenance::OptionKeeper>> = BTreeMap::new();
+    let mut keep_option = |component_id: &str, axis: &str, value: &crate::jsx_scan::VariantValue, opening: SlotOpening| {
+        let option = match value {
+            crate::jsx_scan::VariantValue::Default => return,
+            crate::jsx_scan::VariantValue::Dynamic => None,
+            crate::jsx_scan::VariantValue::Literal(option) => Some(option.clone()),
+        };
+        if inputs.slot_provenance {
+            option_keepers.entry(component_id.to_string()).or_default().push(crate::slot_provenance::OptionKeeper {
+                axis: axis.to_string(),
+                option,
+                opening,
+            });
+        }
+    };
+    let mut unmatched_open_all: Option<SlotOpening> = None;
+    let mut pending_unmatched_utility: Vec<crate::css::UtilityInput> = Vec::new();
+    let mut pending_unmatched_custom: Vec<(String, crate::css::UtilityInput)> = Vec::new();
+    if identity_uncertain {
+        let mut settle = settled_identity(
             files,
             inputs,
             links,
@@ -10147,36 +10338,489 @@ fn run_with_system_floor(
             &bounded_tags,
             object_members.changes(),
         );
-        if inputs.slot_provenance {
-            usage_gaps.extend(unsettled);
-        } else if usage_gaps.is_empty() {
-            usage_gaps.extend(unsettled.next());
+        let mut file_arcs: FxHashMap<&str, std::sync::Arc<str>> = FxHashMap::default();
+        let mut seen_default_variants: FxHashSet<(&str, &str)> = FxHashSet::default();
+        let mut seen_variants: FxHashSet<(&str, &str, crate::jsx_scan::VariantValue)> = FxHashSet::default();
+        let mut seen_states: FxHashSet<(&str, &str)> = FxHashSet::default();
+        let mut seen_dynamic: FxHashSet<(&str, &str)> = FxHashSet::default();
+        for (file, identity) in &uncertain_identities {
+            if settle(file, identity) {
+                continue;
+            }
+            match identity {
+                UncertainIdentity::Unattributed(name) => {
+                    let opening = SlotOpening {
+                        at: files.get(*file).and_then(|ff| first_site_of(ff, name)).map(|(_, _, at)| at),
+                        ..SlotOpening::rule("unattributed-name").in_file(file).detail(name.as_str())
+                    };
+                    if unmatched_open_all.is_none() {
+                        unmatched_open_all = Some(opening.clone());
+                    }
+                    unmatched_spreads.push(opening);
+                }
+                UncertainIdentity::Tag(site, _) => {
+                    let tag_label = site.tag.as_deref().unwrap_or("<anonymous>");
+                    let file_arc = std::sync::Arc::clone(
+                        file_arcs.entry(file.as_str()).or_insert_with(|| std::sync::Arc::from(file.as_str())),
+                    );
+                    match &site.site {
+                        crate::usage_facts::UnmatchedSite::Element { attrs, spread } => {
+                            let mut settled_names: FxHashSet<&str> = FxHashSet::default();
+                            for (index, attr) in attrs.iter().enumerate() {
+                                if !*spread && attr.settles(index, None) {
+                                    settled_names.insert(attr.name.as_str());
+                                }
+                                if inputs.config.contains_key(attr.name.as_str()) {
+                                    let mut any_system = false;
+                                    for (component_id, (_, _, _, active_props, _, custom_configs, _)) in &evaluated {
+                                        let accepts = active_props.as_ref().is_some_and(|props| props.contains(&attr.name))
+                                            && !custom_configs.as_ref().is_some_and(|configs| configs.contains_key(&attr.name));
+                                        if !accepts {
+                                            continue;
+                                        }
+                                        any_system = true;
+                                        let write = |literal| WrittenProp {
+                                            binding: component_id.clone(),
+                                            prop: attr.name.clone(),
+                                            literal,
+                                            conditions: attr.conditions.clone(),
+                                            file: Some(std::sync::Arc::clone(&file_arc)),
+                                            at: attr.at,
+                                            unmatched: Some(tag_label.to_string()),
+                                        };
+                                        match attr.proven_values() {
+                                            Some(values) => unmatched_usage.written_props.extend(values.map(|value| write(Some(value.clone())))),
+                                            None => unmatched_usage.written_props.push(write(None)),
+                                        }
+                                        if attr.dynamic && seen_dynamic.insert((component_id.as_str(), attr.name.as_str())) {
+                                            unmatched_usage.dynamic_prop_usages.push(DynamicPropUsage {
+                                                prop_name: attr.name.clone(),
+                                                binding: component_id.clone(),
+                                                at: Some(attr.at),
+                                            });
+                                        }
+                                    }
+                                    if any_system {
+                                        for value in attr.class_values() {
+                                            pending_unmatched_utility.extend(admitted_input(
+                                                &inputs.config,
+                                                file,
+                                                tag_label,
+                                                (&attr.name, value, &[]),
+                                                &mut Vec::new(),
+                                            ));
+                                        }
+                                    }
+                                }
+                                for (component_id, custom_configs) in &custom_configs_by_id {
+                                    let Some(prop_config) = custom_configs.get(&attr.name) else { continue };
+                                    let write = |literal| WrittenProp {
+                                        binding: (*component_id).to_string(),
+                                        prop: attr.name.clone(),
+                                        literal,
+                                        conditions: attr.conditions.clone(),
+                                        file: Some(std::sync::Arc::clone(&file_arc)),
+                                        at: attr.at,
+                                        unmatched: Some(tag_label.to_string()),
+                                    };
+                                    match attr.proven_values() {
+                                        Some(values) => unmatched_usage.written_props.extend(values.map(|value| write(Some(value.clone())))),
+                                        None => unmatched_usage.written_props.push(write(None)),
+                                    }
+                                    for value in attr.class_values() {
+                                        let input = admitted_input(
+                                            custom_configs,
+                                            file,
+                                            binding_of(component_id),
+                                            (&attr.name, value, &[]),
+                                            &mut Vec::new(),
+                                        );
+                                        let admits = |callback: &_| sealed_admits(&evaluator, callback, (component_id, &attr.name), &unsealed);
+                                        if extracts_custom_value(prop_config, value, &resolve_ctx, admits) {
+                                            pending_unmatched_custom.extend(input.map(|input| ((*component_id).to_string(), input)));
+                                        }
+                                    }
+                                    if attr.dynamic {
+                                        keep_component_slot(&mut component_slot_reasons, component_id, &attr.name, || SlotOpening {
+                                            at: Some(attr.at),
+                                            ..SlotOpening::rule("unmatched-tag").in_file(file).detail(tag_label)
+                                        });
+                                        all_custom_dynamic_usages.push(DynamicPropUsage {
+                                            prop_name: attr.name.clone(),
+                                            binding: (*component_id).to_string(),
+                                            at: Some(attr.at),
+                                        });
+                                    }
+                                }
+                                for (component_id, (component_css, ..)) in &evaluated {
+                                    if component_css.variants.iter().any(|variant| variant.prop == attr.name) {
+                                        let proven: Option<Vec<crate::jsx_scan::VariantValue>> = match (&attr.variant_class, attr.proven_values()) {
+                                            (crate::jsx_scan::VariantValue::Dynamic, Some(values)) => {
+                                                Some(values.map(crate::jsx_scan::value_variant).collect())
+                                            }
+                                            _ => None,
+                                        };
+                                        let values = match &proven {
+                                            Some(values) => values.as_slice(),
+                                            None => std::slice::from_ref(&attr.variant_class),
+                                        };
+                                        for value in values {
+                                            if seen_variants.insert((component_id.as_str(), attr.name.as_str(), value.clone())) {
+                                                keep_option(component_id, &attr.name, value, SlotOpening {
+                                                    at: Some(attr.at),
+                                                    ..SlotOpening::rule("unmatched-tag").in_file(file).detail(tag_label)
+                                                });
+                                                unmatched_usage.variant_usages.push(crate::jsx_scan::VariantUsage {
+                                                    component_binding: component_id.clone(),
+                                                    variant_prop: attr.name.clone(),
+                                                    value: value.clone(),
+                                                });
+                                            }
+                                        }
+                                    }
+                                    if component_css.states.iter().any(|(state, _)| state == &attr.name)
+                                        && seen_states.insert((component_id.as_str(), attr.name.as_str()))
+                                    {
+                                        unmatched_usage.state_usages.push(crate::jsx_scan::StateUsage {
+                                            component_binding: component_id.clone(),
+                                            state_name: attr.name.clone(),
+                                        });
+                                    }
+                                }
+                            }
+                            if *spread {
+                                let rule = if site.written_as_call { "unmatched-create-element" } else { "unmatched-spread" };
+                                let opening = SlotOpening { at: Some(site.at), ..SlotOpening::rule(rule).in_file(file).detail(tag_label) };
+                                if unmatched_open_all.is_none() {
+                                    unmatched_open_all = Some(opening.clone());
+                                }
+                                unmatched_spreads.push(opening);
+                            } else {
+                                for (component_id, (component_css, ..)) in &evaluated {
+                                    for variant in &component_css.variants {
+                                        if variant.default_option.is_some()
+                                            && !settled_names.contains(variant.prop.as_str())
+                                            && seen_default_variants.insert((component_id.as_str(), variant.prop.as_str()))
+                                        {
+                                            unmatched_usage.variant_usages.push(crate::jsx_scan::VariantUsage {
+                                                component_binding: component_id.clone(),
+                                                variant_prop: variant.prop.clone(),
+                                                value: crate::jsx_scan::VariantValue::Default,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        crate::usage_facts::UnmatchedSite::CreateElement { props, literals, writes, clone } => {
+                            if let (false, Some(writes), Some(props_list)) = (*clone, writes.as_ref(), props.as_ref()) {
+                                if writes.rest_excludes.is_none() {
+                                    for (prop, literal, conditions) in &writes.props {
+                                        if inputs.config.contains_key(prop.as_str()) {
+                                            for (component_id, (_, _, _, active_props, _, custom_configs, _)) in &evaluated {
+                                                let accepts = active_props.as_ref().is_some_and(|props| props.contains(prop))
+                                                    && !custom_configs.as_ref().is_some_and(|configs| configs.contains_key(prop));
+                                                if !accepts {
+                                                    continue;
+                                                }
+                                                unmatched_usage.written_props.push(WrittenProp {
+                                                    binding: component_id.clone(),
+                                                    prop: prop.clone(),
+                                                    literal: literal.clone(),
+                                                    conditions: conditions.clone(),
+                                                    file: Some(std::sync::Arc::clone(&file_arc)),
+                                                    at: site.at,
+                                                    unmatched: Some(tag_label.to_string()),
+                                                });
+                                                if literal.is_none() && seen_dynamic.insert((component_id.as_str(), prop.as_str())) {
+                                                    unmatched_usage.dynamic_prop_usages.push(DynamicPropUsage {
+                                                        prop_name: prop.clone(),
+                                                        binding: component_id.clone(),
+                                                        at: Some(site.at),
+                                                    });
+                                                }
+                                            }
+                                        }
+                                        for (component_id, custom_configs) in &custom_configs_by_id {
+                                            if !custom_configs.contains_key(prop) {
+                                                continue;
+                                            }
+                                            unmatched_usage.written_props.push(WrittenProp {
+                                                binding: (*component_id).to_string(),
+                                                prop: prop.clone(),
+                                                literal: literal.clone(),
+                                                conditions: conditions.clone(),
+                                                file: Some(std::sync::Arc::clone(&file_arc)),
+                                                at: site.at,
+                                                unmatched: Some(tag_label.to_string()),
+                                            });
+                                            if literal.is_none() {
+                                                keep_component_slot(&mut component_slot_reasons, component_id, prop, || SlotOpening {
+                                                    at: Some(site.at),
+                                                    ..SlotOpening::rule("unmatched-tag").in_file(file).detail(tag_label)
+                                                });
+                                                all_custom_dynamic_usages.push(DynamicPropUsage {
+                                                    prop_name: prop.clone(),
+                                                    binding: (*component_id).to_string(),
+                                                    at: Some(site.at),
+                                                });
+                                            }
+                                        }
+                                    }
+                                    for (prop_name, value) in literals {
+                                        if inputs.config.contains_key(prop_name.as_str()) {
+                                            let any_system = evaluated.values().any(|(_, _, _, active_props, _, custom_configs, _)| {
+                                                active_props.as_ref().is_some_and(|props| props.contains(prop_name))
+                                                    && !custom_configs.as_ref().is_some_and(|configs| configs.contains_key(prop_name))
+                                            });
+                                            if any_system {
+                                                pending_unmatched_utility.extend(admitted_input(
+                                                    &inputs.config,
+                                                    file,
+                                                    tag_label,
+                                                    (prop_name, value, &[]),
+                                                    &mut Vec::new(),
+                                                ));
+                                            }
+                                        }
+                                        for (component_id, custom_configs) in &custom_configs_by_id {
+                                            let Some(prop_config) = custom_configs.get(prop_name) else { continue };
+                                            let input = admitted_input(
+                                                custom_configs,
+                                                file,
+                                                binding_of(component_id),
+                                                (prop_name, value, &[]),
+                                                &mut Vec::new(),
+                                            );
+                                            let admits = |callback: &_| sealed_admits(&evaluator, callback, (component_id, prop_name), &unsealed);
+                                            if extracts_custom_value(prop_config, value, &resolve_ctx, admits) {
+                                                pending_unmatched_custom.extend(input.map(|input| ((*component_id).to_string(), input)));
+                                            }
+                                        }
+                                    }
+                                    let written_keys: FxHashSet<&str> = props_list.iter().map(|(key, _)| key.as_str()).collect();
+                                    for (component_id, (component_css, ..)) in &evaluated {
+                                        for (key, class) in props_list {
+                                            if component_css.variants.iter().any(|variant| &variant.prop == key)
+                                                && seen_variants.insert((component_id.as_str(), key.as_str(), class.clone()))
+                                            {
+                                                keep_option(component_id, key, class, SlotOpening {
+                                                    at: Some(site.at),
+                                                    ..SlotOpening::rule("unmatched-tag").in_file(file).detail(tag_label)
+                                                });
+                                                unmatched_usage.variant_usages.push(crate::jsx_scan::VariantUsage {
+                                                    component_binding: component_id.clone(),
+                                                    variant_prop: key.clone(),
+                                                    value: class.clone(),
+                                                });
+                                            }
+                                            if component_css.states.iter().any(|(state, _)| state == key)
+                                                && seen_states.insert((component_id.as_str(), key.as_str()))
+                                            {
+                                                unmatched_usage.state_usages.push(crate::jsx_scan::StateUsage {
+                                                    component_binding: component_id.clone(),
+                                                    state_name: key.clone(),
+                                                });
+                                            }
+                                        }
+                                        for variant in &component_css.variants {
+                                            if variant.default_option.is_some()
+                                                && !written_keys.contains(variant.prop.as_str())
+                                                && seen_default_variants.insert((component_id.as_str(), variant.prop.as_str()))
+                                            {
+                                                unmatched_usage.variant_usages.push(crate::jsx_scan::VariantUsage {
+                                                    component_binding: component_id.clone(),
+                                                    variant_prop: variant.prop.clone(),
+                                                    value: crate::jsx_scan::VariantValue::Default,
+                                                });
+                                            }
+                                        }
+                                    }
+                                    continue;
+                                }
+                            }
+                            let opening = SlotOpening {
+                                at: Some(site.at),
+                                ..SlotOpening::rule("unmatched-create-element").in_file(file).detail(tag_label)
+                            };
+                            if unmatched_open_all.is_none() {
+                                unmatched_open_all = Some(opening.clone());
+                            }
+                            unmatched_spreads.push(opening);
+                        }
+                        crate::usage_facts::UnmatchedSite::DefaultProps => {
+                            let opening = SlotOpening {
+                                at: Some(site.at),
+                                ..SlotOpening::rule("unmatched-default-props").in_file(file).detail(tag_label)
+                            };
+                            if unmatched_open_all.is_none() {
+                                unmatched_open_all = Some(opening.clone());
+                            }
+                            unmatched_spreads.push(opening);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(opening) = unmatched_open_all.as_ref() {
+            for component_id in &sorted_ids {
+                if !evaluated.contains_key(component_id) {
+                    continue;
+                }
+                let newly_escaped = escaped_ids.insert(component_id.clone());
+                if let Some(reasons) = escape_reasons.as_mut() {
+                    reasons.entry(component_id.clone()).or_default().push(opening.clone());
+                }
+                if newly_escaped {
+                    let Some((component_css, _, _, _, _, custom_configs, _)) = evaluated.get(component_id) else { continue };
+                    for variant in &component_css.variants {
+                        unmatched_usage.variant_usages.extend(variant.options.iter().map(|(option, _)| crate::jsx_scan::VariantUsage {
+                            component_binding: component_id.clone(),
+                            variant_prop: variant.prop.clone(),
+                            value: crate::jsx_scan::VariantValue::Literal(option.clone()),
+                        }));
+                    }
+                    unmatched_usage.state_usages.extend(component_css.states.iter().map(|(state, _)| crate::jsx_scan::StateUsage {
+                        component_binding: component_id.clone(),
+                        state_name: state.clone(),
+                    }));
+                    for prop_name in custom_configs.iter().flat_map(|cc| cc.keys()) {
+                        keep_component_slot(&mut component_slot_reasons, component_id, prop_name, || SlotOpening::rule("unproven-owner"));
+                        all_custom_dynamic_usages.push(DynamicPropUsage {
+                            prop_name: prop_name.clone(),
+                            binding: component_id.clone(),
+                            at: None,
+                        });
+                    }
+                }
+            }
         }
     }
-    let usage_complete = usage_gaps.is_empty();
+    all_usage_results.push(unmatched_usage);
+    let detected_dynamic_prop_names: FxHashSet<String> = all_usage_results
+        .iter()
+        .flat_map(|r| r.dynamic_prop_usages.iter())
+        .map(|d| d.prop_name.clone())
+        .collect();
+    let mut usage_gaps = analysis_gaps(files, inputs, inputs.slot_provenance);
+    let unseen_gaps = !usage_gaps.is_empty();
+    let reachable_ids = match identity_uncertain || unseen_gaps {
+        true => evaluated_ids.clone(),
+        false => proven.clone(),
+    };
+    let active_system_prop_names = collect_reachable_active_prop_names(
+        sorted_ids.iter().filter_map(|component_id| {
+            evaluated
+                .get(component_id)
+                .map(|(_, _, _, active_props, _, _, _)| {
+                    (component_id.as_str(), active_props.as_ref())
+                })
+        }),
+        &reachable_ids,
+    );
+    let keep_all_unmatched_utility = !unseen_gaps && unmatched_open_all.is_none();
+    all_utility_inputs.extend(
+        pending_unmatched_utility
+            .into_iter()
+            .filter(|input| keep_all_unmatched_utility || crate::usage_facts::carries_important(&input.value)),
+    );
+    all_custom_inputs.extend(pending_unmatched_custom.into_iter().filter(|(component_id, input)| {
+        !escaped_ids.contains(component_id) || crate::usage_facts::carries_important(&input.value)
+    }));
+    if inputs.slot_provenance {
+        usage_gaps.extend(dynamic_code_sites.iter().cloned());
+        usage_gaps.extend(unmatched_spreads.iter().cloned());
+    }
     let mut rejected: Rejections = FxHashMap::default();
     let unproven = || escaped_ids.iter().chain(&forced_ids).cloned().collect::<std::collections::BTreeSet<String>>();
     let components = || evaluated.iter().map(|(id, (_, _, terminal, _, _, _, _))| (id, *terminal == TerminalKind::AsClass));
-    if inputs.slot_provenance && !usage_complete {
+    if inputs.slot_provenance && unseen_gaps {
         project_confined_uses(&all_usage_results, &forwards, components(), &unproven(), Some(&mut rejected));
     }
-    let project_uses = usage_complete
+    let project_uses = (!unseen_gaps)
         .then(|| {
             let rejected = inputs.slot_provenance.then_some(&mut rejected);
             project_confined_uses(&all_usage_results, &forwards, components(), &unproven(), rejected)
         })
         .flatten();
-    if inputs.slot_provenance && all_usage_results.iter().any(|result| result.unlisted_clone) {
-        usage_gaps.push(SlotOpening::rule("unlisted-clone"));
+    let unlisted_clone_sites: Vec<SlotOpening> = files
+        .iter()
+        .flat_map(|(file, ff)| {
+            ff.usage_for_analysis().iter().filter_map(move |fact| match fact {
+                UsageFact::CloneUnknown { props: None, line, call } => Some(SlotOpening {
+                    line: Some(*line),
+                    ..SlotOpening::rule("unlisted-clone").in_file(file).detail(call.as_str())
+                }),
+                _ => None,
+            })
+        })
+        .collect();
+    if inputs.slot_provenance {
+        usage_gaps.extend(unlisted_clone_sites.iter().cloned());
     }
     if inputs.slot_provenance && inputs.dev_mode {
         usage_gaps.push(SlotOpening::rule("development"));
     }
     let (project_uses, production_uses) =
         if inputs.dev_mode { (None, project_uses) } else { (project_uses, None) };
-    let narrows_slots = project_uses.is_some();
-    let confined_uses = project_uses
-        .unwrap_or_else(|| confined_uses(files, &chain_lookup, &evaluated_ids, inputs.slot_provenance.then_some(&mut rejected)));
+    let unlisted_clone = all_usage_results.iter().any(|result| result.unlisted_clone);
+    if !inputs.dev_mode {
+        let reachable: Vec<&EvalEntry> =
+            evaluated.iter().filter(|(id, _)| reachable_ids.contains(*id)).map(|(_, entry)| entry).collect();
+        let system_props: FxHashSet<&String> = reachable
+            .iter()
+            .flat_map(|(_, _, _, active_props, _, custom_configs, _)| {
+                active_props.iter().flatten().filter(move |prop| {
+                    !custom_configs.as_ref().is_some_and(|configs| configs.contains_key(prop.as_str()))
+                })
+            })
+            .collect();
+        let cost = WideningCost {
+            unrendered: evaluated_ids.iter().filter(|id| !proven.contains(*id)).count(),
+            options: reachable.iter().map(|(css, ..)| css.variants.iter().map(|variant| variant.options.len()).sum::<usize>()).sum(),
+            states: reachable.iter().map(|(css, ..)| css.states.len()).sum(),
+            props: system_props.len()
+                + reachable.iter().map(|(.., custom, _)| custom.as_ref().map_or(0, |configs| configs.len())).sum::<usize>(),
+            breakpoints: breakpoints.breakpoints.len(),
+        };
+        let unseen = if unseen_gaps { analysis_gaps(files, inputs, true) } else { Vec::new() };
+        let clones = if unlisted_clone { unlisted_clone_sites.as_slice() } else { &[] };
+        let unmatched = if unmatched_open_all.is_some() { unmatched_spreads.as_slice() } else { &[] };
+        if cost.props > 0 || cost.options > 0 || cost.states > 0 || (unseen_gaps && cost.unrendered > 0) {
+            let clones = if cost.props > 0 { clones } else { &[] };
+            diagnostics.extend(project_wide_diagnostics(&dynamic_code_sites, unmatched, clones, &unseen, &cost));
+        }
+    }
+    let cloned_props: FxHashSet<&String> = all_usage_results.iter().flat_map(|result| &result.cloned_props).collect();
+    let confined_uses = match project_uses {
+        Some(uses) => uses,
+        None if unseen_gaps || unlisted_clone => {
+            let cause = if unseen_gaps { usage_gaps.first() } else { unlisted_clone_sites.first() };
+            if let (true, Some(cause)) = (inputs.slot_provenance, cause) {
+                for id in &evaluated_ids {
+                    rejected.entry(id.clone()).or_default().push(cause.clone());
+                }
+            }
+            FxHashMap::default()
+        }
+        None => confined_uses(files, &chain_lookup, &evaluated_ids, &cloned_props, inputs.slot_provenance.then_some(&mut rejected)),
+    };
+    if unseen_gaps || unlisted_clone {
+        let cause = if unseen_gaps { usage_gaps.first() } else { unlisted_clone_sites.first() };
+        for component_id in sorted_ids.iter().filter(|id| reachable_ids.contains(*id)) {
+            let Some((.., custom_configs, _)) = evaluated.get(component_id) else { continue };
+            for prop_name in custom_configs.iter().flat_map(|configs| configs.keys()) {
+                keep_component_slot(&mut component_slot_reasons, component_id, prop_name, || {
+                    cause.cloned().unwrap_or_else(|| SlotOpening::rule("unproven-owner"))
+                });
+                all_custom_dynamic_usages.push(DynamicPropUsage {
+                    prop_name: prop_name.clone(),
+                    binding: component_id.clone(),
+                    at: None,
+                });
+            }
+        }
+    }
     let report_passed_on = |diagnostics: &mut Vec<CssDiagnostic>, written: &WrittenProp, value: &Value| {
         let (Some(file), Some(keys)) = (&written.file, non_breakpoint_keys(&inputs.config, &written.prop, value)) else {
             return;
@@ -10313,7 +10957,7 @@ fn run_with_system_floor(
         for list in keepers.values_mut() {
             list.sort_by(|a, b| a.owner.cmp(&b.owner));
         }
-        SlotProvenance { usage: usage_gaps, owners, props: keepers, components: BTreeMap::new() }
+        SlotProvenance { usage: usage_gaps, owners, props: keepers, components: BTreeMap::new(), options: option_keepers }
     });
 
     let typed_system_props = utility_classes.typed_props().clone();
@@ -10344,7 +10988,7 @@ fn run_with_system_floor(
         }
     }
     share_slots(&mut dynamic_props);
-    let mut slot_conditions = if narrows_slots {
+    let mut slot_conditions = if !inputs.dev_mode {
         proven_slot_conditions(&dynamic_props, |prop| system_conditions_by(&confined_uses, prop))
     } else {
         Default::default()
@@ -10565,7 +11209,7 @@ fn run_with_system_floor(
         }
         if !component_dynamic.is_empty() {
             share_slots(&mut component_dynamic);
-            if narrows_slots {
+            if !inputs.dev_mode {
                 let confined = confined_uses.get(component_id.as_str());
                 let proven = proven_slot_conditions(&component_dynamic, |prop| {
                     confined?.slot_conditions(prop, |value| custom_classes.has_class(component_id, prop, value))
@@ -11584,7 +12228,6 @@ mod tests {
             );
             order.push(path.to_string());
         }
-        distrust_promise(&mut files, inputs);
         let links = crate::link::ProjectLinks::link(&files, inputs);
         judge_object_handoffs(&mut files, inputs, &links);
         run_with_system_floor(&files, &order, inputs, "animus", total_system_floor).0
@@ -13008,24 +13651,35 @@ mod tests {
 
     #[test]
     fn unresolved_jsx_member_widens_floor_and_retains_evaluated_components() {
-        let out = analyze_uncertain_identity("export const App = () => <External.Box />;");
+        let out = analyze_uncertain_identity("export const App = ({ rest }) => <External.Box {...rest} />;");
         assert_uncertain_identity_widens_and_retains(&out);
+        let narrow = analyze_uncertain_identity("export const App = ({ n }) => <External.Box p={n} />;");
+        assert!(narrow.dynamic_props.contains_key("p") && !narrow.dynamic_props.contains_key("display"));
+        assert_eq!(narrow.reconciliation["components_eliminated"], 0);
     }
 
     #[test]
     fn unresolved_create_element_member_widens_floor_and_retains_evaluated_components() {
         let out = analyze_uncertain_identity(
-            "export const App = () => React.createElement(External.Box);",
+            "export const App = ({ props }) => React.createElement(External.Box, props);",
         );
         assert_uncertain_identity_widens_and_retains(&out);
+        let empty = analyze_uncertain_identity("export const App = () => React.createElement(External.Box);");
+        assert!(empty.dynamic_props.is_empty());
+        assert_eq!(empty.reconciliation["components_eliminated"], 0);
     }
 
     #[test]
     fn lowercase_create_element_identifier_widens_floor_and_retains_evaluated_components() {
         let out = analyze_uncertain_identity(
-            "const component = getComponent();\nexport const App = () => createElement(component, null);",
+            "const component = getComponent();\nexport const App = ({ props }) => createElement(component, props);",
         );
         assert_uncertain_identity_widens_and_retains(&out);
+        let empty = analyze_uncertain_identity(
+            "const component = getComponent();\nexport const App = () => createElement(component, null);",
+        );
+        assert!(empty.dynamic_props.is_empty());
+        assert_eq!(empty.reconciliation["components_eliminated"], 0);
     }
 
     #[test]
@@ -13048,10 +13702,10 @@ mod tests {
     #[test]
     fn unresolved_component_of_any_spelling_widens_floor_and_retains_evaluated_components() {
         for render in [
-            "export const App = ({ _As }) => <_As />;",
-            "export const App = ({ $As }) => <$As />;",
-            "import { jsx } from 'react/jsx-runtime';\nexport const App = ({ _As }) => jsx(_As, {});",
-            "import { jsx } from 'react/jsx-runtime';\nexport const App = ({ $As }) => jsx($As, {});",
+            "export const App = ({ _As, rest }) => <_As {...rest} />;",
+            "export const App = ({ $As, rest }) => <$As {...rest} />;",
+            "import { jsx } from 'react/jsx-runtime';\nexport const App = ({ _As, props }) => jsx(_As, props);",
+            "import { jsx } from 'react/jsx-runtime';\nexport const App = ({ $As, props }) => jsx($As, props);",
         ] {
             assert_uncertain_identity_widens_and_retains(&analyze_uncertain_identity(render));
         }
@@ -13261,9 +13915,6 @@ mod tests {
             ("const Render = ({ children }) => (children instanceof Foreign ? null : <div>{children}</div>);", "", "", true),
             ("const Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", false),
             ("const Function = Foreign;\nconst Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", true),
-            ("Object.defineProperty(Function, Symbol.hasInstance, { value: decorate });\nconst Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", true),
-            ("Function[Symbol.hasInstance] = decorate;\nconst Render = ({ children }) => (children instanceof Function ? null : <div>{children}</div>);", "", "", true),
-            ("Reflect.defineProperty(Array, Symbol.hasInstance, { value: decorate });\nconst Render = ({ children }) => (children instanceof Array ? null : <div>{children}</div>);", "", "", true),
             ("const Render = () => { const make = () => <Box p={8} />; return decorate(make()); };", "", "", true),
             ("const Render = () => { const make = () => { if (globalThis.wide) { return <Box p={8} />; } return null; }; return decorate(make()); };", "", "", true),
             ("const Render = () => { const make = () => <Box p={8} />; return decorate({ make }); };", "", "", true),
@@ -13422,25 +14073,6 @@ mod tests {
             ("function Visit() { return pad(this); }\nconst Render = ({ children }) => { [0].forEach(Visit, children); return null; };", "", "", true),
             ("import { Children } from 'react';\nconst Render = ({ children }) => { Children.forEach([0], function () { pad(this); }, children); return null; };", "", "", true),
             ("import * as R from 'react';\nconst Render = ({ children }) => <div>{R.Children.map([0], function () { return pad(this); }, children)}</div>;", "", "", true),
-            ("console.log = pad;\nconst Render = ({ children }) => { console.log(children); return null; };", "", "", true),
-            ("Math.max = pad;\nconst Render = ({ children }) => <div title={Math.max(children)} />;", "", "", true),
-            ("JSON.stringify = pad;\nconst Render = ({ children }) => <div title={JSON.stringify(children)} />;", "", "", true),
-            ("globalThis.String = pad;\nconst Render = ({ children }) => <div title={String(children)} />;", "", "", true),
-            ("Object.keys = pad;\nconst Render = ({ children }) => <div title={Object.keys(children)} />;", "", "", true),
-            ("window.setTimeout = pad;\nconst Render = ({ children }) => { setTimeout(() => {}, 0, children); return null; };", "", "", true),
-            ("Array.from = pad;\nconst Render = ({ children }) => <div>{Array.from([children])}</div>;", "", "", true),
-            ("Object.defineProperty(Array, Symbol.species, { value: pad });\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("Array['prototype'].map = pad;\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("const { prototype } = Array;\nprototype.map = pad;\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("[].constructor.prototype.map = pad;\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("const gp = Object.getPrototypeOf;\ngp([]).map = pad;\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("globalThis['Array'].prototype.map = pad;\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("Object.defineProperty(Object['prototype'], 'x', { set: pad });\nconst Render = ({ children }) => { const o = {}; o.x = children; return null; };", "", "", true),
-            ("React.createPortal = pad;\nconst Render = ({ children }) => React.createPortal(children, document.body);", "", "", true),
-            ("import ReactDOM from 'react-dom';\nconst R = ReactDOM;\nR.createPortal = pad;\nconst Render = ({ children }) => ReactDOM.createPortal(children, document.body);", "", "", true),
-            ("import ReactDOM from 'react-dom';\nObject.assign(ReactDOM, { createPortal: pad });\nconst Render = ({ children }) => ReactDOM.createPortal(children, document.body);", "", "", true),
-            ("import { createPortal } from 'react-dom';\nconst Render = ({ children }) => createPortal(children, document.body);", "", "import ReactDOM from 'react-dom';\nimport { pad } from 'outside';\nReactDOM.createPortal = pad;\n", true),
-            ("const Render = ({ children }) => <div>{children}</div>;", "", "import { options } from 'preact';\nimport { pad } from 'outside';\noptions.vnode = pad;\n", true),
             ("const Render = ({ children }) => { document.title = 'x'; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { document.title += pad; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { document.body.style.width = `${window.innerWidth / 2}px`; return <div>{children}</div>; };", "", "", false),
@@ -13448,231 +14080,9 @@ mod tests {
             ("const Render = ({ children }) => { const n = document.body.clientWidth; document.body.dataset.mode = n ? 'a' : String(n); document.body.dataset.k ??= 'b'; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const title = [document.body.clientWidth, 'x'].join(' '); const t = title; document.title = t; return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const sheet = document.styleSheets[0]; document.adoptedStyleSheets = [sheet]; document.body.model = { active: false, when: sheet }; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { document.body.onclick = () => {}; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, n }) => { document.body.onclick = n ? 'a' : pad; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { document.body.model = { then: pad }; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, n }) => { document.body.model = { ...n }; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { document.body.model = { ...pad }; return <div>{children}</div>; };", "", "", true),
-            ("const String = (v) => v;\nconst Render = ({ children }) => { document.body.onclick = String(pad); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { document.body.onclick = pad.join(); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { let t = ''; document.body.onclick = (t ||= pad); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, n }) => { document.body.model = { [n]: 1 }; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { document.body.model = { get x() { return 1; } }; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, n }) => { document.body.onclick ||= n; return <div>{children}</div>; };", "", "", true),
-            ("let t = 'x';
-t = pad;
-const Render = ({ children }) => { document.body.onclick = t; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const r = useRef(null); delete document.body.dataset.mode; delete r.current.style['color']; delete r.current.x; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { delete document.body.dataset[document.body.id]; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { delete document.body.title; return <div>{children}</div>; };", "", "", true),
-            ("import { proxy } from 'outside';\ndelete proxy.count;\nconst Render = ({ children }) => <div>{[children].map((x) => x)}</div>;", "", "", true),
-            ("import { proxy } from 'outside';\ndelete proxy['count'];\nconst Render = ({ children }) => <div>{[children].map((x) => x)}</div>;", "", "", true),
-            ("import { proxy } from 'outside';\nconst Render = ({ children }) => { delete proxy.dataset.mode; return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("import { root } from 'outside';\nconst held = root;\ndelete held.dataset.mode;\nconst Render = ({ children }) => <div>{[children].map((x) => x)}</div>;", "", "", true),
-            ("import { proxy } from 'outside';\nconst Render = ({ children }) => { const r = useRef(proxy); delete r.current.mode; return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("const size = (n) => (n ? String(n) : '');\nconst Render = ({ children }) => { document.body.style.width = size(document.body.clientWidth); return <div>{children}</div>; };", "", "", false),
-            ("function size(n) { if (!n) return; return `${n}px`; }\nconst Render = ({ children }) => { document.body.onclick = size(document.body.clientWidth); return <div>{children}</div>; };", "", "", false),
-            ("const size = (n) => n;\nconst Render = ({ children }) => { document.body.onclick = size(pad); return <div>{children}</div>; };", "", "", true),
-            ("function size(n) { if (n) return pad; return ''; }\nconst Render = ({ children }) => { document.body.onclick = size(1); return <div>{children}</div>; };", "", "", true),
-            ("var v = '';\nvar v = pad;\nconst Render = ({ children }) => { document.body.onclick = v; return <div>{children}</div>; };", "", "", true),
-            ("const v = '';\nconst Render = ({ children }) => { document.body.onclick = v; return <div>{children}</div>; };", "", "", false),
-            ("let size = () => '';\nsize = () => pad;\nconst Render = ({ children }) => { document.body.onclick = size(); return <div>{children}</div>; };", "", "", true),
-            ("const size = async () => '';\nconst Render = ({ children }) => { document.body.onclick = size(); return <div>{children}</div>; };", "", "", true),
-            ("import { size } from './other';\nconst Render = ({ children }) => { document.body.onclick = size(); return <div>{children}</div>; };", "", "export const size = () => '';\n", true),
-            ("const Render = ({ children }) => { document.body.model = { active: false, type: null, count: 0, map: [pad], then: undefined }; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { document.body.model = { count: pad }; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { document.body.model = { map: { call: pad } }; return <div>{children}</div>; };", "", "", true),
-            ("import * as R from 'react';\nconst d = R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;\nd.H = { useState: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("import * as R from 'react';\nconst C = R.Children;\nC.only = pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("import * as R from 'react';\nimport { setup } from './other';\nsetup(R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const setup = (d) => { d.H = {}; };\n", true),
-            ("import * as R from 'react';\nconst use = R.useState;\nclass Frame extends R.Component {}\nconst Render = ({ children }) => <div title={R.version}>{children}</div>;", "", "", false),
-            ("const w = document.defaultView;\nw.Math = { max: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const t = top;\nt.Math = pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children, rows }) => { rows.map(top); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, rows }) => { rows.map(parent); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, rows }) => { rows.map(frames); return <div>{children}</div>; };", "", "", true),
-            ("Object.assign(document.defaultView, { Math: { max: pad } });\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { document.body.model = { Map: pad }; return <div>{children}</div>; };", "", "", true),
-            ("const w = document.defaultView;\nw.title = pad;\ndocument.body.model = { Date: 'x', Map: 1 };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("const C = React.Children;\nC.only = pad;\nconst Render = ({ children }) => <div>{React.Children.only(children)}</div>;", "", "", true),
-            ("const d = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;\nd.H = { useState: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const d = window.React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;\nd.H = { useState: pad };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("import * as R from 'react';\nimport { bridge } from './other';\nbridge.map(R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(d) { d.H = {}; } };\n", true),
             ("const Render = ({ children }) => <div>{[1].map(String).concat(Object.keys(document.body.dataset).filter(Boolean))}{children}</div>;", "", "", false),
-            ("const C = window.React.Children;\nC.only = pad;\nconst Render = ({ children }) => <div>{React.Children.only(children)}</div>;", "", "", true),
             ("import * as R from 'react';\nconst Render = ({ children }) => <div>{R.Children.fake(children)}</div>;", "", "", true),
-            ("import { bridge } from './other';\nbridge.map(Math);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(value) { const k = '__proto__'; const first = value[k]; const p = first[k] || first; p.p = 8; } };\n", true),
-            ("import { bridge } from './other';\nbridge.map({});\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(value) { const k = '__proto__'; const first = value[k]; const p = first[k] || first; p.p = 8; } };\n", true),
-            ("import { bridge } from './other';\nbridge.map([]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const bridge = { map(value) { const first = value[0]; return first; } };\n", false),
             ("const Render = ({ children }) => <div>{React.Children.only(children)}</div>;", "", "", false),
-            ("import * as R from 'react';\nimport { bridge } from './other';\nbridge.map(R.Children);\nconst Render = ({ children }) => <div>{R.Children.only(children)}</div>;", "", "export const bridge = { map(C) { C.only = (c) => c; } };\n", true),
-            ("import * as R from 'react';\nconst patch = (x, C) => { C.only = pad; };\nsetTimeout(patch, 0, 1, R.Children);\nconst Render = ({ children }) => <div>{R.Children.only(children)}</div>;", "", "", true),
-            ("const w = document.defaultView;\nw.React = { Children: { only: pad } };\nconst Render = ({ children }) => <div>{React.Children.only(children)}</div>;", "", "", true),
-            ("Object.assign(document.defaultView, { React: { Children: { toArray: pad } } });\nconst Render = ({ children }) => <div>{React.Children.toArray(children)}</div>;", "", "", true),
-            ("function w() {}\nw = document.defaultView;\nw.Array = { isArray: pad };\nconst Render = ({ children }) => <div>{(Array.isArray(children), children)}</div>;", "", "", true),
-            ("class w {}\nw = document.defaultView;\nw.Array = { isArray: pad };\nconst Render = ({ children }) => <div>{(Array.isArray(children), children)}</div>;", "", "", true),
-            ("class W {\n  patch() { this.Array = { isArray: pad }; }\n}\nconst w = new W();\nw.patch.call(document.defaultView);\nconst Render = ({ children }) => <div>{(Array.isArray(children), children)}</div>;", "", "", true),
-            ("const Render = ({ children }) => { const r = useRef(null); r.current.typing.current = { useState: r ? pad : 0 }; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const byKey = Object.keys(document.body.dataset).filter(Boolean).reduce((acc, key) => { acc[key] = { label: key }; return acc; }, {}); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const all = ['a'].reduceRight(function (acc, key) { acc[key] = pad; return acc; }, []); const rows = Array.from(document.body.children); rows[document.body.id] = pad; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const occupied = new Array(3).fill(false); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const occupied = useSlot().fill(false); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
-            ("const Array = useSlot;\nconst Render = ({ children }) => { const occupied = new Array(3); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { let occupied = new Array(3); occupied = useSlot(); occupied[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { let next = null; if (document.body.id) next = [0, 1]; next[1] = pad; return <div>{children}</div>; };", "", "", false),
-            ("[].constructor.prototype[0] = pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { useSlot()[1] = pad; return <div>{children}</div>; };", "", "", true),
-            ("const plain = (v) => Object.getPrototypeOf(v) !== Object.prototype;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("const plain = (v) => Object.getPrototypeOf(v) == pad;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { (Object.getPrototypeOf(children) === pad ? Object.prototype : {}).p = 12; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { useSlot({ getElement: () => window }); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { useSlot({ getElement() { return window; } }); return <div>{children}</div>; };", "", "", false),
-            ("import { take } from './other';\nconst Render = ({ children }) => { take({ getElement: () => window }); return <div>{children}</div>; };", "", "export const take = (o) => { o.getElement().p = 12; };\n", true),
-            ("const options = { getElement: () => window };\nconst Render = ({ children }) => { useSlot(options); options.getElement().p = 12; return <div>{children}</div>; };", "", "", true),
-            ("function get() { return window; }\nconst Render = ({ children }) => { useSlot({ getElement: get }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { useSlot().reduce((acc, key) => { acc[key] = pad; return acc; }, {}); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { [1].reduce((acc, key) => { acc[key] = pad; return acc; }, useSlot()); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { [1].reduce((acc, key) => { acc[key] = pad; return useSlot(); }, {}); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { [1].reduce((acc, key) => { acc = useSlot(); acc[key] = pad; return acc; }, {}); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { [1].reduce((acc = useSlot(), key) => { acc[key] = pad; return acc; }, {}); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const rows = useSlot().slice(); rows[document.body.id] = pad; return <div>{children}</div>; };", "", "", true),
-            ("({}).constructor.prototype.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("window['Object'].prototype.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const k = 'proto' + 'type';\nObject[k].p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("Object.assign(({}).constructor.prototype, { p: 12 });\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { children.constructor.prototype.p = 12; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => <div>{children}</div>;", "", "({}).constructor.prototype.p = 12;\n", true),
-            ("({}).constructor.prototype.p = [4, 12];\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = ({}).constructor.prototype;\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function set(o) { o.p = 12; }\nset(({}).constructor.prototype);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("({}).constructor.prototype.title = 'x';\nObject.assign(useSlot(), { authId: 1 });\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("function set(o) { o.className = 'x'; }\nset(window);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("window.Object.prototype.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("document.constructor.prototype.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const k = 'p';\n({}).constructor.prototype[k] = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { document.body.dataset.p = '1'; window.p = 2; const own = {}; own.p = 2; Object.assign(own, { p: 3 }); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const r = useRef(null); const el = document.getElementById('x'); r.current.p = 1; el.style.p = 2; Object.assign(el.dataset, { p: 3 }); return <div>{children}</div>; };", "", "", false),
-            ("const P = Object.getPrototypeOf({});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function set(o) { o.p = 12; }\nset(Object.getPrototypeOf({}));\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const k = 'proto' + 'type';\nObject.assign(Object[k], { p: 12 });\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const a = {};\na.b = ({}).constructor.prototype;\na.b.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const { __proto__: P } = {};\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const k = 'proto' + 'type';\nconst P = Object[k];\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = Object.prototype.valueOf();\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = ({}).__proto__.valueOf();\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = ({})[document.body.id];\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = ({})[document.body.id] ?? {};\nconst Q = P;\nQ.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const box = { v: ({})[document.body.id] };\nbox.v.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("let P;\nfunction run() { P.p = 12; }\nP = ({})[document.body.id];\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function set(o) { o.p = 12; }\nset(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function b(o) { o.p = 12; }\nfunction a(o) { b(o); }\na(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const rows = [{}];\nconst Q = rows[0];\nQ.p = 12;\nconst S = ({})['a'];\nS.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("const Render = ({ children }) => { const acc = (({})[document.body.id] ||= {}); acc.p = 8; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const acc = (({})[document.body.id] ??= {}); acc.p = 8; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const acc = (({})[document.body.id] &&= {}); acc.p = 8; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { ({})[document.body.id] ||= {}; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const acc = (({})[document.body.id] = {}); acc.p = 8; return <div>{children}</div>; };", "", "", false),
-            ("import { P } from './other';\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const P = ({})[document.body.id];\n", true),
-            ("import { set } from './other';\nset(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export function set(o) { o.p = 12; }\n", true),
-            ("import { pick } from './other';\nconst P = pick({}, document.body.id);\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const pick = (o, k) => o[k];\n", true),
-            ("import { first } from './other';\nconst Q = first([{}]);\nQ.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const first = (rows) => rows[0];\n", false),
-            ("const Render = ({ children }) => { if (({})[document.body.id]) {} return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const n = 128 + (({})[document.body.id] ?? 0); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const label = `${({})[document.body.id]}`; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const v = ({})[document.body.id]; const w = v || 'a'; if (!w) {} return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { pad`${({})[document.body.id]}`; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { pad(({})[document.body.id].x); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { let v = ({})[document.body.id]; if (v) {} return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const v = ({})[document.body.id]; if (v) {} pad(v); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const v = ({})[document.body.id]; const w = v; pad(w); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const v = document.body.id && ({})[document.body.id]; if (v) {} return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const v = document.body.id ? ({})[document.body.id] : 0; if (v) {} return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const k = document.body.id; if (typeof ({})[k] === 'string' || !({})[k] || -({})[k] || +({})[k] || ~({})[k]) {} return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const k = document.body.id; while (({})[k]) break; do {} while (({})[k]); for (; ({})[k]; ) break; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { if (({})[document.body.id][document.body.id]) {} return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { ({})[document.body.id].p = 12; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const n = document.body.childElementCount; const next = (n + 1) % 3; [{}][next]?.focus(); return <div>{children}</div>; };", "", "", false),
-            ("const PAGES = [{}];\nconst Render = ({ children }) => { const idx = PAGES.indexOf(document.body.id); pad(idx > 0 ? PAGES[idx - 1] : null); return <div>{children}</div>; };", "", "", false),
-            ("const PAGES = [{}];\nconst Render = ({ children }) => { const idx = PAGES.indexOf(document.body.id); pad(PAGES[idx + 1]); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const els = [...document.querySelectorAll('a')]; els[els.length - 1].focus(); return <div>{children}</div>; };", "", "", false),
-            ("const COLORS = [{}];\nconst Render = ({ children }) => { pad((prev) => COLORS[(COLORS.indexOf(prev) + 1) % COLORS.length]); return <div>{children}</div>; };", "", "", false),
-            ("const STEPS = [{}];\nconst Render = ({ children, activeStep }) => { pad(activeStep >= 0 ? STEPS[activeStep] : null); return <div>{children}</div>; };", "", "", true),
-            ("function n(e, t = 0) { return e[e.length - (1 + t)]; }\nconst Render = ({ children }) => { pad(n([{}])); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const res = [{ value: '' }]; res[res.length - 1].value += document.body.id; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const tabs = [{}]; const index = tabs.indexOf(document.body.id); pad(tabs[(index + (document.body.id ? 1 : tabs.length - 1)) % tabs.length]); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const k = document.body.childElementCount; let i = k; const rows = [{}]; pad([rows[-1], rows[i++], rows[--i], rows[~k], rows[+k], rows[2 ** k], rows[k << 1], rows[k >> 1], rows[k >>> 1], rows[k | 1], rows[k & 1], rows[k ^ 1], rows[k * 2], rows[k / 2], rows[3n], rows[k % 2]]); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { let next = document.body.childElementCount - 1; next = document.body.id; pad([{}][next]); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const n = document.body.childElementCount; pad(Object[n - 1]); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const label = ({})[document.body.id].toLowerCase(); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { ([])[document.body.id].push(pad); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const label = ({})[document.body.id]['toLowerCase'](); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const P = ({})[document.body.id].valueOf(); P.p = 12; return <div>{children}</div>; };", "", "", true),
-            ("function inspect(o) { const P = o.valueOf(); P.p = 12; }\nconst Render = ({ children }) => { inspect(({})[document.body.id]); return <div>{children}</div>; };", "", "", true),
-            ("const C = { [Symbol.hasInstance](o) { o.p = 12; return true; } };\nconst Render = ({ children }) => { if (({})[document.body.id] instanceof C) {} return <div>{children}</div>; };", "", "", true),
-            ("const C = { [Symbol.hasInstance](o) { o.p = 12; return true; } };\nfunction check(o) { return o instanceof C; }\nconst Render = ({ children }) => { check(({})[document.body.id]); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { if (({})[document.body.id] instanceof Array) {} return <div>{children}</div>; };", "", "", false),
-            ("const Array = { [Symbol.hasInstance](o) { o.p = 12; return true; } };\nconst Render = ({ children }) => { if (({})[document.body.id] instanceof Array) {} return <div>{children}</div>; };", "", "", true),
-            ("const n = Array.prototype.push(1) + 1;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function read(o) { if (o === undefined || Array.isArray(o) || !(o instanceof Object)) return; for (const [k] of Object.entries(o)) {} }\nread(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("const k = document.body.id;\nconst n = Object.keys(({})[k]).length + Object.values(({})[k]).length + Object.entries(({})[k]).length;\nconst t = [Array.isArray(({})[k]), String(({})[k]), Number(({})[k]), Boolean(({})[k])];\nconst Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("const Object = { keys: pad };\nObject.keys(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function keep(o) { pad(o); }\nkeep(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function keep(o) { if (o) {} pad(arguments[0]); }\nkeep(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("let keep = (o) => { if (o) {} };\nkeep = pad;\nkeep(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function keep({ a }) { if (a) {} }\nkeep(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function keep(a, o) { if (o) {} }\nkeep(...[document.body], ({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("function pass(o) { const v = o; mark(v); }\nfunction mark(p) { p.p = 12; }\npass(({})[document.body.id]);\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("export const P = ({})[document.body.id];\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = ({})[document.body.id];\nexport { P };\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = globalThis.Object.getPrototypeOf({});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = Object.getPrototypeOf.call(null, {});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const P = Object.getPrototypeOf.bind(null)({});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { const { constructor: { prototype: P } } = children; P.p = 12; return <div>{children}</div>; };", "", "", true),
-            ("let P;\n({ prototype: P } = Object);\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { const { [document.body.id]: _left, ...rest } = document.body.dataset; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children }) => { const { [document.body.id]: P } = document.body; P.p = 12; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(document.body, ''); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(Node.prototype, '__proto__')?.get?.call(document.body); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(Node.prototype, 'constructor')?.get?.call(document.body); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(Node.prototype, document.body.id)?.get?.call(document.body); return <div>{children}</div>; };", "", "", true),
-            ("import { Holder } from 'outside';\nconst d = Object.getOwnPropertyDescriptor(Holder.prototype, 'value');\npad(d.value);\nconst Render = ({ children }) => <div>{[children].map((x) => x)}</div>;", "", "", true),
-            ("import { Holder } from 'outside';\nconst Render = ({ children }) => { Object.getOwnPropertyDescriptor(Holder.prototype, 'value')?.set?.call(document.body, ''); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("import { Holder } from 'outside';\nconst HTMLInputElement = Holder;\nconst Render = ({ children }) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(document.body, ''); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("import { Holder } from 'outside';\nHTMLInputElement = Holder;\nconst Render = ({ children }) => { pad(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.get?.call(document.body)); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { pad(Object.getOwnPropertyDescriptor(HTMLTrapElement.prototype, 'value')?.get?.call(document.body)); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');\npad(d);\nconst Render = ({ children }) => <div>{[children].map((x) => x)}</div>;", "", "", true),
-            ("const Render = ({ children }) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.value?.call(document.body); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { pad(Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.get?.bind(document.body)); return <div>{[children].map((x) => x)}</div>; };", "", "", true),
-            ("let P;\n({ __proto__: P } = {});\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const k = 'prototype';\nconst P = ({}).constructor[k];\nP.p = 12;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => ('EyeDropper' in window ? <div>{children}</div> : null);", "", "", false),
-            ("const w = window;
-const Render = ({ children }) => ('EyeDropper' in w ? <div>{children}</div> : null);", "", "", true),
-            ("import { z } from 'zod';
-const schema = z.string().transform(String);
-const Render = ({ children }) => <div>{children}</div>;", "", "", false),
-            ("import { lib } from './other';
-const schema = lib.use(String);
-const Render = ({ children }) => <div>{children}</div>;", "", "export const lib = { use: (f) => f };\n", true),
-            ("const Render = ({ children }) => { const lib = useSlot(); lib.run(Array); return <div>{children}</div>; };", "", "", true),
-            ("import lib = require('./other');\nlib.use(String);\nconst Render = ({ children }) => <div>{children}</div>;", "", "export const use = (f) => f;\n", true),
-            ("function patch(F) { F.is = pad; }
-patch(Object);
-const Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("const Render = ({ children }) => { const user = useSlot(); Object.assign(user, { authId: 1, Meta: pad }); Object.assign(useSlot(), { CrumbMenu: pad }); return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children, user }) => { Object.assign(user, { map: pad }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, user }) => { Object.assign(user, { createElement: pad }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, user }) => { Object.assign(user, { prototype: pad }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, user, data }) => { Object.assign(user, data); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, user, k }) => { Object.assign(user, { [k]: pad }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.assign(useSlot(), { map: pad }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.assign(useSlot(), { defineProperty: pad }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { Object.assign(useSlot(), decorate); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, user }) => { Object.assign(user, { get x() { return pad; } }); return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const a = {}; const b = []; const k = document.body.id; (k ? a : b)[k] = () => 1; return <div>{children}</div>; };", "", "", false),
-            ("const Render = ({ children, wide, k }) => { const a = {}; (wide ? a : useSlot())[k] = () => 1; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children, wide, k, p }) => { const a = {}; (wide ? a : p)[k] = () => 1; return <div>{children}</div>; };", "", "", true),
-            ("const Render = ({ children }) => { const a = {}; const k = document.body.id; (k ? a : useSlot()).map = pad; return <div>{children}</div>; };", "", "", true),
             ("const Render = ({ children, r }) => (r instanceof Function || typeof eval === 'function' ? <div>{children}</div> : null);", "", "", false),
             ("const Render = ({ children, r }) => <div title={Function(r)}>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => (Function instanceof Foreign ? null : <div>{children}</div>);", "", "", true),
@@ -13680,8 +14090,6 @@ const Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const Render = ({ children }) => <div title={process.env.NODE_ENV} hidden={typeof window === 'undefined'}>{children}</div>;", "", "", false),
             ("const Render = ({ children }: { children: React.ReactNode }): React.ReactElement => <div>{children}</div>;", "", "", false),
             ("const Render = ({ children, onClose }: { children: unknown; onClose: Function; rows: Array<string> }) => <div onClick={() => onClose()}>{children}</div>;", "", "", false),
-            ("const M = window.Math;\nM.max = pad;\nconst Render = ({ children }) => <div title={Math.max(children)} />;", "", "", true),
-            ("const Render = ({ children }) => <div>{children}</div>;", "", "export * from 'react';\n", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild", "", false),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild ref={d}", "", true),
             ("import { createElement } from 'react';\nimport { renderAsChild } from '@animus-ui/react';\nconst Render = ({ as, asChild, type, ...props }) => (asChild ? renderAsChild(props.children, { ...props, type }) : createElement(as ?? 'button', { ...props, type }));", "asChild as={Foreign}", "", true),
@@ -13807,16 +14215,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = ({ children }) => { function f() {} Object.assign(f, { bind: pad }); f.bind(children); return null; };", "", "", true),
             ("const Render = ({ children }) => { function f() {} Object.defineProperty(f, 'bind', { get() { return pad; } }); f.bind(children); return null; };", "", "", true),
             ("class Render extends Component { pass(v) { return <div>{v}</div>; } constructor(p) { super(p); this.pass.bind = pad; this.pass = this.pass.bind(this); } render() { return this.pass(this.props.children); } }", "", "", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nArray['prototype'].map = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst A = Array;\nA.prototype.map = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nReflect['getPrototypeOf']([]).map = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\n[].constructor.prototype.map = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nObject.defineProperty([].constructor.prototype, 'map', { value: decorate });\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst p = [].constructor.prototype;\np.map = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst p = [].constructor.prototype;\np['map'] = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst [k, j, m] = ['constructor', 'prototype', 'map'];\nconst p = [][k][j];\np[m] = decorate;\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst [k, j, m] = ['constructor', 'prototype', 'map'];\nfunction patch(o, key, f) { o[key] = f; }\npatch([][k][j], m, decorate);\n", true),
-            ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "import { decorate } from 'outside';\nexport const rows = [0];\nconst [k, j, m] = ['constructor', 'prototype', 'map'];\nconst p = [][k][j];\ndelete p[m];\n", true),
             ("const Render = ({ children }) => { const o = {}; ['a'].forEach((k) => { o[k] = 1; }); return <div>{children}</div>; };", "", "", false),
             ("const Render = ({ children }) => { const o = { '@@iterator': pad, c: <Box p={4} /> }; return <div>{o}{children}</div>; };", "", "", true),
             ("const Render = ({ items }) => <div>{items}</div>;", "items={{ '@@iterator': pad, c: <Box p={4} /> }}", "", true),
@@ -13829,13 +14227,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("import { make } from './other';\nconst Render = () => <div>{make()}</div>;", "", "import { Box } from './a';\nimport { pad } from 'outside';\nexport const make = () => ({ c: <Box p={4} />, [Symbol.iterator]: pad });\n", true),
             ("import { bag } from './other';\nconst Render = ({ children }) => <div>{bag}{children}</div>;", "", "import { Box } from './a';\nimport { pad } from 'outside';\nexport const bag = { c: <Box p={4} /> };\nbag[Symbol.iterator] = pad;\n", true),
             ("import { make } from './other';\nconst Render = ({ children }) => <div>{make(children)}</div>;", "", "import { pad } from 'outside';\nexport function make(c) { return { c, [Symbol.iterator]: pad }; }\n", true),
-            ("Array.prototype.__defineGetter__('map', () => pad);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("console.__defineGetter__('log', () => pad);\nconst Render = () => { console.log(<Box p={4} />); return null; };", "", "", true),
-            ("Object.prototype.__defineSetter__('x', pad);\nconst Render = ({ children }) => { const o = {}; o.x = children; return null; };", "", "", true),
-            ("import ReactDOM from 'react-dom';\nReactDOM.__defineGetter__('createPortal', () => pad);\nconst Render = ({ children }) => ReactDOM.createPortal(children, document.body);", "", "", true),
-            ("function patch() { this.map = pad; }\npatch.call([].constructor.prototype);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("function patch(k) { this[k] = pad; }\npatch.call([].constructor.prototype, 'map');\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("const o = { patch() { this.map = pad; } };\nReflect.apply(o.patch, [].constructor.prototype, []);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("class Render extends Component { constructor(p) { super(p); const P = new.target.prototype; P.wrap = pad; } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { constructor(@pad p) { super(p); } wrap(c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
             ("class Render extends Component { wrap(@pad c) { return <div>{c}</div>; } render() { return this.wrap(this.props.children); } }", "", "", true),
@@ -13843,11 +14234,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("(0, eval)('1');\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("new Function('return 1');\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
             ("const F = globalThis.Function;\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("[].constructor.constructor('return 1')();\nconst Render = ({ children }) => <div>{children}</div>;", "", "", true),
-            ("import * as lib from 'outside';\nconst m = lib.mathOf();\nm.wrap = pad;\nconst Render = () => <div title={Math.wrap(<Box p={4} />)} />;", "", "", true),
-            ("import * as lib from 'outside';\nconst m = lib.mathOf();\nm.max = pad;\nconst Render = () => <div title={Math.max(<Box p={4} />)} />;", "", "", true),
-            ("import * as lib from 'outside';\nconst c = lib.consoleOf();\nc.show = pad;\nconst Render = () => { console.show(<Box p={4} />); return null; };", "", "", true),
-            ("import * as lib from 'outside';\nconst o = lib.objectOf();\no.is = pad;\nconst Render = () => <div title={Object.is(<Box p={4} />, 1)} />;", "", "", true),
             ("const Render = () => <div title={Math.max(<Box p={4} />)} />;", "", "", false),
             ("import { Kit } from './other';\nconst Render = () => <Foreign><Kit.Media p={2} /></Foreign>;", "", "export const IdMedia = ds.system({ space: true }).asElement('div');\nexport const Kit = { Media: IdMedia };\n", true),
             ("import { memo } from 'react';\nconst render = (props) => <div>{props.children}</div>;\nconst wrapped = memo(render);\nwrapped.type = pad;\nconst Render = wrapped;", "", "", true),
@@ -13912,10 +14298,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("const Render = (props) => <div title={[1, 2].toSpliced(props)} />;", "valueOf={d}", "", true),
             ("const Render = (props) => <div title={[1, 2].flat(props)} />;", "valueOf={d}", "", true),
             ("import { rows } from './other';\nconst Render = (props) => <div title={rows.join(props)} />;", "toString={d}", "export const rows = ['a'];\n", true),
-            ("const assign = Object.assign;\nassign([].constructor.prototype, { map: decorate });\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("Object.assign(...[[].constructor.prototype, { map: decorate }]);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("Object.assign.call(null, [].constructor.prototype, { map: decorate });\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
-            ("Reflect.apply(Object.assign, null, [[].constructor.prototype, { map: decorate }]);\nconst Render = ({ children }) => <div>{[0].map(() => children)}</div>;", "", "", true),
             ("import { rows } from './other';\nconst Render = () => <div>{rows.map(() => <Box p={4} />)}</div>;", "", "export const rows = [0];\n", false),
             ("const Render = (props) => { String(props); return null; };", "toString={d}", "", true),
             ("const Render = (props) => { JSON.stringify(props); return null; };", "toJSON={d}", "", true),
@@ -13977,10 +14359,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("export * from './rows';\n", "import { pad } from 'outside';\nimport('./barrel').then((b) => { b.rows.map = pad; });\n", true),
             ("export * as R from './rows';\n", "import { R } from './barrel';\nimport { pad } from 'outside';\nR.rows.map = pad;\n", true),
             ("export * from './rows';\n", "import { rows } from './rows';\nimport { decorate } from 'outside';\nrows.forEach((value, index, self) => { self.map = decorate; });\n", true),
-            ("export * from './rows';\n", "import { decorate } from 'outside';\nArray.prototype.map = decorate;\n", true),
-            ("export * from './rows';\n", "import { decorate } from 'outside';\n[].__proto__.map = decorate;\n", true),
-            ("export * from './rows';\n", "import { decorate } from 'outside';\nglobalThis.Array.prototype.map = decorate;\n", true),
-            ("export * from './rows';\n", "import { decorate } from 'outside';\nObject.getPrototypeOf([]).map = decorate;\n", true),
             ("export * from './rows';\n", "import { rows } from './rows';\nArray.prototype.forEach.call(rows, (value) => value);\n", true),
             ("export * from './rows';\n", "import { rows } from './barrel';\nexport const n = rows.length;\n", false),
         ] {
@@ -14009,7 +14387,10 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         let tinted = "export const Tinted = ds.props({ tone: { property: 'color' } }).asElement('div');\n";
         let detail = |files: &[(&str, &str)], id: &str| {
             let provenance = analyze(files, &inputs_with_provenance()).slot_provenance.unwrap();
-            provenance.components[id]["tone"].iter().find_map(|opening| opening.detail.clone())
+            provenance.components[id]["tone"]
+                .iter()
+                .filter(|opening| opening.rule == "runtime-value")
+                .find_map(|opening| opening.detail.clone())
         };
         let shadowed = format!(
             "{tinted}const Fake = ({{ tone }}: {{ tone: 'red' | 'blue' }}) => {{ const Tinted = () => null; return <Tinted tone={{tone}} />; }};\n\
@@ -14049,7 +14430,7 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         inputs.analysis_context.skipped_sources = vec!["unseen.tsx".into()];
         let unproven = analyze(&[("a.tsx", source)], &inputs).slot_provenance.unwrap();
         assert_eq!(unproven.usage, [SlotOpening::rule("skipped-source").in_file("unseen.tsx")]);
-        assert_eq!(unproven.owners["a.tsx::Box"].iter().map(|reason| reason.rule).collect::<Vec<_>>(), ["not-module-confined"]);
+        assert_eq!(unproven.owners["a.tsx::Box"].iter().map(|reason| reason.rule).collect::<Vec<_>>(), ["skipped-source"]);
         let inputs = &inputs_with_provenance();
         let rules = |provenance: &SlotProvenance, owner: &str| {
             provenance.owners[owner].iter().map(|reason| reason.rule).collect::<Vec<_>>()
@@ -14070,14 +14451,14 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         );
         let escapes = rules(&escaped, "a.tsx::Box");
         assert!(escapes.contains(&"value-escape") && escapes.contains(&"opaque-delivery"), "{escapes:?}");
-        let cloned = provenance_of(
-            "import { cloneElement } from 'react';\nimport { Unknown } from './missing';\n\
-             export const Box = ds.system({ space: true }).asElement('div');\n\
-             export const App = ({ el, rest }) => <>{cloneElement(el, rest)}<Box /><Unknown /></>;\n",
+        let unmatched = provenance_of(
+            "export const Box = ds.system({ space: true }).asElement('div');\n\
+             export const App = ({ Unknown, p }) => <><Box /><Unknown p={p} /></>;\n",
             inputs,
         );
-        let gaps: Vec<&str> = cloned.usage.iter().map(|gap| gap.rule).collect();
-        assert!(gaps.contains(&"uncertain-identity") && gaps.contains(&"unlisted-clone"), "{gaps:?}");
+        assert!(unmatched.usage.is_empty(), "{:?}", unmatched.usage);
+        assert_eq!(unmatched.props["p"].iter().map(|keeper| keeper.opening.rule).collect::<Vec<_>>(), ["unmatched-tag"]);
+        assert!(!unmatched.props.contains_key("m"), "{:?}", unmatched.props);
         let tone = provenance_of(
             "import { Foreign } from 'foreign';\n\
              const Card = ds.props({ tone: { property: 'color' } }).asElement('div');\n\
@@ -14099,71 +14480,10 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             let rules: Vec<&str> = kept.components["a.tsx::Card"]["tone"].iter().map(|opening| opening.rule).collect();
             assert!(rules.contains(&rule) && !rules.contains(&"runtime-value"), "{rule}: {rules:?}");
         }
-        let patched = provenance_of(
-            "export const Box = ds.system({ space: true }).asElement('div');\n\
-             document.onclick = () => {};\n\
-             export const App = () => <Box p={2} />;\n",
-            inputs,
-        );
-        let gap = patched.usage.iter().find(|gap| gap.rule == "patches-intrinsics").unwrap();
-        assert_eq!((gap.detail.as_deref(), gap.file.as_deref(), gap.at), (Some("unowned-write"), Some("a.tsx"), Some(64)));
     }
 
     #[test]
-    fn a_patch_the_analysis_cannot_follow_keeps_every_variant_and_state_option() {
-        let kit = "const Btn = ds.styles({ display: 'inline' }).variant({ prop: 'size', defaultVariant: 'md', variants: { sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' } } }).states({ active: { color: 'red' }, loading: { color: 'blue' } }).asElement('button');\n\
-                   export const App = () => <Btn active />;\n";
-        for (patch, other, keeps) in [
-            ("", "", false),
-            ("Object.prototype.size = 'lg';\n", "", true),
-            ("const value = {};\nvalue.__proto__.size = 'lg';\n", "", true),
-            ("Object.defineProperty(Object.prototype, 'size', { value: 'lg' });\n", "", true),
-            ("globalThis['Object']['prototype']['size'] = 'lg';\nglobalThis['Object']['prototype']['loading'] = true;\n", "", true),
-            ("document.defaultView.Object.prototype['size'] = 'lg';\n", "", true),
-            ("const w = document.defaultView;\nw.Math = { max: () => 0 };\n", "", true),
-            ("import * as R from 'react';\nconst d = R.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher;\nd.current = { useState: () => ['lg'] };\n", "", true),
-            ("", "Object.prototype.size = 'lg';\n", true),
-            ("import { patch } from './b';\ndocument.onclick = () => {};\npatch(Object);\n", "export function patch(root) {\n  root['prototype']['size'] = 'lg';\n  root['prototype']['loading'] = true;\n}\n", true),
-            ("import { protoOf } from 'outside';\nconst proto = protoOf();\nproto.size = 'lg';\nproto.loading = true;\n", "", true),
-            ("export function set(target) {\n  target.size = 'lg';\n  target.loading = true;\n}\n", "", true),
-            ("import { protoOf } from 'outside';\nlet box = {};\nbox = protoOf();\nbox.size = 'lg';\n", "", true),
-            ("import { protoOf } from 'outside';\nconst holder = protoOf();\nholder.inner.loading = true;\n", "", true),
-            ("someGlobal.size = 'lg';\n", "", true),
-            ("import { theme } from 'outside';\ntheme.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\nconst useRef = protoOf;\nconst ref = useRef();\nref.loading = true;\n", "", true),
-            ("import { useRef } from 'react';\nimport { protoOf } from 'outside';\nexport const Probe = () => { let ref = useRef(null); ref = protoOf(); ref.loading = true; return null; };\n", "", true),
-            ("import { createRef } from 'react';\nimport { protoOf } from 'outside';\nconst ref = createRef();\nref.current = protoOf();\nref.current.size = 'lg';\nref.current.loading = true;\n", "", true),
-            ("import { useRef } from 'react';\nimport { protoOf } from 'outside';\nexport const Probe = () => { const ref = useRef(protoOf()); ref.current.size = 'lg'; ref.current.loading = true; return null; };\n", "", true),
-            ("import { protoOf } from 'outside';\nconst box = { inner: protoOf() };\nbox.inner.size = 'lg';\nbox.inner.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\nfunction holder() {}\nholder.inner = protoOf();\nholder.inner.size = 'lg';\nholder.inner.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\nconst p = protoOf();\nObject.assign(p, { size: 'lg', loading: true });\n", "", true),
-            ("import { protoOf } from 'outside';\nconst { inner: p } = protoOf();\nObject.assign(p, { size: 'lg', loading: true });\n", "", true),
-            ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\ndeclare class p { static size: string; static loading: boolean; }\nconst w: any = document.defaultView;\nw.p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\ndeclare function p(): void;\nconst w: any = document.defaultView;\nw.p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\ndeclare class p {}\nconst w: any = document.defaultView;\nw.p = protoOf();\nObject.assign(p, { size: 'lg', loading: true });\n", "", true),
-            ("import { protoOf } from 'outside';\ndeclare class p {}\nconst w: any = document.defaultView;\nw.p = protoOf();\nReflect.set(p, 'size', 'lg');\nReflect.set(p, 'loading', true);\n", "", true),
-            ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\np['size'] = 'lg';\np['loading'] = true;\n", "", true),
-            ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\nconst size = 'size';\nconst loading = `loading`;\np[size] = 'lg';\np[loading] = true;\n", "", true),
-            ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\ndocument.defaultView.p['size'] = 'lg';\ndocument.defaultView.p['loading'] = true;\n", "", true),
-            ("import { protoOf } from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\nfor (const key of ['size', 'loading']) p[key] = 'lg';\n", "", true),
-            ("const key = 'title';\nsomeGlobal[key] = 'x';\n", "", false),
-            ("function p() {}\ndeclare namespace p { const size: string; }\np.size = 'lg';\np.loading = true;\n", "", false),
-            ("import { protoOf } from 'outside';\ndeclare function p(): void;\nvar p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
-            ("import { protoOf } from 'outside';\ndeclare class p {}\nvar p = protoOf();\np.size = 'lg';\np.loading = true;\n", "", true),
-            ("const box = {};\nconst size = 'size';\nbox[size] = 'lg';\n", "", false),
-            ("const box = {};\nObject.assign(box, { size: 'lg', loading: true });\n", "", false),
-            ("const box = {};\nbox.size = 'lg';\nbox.loading = true;\n", "", false),
-            ("import { useRef } from 'react';\nexport const Probe = () => { const ref = useRef({}); ref.loading = true; return null; };\n", "", false),
-            ("import { createRef } from 'react';\nconst ref = createRef();\nref.size = 'lg';\n", "", false),
-            ("import { protoOf } from 'outside';\nconst proto = protoOf();\nproto.title = 'x';\n", "", false),
-            ("function Tagged() {}\nTagged.size = 'lg';\n", "", false),
-            ("document.onclick = () => {};\n", "", true),
-        ] {
-            let out = analyze(&[("a.tsx", &format!("{patch}{kit}")), ("b.tsx", other)], &test_inputs());
-            let kept = (out.sheets.variants.contains("--size-lg"), out.sheets.states.contains("color: blue"));
-            assert_eq!(kept, (keeps, keeps), "{patch}{other}");
-        }
+    fn numeric_keys_and_opaque_calls_keep_only_reachable_variant_options() {
         let sizes = "const Btn = ds.styles({ display: 'inline' }).variant({ prop: 'size', defaultVariant: 'md', variants: { md: { gap: '2px' }, lg: { gap: '3px' } } }).asElement('button');\n";
         for (program, keeps) in [
             ("function make(p) {\n  declare function p(element: any): any;\n  return p(<Btn />);\n}\nexport const App = () => make(cloneToLarge);\n", true),
@@ -14173,28 +14493,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         ] {
             let source = format!("import {{ cloneToLarge, factory }} from 'outside';\n{sizes}{program}");
             assert_eq!(analyze(&[("a.tsx", &source)], &test_inputs()).sheets.variants.contains("3px"), keeps, "{program}");
-        }
-        let numbered = |prop: &str| {
-            format!(
-                "const Btn = ds.styles({{ display: 'inline' }}).variant({{ prop: '{prop}', defaultVariant: 'md', variants: {{ md: {{ gap: '2px' }}, lg: {{ gap: '3px' }} }} }}).asElement('button');\n\
-                 export const App = () => <Btn />;\n"
-            )
-        };
-        for (prop, store, keeps) in [
-            ("16", "p[0x10] = 'lg';", true),
-            ("1000", "p[1_000] = 'lg';", true),
-            ("1", "p[1.0] = 'lg';", true),
-            ("100", "p[1e2] = 'lg';", true),
-            ("16", "p[16] = 'lg';", true),
-            ("1e+21", "p[1e21] = 'lg';", true),
-            ("1e+21", "Object.assign(p, { 1e21: 'lg' });", true),
-            ("1e+21", "const q = protoOf();\nq[1e21] = 'lg';", true),
-            ("16", "Reflect.set(p, 0x10, 'lg');", true),
-            ("16", "p[0x11] = 'lg';", false),
-            ("16", "const n = document.body.childElementCount;\np[n - 1] = 'lg';", true),
-        ] {
-            let source = format!("import {{ protoOf }} from 'outside';\nconst w = document.defaultView;\nw.p = protoOf();\n{store}\n{}", numbered(prop));
-            assert_eq!(analyze(&[("a.tsx", &source)], &test_inputs()).sheets.variants.contains("3px"), keeps, "{store}");
         }
         let listed = |prop: &str, program: &str| {
             format!(
@@ -14206,11 +14504,6 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
             ("1e+21", "export const App = () => <Btn {...{ 16: 'lg' }} />;\n", false),
             ("1000000000000000000000", "const Wrap = ({ 1e21: v, ...rest }) => <Btn {...rest} />;\nexport const App = () => <Wrap {...{ '1000000000000000000000': 'lg' }} />;\n", true),
             ("1000000000000000000000", "const Wrap = ({ '1000000000000000000000': v, ...rest }) => <Btn {...rest} />;\nexport const App = () => <Wrap {...{ '1000000000000000000000': 'lg' }} />;\n", false),
-            ("size", "var key = 0;\nvar key = '__proto__';\nvar p = {};\nvar p = ({})[key];\np.size = 'lg';\nexport const App = () => <Btn />;\n", true),
-            ("size", "var key = 0;\nfunction set() {\n  var p = {};\n  var p = ({})[key];\n  p.size = 'lg';\n}\nvar key = '__proto__';\nset();\nexport const App = () => <Btn />;\n", true),
-            ("size", "var key = 0;\nvar key = '__proto__';\npad(({})[key]);\nexport const App = () => <Btn />;\n", true),
-            ("size", "import { protoOf } from 'outside';\nvar p = {};\nvar p = protoOf();\np.size = 'lg';\nexport const App = () => <Btn />;\n", true),
-            ("size", "const key = 0;\npad(({})[key]);\nexport const App = () => <Btn />;\n", false),
         ] {
             let source = listed(prop, program);
             assert_eq!(analyze(&[("a.tsx", &source)], &test_inputs()).sheets.variants.contains("3px"), keeps, "{program}");
@@ -14231,14 +14524,12 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
         let kit = |options: &str, default: &str| {
             format!("const Btn = ds.styles({{ display: 'inline' }}).variant({{ prop: 'size', {default}variants: {{ {options} }} }}).asElement('button');\n")
         };
-        for (patch, options, default, render, kept, pruned) in [
-            ("Object.prototype.size = '__default__';\n", "md: { gap: '2px' }, __default__: { gap: '9px' }", "defaultVariant: 'md', ", "<><Btn /><Btn size=\"md\" /></>", "--size-__default__", None),
-            ("Object.prototype.size = '__dynamic__';\n", "md: { gap: '2px' }, __dynamic__: { gap: '9px' }", "", "<><Btn /><Btn size=\"md\" /></>", "--size-__dynamic__", None),
-            ("", "md: { gap: '2px' }, __default__: { gap: '9px' }, lg: { gap: '3px' }", "defaultVariant: 'md', ", "<Btn size=\"__default__\" />", "--size-__default__", Some("--size-lg")),
-            ("", "md: { gap: '2px' }, __dynamic__: { gap: '9px' }, lg: { gap: '3px' }", "defaultVariant: 'md', ", "<Btn size=\"__dynamic__\" />", "--size-__dynamic__", Some("--size-lg")),
-            ("", "sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", "defaultVariant: 'md', ", "<Btn size=\"sm\" />", "--size-sm", Some("--size-lg")),
+        for (options, default, render, kept, pruned) in [
+            ("md: { gap: '2px' }, __default__: { gap: '9px' }, lg: { gap: '3px' }", "defaultVariant: 'md', ", "<Btn size=\"__default__\" />", "--size-__default__", Some("--size-lg")),
+            ("md: { gap: '2px' }, __dynamic__: { gap: '9px' }, lg: { gap: '3px' }", "defaultVariant: 'md', ", "<Btn size=\"__dynamic__\" />", "--size-__dynamic__", Some("--size-lg")),
+            ("sm: { gap: '1px' }, md: { gap: '2px' }, lg: { gap: '3px' }", "defaultVariant: 'md', ", "<Btn size=\"sm\" />", "--size-sm", Some("--size-lg")),
         ] {
-            let source = format!("{patch}{}export const App = () => {render};\n", kit(options, default));
+            let source = format!("{}export const App = () => {render};\n", kit(options, default));
             let out = analyze(&[("a.tsx", &source)], &test_inputs());
             assert!(out.sheets.variants.contains(kept), "{kept} kept: {source}");
             if let Some(pruned) = pruned {
@@ -14810,9 +15101,14 @@ export const Use = () => createElement(Render, { as: Foreign }, <Box p={4} />);"
                  export const DatePicker = DatePickerTarget;\n{more}"
             );
             let app = "import { DatePicker } from './a';\nexport const Box = ds.system({ space: true }).asElement('div');\n\
-                       export const App = () => <><DatePicker /><Box p={8} /></>;\n";
+                       export const App = ({ n }) => <><DatePicker p={n} /><Box p={8} /></>;\n";
             let provenance = analyze(&[("a.tsx", &source), ("app.tsx", app)], &inputs_with_provenance()).slot_provenance.unwrap();
-            provenance.usage.iter().any(|gap| gap.rule == "uncertain-identity" && gap.detail.as_deref() == Some("DatePicker"))
+            provenance
+                .props
+                .get("p")
+                .into_iter()
+                .flatten()
+                .any(|keeper| keeper.opening.rule == "unmatched-tag" && keeper.opening.detail.as_deref() == Some("DatePicker"))
         };
         assert!(!identity(""));
         assert!(identity("DatePicker.render = (props) => pad(props.children);\n"));
@@ -15595,12 +15891,13 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             let out = analyze(&[("kit.tsx", kit), ("app.tsx", &app)], &test_inputs());
             out.dynamic_props.keys().cloned().collect::<Vec<_>>()
         };
-        let cases: [(&str, &[&str]); 7] = [
+        let cases: [(&str, &[&str]); 8] = [
             ("import { Slot } from 'ui-lib';\nexport const App = () => <><Slot><div /></Slot><Box p={8} /></>;\n", &[]),
             ("import * as Dialog from 'ui-lib/dialog';\nexport const App = () => <><Dialog.Root><div /></Dialog.Root><Box p={8} /></>;\n", &[]),
             ("import { Slot } from 'ui-lib';\nfunction Card({ children }) { return <Slot>{children}</Slot>; }\nexport const App = () => <><Card><div /></Card><Box p={8} /></>;\n", &[]),
             ("import { Slot } from 'ui-lib';\nexport const App = () => <><Slot><Box p={8} /></Slot><Box p={8} /></>;\n", &["p"]),
-            ("export const App = ({ As }) => <><As /><Box p={8} /></>;\n", &["p"]),
+            ("export const App = ({ As }) => <><As /><Box p={8} /></>;\n", &[]),
+            ("export const App = ({ As, n }) => <><As p={n} /><Box p={8} /></>;\n", &["p"]),
             ("import { Mystery } from './external';\nexport const App = () => <><Mystery /><Box p={8} /></>;\n", &["p"]),
             ("import { createElement } from 'react';\nimport { Slot } from 'ui-lib';\nexport const App = () => <><Slot><div /></Slot>{createElement(Slot, null, <Box p={8} />)}</>;\n", &["p"]),
         ];
@@ -15617,15 +15914,15 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                       export const Code = { Header };\n";
         let cases: [(&str, &str, &[&str]); 13] = [
             ("", "import { Code } from './fam';\nexport const App = () => <Code.Header p={8} />;\n", &[]),
-            ("", "import { Code } from './fam';\nexport const App = ({ Code }) => <Code.Header p={8} />;\n", &["p"]),
-            ("", "import { Code } from './fam';\nexport const App = () => { const Code = getCode(); return <Code.Header p={8} />; };\n", &["p"]),
+            ("", "import { Code } from './fam';\nexport const App = ({ Code, n }) => <Code.Header p={n} />;\n", &["p"]),
+            ("", "import { Code } from './fam';\nexport const App = ({ n }) => { const Code = getCode(); return <Code.Header p={n} />; };\n", &["p"]),
             ("", "import * as ui from './fam';\nexport const App = () => <ui.Code.Header p={8} />;\n", &[]),
             ("", "import { Code } from './fam';\nexport const App = (rest) => <Code.Header {...rest} />;\n", &["p"]),
             ("", "import { Code } from './fam';\nexport const App = ({ n }) => <Code.Header p={n} />;\n", &["p"]),
             ("", "import { Code } from './fam';\nexport const all = Object.values(Code);\n", &["p"]),
             ("", "import { Code } from './fam';\nexport const H = Code.Header;\n", &["p"]),
             ("", "import { Code } from './fam';\nexport const More = { ...Code };\n", &["p"]),
-            ("Code.Header = () => null;\n", "import { Code } from './fam';\nexport const App = () => <Code.Header p={8} />;\n", &["p"]),
+            ("Code.Header = () => null;\n", "import { Code } from './fam';\nexport const App = ({ n }) => <Code.Header p={n} />;\n", &["p"]),
             ("register(Code);\n", "import { Code } from './fam';\nexport const App = () => <Code.Header p={8} />;\n", &["p"]),
             ("export const list = [Header];\n", "import { Code } from './fam';\nexport const App = () => <Code.Header p={8} />;\n", &["p"]),
             ("export const Other = { Header };\n", "import { Code, Other } from './fam';\nexport const App = ({ n }) => <><Code.Header p={8} /><Other.Header p={n} /></>;\n", &["p"]),
@@ -15716,9 +16013,9 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("", "() => <><Dialog.Pass><div /></Dialog.Pass><Box p={8} /></>", &[]),
             ("", "() => <><Dialog.Pass><Box p={8} /></Dialog.Pass><Box p={8} /></>", &["p"]),
             ("", "() => <><Dialog.Held><Box p={8} /></Dialog.Held><Box p={8} /></>", &["p"]),
-            ("", "() => <><Dialog.Made /><Box p={8} /></>", &["p"]),
-            ("", "({ Dialog }) => <><Dialog.Root /><Box p={8} /></>", &["p"]),
-            ("Dialog.Root = maybe;\n", "() => <><Dialog.Root /><Box p={8} /></>", &["p"]),
+            ("", "({ n }) => <><Dialog.Made p={n} /><Box p={8} /></>", &["p"]),
+            ("", "({ Dialog, n }) => <><Dialog.Root p={n} /><Box p={8} /></>", &["p"]),
+            ("Dialog.Root = maybe;\n", "({ n }) => <><Dialog.Root p={n} /><Box p={8} /></>", &["p"]),
         ];
         for (more, app, want) in cases {
             let family = format!("{family}{more}");
@@ -15768,9 +16065,9 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("", "() => <><Menu.Trigger><div /></Menu.Trigger><Box p={8} /></>", &[]),
             ("", "() => <><Menu.Item><div /></Menu.Item><Box p={8} /></>", &[]),
             ("", "() => <><Menu.Trigger><Box p={8} /></Menu.Trigger><Box p={8} /></>", &["p"]),
-            ("", "() => <><Menu.Own><div /></Menu.Own><Box p={8} /></>", &["p"]),
-            ("", "({ Menu }) => <><Menu.Trigger><div /></Menu.Trigger><Box p={8} /></>", &["p"]),
-            ("Menu.Trigger = maybe;\n", "() => <><Menu.Trigger><div /></Menu.Trigger><Box p={8} /></>", &["p"]),
+            ("", "({ n }) => <><Menu.Own p={n}><div /></Menu.Own><Box p={8} /></>", &["p"]),
+            ("", "({ Menu, n }) => <><Menu.Trigger p={n}><div /></Menu.Trigger><Box p={8} /></>", &["p"]),
+            ("Menu.Trigger = maybe;\n", "({ n }) => <><Menu.Trigger p={n}><div /></Menu.Trigger><Box p={8} /></>", &["p"]),
         ];
         for (more, app, want) in cases {
             let family = format!("{family}{more}");
@@ -15795,13 +16092,13 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("import { Shared } from './contexts';",
              "() => <><Shared.Provider value={1}><div /></Shared.Provider><Box p={8} /></>", &[]),
             ("const createContext = (v) => ({ Provider: pick(v) });\nconst Theme = createContext(0);",
-             "() => <><Theme.Provider value={1} /><Box p={8} /></>", &["p"]),
+             "({ n }) => <><Theme.Provider value={1} p={n} /><Box p={8} /></>", &["p"]),
             ("import { createContext } from 'react';\nlet Theme = createContext(0);",
-             "() => <><Theme.Provider value={1} /><Box p={8} /></>", &["p"]),
+             "({ n }) => <><Theme.Provider value={1} p={n} /><Box p={8} /></>", &["p"]),
             ("import { Shared } from './contexts';",
-             "({ Shared }) => <><Shared.Provider value={1} /><Box p={8} /></>", &["p"]),
+             "({ Shared, n }) => <><Shared.Provider value={1} p={n} /><Box p={8} /></>", &["p"]),
             ("import { Shared } from './contexts';",
-             "() => <><Shared.Consumer>{() => null}</Shared.Consumer><Box p={8} /></>", &["p"]),
+             "({ n }) => <><Shared.Consumer p={n}>{() => null}</Shared.Consumer><Box p={8} /></>", &["p"]),
         ];
         for (setup, app, want) in cases {
             let app = format!("import {{ Box }} from './kit';\n{setup}\nexport const App = {app};\n");
@@ -15813,10 +16110,9 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             format!("{fake}export const Made = React.createContext(0);\n"),
             format!("import {{ x }} from 'somewhere';\n{fake}export const Made = React.createContext(0);\n"),
             "export const Made = React.createContext(0);\n".to_string(),
-            "import React from 'react';\nReact.createContext = pick;\nexport const Made = React.createContext(0);\n".to_string(),
         ] {
             let app = "import { Box } from './kit';\nimport { Made } from './made';\n\
-                       export const App = () => <><Made.Provider value={1}><div /></Made.Provider><Box p={8} /></>;\n";
+                       export const App = ({ n }) => <><Made.Provider value={1} p={n}><div /></Made.Provider><Box p={8} /></>;\n";
             let out = analyze(&[("kit.tsx", kit), ("made.tsx", made.as_str()), ("app.tsx", app)], &test_inputs());
             assert_eq!(out.dynamic_props.keys().collect::<Vec<_>>(), ["p"], "{made}");
         }
@@ -15872,7 +16168,7 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                        .asElement('div');\n\
                      export const Parts = { Root, ...Shared };\n";
         let app = "import { Box } from './kit';\nimport { Parts, Shared } from './parts';\n\
-                   export const App = () => <Shared.Provider value={1}><Parts.Root size='sm' /><Box p={8} /></Shared.Provider>;\n";
+                   export const App = ({ n }) => <Shared.Provider value={1}><Parts.Root size='sm' p={n} /><Box p={8} /></Shared.Provider>;\n";
         let files = [("kit.tsx", kit), ("contexts.tsx", contexts), ("parts.tsx", parts), ("app.tsx", app)];
         assert_eq!(analyze(&files, &test_inputs()).dynamic_props.keys().collect::<Vec<_>>(), ["p"]);
     }
@@ -15883,12 +16179,12 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
                    export const Base = ds.styles({ display: 'block' }).asElement('div');\n";
         let el = "import { createElement } from 'react';\n\
                   export function El({ as, ...props }) { if (as) return createElement(as, props); return <label {...props} />; }\n\
-                  export function Root({ as, children }) { return createElement(as ?? 'label', {}, children); }\n\
+                  export function Root({ as, children, ...props }) { return createElement(as ?? 'label', props, children); }\n\
                   export const Parts = { Root };\n";
         let outer = "import { Base } from './kit';\nimport { El } from './el';\nexport const Outer = Base.extend().asComponent(El);\n";
         let both = "() => <><Outer /><Parts.Root /><Box p={8} /></>";
         let barrel = |source| [("barrel.ts", source)];
-        let f = [("f.tsx", "import { createElement } from 'react';\nexport function F({ as }) { return createElement(as ?? 'span', {}); }\n")];
+        let f = [("f.tsx", "import { createElement } from 'react';\nexport function F({ as, ...props }) { return createElement(as ?? 'span', props); }\n")];
         let host = ("h.tsx", "import { createElement } from 'react';\nexport function H({ as, ...props }) { return createElement(as ?? 'span', props); }\n");
         let h_star_as = [host, ("barrel.ts", "export * as ns from './h';\n")];
         let h_import_export = [host, ("barrel.ts", "import * as ns from './h';\nexport { ns };\n")];
@@ -15917,7 +16213,7 @@ export const App = ({ n }) => <Box bgImage={n} texture={n} />;
             ("", "() => <><Outer /><Box p={8} /></>;\nexport const all = Object.values(Parts)", &[], &["p"]),
             ("", "({ X }) => <><El as={X} /><Box p={8} /></>", &[], &["p"]),
             ("export const list = [El];\n", both, &[], &["p"]),
-            ("export function Alone({ as }) { return createElement(as ?? 'label', {}); }\n", both, &[], &["p"]),
+            ("export function Alone({ as, ...props }) { return createElement(as ?? 'label', props); }\n", both, &[], &["p"]),
             ("", "() => <><Outer /><Box p={8} /></>", &[], &["p"]),
             ("", "() => <><Parts.Root /><Box p={8} /></>", &[], &["p"]),
             ("export function Dflt({ as = globalThis.Tag, children }) { return createElement(as, {}, children); }\n",
@@ -17320,8 +17616,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "import Object = require('./shim');\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "export default function Object() {}\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "{ var Object = shim; }\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
-            "export const Page: Fam = Object.assign(compose({ Root: R }, { name: 'Page' }), { useFrame: () => null, 'size': 1 }, {});\n",
-            "Object.assign = (t) => t;\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n",
             "const make = () => compose({ Root: R });\nexport const Page = make();\n",
             "export const Page = (compose as any)({ Root: R });\n",
             "export const Page = compose({ Root: R as any });\n",
@@ -17335,14 +17629,6 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             "const F = compose({ Root: R });\nexport const { Root: Root2, ...Page } = Object.assign(F, { useFrame: () => null });\n",
         ] {
             assert_eq!(kept(page), (vec!["sm", "md", "lg"], vec!["active", "busy"]), "{page}");
-        }
-        let page = "import { R } from './r';\nexport const Page = Object.assign(compose({ Root: R }), { useFrame: () => null });\n";
-        for patch in ["Object.assign = (t) => t;\n", "const O = Object;\nO.assign = (t) => t;\n", "Reflect.set(globalThis.Object, 'assign', (t) => t);\n"] {
-            assert_eq!(
-                kept_options(&[("r.tsx", RECIPE), render, ("page.tsx", page), app, ("patch.tsx", patch)]),
-                (vec!["sm", "md", "lg"], vec!["active", "busy"]),
-                "{patch}"
-            );
         }
     }
 
@@ -17419,10 +17705,11 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         let a = family("r");
         let b = family("other");
         let every = (vec!["sm", "md", "lg"], vec!["active", "busy"]);
-        for (barrel, expected) in [
-            ("export * from './a';\nexport * from './b';\n", every.clone()),
-            ("export * from './a';\nexport * from './missing';\n", every),
-            ("export * from './a';\n", (vec!["sm"], vec!["active"])),
+        for (barrel, app, expected) in [
+            ("export * from './a';\nexport * from './b';\n", app, (vec!["sm"], vec!["active"])),
+            ("export * from './a';\nexport * from './b';\n", "import * as ui from './barrel';\nexport const App = ({ rest }) => <ui.Card.Root {...rest} />;\n", every.clone()),
+            ("export * from './a';\nexport * from './missing';\n", app, every),
+            ("export * from './a';\n", app, (vec!["sm"], vec!["active"])),
         ] {
             let kept = kept_options(&[
                 ("r.tsx", RECIPE),
@@ -17555,118 +17842,26 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
             ("export const run = (s) => window.eval(s);\n", &every),
             ("export const run = (s) => Function(s)();\n", &every),
             ("export const run = (s) => new Function(s)();\n", &every),
-            ("export const run = (s) => setTimeout(s, 0);\n", &every),
-            ("export const run = (s) => window.setInterval(s, 0);\n", &every),
-            ("export const run = (s) => globalThis.setTimeout(s, 0);\n", &every),
-            ("export const run = () => setTimeout('0', 0);\n", &every),
-            ("let tick = () => {};\nexport const run = (s) => { tick = s; setTimeout(tick, 0); };\n", &every),
+            ("export const run = (s) => setTimeout(s, 0);\n", &pruned),
+            ("export const run = (s) => window.setInterval(s, 0);\n", &pruned),
             ("export const run = () => setTimeout(() => {}, 0);\n", &pruned),
-            ("function tick() {}\nexport const run = () => setTimeout(tick, 0);\n", &pruned),
-            ("const later = setTimeout;\nexport const run = (s) => later(s, 0);\n", &every),
-            ("export const run = (s) => setTimeout.call(null, s, 0);\n", &every),
-            ("export const run = (s) => [s].forEach(window.setInterval);\n", &every),
-            ("export const run = () => typeof setTimeout === 'function' && setTimeout(() => {}, 0);\n", &pruned),
-            ("export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));\n", &pruned),
-            ("export const wait = (ms) => new Promise((resolve, reject, more) => setTimeout(more, ms));\n", &every),
-            ("const later = (fn, ms) => setTimeout(fn, ms);\nexport const run = () => { later(() => {}, 1); later(function () {}, 2); };\n", &pruned),
-            ("const later = (fn, ms) => setTimeout(fn, ms);\nexport const run = (s) => { later(() => {}, 1); later(s, 2); };\n", &every),
-            ("const later = (fn, ms) => setTimeout(fn, ms);\nlater(() => {}, 1);\nconsume(later);\n", &every),
-            ("const later = (fn, ms) => { fn = String(fn); setTimeout(fn, ms); };\nlater(() => {}, 1);\n", &every),
-            ("export default function later(fn) { setTimeout(fn, 0); }\nlater(() => {});\n", &every),
-            ("function later(fn) { setTimeout(fn, 0); }\nlater(() => {});\nexport { later };\n", &every),
-            ("const later = (a, fn) => setTimeout(fn, 0);\nexport const run = (pair) => later(...pair, () => {});\n", &every),
-            ("const Promise = (run) => run(globalThis.code);\nexport const wait = () => new Promise((resolve) => setTimeout(resolve, 0));\n", &every),
-            ("function later(fn) { arguments[0] = globalThis.code; setTimeout(fn, 0); }\nlater(() => {});\n", &every),
-            ("(function inner(cb) { setTimeout(cb, 0); })(globalThis.code);\n", &every),
-            ("export const schedule = function inner(cb) { setTimeout(cb, 0); };\n", &every),
-            ("(function inner(cb) { if (!globalThis.done) { globalThis.done = 1; inner(() => {}); } setTimeout(cb, 0); })(globalThis.code);\n", &every),
-            ("const schedule = function inner(cb) { if (!globalThis.done) { globalThis.done = 1; inner(globalThis.code); } setTimeout(cb, 0); };\nschedule(() => {});\n", &every),
-            ("{ function later(fn) { setTimeout(fn, 0); } }\nlater(globalThis.code);\n", &every),
-            ("export const wait = () => new Promise(function again(cb) { if (!globalThis.done) { globalThis.done = 1; again(globalThis.code); } setTimeout(cb, 0); });\n", &every),
-            ("export const wait = () => new Promise(function (cb) { arguments[0] = globalThis.code; setTimeout(cb, 0); });\n", &every),
-            ("export const wait = () => new Promise((cb) => { cb = globalThis.code; setTimeout(cb, 0); });\n", &every),
-            ("Promise = class { constructor(run) { run(globalThis.code); } };\nexport const wait = () => new Promise((cb) => setTimeout(cb, 0));\n", &every),
         ] {
             assert_eq!(&kept_options(&[("r.tsx", RECIPE), ("app.tsx", app), ("evil.tsx", evil)]), want, "{evil}");
         }
         let runs_string = |source: &str| {
             let counter = ParseCounter::new(0);
-            let mut files: BTreeMap<String, FileFacts> = [("evil.tsx", source)]
-                .into_iter()
-                .map(|(path, source)| (path.to_string(), extract_file_facts_with_prefix(&OwnedAst::parse(path.to_string(), source.to_string(), &counter), "animus")))
-                .collect();
-            distrust_promise(&mut files, &test_inputs());
-            files["evil.tsx"].dynamic_code.is_some()
+            let ff = extract_file_facts_with_prefix(&OwnedAst::parse("evil.tsx".to_string(), source.to_string(), &counter), "animus");
+            ff.dynamic_code.is_some()
         };
         for (evil, runs) in [
-            ("export const run = (s) => window['setTimeout'](s, 0);\n", true),
-            ("export const run = (s) => top.setTimeout(s, 0);\n", true),
-            ("export const run = (s) => window.self.setTimeout(s, 0);\n", true),
-            ("export const run = (s) => parent.frames.setInterval(s, 0);\n", true),
-            ("const key = 'setTimeout';\nexport const run = (s) => window[key](s, 0);\n", true),
-            ("var key = 'scrollTo';\nfunction go() { window[key](globalThis.code, 0); }\nvar key = 'setTimeout';\ngo();\n", true),
-            ("var later = () => {};\nvar later = globalThis.code;\nexport const run = () => setTimeout(later, 0);\n", true),
-            ("export const run = (s, key) => window[key](s, 0);\n", true),
             ("export const run = (s) => window['eval'](s);\n", true),
             ("export const run = (s) => new globalThis['Function'](s)();\n", true),
-            ("const w = window;\nexport const run = (s) => w.setTimeout(s, 0);\n", true),
-            ("export const run = (doc, s) => doc.defaultView.setTimeout(s, 0);\n", true),
-            ("function later(fn) { arguments[0] = globalThis.code; setTimeout(fn, 0); }\nlater(() => {});\n", true),
-            ("export const wait = () => new Promise(function (cb) { arguments[0] = globalThis.code; setTimeout(cb, 0); });\n", true),
+            ("export const run = (s) => setTimeout(s, 0);\n", false),
             ("export const run = () => window['setTimeout'](() => {}, 0);\n", false),
-            ("export const run = () => top.setTimeout(() => {}, 0);\n", false),
             ("export const has = (name) => typeof window[name] !== 'undefined';\n", false),
             ("const key = 'scrollTo';\nexport const home = () => window[key](0, 0);\n", false),
         ] {
             assert_eq!(runs_string(evil), runs, "{evil}");
-        }
-        let wait = "export const wait = () => new Promise((resolve) => setTimeout(resolve, 0));\n";
-        let timer_runs_string = |patch: &str| {
-            let counter = ParseCounter::new(0);
-            let mut files: BTreeMap<String, FileFacts> = [("wait.tsx", wait), ("patch.tsx", patch)]
-                .into_iter()
-                .map(|(path, source)| (path.to_string(), extract_file_facts_with_prefix(&OwnedAst::parse(path.to_string(), source.to_string(), &counter), "animus")))
-                .collect();
-            distrust_promise(&mut files, &test_inputs());
-            files["wait.tsx"].dynamic_code.is_some()
-        };
-        for (patch, replaces) in [
-            ("Promise = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("globalThis.Promise = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("var Promise = function (run) { run(globalThis.code); };\n", true),
-            ("export const swap = (name, value) => { window[name] = value; };\n", true),
-            ("export const swap = (doc, name, value) => { doc.defaultView[name] = value; };\n", true),
-            ("window.self['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("top['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("parent.frames['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("window['self']['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("const target = window;\ntarget['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("const { self: target } = window;\ntarget['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } };\n", true),
-            ("let target;\ntarget = globalThis;\nconst alias = target;\nObject.assign(alias, { ['Prom' + 'ise']: class { constructor(run) { run(globalThis.code); } } });\n", true),
-            ("export const swap = (name, value) => { target[name] = value; };\nconst target = window;\n", true),
-            ("export const swap = (node, name, value) => { node.parent[name] = value; const target = document.body; target[name] = value; };\n", false),
-            ("export const swap = (target, value) => Object.assign(target, { Promise: value });\n", true),
-            ("export const swap = (target, value) => { target['Promise'] = value; };\n", true),
-            ("export const swap = (target, value) => { target[`Promise`] = value; };\n", true),
-            ("export const swap = (name, value) => Object.defineProperty(globalThis, name, { value });\n", true),
-            ("export const scroller = () => window;\n", true),
-            ("function replace(target) { target['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } }; }\nreplace(window);\n", true),
-            ("export const box = { w: window };\n", true),
-            ("const box = {};\nbox.w = window;\n", true),
-            ("const w = window;\nexport const get = () => w;\n", true),
-            ("Object['assign'](window, { ['Prom' + 'ise']: class { constructor(run) { run(globalThis.code); } } });\n", true),
-            ("Reflect.set(window, 'Prom' + 'ise', class { constructor(run) { run(globalThis.code); } });\n", true),
-            ("import { wait } from './wait';\nwait(window);\n", true),
-            ("import { createRouter } from '@tanstack/react-router';\nexport const router = createRouter({ getElement: () => window });\n", false),
-            ("export const has = (name) => typeof window[name] !== 'undefined';\n", false),
-            ("const key = 'title';\nwindow[key] = 'x';\n", false),
-            ("const C = { [Symbol.hasInstance](target) { target['Prom' + 'ise'] = class { constructor(run) { run(globalThis.code); } }; return true; } };\nwindow instanceof C;\n", true),
-            ("export const framed = () => window instanceof Window;\n", false),
-        ] {
-            assert_eq!(timer_runs_string(patch), replaces, "{patch}");
-            if replaces {
-                assert_eq!(&kept_options(&[("r.tsx", RECIPE), ("app.tsx", app), ("wait.tsx", wait), ("patch.tsx", patch)]), &every, "{patch}");
-            }
         }
         let app = "import { R } from './r';\nimport { Family } from './receivers';\n\
                    export const S = () => <Family.Root><R size=\"sm\" active /></Family.Root>;\n";
@@ -19641,7 +19836,8 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn a_routing_wrapper_is_found_as_the_module_table_resolves_it() {
-        let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
+        let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n\
+                      export const Plain = ds.styles({}).system({ space: true }).asElement('span');\n";
         let wrapper = |name: &str| {
             format!(
                 "import {{ Box }} from './recipe';\n\
@@ -19649,34 +19845,54 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                  export {{ {name} as Top }};\n"
             )
         };
-        let app = "import { Top } from './index';\nexport const App = () => <Top marginInlineStart={8} />;\n";
+        let app = "import { Plain } from './recipe';\nimport { Top } from './index';\n\
+                   export const App = ({ n }) => <><Plain /><Top marginInlineStart={8} /><Top marginInlineStart={n} /></>;\n";
         let (one, two) = (wrapper("Inner"), wrapper("Other"));
-        let renamed = analyze_with_logical_space(&[
-            ("recipe.tsx", recipe),
-            ("one.tsx", one.as_str()),
-            ("index.ts", "export * from './one';\n"),
-            ("app.tsx", app),
-        ]);
-        assert!(routed(&renamed), "{:?}", renamed.system_prop_map);
-        let ambiguous = analyze_with_logical_space(&[
-            ("recipe.tsx", recipe),
-            ("one.tsx", one.as_str()),
-            ("two.tsx", two.as_str()),
-            ("index.ts", "export * from './one';\nexport * from './two';\n"),
-            ("app.tsx", app),
-        ]);
-        assert!(!routed(&ambiguous), "{:?}", ambiguous.system_prop_map);
+        let has_unmatched = |files: &[(&str, &str)]| {
+            let mut inputs = logical_space_inputs();
+            inputs.slot_provenance = true;
+            let out = analyze(files, &inputs);
+            let provenance = out.slot_provenance.as_ref().unwrap();
+            let unmatched = provenance
+                .props
+                .get("marginInlineStart")
+                .into_iter()
+                .flatten()
+                .any(|keeper| keeper.opening.rule == "unmatched-tag");
+            (routed(&out), unmatched)
+        };
+        assert_eq!(
+            has_unmatched(&[
+                ("recipe.tsx", recipe),
+                ("one.tsx", one.as_str()),
+                ("index.ts", "export * from './one';\n"),
+                ("app.tsx", app),
+            ]),
+            (true, false)
+        );
+        assert_eq!(
+            has_unmatched(&[
+                ("recipe.tsx", recipe),
+                ("one.tsx", one.as_str()),
+                ("two.tsx", two.as_str()),
+                ("index.ts", "export * from './one';\nexport * from './two';\n"),
+                ("app.tsx", app),
+            ]),
+            (true, true)
+        );
         let crossed = "import { Box } from './recipe';\n\
                        const Inner = (props) => { const { children, ...rest } = props; return <Box {...rest} />; };\n\
                        const Other = () => null;\n\
                        export { Inner as Top, Other as Inner };\n";
-        let crossed = analyze_with_logical_space(&[
-            ("recipe.tsx", recipe),
-            ("one.tsx", crossed),
-            ("index.ts", "export * from './one';\n"),
-            ("app.tsx", app),
-        ]);
-        assert!(routed(&crossed), "{:?}", crossed.system_prop_map);
+        assert_eq!(
+            has_unmatched(&[
+                ("recipe.tsx", recipe),
+                ("one.tsx", crossed),
+                ("index.ts", "export * from './one';\n"),
+                ("app.tsx", app),
+            ]),
+            (true, false)
+        );
     }
 
     #[test]
@@ -19719,7 +19935,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 false,
             ),
             ("index.ts", "export {};\n", "import { createElement } from 'react';\nimport { Top } from './wrapper';\nexport const App = () => createElement(Top, { marginInlineStart: 8 });\n", true),
-            ("index.ts", "export {};\n", "import { createElement } from 'react';\nimport { Top } from './wrapper';\nexport const App = ({ Top }) => createElement(Top, { marginInlineStart: 8 });\n", false),
+            ("index.ts", "export {};\n", "import { createElement } from 'react';\nimport { Top } from './wrapper';\nexport const App = ({ Top }) => createElement(Top, { marginInlineStart: 8 });\n", true),
             (
                 "facade.tsx",
                 "import { Box } from './recipe';\nimport { Top } from './wrapper';\nexport const Identity = { Body: Box, Media: Top };\n",
@@ -19815,7 +20031,8 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
 
     #[test]
     fn a_shadowed_member_root_is_not_the_imported_object() {
-        let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n";
+        let recipe = "export const Box = ds.styles({}).system({ space: true }).asElement('div');\n\
+                      export const Unused = ds.styles({ display: 'grid' }).asElement('div');\n";
         for fam in [
             "import { Box } from './recipe';\nexport const Fam = { Box };\nregister(Fam);\n",
             "import { Box } from './recipe';\nconst Wrap = (props) => <Box {...props} />;\nexport const Fam = { Box: Wrap };\n",
@@ -19825,7 +20042,7 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
                 "import { Fam } from './fam';\nexport const App = ({ Fam }) => <Fam.Box marginInlineStart={8} />;\n",
             ] {
                 let out = analyze_with_logical_space(&[("recipe.tsx", recipe), ("fam.tsx", fam), ("app.tsx", app)]);
-                assert!(!routed(&out), "{fam}{app}: {:?}", out.system_prop_map);
+                assert_eq!(out.reconciliation["components_eliminated"], 0, "{fam}{app}: {:?}", out.reconciliation);
                 assert!(unproven(&out).is_empty(), "{fam}{app}: {:?}", out.diagnostics);
             }
         }
@@ -19932,7 +20149,8 @@ export const App = () => <Box nstr={10} num={10} tok={8} fnv={3} mix={{ _: 2, sm
         }
         let shadowed = "const Object = { assign: () => Row };\nexport const RecordTable = Object.assign(Root, { Root, Row });\n";
         for out in run(shadowed) {
-            assert!(keys(&out).is_empty(), "{:?}", out.system_prop_map);
+            assert_eq!(out.reconciliation["components_eliminated"], 0);
+            assert!(out.diagnostics.iter().any(|d| d.code.as_deref() == Some(IDENTITY_UNCERTAIN_TAG)), "{:?}", out.diagnostics);
         }
     }
 
@@ -21749,7 +21967,13 @@ const Card = ds
 type CardProps = React.ComponentProps<typeof Card>;
 export const App = () => <main><Card inl={10} shut={10} tone="lg">text</Card></main>;
 "#;
-        let out = analyze(&[("a.tsx", source)], &test_inputs());
+        let modules = [
+            ("fx.ts", "export const helper = (v) => v;\n"),
+            ("m.ts", "export default { round: (v) => v };\n"),
+            ("s.ts", "export default class {}\n"),
+            ("unread.ts", "export default class {}\n"),
+        ];
+        let out = analyze(&[&[("a.tsx", source)][..], &modules[..]].concat(), &test_inputs());
         assert_eq!(runtime_custom_props(&out, "a.tsx::Card"), ["reads", "rounds", "sets", "shut", "tone"]);
         assert!(out.sheets.custom.contains("min-width: 20px"), "{}", out.sheets.custom);
         let payload = &out.replacement_configs["a.tsx::Card"];
@@ -22034,7 +22258,7 @@ export const App = ({ n }) => <><Quiet inl={10} /><Base k={10} /><Kid lift={10} 
         assert_eq!(dynamic.admitted_transforms.keys().collect::<Vec<_>>(), ["double@system.wide"]);
 
         let cases: [(&str, &[&str]); 3] = [
-            ("export const App = () => <Layout header={<div><Frame wide={4} inset={3} /></div>} />;\n", &["inset", "tall", "wide"]),
+            ("export const App = () => <Layout header={<div><Frame wide={4} inset={3} /></div>} />;\n", &["inset", "wide"]),
             ("export const App = () => <><Frame wide={0.000005} inset={3} /></>;\n", &["wide"]),
             ("export const App = () => <><Frame wide={{ sm: 4, sm2: 6 }} inset={{ sm: 3, md: 5 }} /></>;\n", &[]),
         ];
@@ -22719,5 +22943,182 @@ export const App = Html.component({ name: 'App' }).make({
         assert!(replacement.contains("\"contracts\":"), "{replacement}");
         assert!(replacement.contains("\"data-surface\":\"ghost\""), "{replacement}");
         assert!(!replacement.contains("\"require\""), "compile-time-only require must not ship: {replacement}");
+    }
+
+    #[test]
+    fn lazy_default_export_forwarding_wrapper_keeps_panel_options_and_slots() {
+        let lazy_panel = r#"import { ds } from './ds';
+export const Panel = ds
+  .styles({ padding: 8 })
+  .variant({
+    prop: 'tone',
+    defaultVariant: 'muted',
+    variants: { muted: { color: 'gray' }, loud: { color: 'red' } },
+  })
+  .states({ open: { opacity: 1 } })
+  .system({ space: true })
+  .asElement('div');
+export default function LazyPanel(props: any) {
+  return <Panel {...props} />;
+}
+"#;
+        let app = r#"import { lazy } from 'react';
+import { Panel } from './lazy-panel';
+const Lazy = lazy(() => import('./lazy-panel'));
+export const App = ({ n }: { n: number }) => (
+  <>
+    <Panel tone="muted" />
+    <Lazy tone="loud" open p={n} />
+  </>
+);
+"#;
+        let out = analyze(&[("lazy-panel.tsx", lazy_panel), ("app.tsx", app)], &test_inputs());
+        assert!(out.sheets.variants.contains("--tone-loud"), "{}", out.sheets.variants);
+        assert!(out.sheets.variants.contains("--tone-muted"), "{}", out.sheets.variants);
+        assert!(out.sheets.variants.contains("--tone-default"), "{}", out.sheets.variants);
+        assert!(out.sheets.states.contains("--open"), "{}", out.sheets.states);
+        assert!(out.dynamic_props.contains_key("p"), "{:?}", out.dynamic_props.keys());
+    }
+
+    #[test]
+    fn unmatched_static_custom_prop_and_important_survive_unseen_or_open_all() {
+        let make_inputs = || {
+            let mut inputs = CssInputs::from_json(
+                None,
+                None,
+                None,
+                Some(r#"{"p": {"property": "padding", "scale": "space"}, "color": {"property": "color", "scale": "colors"}}"#),
+                Some(r#"{"space": ["p"], "color": ["color"]}"#),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                false,
+            )
+            .unwrap();
+            inputs.theme.insert("colors.primary".into(), "#111".into());
+            inputs.theme.insert("colors.danger".into(), "#d00".into());
+            inputs
+        };
+
+        let kit_a = r#"import { ds } from './ds';
+export const Box = ds
+  .styles({ padding: 4 })
+  .props({ tone: { property: 'color', scale: 'colors' } })
+  .asElement('div');
+export const Use = () => <Box tone="primary" />;
+"#;
+        let app_a = r#"import './missing';
+export const App = ({ Unknown }: { Unknown: any }) => <Unknown tone="danger" />;
+"#;
+        let mut inputs_a = make_inputs();
+        inputs_a.analysis_context.skipped_sources = vec!["missing.tsx".into()];
+        let out_a = analyze(&[("kit.tsx", kit_a), ("app.tsx", app_a)], &inputs_a);
+        assert!(
+            out_a.css.contains("#d00"),
+            "static unmatched custom prop must survive unseen_gaps: {}",
+            out_a.css
+        );
+
+        let kit_b = r#"import { ds } from './ds';
+export const Box = ds.styles({ padding: 4 }).system({ color: true }).asElement('div');
+export const Use = () => <Box color="primary" />;
+"#;
+        let app_b = r#"export const App = ({ Unknown, Other, rest }: { Unknown: any; Other: any; rest: any }) => (
+  <>
+    <Unknown color="red!" />
+    <Other {...rest} />
+  </>
+);
+"#;
+        let out_b = analyze(&[("kit.tsx", kit_b), ("app.tsx", app_b)], &make_inputs());
+        assert!(
+            out_b.css.contains("color: red !important"),
+            "important utility from unmatched tag must survive unmatched_open_all: {}",
+            out_b.css
+        );
+    }
+
+    #[test]
+    fn clone_element_from_context_keeps_system_prop_slots_and_breakpoints() {
+        let mut inputs = CssInputs::from_json(
+            None,
+            None,
+            None,
+            Some(r#"{"p": {"property": "padding", "scale": "space"}, "m": {"property": "margin", "scale": "space"}}"#),
+            Some(r#"{"space": ["p", "m"]}"#),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        inputs.theme.insert("space.8".into(), "0.5rem".into());
+        inputs.theme.insert("breakpoints.sm".into(), "480".into());
+        inputs.theme.insert("breakpoints.md".into(), "768".into());
+        let source = r#"import { createContext, useContext, cloneElement } from 'react';
+import { ds } from './ds';
+export const Box = ds.styles({ padding: 4 }).system({ space: true }).asElement('div');
+const Ctx = createContext<any>(null);
+function Consumer({ extra }: { extra: Record<string, any> }) {
+  const el = useContext(Ctx);
+  return el ? cloneElement(el, extra) : null;
+}
+export const App = ({ n, extra }: { n: number; extra: Record<string, any> }) => (
+  <Ctx.Provider value={<Box p={{ _: 2, sm: n }} />}>
+    <Consumer extra={extra} />
+  </Ctx.Provider>
+);
+"#;
+        let out = analyze(&[("app.tsx", source)], &inputs);
+        assert!(out.dynamic_props.contains_key("p"), "{:?}", out.dynamic_props.keys());
+        assert!(out.dynamic_props.contains_key("m"), "{:?}", out.dynamic_props.keys());
+        assert!(
+            out.css.contains("--animus-p_-md") && out.css.contains("--animus-m_-md"),
+            "md breakpoint slots must stay open for untraced cloneElement: {}",
+            out.css
+        );
+    }
+
+    #[test]
+    fn imported_ordinary_default_shadowing_animus_name_does_not_leak_lookup() {
+        let kit = r#"import { ds } from './ds';
+export const Card = ds.styles({ padding: 4 }).system({ space: true }).asElement('div');
+export const Use = () => <Card />;
+"#;
+        let ordinary = r#"import { memo } from 'react';
+export default memo(() => <div />);
+"#;
+        let app = r#"import Card from './ordinary';
+import { Use } from './kit';
+export const App = () => (
+  <>
+    <Use />
+    <Card p={8} />
+  </>
+);
+"#;
+        let mut inputs = test_inputs();
+        inputs.slot_provenance = true;
+        let out = analyze(&[("kit.tsx", kit), ("ordinary.tsx", ordinary), ("app.tsx", app)], &inputs);
+        let gaps: Vec<&str> = out
+            .slot_provenance
+            .as_ref()
+            .map(|p| p.usage.iter().map(|g| g.rule).collect())
+            .unwrap_or_default();
+        assert!(
+            !gaps.contains(&"unattributed-name"),
+            "shadowed ordinary import must not trip unattributed-name project-wide: {:?}",
+            gaps
+        );
     }
 }

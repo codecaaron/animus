@@ -209,7 +209,22 @@ pub enum TagOrigin {
     Undeclared,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+pub enum UnmatchedSite {
+    Element {
+        attrs: Vec<AttrFact>,
+        spread: bool,
+    },
+    CreateElement {
+        props: Option<Vec<(String, VariantValue)>>,
+        literals: Vec<(String, Value)>,
+        writes: Option<CreateWrites>,
+        clone: bool,
+    },
+    DefaultProps,
+}
+
+#[derive(Debug, Clone)]
 pub struct UncertainTag {
     pub tag: Option<String>,
     pub create_element: bool,
@@ -217,6 +232,7 @@ pub struct UncertainTag {
     pub default_props: bool,
     pub origin: Option<TagOrigin>,
     pub at: u32,
+    pub site: UnmatchedSite,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -981,11 +997,6 @@ pub(crate) struct EnrichedUsage {
     pub held_arrays: BTreeSet<String>,
     pub misused_imports: BTreeSet<String>,
     pub class_components: BTreeSet<String>,
-    pub patches_intrinsics: Option<IntrinsicPatch>,
-    pub outside_let_goes: Vec<(u32, String)>,
-    pub keyed_stores: Vec<(u32, String)>,
-    pub untraced_stores: Vec<(u32, String)>,
-    pub rewrites_object: bool,
     pub child_cloners: BTreeMap<String, bool>,
     pub builder_import_references: Vec<BuilderImportReferences>,
     pub first_that_works_uses: BTreeSet<(u32, u32)>,
@@ -1031,12 +1042,6 @@ pub(crate) enum SpreadArg {
     Props(String),
     Returned(String),
     Other,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct IntrinsicPatch {
-    pub at: u32,
-    pub rule: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1454,11 +1459,6 @@ pub(crate) fn collect_enriched_usage(
         held_arrays: records.held_arrays,
         misused_imports: records.misused_imports,
         class_components: records.classes,
-        patches_intrinsics: records.patches_intrinsics,
-        outside_let_goes: records.outside_let_goes,
-        keyed_stores: records.keyed_stores,
-        untraced_stores: records.untraced_stores,
-        rewrites_object: records.rewrites_object,
         child_cloners: records.child_cloners,
         builder_import_references,
         first_that_works_uses,
@@ -2544,27 +2544,19 @@ fn style_object_use(
 }
 
 pub(crate) struct StringCode {
-    pub(crate) reads: Option<&'static str>,
+    pub(crate) reads: Option<(&'static str, u32)>,
     pub(crate) direct_eval: bool,
-    pub(crate) trusts_promise: bool,
-    pub(crate) replaces_promise: bool,
-    pub(crate) global_let_goes: Vec<String>,
 }
-
-pub(crate) const STRING_TIMER: &str = "lets a timer run what may be a string";
-
-const UNREAD_GLOBAL_CALL: &str = "calls a member of the global object by a key it cannot read";
 
 pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &oxc::semantic::Scoping) -> StringCode {
     use oxc::ast::ast::{
-        BinaryExpression, CallExpression, ComputedMemberExpression, Expression, FormalParameters, IdentifierReference, StaticMemberExpression,
+        BinaryExpression, CallExpression, ComputedMemberExpression, Expression, IdentifierReference, StaticMemberExpression,
         UnaryExpression,
     };
     use oxc::ast_visit::Visit;
     use oxc::semantic::SymbolId;
     use oxc::syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
     const RUNNERS: [&str; 2] = ["eval", "Function"];
-    const TIMERS: [&str; 2] = ["setTimeout", "setInterval"];
     use forwarding::GLOBAL_OBJECTS as GLOBAL_NAMES;
     const GLOBAL_MEMBERS: [&str; 3] = ["window", "globalThis", "defaultView"];
     #[derive(Clone, Copy)]
@@ -2572,64 +2564,20 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         Global,
         Binding(SymbolId),
     }
-    enum Effect<'a> {
-        Reads(&'static str),
-        Timer(Argument),
-        Replaces,
-        LetGo(&'a str),
-    }
     struct Reads<'s, 'a> {
         scoping: &'s oxc::semantic::Scoping,
         ancestors: Vec<AstKind<'a>>,
-        found: Option<&'static str>,
+        found: Option<(&'static str, u32)>,
         direct_eval: bool,
-        timers: Vec<Argument>,
-        functions: FxHashSet<SymbolId>,
-        executors: FxHashSet<SymbolId>,
-        parameters: FxHashMap<SymbolId, (SymbolId, usize)>,
-        calls: FxHashMap<SymbolId, Vec<Vec<Argument>>>,
-        exported: FxHashSet<SymbolId>,
-        arguments: bool,
-        replaces_promise: bool,
-        global_let_goes: Vec<&'a str>,
-        imports: FxHashMap<SymbolId, &'a str>,
         strings: FxHashMap<SymbolId, &'a str>,
         global_aliases: FxHashSet<SymbolId>,
         alias_flows: Vec<(SymbolId, SymbolId)>,
-        binding_effects: Vec<(SymbolId, Effect<'a>)>,
-    }
-    enum Argument {
-        Function,
-        Binding(SymbolId),
-        Other,
-    }
-    impl Argument {
-        fn is_function(&self, functions: &FxHashSet<SymbolId>) -> bool {
-            match self {
-                Argument::Function => true,
-                Argument::Binding(symbol) => functions.contains(symbol),
-                Argument::Other => false,
-            }
-        }
-    }
-    fn function_params<'b>(expression: &'b Expression<'_>) -> Option<(&'b FormalParameters<'b>, bool)> {
-        match expression.get_inner_expression() {
-            Expression::ArrowFunctionExpression(arrow) => Some((&arrow.params, true)),
-            Expression::FunctionExpression(function) => Some((&function.params, function.id.is_none())),
-            _ => None,
-        }
-    }
-    fn plain_parameters<'b>(params: &'b FormalParameters<'_>) -> impl Iterator<Item = (usize, SymbolId)> + 'b {
-        params.items.iter().enumerate().filter_map(|(at, parameter)| match &parameter.pattern {
-            oxc::ast::ast::BindingPattern::BindingIdentifier(id) => id.symbol_id.get().map(|symbol| (at, symbol)),
-            _ => None,
-        })
+        binding_effects: Vec<(SymbolId, &'static str, u32)>,
     }
     fn reason(name: &str) -> &'static str {
         match name {
             "eval" => "reads eval",
-            "Function" => "reads Function",
-            _ => STRING_TIMER,
+            _ => "reads Function",
         }
     }
     impl<'a> Reads<'_, 'a> {
@@ -2638,20 +2586,7 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         }
         fn bare_runner(&self, expr: &Expression<'_>) -> bool {
             matches!(expr.get_inner_expression(), Expression::Identifier(id)
-                if (RUNNERS.contains(&id.name.as_str()) || TIMERS.contains(&id.name.as_str())) && self.unbound(id))
-        }
-        fn argument(&self, argument: &oxc::ast::ast::Argument<'_>) -> Argument {
-            match argument.as_expression().map(Expression::get_inner_expression) {
-                Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)) => Argument::Function,
-                Some(Expression::Identifier(id)) => symbol_of(self.scoping, id).map_or(Argument::Other, Argument::Binding),
-                _ => Argument::Other,
-            }
-        }
-        fn function(&mut self, symbol: SymbolId, params: Option<&FormalParameters<'_>>) {
-            self.functions.insert(symbol);
-            if let Some(params) = params {
-                self.parameters.extend(plain_parameters(params).map(|(at, parameter)| (parameter, (symbol, at))));
-            }
+                if RUNNERS.contains(&id.name.as_str()) && self.unbound(id))
         }
         fn key(&self, member: &ComputedMemberExpression<'a>) -> Option<&'a str> {
             member.static_property_name().and_then(oxc::str::JSStr::as_str).or_else(|| match member.expression.get_inner_expression() {
@@ -2680,24 +2615,18 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                 None => {}
             }
         }
-        fn apply(&mut self, root: GlobalRoot, effect: Effect<'a>) {
-            match (root, effect) {
-                (GlobalRoot::Binding(symbol), effect) => self.binding_effects.push((symbol, effect)),
-                (GlobalRoot::Global, Effect::Reads(why)) => {
-                    self.found.get_or_insert(why);
+        fn apply(&mut self, root: GlobalRoot, why: &'static str, at: u32) {
+            match root {
+                GlobalRoot::Binding(symbol) => self.binding_effects.push((symbol, why, at)),
+                GlobalRoot::Global => {
+                    self.found.get_or_insert((why, at));
                 }
-                (GlobalRoot::Global, Effect::Timer(first)) => self.timers.push(first),
-                (GlobalRoot::Global, Effect::Replaces) => self.replaces_promise = true,
-                (GlobalRoot::Global, Effect::LetGo(source)) => self.global_let_goes.push(source),
             }
         }
-        fn global_use(&self, span: Span, mut root: GlobalRoot) -> Option<(GlobalRoot, Effect<'a>)> {
+        fn global_use(&self, span: Span, mut root: GlobalRoot) -> Option<(GlobalRoot, &'static str)> {
             let mut up = self.ancestors.iter().rev();
             let mut current = span;
-            let mut unread = false;
             loop {
-                let effect = member_effect(current, up.clone());
-                let before = up.clone();
                 let (at, parent) = peel_wrappers(current, &mut up);
                 current = match parent? {
                     AstKind::StaticMemberExpression(member) if member.object.span() == at => {
@@ -2705,151 +2634,30 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
                         if GLOBAL_MEMBERS.contains(&name) {
                             root = GlobalRoot::Global;
                         } else if !GLOBAL_NAMES.contains(&name) {
-                            return self.named_use(member.span, name, up).map(|effect| (root, effect));
+                            return RUNNERS.contains(&name).then(|| (root, reason(name)));
                         }
-                        unread = false;
                         member.span
                     }
                     AstKind::ComputedMemberExpression(member) if member.object.span() == at => match self.key(member) {
-                        Some(name) if !GLOBAL_NAMES.contains(&name) => return self.named_use(member.span, name, up).map(|effect| (root, effect)),
-                        key => {
-                            unread = key.is_none();
-                            member.span
+                        Some(name) if !GLOBAL_NAMES.contains(&name) => {
+                            return RUNNERS.contains(&name).then(|| (root, reason(name)));
                         }
+                        _ => member.span,
                     },
-                    AstKind::NewExpression(new) if new.callee.span() == at => return unread.then_some((root, Effect::Reads(UNREAD_GLOBAL_CALL))),
-                    _ if effect.is_some() => {
-                        return match effect? {
-                            MemberEffect::Method => unread.then_some((root, Effect::Reads(UNREAD_GLOBAL_CALL))),
-                            MemberEffect::Assigned | MemberEffect::Deleted => unread.then_some((root, Effect::Replaces)),
-                        };
-                    }
                     AstKind::LogicalExpression(logical) if logical.operator == LogicalOperator::And && logical.left.span() == at => return None,
                     AstKind::LogicalExpression(logical) => logical.span,
                     AstKind::ConditionalExpression(conditional) if conditional.test.span() == at => return None,
                     AstKind::ConditionalExpression(conditional) => conditional.span,
                     AstKind::SequenceExpression(sequence) if sequence.expressions.last().is_some_and(|last| last.span() == at) => sequence.span,
                     AstKind::AwaitExpression(waited) => waited.span,
-                    AstKind::BinaryExpression(binary)
-                        if binary.operator == BinaryOperator::Instanceof
-                            && !(binary.left.span() == at
-                                && matches!(binary.right.get_inner_expression(), Expression::Identifier(id)
-                                    if forwarding::NATIVE_CONSTRUCTORS.contains(&id.name.as_str()) && self.unbound(id))) =>
-                    {
-                        return Some((root, Effect::Replaces));
-                    }
-                    AstKind::UnaryExpression(_)
-                    | AstKind::BinaryExpression(_)
-                    | AstKind::SequenceExpression(_)
-                    | AstKind::ExpressionStatement(_)
-                    | AstKind::IfStatement(_)
-                    | AstKind::WhileStatement(_)
-                    | AstKind::DoWhileStatement(_)
-                    | AstKind::ForStatement(_)
-                    | AstKind::SwitchStatement(_) => return None,
-                    AstKind::TemplateLiteral(_) if !matches!(up.next(), Some(AstKind::TaggedTemplateExpression(_))) => return None,
-                    AstKind::VariableDeclarator(declarator) if declarator.init.as_ref().is_some_and(|init| init.span() == at) => return None,
-                    AstKind::AssignmentExpression(assignment)
-                        if assignment.right.span() == at
-                            && matches!(assignment.left, oxc::ast::ast::AssignmentTarget::AssignmentTargetIdentifier(_)) =>
-                    {
-                        return None;
-                    }
-                    _ => return Some((root, self.let_go(at, before))),
-                };
-            }
-        }
-        fn named_use<'b>(&self, span: Span, name: &str, mut up: impl Iterator<Item = &'b AstKind<'a>>) -> Option<Effect<'a>>
-        where
-            'a: 'b,
-        {
-            if RUNNERS.contains(&name) {
-                return Some(Effect::Reads(reason(name)));
-            }
-            if !TIMERS.contains(&name) {
-                return None;
-            }
-            Some(match peel_wrappers(span, &mut up) {
-                (at, Some(AstKind::CallExpression(call))) if call.callee.span() == at => {
-                    Effect::Timer(call.arguments.first().map_or(Argument::Other, |argument| self.argument(argument)))
-                }
-                _ => Effect::Reads(STRING_TIMER),
-            })
-        }
-        fn let_go<'b>(&self, span: Span, mut up: impl Iterator<Item = &'b AstKind<'a>>) -> Effect<'a>
-        where
-            'a: 'b,
-        {
-            let mut current = span;
-            loop {
-                current = match peel_wrappers(current, &mut up).1 {
-                    Some(AstKind::CallExpression(call)) if call.callee.span() != current => {
-                        return self.import_root(&call.callee).map_or(Effect::Replaces, Effect::LetGo);
-                    }
-                    Some(AstKind::NewExpression(new)) if new.callee.span() != current => {
-                        return self.import_root(&new.callee).map_or(Effect::Replaces, Effect::LetGo);
-                    }
-                    Some(AstKind::ObjectProperty(_)) => match up.next() {
-                        Some(object) => object.span(),
-                        None => return Effect::Replaces,
-                    },
-                    Some(AstKind::SpreadElement(spread)) => spread.span,
-                    Some(AstKind::ArrowFunctionExpression(arrow)) => arrow.span,
-                    Some(AstKind::ReturnStatement(_)) => loop {
-                        match up.next() {
-                            Some(AstKind::ArrowFunctionExpression(arrow)) => break arrow.span,
-                            Some(AstKind::Function(function)) => break function.span,
-                            Some(_) => {}
-                            None => return Effect::Replaces,
-                        }
-                    },
-                    _ => return Effect::Replaces,
-                };
-            }
-        }
-        fn import_root(&self, callee: &Expression<'a>) -> Option<&'a str> {
-            let mut root = callee;
-            loop {
-                root = match root.get_inner_expression() {
-                    Expression::StaticMemberExpression(member) => &member.object,
-                    Expression::ComputedMemberExpression(member) => &member.object,
-                    Expression::CallExpression(call) => &call.callee,
-                    Expression::Identifier(id) => return symbol_of(self.scoping, id).and_then(|symbol| self.imports.get(&symbol).copied()),
                     _ => return None,
                 };
             }
         }
         fn judge(&mut self, span: Span, root: GlobalRoot) {
-            if let Some((root, effect)) = self.global_use(span, root) {
-                self.apply(root, effect);
+            if let Some((root, why)) = self.global_use(span, root) {
+                self.apply(root, why, span.start);
             }
-        }
-        fn proves(&self, seeds: &FxHashSet<SymbolId>) -> bool {
-            let mut functions: FxHashSet<SymbolId> =
-                self.functions.iter().chain(seeds.iter().filter(|seed| !crate::identity::reassigned(self.scoping, **seed))).copied().collect();
-            if !self.arguments {
-                loop {
-                    let proven: Vec<_> = self
-                        .parameters
-                        .iter()
-                        .filter(|(parameter, (binding, at))| {
-                            let calls = self.calls.get(binding).map_or(&[][..], Vec::as_slice);
-                            !functions.contains(*parameter)
-                                && !crate::identity::reassigned(self.scoping, **parameter)
-                                && !self.exported.contains(binding)
-                                && !calls.is_empty()
-                                && calls.len() == self.scoping.get_resolved_reference_ids(*binding).len()
-                                && calls.iter().all(|arguments| arguments.get(*at).is_some_and(|argument| argument.is_function(&functions)))
-                        })
-                        .map(|(parameter, _)| *parameter)
-                        .collect();
-                    if proven.is_empty() {
-                        break;
-                    }
-                    functions.extend(proven);
-                }
-            }
-            self.timers.iter().all(|first| first.is_function(&functions))
         }
     }
     impl<'a> Visit<'a> for Reads<'_, 'a> {
@@ -2863,13 +2671,9 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             let value = id.reference_id.get().is_some_and(|id| self.scoping.get_reference(id).is_value());
             let name = id.name.as_str();
             let symbol = symbol_of(self.scoping, id);
-            if value && (RUNNERS.contains(&name) || TIMERS.contains(&name)) && symbol.is_none() {
-                self.found.get_or_insert(reason(name));
+            if value && RUNNERS.contains(&name) && symbol.is_none() {
+                self.found.get_or_insert((reason(name), id.span.start));
             }
-            if name == "Promise" && symbol.is_none() && id.reference_id.get().is_some_and(|id| self.scoping.get_reference(id).is_write()) {
-                self.replaces_promise = true;
-            }
-            self.arguments |= name == "arguments";
             if value {
                 match symbol {
                     Some(symbol) if self.scoping.symbol_flags(symbol).is_variable() || crate::identity::reassigned(self.scoping, symbol) => {
@@ -2885,81 +2689,11 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             if matches!(call.callee.get_inner_expression(), Expression::Identifier(id) if id.name == "eval" && self.unbound(id)) {
                 self.direct_eval = true;
             }
-            if matches!(call.callee.get_inner_expression(), Expression::Identifier(id) if TIMERS.contains(&id.name.as_str()) && self.unbound(id)) {
-                let first = call.arguments.first().map_or(Argument::Other, |argument| self.argument(argument));
-                self.timers.push(first);
-                for argument in &call.arguments {
-                    self.visit_argument(argument);
-                }
-                return;
-            }
-            if let Expression::Identifier(id) = &call.callee {
-                if let Some(symbol) = symbol_of(self.scoping, id) {
-                    let mut spread = false;
-                    let arguments = call
-                        .arguments
-                        .iter()
-                        .map(|argument| {
-                            spread |= argument.is_spread();
-                            if spread { Argument::Other } else { self.argument(argument) }
-                        })
-                        .collect();
-                    self.calls.entry(symbol).or_default().push(arguments);
-                }
-            }
             oxc::ast_visit::walk::walk_call_expression(self, call);
-        }
-        fn visit_new_expression(&mut self, new: &oxc::ast::ast::NewExpression<'a>) {
-            let promise = matches!(new.callee.get_inner_expression(), Expression::Identifier(id) if id.name == "Promise" && self.unbound(id));
-            if let (true, Some((params, true))) = (promise, new.arguments.first().and_then(|argument| argument.as_expression()).and_then(function_params)) {
-                self.executors.extend(plain_parameters(params).filter(|(at, _)| *at < 2).map(|(_, symbol)| symbol));
-            }
-            oxc::ast_visit::walk::walk_new_expression(self, new);
-        }
-        fn visit_import_declaration(&mut self, import: &oxc::ast::ast::ImportDeclaration<'a>) {
-            if let Some(source) = import.source.value.as_str() {
-                for specifier in import.specifiers.iter().flatten() {
-                    if let Some(symbol) = specifier.local().symbol_id.get() {
-                        self.imports.insert(symbol, source);
-                    }
-                }
-            }
-            oxc::ast_visit::walk::walk_import_declaration(self, import);
-        }
-        fn visit_export_declaration(&mut self, export: &oxc::ast::ast::ExportDeclaration<'a>) {
-            match &export.declaration {
-                oxc::ast::ast::Declaration::VariableDeclaration(declaration) => {
-                    for declarator in &declaration.declarations {
-                        if let oxc::ast::ast::BindingPattern::BindingIdentifier(id) = &declarator.id {
-                            self.exported.extend(id.symbol_id.get());
-                        }
-                    }
-                }
-                oxc::ast::ast::Declaration::FunctionDeclaration(function) => {
-                    self.exported.extend(function.id.as_ref().and_then(|id| id.symbol_id.get()));
-                }
-                _ => {}
-            }
-            oxc::ast_visit::walk::walk_export_declaration(self, export);
-        }
-        fn visit_export_default_declaration(&mut self, export: &oxc::ast::ast::ExportDefaultDeclaration<'a>) {
-            if let oxc::ast::ast::ExportDefaultDeclarationKind::FunctionDeclaration(function) = &export.declaration {
-                self.exported.extend(function.id.as_ref().and_then(|id| id.symbol_id.get()));
-            }
-            oxc::ast_visit::walk::walk_export_default_declaration(self, export);
-        }
-        fn visit_function(&mut self, function: &oxc::ast::ast::Function<'a>, flags: oxc::syntax::scope::ScopeFlags) {
-            if let Some(symbol) = function.id.as_ref().and_then(|id| id.symbol_id.get()) {
-                self.function(symbol, function.is_declaration().then_some(&*function.params));
-            }
-            oxc::ast_visit::walk::walk_function(self, function, flags);
         }
         fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {
             if let (oxc::ast::ast::BindingPattern::BindingIdentifier(id), Some(init)) = (&declarator.id, &declarator.init) {
                 if let Some(symbol) = id.symbol_id.get() {
-                    if let Some((params, unnamed)) = function_params(init) {
-                        self.function(symbol, unnamed.then_some(params));
-                    }
                     if let Some(string) = static_string(init.get_inner_expression()).filter(|_| !crate::identity::reassigned(self.scoping, symbol)) {
                         self.strings.insert(symbol, string);
                     }
@@ -2986,23 +2720,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
             }
             oxc::ast_visit::walk::walk_assignment_expression(self, assignment);
         }
-        fn visit_simple_assignment_target(&mut self, target: &oxc::ast::ast::SimpleAssignmentTarget<'a>) {
-            if let oxc::ast::ast::SimpleAssignmentTarget::StaticMemberExpression(member) = target {
-                self.replaces_promise |= member.property.name == "Promise";
-            }
-            oxc::ast_visit::walk::walk_simple_assignment_target(self, target);
-        }
-        fn visit_property_key(&mut self, key: &oxc::ast::ast::PropertyKey<'a>) {
-            self.replaces_promise |= key.static_name().is_some_and(|name| name == "Promise");
-            oxc::ast_visit::walk::walk_property_key(self, key);
-        }
-        fn visit_string_literal(&mut self, literal: &oxc::ast::ast::StringLiteral<'a>) {
-            self.replaces_promise |= literal.value == "Promise";
-        }
-        fn visit_template_literal(&mut self, template: &oxc::ast::ast::TemplateLiteral<'a>) {
-            self.replaces_promise |= template.single_quasi().is_some_and(|text| text == "Promise");
-            oxc::ast_visit::walk::walk_template_literal(self, template);
-        }
         fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
             if unary.operator == UnaryOperator::Typeof && self.bare_runner(&unary.argument) {
                 return;
@@ -3022,16 +2739,6 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         ancestors: Vec::new(),
         found: None,
         direct_eval: false,
-        timers: Vec::new(),
-        functions: FxHashSet::default(),
-        executors: FxHashSet::default(),
-        parameters: FxHashMap::default(),
-        calls: FxHashMap::default(),
-        exported: FxHashSet::default(),
-        arguments: false,
-        replaces_promise: false,
-        global_let_goes: Vec::new(),
-        imports: FxHashMap::default(),
         strings: FxHashMap::default(),
         global_aliases: FxHashSet::default(),
         alias_flows: Vec::new(),
@@ -3042,30 +2749,13 @@ pub(crate) fn string_code<'a>(program: &oxc::ast::ast::Program<'a>, scoping: &ox
         while let Some(&(_, to)) = reads.alias_flows.iter().find(|(from, to)| reads.global_aliases.contains(from) && !reads.global_aliases.contains(to)) {
             reads.global_aliases.insert(to);
         }
-        for (symbol, effect) in std::mem::take(&mut reads.binding_effects) {
+        for (symbol, why, at) in std::mem::take(&mut reads.binding_effects) {
             if reads.global_aliases.contains(&symbol) {
-                reads.apply(GlobalRoot::Global, effect);
+                reads.apply(GlobalRoot::Global, why, at);
             }
         }
     }
-    reads.replaces_promise |= scoping.get_root_binding("Promise".into()).is_some_and(|symbol| {
-        let flags = scoping.symbol_flags(symbol);
-        flags.intersects(oxc::semantic::SymbolFlags::Value) && !flags.intersects(oxc::semantic::SymbolFlags::Import)
-    });
-    let mut trusts_promise = false;
-    if reads.found.is_none() && reads.timers.iter().any(|first| !matches!(first, Argument::Function)) {
-        reads.functions.retain(|symbol| !crate::identity::reassigned(scoping, *symbol));
-        let mut proven = reads.proves(&FxHashSet::default());
-        if !proven && !reads.arguments {
-            proven = reads.proves(&reads.executors);
-            trusts_promise = proven;
-        }
-        if !proven {
-            reads.found = Some(STRING_TIMER);
-        }
-    }
-    let global_let_goes = reads.global_let_goes.iter().collect::<std::collections::BTreeSet<_>>().into_iter().map(|source| source.to_string()).collect();
-    StringCode { reads: reads.found, direct_eval: reads.direct_eval, trusts_promise, replaces_promise: reads.replaces_promise, global_let_goes }
+    StringCode { reads: reads.found, direct_eval: reads.direct_eval }
 }
 
 pub(crate) fn loader_escape(program: &oxc::ast::ast::Program<'_>, scoping: &oxc::semantic::Scoping) -> Option<&'static str> {
@@ -10454,7 +10144,7 @@ fn important_literals(
     }
 }
 
-fn carries_important(value: &Value) -> bool {
+pub(crate) fn carries_important(value: &Value) -> bool {
     match value {
         Value::String(text) => crate::css_tokens::important_priority(text).is_some(),
         Value::Object(entries) => entries.values().any(carries_important),
@@ -10755,6 +10445,7 @@ pub fn filter_usage_scan(
                         default_props: true,
                         origin: *origin,
                         at: *at,
+                        site: UnmatchedSite::DefaultProps,
                     });
                     continue;
                 };
@@ -10775,6 +10466,7 @@ pub fn filter_usage_scan(
                         default_props: false,
                         origin: *origin,
                         at: span.0,
+                        site: UnmatchedSite::Element { attrs: attrs.clone(), spread: spread.is_some() },
                     });
                 };
                 let Some((tag_name, resolved_binding)) = resolve_tag(tag, *origin, member_expr_bindings)
@@ -10830,6 +10522,7 @@ pub fn filter_usage_scan(
                             conditions: attr.conditions.clone(),
                             file: None,
                             at: attr.at,
+                            unmatched: None,
                         };
                         match attr.proven_values() {
                             Some(values) => result.written_props.extend(values.map(|value| write(Some(value.clone())))),
@@ -10974,6 +10667,12 @@ pub fn filter_usage_scan(
                         default_props: false,
                         origin: *origin,
                         at: *at,
+                        site: UnmatchedSite::CreateElement {
+                            props: props.clone(),
+                            literals: literals.clone(),
+                            writes: writes.clone(),
+                            clone: *clone,
+                        },
                     });
                 };
                 let resolved: Option<String> = if bound_elsewhere(member.is_some(), *origin) {
@@ -11009,6 +10708,7 @@ pub fn filter_usage_scan(
                                     conditions: conditions.clone(),
                                     file: None,
                                     at: *at,
+                                    unmatched: None,
                                 });
                                 let system = active.is_some_and(|active| active.contains(prop));
                                 if literal.is_none() && system && seen.insert(format!("__dynamic__:{prop}")) {
@@ -11371,6 +11071,14 @@ impl<'a> AliasScan<'_> {
                 }
                 spans.push(root.span.start);
                 into.push(AliasLeaf::Tag(path, origin(symbol)));
+                true
+            }
+            Expression::StringLiteral(literal) => {
+                let Some(tag) = literal.value.as_str() else { return false };
+                if tag.contains('-') || !tag.starts_with(|c: char| c.is_ascii_lowercase()) {
+                    return false;
+                }
+                into.push(AliasLeaf::Tag(tag.to_string(), TagOrigin::TopLevel));
                 true
             }
             _ => false,

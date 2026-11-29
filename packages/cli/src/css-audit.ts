@@ -168,10 +168,6 @@ export interface CssAuditReport {
     refused: Refusal[];
     siteEvidence: 'component-id' | 'binding-name';
     pruningHold: {
-      patchSites: number;
-      files: number;
-      firstSites: string[];
-      sites: Array<{ site: string; rule: string | null }>;
       unseen: Array<{
         kind: UnseenKind;
         site: string;
@@ -468,7 +464,21 @@ function manifestProblem(raw: JsonRecord): string | null {
         ) ?? false
       ) ||
       (provenance.components !== undefined &&
-        !(recordValues(provenance.components)?.every(openingLists) ?? false))
+        !(recordValues(provenance.components)?.every(openingLists) ?? false)) ||
+      (provenance.options !== undefined &&
+        !(
+          recordValues(provenance.options)?.every(
+            (keepers) =>
+              isList(keepers) &&
+              keepers.every(
+                (keeper) =>
+                  isOpening(keeper) &&
+                  isRecord(keeper) &&
+                  isText(keeper.axis) &&
+                  (keeper.option === null || isText(keeper.option))
+              )
+          ) ?? false
+        ))
     ) {
       return 'its slot_provenance is not in the form this audit reads';
     }
@@ -1311,6 +1321,13 @@ function keptOptions(
     const used = sites.get(id) ?? [];
     const axes = variantsOf(manifest, component);
     if (axes.size === 0 || used.length === 0) continue;
+    const unmatched = provenance?.options?.[id] ?? [];
+    const keptByUnmatched = (axis: string, option: string) =>
+      unmatched.some(
+        (keeper) =>
+          keeper.axis === axis &&
+          (keeper.option === null || keeper.option === option)
+      );
     const kept: Array<{
       axis: string;
       options: string[];
@@ -1325,7 +1342,9 @@ function keptOptions(
       if (shipped.length === 0) continue;
       const { values, dynamic } = literalsOf(axis, used, config.default);
       if (dynamic.length === 0) continue;
-      const options = shipped.filter((option) => !values.has(option));
+      const options = shipped.filter(
+        (option) => !values.has(option) && !keptByUnmatched(axis, option)
+      );
       if (options.length > 0) kept.push({ axis, options, dynamic });
     }
     if (kept.length === 0) continue;
@@ -2530,6 +2549,46 @@ const UNSEEN = {
     many: 'imports that open a file analysis does not read',
     release: 'analyse the file it opens, or serve it as an asset',
   },
+  'direct-eval': {
+    what: 'a direct eval call that can execute unseen code',
+    one: 'direct eval call that can execute unseen code',
+    many: 'direct eval calls that can execute unseen code',
+    release: 'remove the eval call or move it out of analysed sources',
+  },
+  'string-code': {
+    what: 'a reference to eval or Function, which can run code built from a string',
+    one: 'reference to eval or Function',
+    many: 'references to eval or Function',
+    release:
+      'remove the reference, or move the code that holds it out of analysed sources',
+  },
+  'unmatched-spread': {
+    what: 'a spread onto an unmatched JSX tag that can reach any component',
+    one: 'spread onto an unmatched JSX tag',
+    many: 'spreads onto unmatched JSX tags',
+    release:
+      'name the rendered component statically or avoid spreading unknown props onto an unmatched tag',
+  },
+  'unmatched-create-element': {
+    what: 'an unmatched createElement call with props extraction cannot read',
+    one: 'unmatched createElement call with unreadable props',
+    many: 'unmatched createElement calls with unreadable props',
+    release:
+      'name the component statically or pass an object literal with plain keys',
+  },
+  'unmatched-default-props': {
+    what: 'a defaultProps assignment on an unmatched tag',
+    one: 'defaultProps assignment on an unmatched tag',
+    many: 'defaultProps assignments on unmatched tags',
+    release:
+      'use default parameter values or assign defaultProps on the component declaration',
+  },
+  'unattributed-name': {
+    what: 'a tag whose binding extraction could not attribute to a component',
+    one: 'unattributed tag name',
+    many: 'unattributed tag names',
+    release: 'import the component directly from an analysed module',
+  },
 } satisfies Record<
   string,
   { what: string; one: string; many: string; release: string }
@@ -2553,7 +2612,6 @@ function pruningHold(
       return `${file}@${at}`;
     }
   };
-  const patches = usage.filter(({ rule }) => rule === 'patches-intrinsics');
   const unseen = usage.flatMap((gap) => {
     const entry = ownEntry(UNSEEN, gap.rule);
     if (entry === undefined) return [];
@@ -2566,40 +2624,9 @@ function pruningHold(
       },
     ];
   });
-  if (patches.length === 0 && unseen.length === 0) return null;
-  const sites = patches.map((patch) => ({
-    site: siteOf(patch),
-    rule: patch.detail ?? null,
-  }));
-  return {
-    patchSites: patches.length,
-    files: new Set(patches.map(({ file }) => file)).size,
-    firstSites: sites.slice(0, SITES_SHOWN).map(({ site }) => site),
-    sites,
-    unseen,
-  };
+  if (unseen.length === 0) return null;
+  return { unseen };
 }
-
-const PATCH_RULES = {
-  'prototype-use':
-    'a computed read (`x[key]`) the analysis cannot bound may read a prototype (`__proto__`, `constructor`) off the object, and what it reads may be written through or handed on',
-  'unowned-write':
-    "a write into an object the module does not own (a parameter, an import, a ref's `current`, a DOM node), which may be a built-in or a prototype",
-  'prop-key-store':
-    "a store, under a key a render reads (a prop's, a variant's or a state's name, `children`, `ref`), into an object that may be the prototype every props object inherits",
-  'prototype-let-go':
-    'a prototype, or a descriptor taken off one, handed to code the walk does not follow',
-  'trusted-let-go':
-    'a trusted global (`window`, `globalThis`) handed to an import that reads code',
-  'string-code':
-    '`eval`, `Function` or a `constructor` called, which runs a string',
-  'writer-let-go':
-    'a writer (`Object.assign`, `Reflect.set`, …) handed on as a value, which writes into targets the walk cannot see',
-  'unread-key-store': 'a store into a global by a key the walk cannot read',
-  'spread-target': 'a spread or assign into a target the walk cannot name',
-  'prototype-name-write':
-    "a write of a built-in method's name into `this`, which a caller may bind to the global object",
-} satisfies Record<string, string>;
 
 const zero = (): Saving => ({ raw: 0, gzip: 0, brotli: 0 });
 
@@ -2749,20 +2776,8 @@ function holdLines(
   hold: CssAuditReport['restructures']['pruningHold']
 ): string[] {
   if (hold === null) return [];
-  const reason = (rule: string | null) => {
-    const why = rule === null ? undefined : ownEntry(PATCH_RULES, rule);
-    return why === undefined ? '' : `: ${why}`;
-  };
   const plural = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
-  const byRule = new Map<string | null, string[]>();
-  for (const { site, rule } of hold.sites) {
-    byRule.set(rule, [...(byRule.get(rule) ?? []), site]);
-  }
-  const groups = [...byRule].sort(
-    ([a, left], [b, right]) =>
-      right.length - left.length || String(a).localeCompare(String(b))
-  );
   const unseen = new Map<UnseenKind, string[]>();
   for (const { kind, site, detail } of hold.unseen) {
     unseen.set(kind, [
@@ -2770,23 +2785,12 @@ function holdLines(
       detail === null ? site : `${site} ${detail}`,
     ]);
   }
-  const causes = [
-    ...(hold.patchSites > 0
-      ? [
-          `${plural(hold.patchSites, 'site', 'sites')} in ${plural(hold.files, 'file', 'files')} may patch a built-in every render reads through (patches-intrinsics)`,
-        ]
-      : []),
-    ...[...unseen].map(
-      ([kind, sites]) =>
-        `${plural(sites.length, UNSEEN[kind].one, UNSEEN[kind].many)} (${kind})`
-    ),
-  ];
+  const causes = [...unseen].map(
+    ([kind, sites]) =>
+      `${plural(sites.length, UNSEEN[kind].one, UNSEEN[kind].many)} (${kind})`
+  );
   return [
-    `Variant and state pruning is off for this build: ${causes.join(', and ')}, so every component keeps every option. The hold releases only when no site is left: each listed below must be resolved, and no site change below can prune an option until then.${hold.patchSites > 0 ? ' The analysis records the first such site of each kind in a file, so resolving one can uncover the next in the same file.' : ''}`,
-    ...groups.flatMap(([rule, sites]) => [
-      `  ${rule ?? 'rule not recorded'}, ${plural(sites.length, 'site', 'sites')}${reason(rule)}`,
-      ...sites.map((site) => `    ${site}`),
-    ]),
+    `Variant and state pruning is off for this build: ${causes.join(', and ')}, so every component keeps every option. The hold releases only when no site is left: each listed below must be resolved, and no site change below can prune an option until then.`,
     ...[...unseen].flatMap(([kind, sites]) => [
       `  ${kind}, ${plural(sites.length, 'site', 'sites')}: ${UNSEEN[kind].what}; to release it, ${UNSEEN[kind].release}`,
       ...sites.map((site) => `    ${site}`),
