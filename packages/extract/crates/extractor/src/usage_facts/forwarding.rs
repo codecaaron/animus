@@ -9,16 +9,14 @@ use oxc::semantic::{ScopeId, Scoping, SymbolFlags, SymbolId};
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::{
-    is_erased_wrapper, ComponentBody, jsx_member_path, jsx_member_root, tag_origin, ElementConst, Inputs, IntrinsicPatch, MemberEffect,
+    is_erased_wrapper, jsx_member_path, jsx_member_root, tag_origin, ElementConst, Inputs, MemberEffect,
     OpaqueCall, OpaqueTag, Polymorphic, PropKey, PropReach, SiteShape, SpreadArg, TagOrigin,
 };
 use crate::chain_walk::{unwrap_type_assertions, ChainDescriptor};
-use crate::eval::js_number_key;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InPlace {
@@ -141,12 +139,6 @@ const ARRAY_CALLBACK_METHODS: [(&str, usize); 12] = [
     ("flatMap", 2), ("forEach", 2), ("map", 2), ("some", 2), ("reduce", 3), ("reduceRight", 3),
 ];
 
-pub(super) const NATIVE_CONSTRUCTORS: [&str; 33] = [
-    "Object", "Function", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Date", "RegExp", "Map", "Set", "WeakMap", "WeakSet",
-    "WeakRef", "Promise", "ArrayBuffer", "DataView", "Uint8Array", "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError",
-    "EvalError", "URIError", "AggregateError", "Node", "Element", "HTMLElement", "SVGElement", "Event", "Window",
-];
-
 const NEW_ARRAY_METHODS: [&str; 8] = ["filter", "map", "slice", "concat", "flat", "flatMap", "toSorted", "toReversed"];
 
 const ARRAY_WRITE_METHODS: [&str; 4] = ["push", "unshift", "splice", "fill"];
@@ -178,18 +170,6 @@ const CONSOLE_METHODS: [&str; 21] = [
     "log", "table", "time", "timeEnd", "timeLog", "timeStamp", "trace", "warn", "profile",
 ];
 
-const TRUSTED_STATICS: [&str; 8] = ["is", "fromEntries", "isArray", "of", "from", "isFinite", "isNaN", "stringify"];
-
-const TRUSTED_NAMESPACES: [&str; 4] = ["Math", "JSON", "Reflect", "console"];
-
-const TRUSTED_GLOBALS: [&str; 9] = ["Math", "JSON", "Reflect", "console", "React", "ReactDOM", "Proxy", "WeakMap", "WeakSet"];
-
-fn trusted_global(name: &str) -> bool {
-    [&TRUSTED_GLOBALS[..], &INTRINSICS, &GLOBAL_OBJECTS, &READ_GLOBALS, &CONVERTING_GLOBALS, &SCHEDULING_GLOBALS]
-        .iter()
-        .any(|names| names.contains(&name))
-}
-
 pub(super) const GLOBAL_OBJECTS: [&str; 7] = ["globalThis", "window", "self", "global", "top", "parent", "frames"];
 
 #[derive(Default)]
@@ -200,11 +180,6 @@ pub(super) struct Records {
     pub held_arrays: BTreeSet<String>,
     pub misused_imports: BTreeSet<String>,
     pub classes: BTreeSet<String>,
-    pub patches_intrinsics: Option<IntrinsicPatch>,
-    pub outside_let_goes: Vec<(u32, String)>,
-    pub keyed_stores: Vec<(u32, String)>,
-    pub untraced_stores: Vec<(u32, String)>,
-    pub rewrites_object: bool,
     pub child_cloners: BTreeMap<String, bool>,
 }
 
@@ -327,11 +302,6 @@ struct Module<'s> {
     sinks: BTreeMap<(u32, Option<String>, Option<String>), Reached>,
     receivers: BTreeMap<u32, Receiver>,
     default: Held,
-    patches_intrinsics: Option<IntrinsicPatch>,
-    outside_let_goes: Vec<(u32, String)>,
-    keyed_stores: Vec<(u32, String)>,
-    untraced_stores: Vec<(u32, String)>,
-    rewrites_object: bool,
     class_names: BTreeSet<String>,
 }
 
@@ -426,10 +396,8 @@ impl<'s> Module<'s> {
             }
         }
         let react = super::ReactImports::from(program, scoping, &REACT_MODULES);
-        let react_imports = sources.iter().filter(|(_, source)| REACT_MODULES.contains(&source.as_str())).map(|(symbol, _)| *symbol).collect();
-        let mut declarations = Declarations::new(scoping, &react, react_imports, &slot_renders);
+        let mut declarations = Declarations::new(scoping, &react, &slot_renders);
         declarations.visit_program(program);
-        declarations.settle_bound_reads();
         let uses = declarations.decided_uses();
         let arrays = Arrays::of(scoping, &declarations, &uses, &sources, &namespaces, exported);
         let exported_classes: FxHashSet<u32> = program
@@ -462,26 +430,6 @@ impl<'s> Module<'s> {
         for symbol in declarations.hookable_bindings.iter().chain(arrays_named) {
             held.entry(*symbol).or_insert_with(Held::default).hookable = true;
         }
-        let reexports_react = program.body.iter().find_map(|statement| match statement {
-            Statement::ExportFromDeclaration(export) if export.source.value.as_str().is_some_and(|source| REACT_MODULES.contains(&source)) => {
-                Some(export.span.start)
-            }
-            Statement::ExportAllDeclaration(export) if export.source.value.as_str().is_some_and(|source| REACT_MODULES.contains(&source)) => {
-                Some(export.span.start)
-            }
-            _ => None,
-        });
-        let may_hold_prototype = |symbol: SymbolId| {
-            let flags = scoping.symbol_flags(symbol);
-            !declarations.literal_bindings.contains(&symbol) && (!declares_itself(flags, SymbolFlags::Function | SymbolFlags::Class) || crate::identity::reassigned(scoping, symbol))
-        };
-        let redirected = declarations.built_in_writes.iter().filter(|(symbol, _)| may_hold_prototype(**symbol)).map(|(_, at)| *at).min();
-        let unsourced = declarations.outside_let_goes.iter().find(|(_, import)| !sources.contains_key(import)).map(|(at, _)| *at);
-        let patches_intrinsics = declarations
-            .patches_intrinsics
-            .or(reexports_react.map(|at| IntrinsicPatch { at, rule: "react-reexport" }))
-            .or(redirected.map(|at| IntrinsicPatch { at, rule: "prototype-name-write" }))
-            .or(unsourced.map(|at| IntrinsicPatch { at, rule: "trusted-let-go" }));
         let default_class = program.body.iter().any(|statement| {
             matches!(statement, Statement::ExportDefaultDeclaration(export) if matches!(&export.declaration,
                 oxc::ast::ast::ExportDefaultDeclarationKind::ClassDeclaration(_) | oxc::ast::ast::ExportDefaultDeclarationKind::ClassExpression(_)))
@@ -493,17 +441,9 @@ impl<'s> Module<'s> {
             .map(|symbol| scoping.symbol_name(*symbol).to_string())
             .chain(default_class.then(|| "default".to_string()))
             .collect();
-        let outside_let_goes =
-            declarations.outside_let_goes.iter().filter_map(|(at, import)| Some((*at, sources.get(import)?.clone()))).collect();
-        let mut first: FxHashMap<&str, u32> = FxHashMap::default();
-        for (key, at, _) in declarations.untraced_stores.iter().filter(|(_, _, binding)| binding.is_none_or(&may_hold_prototype)) {
-            first.entry(key.as_ref()).and_modify(|first| *first = (*first).min(*at)).or_insert(*at);
-        }
-        let mut untraced_stores: Vec<(u32, String)> = first.into_iter().map(|(key, at)| (at, key.to_string())).collect();
-        untraced_stores.sort_unstable();
         let Declarations {
-            params, param_inputs, functions, in_place, reshaped, reshaped_beyond_clones, setters, hook_states, classes, hookable_objects, keyed_stores,
-            rewrites_object, mut call_consts, beyond_spreads, ..
+            params, param_inputs, functions, in_place, reshaped, reshaped_beyond_clones, setters, hook_states, classes, hookable_objects,
+            mut call_consts, beyond_spreads, ..
         } = declarations;
         call_consts.retain(|symbol, _| {
             !beyond_spreads.contains(symbol)
@@ -549,11 +489,6 @@ impl<'s> Module<'s> {
             sinks: BTreeMap::new(),
             receivers: BTreeMap::new(),
             default: Held::default(),
-            patches_intrinsics,
-            outside_let_goes,
-            keyed_stores,
-            untraced_stores,
-            rewrites_object,
             class_names,
         }
     }
@@ -819,11 +754,6 @@ impl<'s> Module<'s> {
             held_arrays: self.arrays.held_names,
             misused_imports: self.arrays.misused_imports,
             classes: self.class_names,
-            patches_intrinsics: self.patches_intrinsics,
-            outside_let_goes: self.outside_let_goes,
-            keyed_stores: self.keyed_stores,
-            untraced_stores: self.untraced_stores,
-            rewrites_object: self.rewrites_object,
             child_cloners: self.child_cloners,
         }
     }
@@ -860,27 +790,8 @@ struct Declarations<'r> {
     hookable_objects: FxHashSet<u32>,
     hookable_bindings: FxHashSet<SymbolId>,
     named_stores: FxHashSet<SymbolId>,
-    literal_bindings: FxHashSet<SymbolId>,
-    built_in_writes: FxHashMap<SymbolId, u32>,
-    patches_intrinsics: Option<IntrinsicPatch>,
-    outside_let_goes: Vec<(u32, SymbolId)>,
-    primitive_consts: FxHashSet<SymbolId>,
-    number_consts: FxHashSet<SymbolId>,
-    string_consts: FxHashMap<SymbolId, &'r str>,
-    primitive_functions: FxHashSet<SymbolId>,
     call_consts: FxHashMap<SymbolId, SymbolId>,
     beyond_spreads: FxHashSet<SymbolId>,
-    keyed_stores: Vec<(u32, String)>,
-    untraced_stores: Vec<(Cow<'r, str>, u32, Option<SymbolId>)>,
-    bound_reads: Vec<(u32, SymbolId)>,
-    const_flows: Vec<(SymbolId, SymbolId)>,
-    bound_arguments: Vec<(u32, SymbolId, usize)>,
-    argument_flows: Vec<(SymbolId, SymbolId, usize)>,
-    positional_params: FxHashMap<ScopeId, Vec<Option<SymbolId>>>,
-    plain_params: FxHashSet<SymbolId>,
-    escaping_consts: FxHashSet<SymbolId>,
-    rewrites_object: bool,
-    react_imports: FxHashSet<SymbolId>,
     uses: Vec<u8>,
     blind_calls: Vec<(SymbolId, &'r str, &'r CallExpression<'r>)>,
     unwritten: Vec<u8>,
@@ -908,7 +819,7 @@ impl<'r> Declarations<'r> {
                     || self.react.names(self.scoping, &call.callee, &["cloneElement", "createElement"], true)))
     }
 
-    fn new(scoping: &'r Scoping, react: &'r super::ReactImports, react_imports: FxHashSet<SymbolId>, slot_renders: &'r FxHashSet<SymbolId>) -> Self {
+    fn new(scoping: &'r Scoping, react: &'r super::ReactImports, slot_renders: &'r FxHashSet<SymbolId>) -> Self {
         Declarations {
             scoping,
             react,
@@ -933,27 +844,8 @@ impl<'r> Declarations<'r> {
             hookable_objects: FxHashSet::default(),
             hookable_bindings: FxHashSet::default(),
             named_stores: FxHashSet::default(),
-            literal_bindings: FxHashSet::default(),
-            built_in_writes: FxHashMap::default(),
-            patches_intrinsics: None,
-            outside_let_goes: Vec::new(),
-            primitive_consts: FxHashSet::default(),
-            string_consts: FxHashMap::default(),
             call_consts: FxHashMap::default(),
             beyond_spreads: FxHashSet::default(),
-            number_consts: FxHashSet::default(),
-            primitive_functions: FxHashSet::default(),
-            keyed_stores: Vec::new(),
-            untraced_stores: Vec::new(),
-            bound_reads: Vec::new(),
-            const_flows: Vec::new(),
-            bound_arguments: Vec::new(),
-            argument_flows: Vec::new(),
-            positional_params: FxHashMap::default(),
-            plain_params: FxHashSet::default(),
-            escaping_consts: FxHashSet::default(),
-            rewrites_object: false,
-            react_imports,
             uses: vec![0; scoping.symbols_len()],
             blind_calls: Vec::new(),
             unwritten: vec![0; scoping.symbols_len()],
@@ -1018,16 +910,6 @@ impl<'r> Declarations<'r> {
         self.params.insert(scope, params.iter_bindings().flat_map(bindings).collect());
         self.param_inputs.insert(scope, param_inputs(params));
         self.arity.insert(scope, (params.items.len(), params.rest.is_some()));
-        let positional: Vec<Option<SymbolId>> = params
-            .items
-            .iter()
-            .map(|parameter| match &parameter.pattern {
-                BindingPattern::BindingIdentifier(id) => id.symbol_id.get(),
-                _ => None,
-            })
-            .collect();
-        self.plain_params.extend(positional.iter().flatten());
-        self.positional_params.insert(scope, positional);
     }
 
     fn count_tag(&mut self, name: &JSXElementName<'_>) {
@@ -1036,579 +918,6 @@ impl<'r> Declarations<'r> {
                 *self.tag_references.entry(symbol).or_default() += 1;
             }
         }
-    }
-
-    fn logical_assignment(&self, span: Span) -> Option<(Span, usize)> {
-        let mut current = span;
-        for (depth, kind) in self.ancestors.iter().rev().enumerate() {
-            match kind {
-                kind if is_erased_wrapper(kind) => current = kind.span(),
-                AstKind::AssignmentExpression(assignment) if assignment.left.span() == current && assignment.operator.is_logical() => {
-                    return Some((assignment.span, depth + 1));
-                }
-                _ => return None,
-            }
-        }
-        None
-    }
-
-    fn consumption(&self, span: Span, skip: usize) -> Consumption {
-        use oxc::syntax::operator::LogicalOperator;
-        let mut up = self.ancestors.iter().rev().skip(skip);
-        let mut current = span;
-        loop {
-            let (at, parent) = super::peel_wrappers(current, &mut up);
-            current = match parent {
-                Some(AstKind::LogicalExpression(logical)) if matches!(logical.operator, LogicalOperator::Coalesce | LogicalOperator::Or) => logical.span,
-                Some(AstKind::StaticMemberExpression(member)) if member.object.span() == at => return Self::read_unless_written(member.span, up),
-                Some(AstKind::ComputedMemberExpression(member)) if member.object.span() == at => return Self::read_unless_written(member.span, up),
-                Some(AstKind::BinaryExpression(binary))
-                    if binary.operator == BinaryOperator::Instanceof
-                        && !(binary.left.span() == at
-                            && matches!(unwrap_type_assertions(&binary.right), Expression::Identifier(id)
-                                if NATIVE_CONSTRUCTORS.contains(&id.name.as_str()) && self.symbol(id).is_none())) =>
-                {
-                    return Consumption::LetGo;
-                }
-                Some(
-                    AstKind::ExpressionStatement(_)
-                    | AstKind::BinaryExpression(_)
-                    | AstKind::IfStatement(_)
-                    | AstKind::WhileStatement(_)
-                    | AstKind::DoWhileStatement(_)
-                    | AstKind::ForStatement(_),
-                ) => return Consumption::Consumed,
-                Some(AstKind::UnaryExpression(unary))
-                    if matches!(
-                        unary.operator,
-                        UnaryOperator::Typeof | UnaryOperator::LogicalNot | UnaryOperator::UnaryNegation | UnaryOperator::UnaryPlus | UnaryOperator::BitwiseNot
-                    ) =>
-                {
-                    return Consumption::Consumed;
-                }
-                Some(AstKind::ConditionalExpression(conditional)) if conditional.test.span() == at => return Consumption::Consumed,
-                Some(AstKind::CallExpression(call)) => {
-                    let Some(position) = call.arguments.iter().position(|argument| argument.span() == at) else { return Consumption::LetGo };
-                    if self.read_only_built_in(&call.callee) {
-                        return Consumption::Consumed;
-                    }
-                    let spread = call.arguments.iter().take(position).any(|argument| argument.is_spread());
-                    return match unwrap_type_assertions(&call.callee) {
-                        Expression::Identifier(callee) if !spread => self.symbol(callee).map_or(Consumption::LetGo, |function| Consumption::Argument(function, position)),
-                        _ => Consumption::LetGo,
-                    };
-                }
-                Some(AstKind::TemplateLiteral(_)) if !matches!(up.next(), Some(AstKind::TaggedTemplateExpression(_))) => {
-                    return Consumption::Consumed;
-                }
-                Some(AstKind::VariableDeclarator(declarator)) => {
-                    let exported = matches!((up.next(), up.next()), (Some(AstKind::VariableDeclaration(_)), Some(AstKind::ExportDeclaration(_))));
-                    return match &declarator.id {
-                        BindingPattern::BindingIdentifier(id) if !exported => id
-                            .symbol_id
-                            .get()
-                            .filter(|symbol| self.scoping.symbol_flags(*symbol).is_const_variable())
-                            .map_or(Consumption::LetGo, Consumption::Bound),
-                        _ => Consumption::LetGo,
-                    };
-                }
-                _ => return Consumption::LetGo,
-            };
-        }
-    }
-
-    fn read_unless_written<'b>(span: Span, up: impl Iterator<Item = &'b AstKind<'b>>) -> Consumption {
-        match super::member_effect(span, up) {
-            None => Consumption::Consumed,
-            Some(_) => Consumption::LetGo,
-        }
-    }
-
-    fn read_only_built_in(&self, callee: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(callee) {
-            Expression::Identifier(id) => matches!(id.name.as_str(), "String" | "Number" | "Boolean") && self.symbol(id).is_none(),
-            Expression::StaticMemberExpression(member) => match unwrap_type_assertions(&member.object) {
-                Expression::Identifier(object) if self.symbol(object).is_none() => {
-                    matches!((object.name.as_str(), member.property.name.as_str()), ("Object", "keys" | "values" | "entries") | ("Array", "isArray"))
-                }
-                _ => false,
-            },
-            _ => false,
-        }
-    }
-
-    fn parameter(&self, function: SymbolId, position: usize) -> Option<SymbolId> {
-        let scope = *self.functions.get(&function)?;
-        if crate::identity::reassigned(self.scoping, function) || self.uses_arguments.contains(&scope) {
-            return None;
-        }
-        *self.positional_params.get(&scope)?.get(position)?
-    }
-
-    fn settle_bound_reads(&mut self) {
-        for (at, function, position) in std::mem::take(&mut self.bound_arguments) {
-            match self.parameter(function, position) {
-                Some(parameter) => self.bound_reads.push((at, parameter)),
-                None => self.patch(at, "prototype-use"),
-            }
-        }
-        if self.bound_reads.is_empty() {
-            return;
-        }
-        let mut escaping = std::mem::take(&mut self.escaping_consts);
-        for (used, function, position) in std::mem::take(&mut self.argument_flows) {
-            match self.parameter(function, position) {
-                Some(parameter) => self.const_flows.push((used, parameter)),
-                None => {
-                    escaping.insert(used);
-                }
-            }
-        }
-        let mut into: FxHashMap<SymbolId, Vec<SymbolId>> = FxHashMap::default();
-        for (used, initialized) in &self.const_flows {
-            into.entry(*initialized).or_default().push(*used);
-        }
-        let mut pending: Vec<SymbolId> = escaping.iter().copied().collect();
-        while let Some(binding) = pending.pop() {
-            for used in into.get(&binding).into_iter().flatten() {
-                if escaping.insert(*used) {
-                    pending.push(*used);
-                }
-            }
-        }
-        if let Some(at) = self.bound_reads.iter().find(|(_, binding)| escaping.contains(binding)).map(|(at, _)| *at) {
-            self.patch(at, "prototype-use");
-        }
-    }
-
-    fn reshapes(&self, span: Span) -> bool {
-        let mut up = self.ancestors.iter().rev();
-        match super::peel_wrappers(span, &mut up) {
-            (_, Some(AstKind::BinaryExpression(binary)))
-                if matches!(binary.operator, BinaryOperator::StrictEquality | BinaryOperator::StrictInequality) =>
-            {
-                false
-            }
-            (current, Some(AstKind::StaticMemberExpression(member))) if member.object.span() == current => {
-                matches!(Self::read_unless_written(member.span, up), Consumption::LetGo)
-            }
-            (current, Some(AstKind::ComputedMemberExpression(member))) if member.object.span() == current => {
-                matches!(Self::read_unless_written(member.span, up), Consumption::LetGo)
-            }
-            _ => true,
-        }
-    }
-
-    fn member(&mut self, span: Span, object: &Expression<'_>, key: Option<Cow<'r, str>>, computed: bool, bracket: Option<&Expression<'_>>) {
-        let name = key.as_deref();
-        let index = name.is_none() && bracket.is_some_and(|bracket| self.numeric(bracket));
-        let effect = super::member_effect(span, self.ancestors.iter().rev());
-        let written = matches!(effect, Some(MemberEffect::Assigned | MemberEffect::Deleted));
-        let prototype = match name {
-            Some("prototype") => self.intrinsic(object),
-            Some("__proto__") => true,
-            Some("getPrototypeOf" | "setPrototypeOf") => {
-                !self.module_binding(object) && !matches!(self.ancestors.last(), Some(AstKind::CallExpression(call)) if call.callee.span() == span)
-            }
-            _ => false,
-        };
-        let global = matches!(unwrap_type_assertions(object), Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none());
-        let called = matches!(self.ancestors.last(), Some(AstKind::CallExpression(call)) if call.callee.span() == span)
-            || matches!(self.ancestors.last(), Some(AstKind::NewExpression(call)) if call.callee.span() == span);
-        let reflection = matches!(unwrap_type_assertions(object), Expression::Identifier(id) if self.symbol(id).is_none() && name.is_some_and(|name| writer(&id.name, name)));
-        let unseen = match name {
-            Some("eval" | "Function") => global,
-            Some("constructor") => called,
-            _ => reflection && !called,
-        };
-        if unseen {
-            self.patch(span.start, if reflection && !called { "writer-let-go" } else { "string-code" });
-        } else if let (None, false, Some((at, skip))) = (name, index, if written { self.logical_assignment(span) } else { Some((span, 0)) }) {
-            match self.consumption(at, skip) {
-                Consumption::Consumed => {}
-                Consumption::Bound(binding) => self.bound_reads.push((span.start, binding)),
-                Consumption::Argument(function, position) => self.bound_arguments.push((span.start, function, position)),
-                Consumption::LetGo => self.patch(span.start, "prototype-use"),
-            }
-        } else if prototype && self.reshapes(span) {
-            self.patch(span.start, "prototype-use");
-        } else if self.prototype_let_go(span, object, name, index) {
-            self.patch(span.start, "prototype-let-go");
-        }
-        if written {
-            if !self.stores_no_trusted_callable(span) || (computed && !self.unshared(object)) {
-                self.written_into(object, computed || name.is_some_and(stored_name));
-            }
-            if let Some(MemberEffect::Assigned) = effect {
-                let held = match bracket {
-                    Some(Expression::Identifier(id)) => self.symbol(id).and_then(|symbol| self.string_consts.get(&symbol).copied()),
-                    _ => None,
-                };
-                match key.or_else(|| held.map(Cow::Borrowed)) {
-                    Some(key) => self.store_key(span.start, object, key),
-                    None if self.platform(object) => self.patch(span.start, "unread-key-store"),
-                    None => {}
-                }
-            }
-        }
-    }
-
-    fn store_key(&mut self, at: u32, object: &Expression<'_>, key: Cow<'r, str>) {
-        if !self.unshared(object) && self.maybe_prototype(object) {
-            self.keyed_stores.push((at, key.into_owned()));
-        } else if let Some(binding) = self.store_root(object) {
-            self.untraced_stores.push((key, at, binding));
-        }
-    }
-
-    fn store_root(&self, object: &Expression<'_>) -> Option<Option<SymbolId>> {
-        match unwrap_type_assertions(object) {
-            Expression::Identifier(id) => Some(self.symbol(id)),
-            Expression::StaticMemberExpression(_) => Some(None),
-            _ => None,
-        }
-    }
-
-    fn unshared(&self, object: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::ObjectExpression(_)
-            | Expression::ArrayExpression(_)
-            | Expression::FunctionExpression(_)
-            | Expression::ArrowFunctionExpression(_)
-            | Expression::ClassExpression(_) => true,
-            Expression::Identifier(_) | Expression::StaticMemberExpression(_) => self.platform(object),
-            _ => false,
-        }
-    }
-
-    fn maybe_prototype(&self, object: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::Identifier(_) => false,
-            Expression::StaticMemberExpression(member) => {
-                matches!(member.property.name.as_str(), "prototype" | "constructor" | "__proto__") || self.maybe_prototype(&member.object)
-            }
-            _ => true,
-        }
-    }
-
-    fn prototype_let_go(&self, span: Span, object: &Expression<'_>, name: Option<&str>, index: bool) -> bool {
-        let reaches = match name {
-            Some("prototype") => true,
-            None => !index && self.reaches_prototypes(object),
-            _ => false,
-        };
-        if reaches && self.let_go(span, 0) {
-            return true;
-        }
-        let called = |call: &&CallExpression<'_>| call.callee.span() == span;
-        match (name, self.ancestors.last()) {
-            (_, Some(AstKind::CallExpression(call))) if called(call) && self.prototype_value(object) => self.let_go(call.span, 1),
-            (Some("call" | "bind" | "apply"), _) => matches!(unwrap_type_assertions(object), Expression::StaticMemberExpression(member)
-                if member.property.name == "getPrototypeOf" && !self.module_binding(&member.object)),
-            _ => false,
-        }
-    }
-
-    fn named_global(&self, object: &Expression<'_>, name: &str) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::Identifier(id) => id.name == name && self.symbol(id).is_none(),
-            Expression::StaticMemberExpression(member) => {
-                member.property.name == name
-                    && matches!(&member.object, Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none())
-            }
-            _ => false,
-        }
-    }
-
-    fn fresh_array(&self, expression: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(expression) {
-            Expression::ArrayExpression(_) => true,
-            Expression::NewExpression(new) => self.named_global(&new.callee, "Array"),
-            Expression::CallExpression(call) => match unwrap_type_assertions(&call.callee) {
-                Expression::StaticMemberExpression(member) => match member.property.name.as_str() {
-                    "keys" | "values" | "entries" => self.named_global(&member.object, "Object"),
-                    "from" | "of" => self.named_global(&member.object, "Array"),
-                    "filter" | "map" | "slice" | "concat" | "flat" | "flatMap" | "toSorted" | "toReversed" | "fill" => self.fresh_array(&member.object),
-                    _ => false,
-                },
-                _ => false,
-            },
-            _ => false,
-        }
-    }
-
-    fn accumulator(
-        &self,
-        span: Span,
-        params: &oxc::ast::ast::FormalParameters<'_>,
-        body: ComponentBody<'_, '_>,
-    ) -> Option<SymbolId> {
-        let (current, Some(AstKind::CallExpression(call))) = super::peel_wrappers(span, &mut self.ancestors.iter().rev()) else {
-            return None;
-        };
-        let reduces = matches!(unwrap_type_assertions(&call.callee), Expression::StaticMemberExpression(member)
-            if matches!(member.property.name.as_str(), "reduce" | "reduceRight") && self.fresh_array(&member.object));
-        let starts = call.arguments.get(1).and_then(|argument| argument.as_expression()).map(unwrap_type_assertions);
-        if !reduces
-            || call.arguments.len() != 2
-            || call.arguments[0].span() != current
-            || !matches!(starts, Some(Expression::ObjectExpression(_) | Expression::ArrayExpression(_)))
-        {
-            return None;
-        }
-        let parameter = params.items.first().filter(|parameter| parameter.initializer.is_none())?;
-        let BindingPattern::BindingIdentifier(id) = &parameter.pattern else { return None };
-        let symbol = id.symbol_id.get().filter(|symbol| !crate::identity::reassigned(self.scoping, *symbol))?;
-        let returned = |value: Option<&Expression<'_>>| match value.map(unwrap_type_assertions) {
-            None | Some(Expression::ObjectExpression(_) | Expression::ArrayExpression(_)) => true,
-            Some(Expression::Identifier(returned)) => self.symbol(returned) == Some(symbol),
-            Some(_) => false,
-        };
-        every_return(body, &returned).then_some(symbol)
-    }
-
-    fn reaches_prototypes(&self, object: &Expression<'_>) -> bool {
-        self.intrinsic(object)
-            || matches!(unwrap_type_assertions(object), Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none())
-            || Self::named_link(object)
-    }
-
-    fn named_link(object: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::StaticMemberExpression(member) => {
-                matches!(member.property.name.as_str(), "prototype" | "constructor" | "__proto__") || Self::named_link(&member.object)
-            }
-            Expression::ComputedMemberExpression(member) => Self::named_link(&member.object),
-            _ => false,
-        }
-    }
-
-    fn prototype_value(&self, object: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::StaticMemberExpression(member) => matches!(member.property.name.as_str(), "prototype" | "__proto__"),
-            Expression::ComputedMemberExpression(member) => {
-                member.static_property_name().and_then(oxc::str::JSStr::as_str).is_some_and(|name| matches!(name, "prototype" | "__proto__"))
-            }
-            _ => false,
-        }
-    }
-
-    fn global_object_binding(&self, object: &Expression<'_>) -> bool {
-        self.named_global(object, "Object")
-            || matches!(unwrap_type_assertions(object), Expression::ComputedMemberExpression(member)
-                if member.static_property_name().and_then(oxc::str::JSStr::as_str).is_none_or(|name| name == "Object")
-                    && matches!(&member.object, Expression::Identifier(id) if GLOBAL_OBJECTS.contains(&id.name.as_str()) && self.symbol(id).is_none()))
-    }
-
-    fn module_binding(&self, object: &Expression<'_>) -> bool {
-        matches!(unwrap_type_assertions(object), Expression::Identifier(id)
-            if self.symbol(id).is_some_and(|symbol| !self.scoping.symbol_flags(symbol).intersects(SymbolFlags::Import)))
-    }
-
-    fn let_go(&self, span: Span, skip: usize) -> bool {
-        match super::peel_wrappers(span, &mut self.ancestors.iter().rev().skip(skip)) {
-            (_, Some(AstKind::StaticMemberExpression(_))) => false,
-            (current, Some(AstKind::ComputedMemberExpression(member))) => member.object.span() != current,
-            (current, Some(AstKind::CallExpression(call))) => call.callee.span() != current,
-            (_, Some(AstKind::BinaryExpression(_) | AstKind::UnaryExpression(_))) => false,
-            (current, Some(AstKind::AssignmentExpression(assignment))) => assignment.left.span() != current,
-            _ => true,
-        }
-    }
-
-    fn platform(&self, object: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::Identifier(id) => self.symbol(id).is_none(),
-            Expression::StaticMemberExpression(member) => {
-                !matches!(member.property.name.as_str(), "prototype" | "constructor" | "__proto__") && self.platform(&member.object)
-            }
-            _ => false,
-        }
-    }
-
-    fn stores_no_trusted_callable(&self, span: Span) -> bool {
-        use oxc::syntax::operator::AssignmentOperator;
-        let mut up = self.ancestors.iter().rev();
-        match super::peel_wrappers(span, &mut up) {
-            (current, Some(AstKind::AssignmentExpression(assignment))) if assignment.left.span() == current => {
-                match assignment.operator {
-                    AssignmentOperator::Assign
-                    | AssignmentOperator::LogicalOr
-                    | AssignmentOperator::LogicalAnd
-                    | AssignmentOperator::LogicalNullish => self.no_trusted_callable(&assignment.right),
-                    _ => true,
-                }
-            }
-            (_, Some(AstKind::UpdateExpression(_))) => true,
-            _ => false,
-        }
-    }
-
-    fn no_trusted_callable(&self, value: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(value) {
-            Expression::ArrayExpression(_) => true,
-            Expression::ObjectExpression(object) => object.properties.iter().all(|property| match property {
-                ObjectPropertyKind::ObjectProperty(property) => {
-                    property.kind == PropertyKind::Init
-                        && !property.computed
-                        && crate::eval::property_name(&property.key).is_some_and(|key| !trusted_name(&key) || self.no_trusted_callable(&property.value))
-                }
-                ObjectPropertyKind::SpreadProperty(_) => false,
-            }),
-            value => self.primitive(value),
-        }
-    }
-
-    fn primitive(&self, value: &Expression<'_>) -> bool {
-        self.primitive_by(value, true)
-    }
-
-    fn numeric(&self, value: &Expression<'_>) -> bool {
-        use oxc::syntax::operator::BinaryOperator;
-        match unwrap_type_assertions(value) {
-            Expression::NumericLiteral(_) | Expression::BigIntLiteral(_) | Expression::UpdateExpression(_) => true,
-            Expression::BinaryExpression(binary) => {
-                binary.operator.is_bitwise() || (binary.operator.is_arithmetic() && binary.operator != BinaryOperator::Addition)
-            }
-            Expression::UnaryExpression(unary) => unary.operator.is_arithmetic() || unary.operator.is_bitwise(),
-            Expression::Identifier(id) => self.symbol(id).is_some_and(|symbol| self.number_consts.contains(&symbol)),
-            _ => false,
-        }
-    }
-
-    fn primitive_by(&self, value: &Expression<'_>, calls: bool) -> bool {
-        use oxc::syntax::operator::AssignmentOperator;
-        let primitive = |value: &Expression<'_>| self.primitive_by(value, calls);
-        match unwrap_type_assertions(value) {
-            Expression::StringLiteral(_)
-            | Expression::NumericLiteral(_)
-            | Expression::BigIntLiteral(_)
-            | Expression::BooleanLiteral(_)
-            | Expression::NullLiteral(_)
-            | Expression::TemplateLiteral(_)
-            | Expression::UnaryExpression(_)
-            | Expression::BinaryExpression(_)
-            | Expression::PrivateInExpression(_)
-            | Expression::UpdateExpression(_) => true,
-            Expression::Identifier(id) => match self.symbol(id) {
-                None => matches!(id.name.as_str(), "undefined" | "NaN" | "Infinity"),
-                Some(symbol) => self.primitive_consts.contains(&symbol),
-            },
-            Expression::AssignmentExpression(assignment) => match assignment.operator {
-                AssignmentOperator::Assign => primitive(&assignment.right),
-                AssignmentOperator::LogicalOr | AssignmentOperator::LogicalAnd | AssignmentOperator::LogicalNullish => false,
-                _ => true,
-            },
-            Expression::ConditionalExpression(conditional) => primitive(&conditional.consequent) && primitive(&conditional.alternate),
-            Expression::LogicalExpression(logical) => primitive(&logical.left) && primitive(&logical.right),
-            Expression::SequenceExpression(sequence) => sequence.expressions.last().is_some_and(primitive),
-            Expression::CallExpression(call) => match unwrap_type_assertions(&call.callee) {
-                Expression::Identifier(callee) => match self.symbol(callee) {
-                    None => matches!(callee.name.as_str(), "String" | "Number" | "Boolean"),
-                    Some(symbol) => calls && self.primitive_functions.contains(&symbol),
-                },
-                Expression::StaticMemberExpression(member) => {
-                    member.property.name == "join" && matches!(unwrap_type_assertions(&member.object), Expression::ArrayExpression(_))
-                }
-                _ => false,
-            },
-            _ => false,
-        }
-    }
-
-    fn only_inspected(&self, span: Span) -> bool {
-        let mut up = self.ancestors.iter().rev();
-        match super::peel_wrappers(span, &mut up) {
-            (_, Some(AstKind::UnaryExpression(unary))) => unary.operator == UnaryOperator::Typeof,
-            (current, Some(AstKind::BinaryExpression(binary))) => {
-                binary.operator == BinaryOperator::Instanceof && binary.right.span() == current
-            }
-            _ => false,
-        }
-    }
-
-    fn import_receiver(&self, span: Span) -> Option<SymbolId> {
-        let call = match self.chain(span) {
-            (_, _, _, Some(AstKind::CallExpression(call))) => call,
-            (0, _, false, _) => self.inline_argument_of(span)?,
-            _ => return None,
-        };
-        let mut root = &call.callee;
-        loop {
-            root = match unwrap_type_assertions(root) {
-                Expression::StaticMemberExpression(member) => &member.object,
-                Expression::CallExpression(inner) => &inner.callee,
-                Expression::Identifier(id) => {
-                    let symbol = self.symbol(id)?;
-                    return self.scoping.symbol_flags(symbol).intersects(SymbolFlags::Import).then_some(symbol);
-                }
-                _ => return None,
-            };
-        }
-    }
-
-    fn inline_argument_of(&self, span: Span) -> Option<&'r CallExpression<'r>> {
-        let mut up = self.ancestors.iter().rev();
-        let mut current = span;
-        loop {
-            current = match super::peel_wrappers(current, &mut up).1? {
-                AstKind::CallExpression(call) => return Some(*call),
-                AstKind::ObjectProperty(_) => up.next()?.span(),
-                AstKind::ArrowFunctionExpression(arrow) => arrow.span,
-                AstKind::ReturnStatement(_) => loop {
-                    match up.next()? {
-                        AstKind::ArrowFunctionExpression(arrow) => break arrow.span,
-                        AstKind::Function(function) => break function.span,
-                        _ => {}
-                    }
-                },
-                _ => return None,
-            };
-        }
-    }
-
-    fn written_into(&mut self, object: &Expression<'_>, built_in: bool) {
-        if let Expression::ConditionalExpression(conditional) = unwrap_type_assertions(object) {
-            self.written_into(&conditional.consequent, built_in);
-            self.written_into(&conditional.alternate, built_in);
-            return;
-        }
-        let at = object.span().start;
-        if self.global_object_binding(object) {
-            self.rewrites_object = true;
-        }
-        if !self.owned(object) {
-            self.patch(at, "unowned-write");
-        } else if let (true, Expression::ThisExpression(_)) = (built_in, unwrap_type_assertions(object)) {
-            self.patch(at, "prototype-name-write");
-        } else if let (true, Expression::Identifier(id)) = (built_in, unwrap_type_assertions(object)) {
-            if let Some(symbol) = self.symbol(id) {
-                self.built_in_writes.entry(symbol).or_insert(at);
-            }
-        }
-    }
-
-    fn patch(&mut self, at: u32, rule: &'static str) {
-        self.patches_intrinsics.get_or_insert(IntrinsicPatch { at, rule });
-    }
-
-    fn owned(&self, object: &Expression<'_>) -> bool {
-        match unwrap_type_assertions(object) {
-            Expression::ThisExpression(_) => matches!(self.this_class(), Some((_, false))),
-            Expression::ObjectExpression(_)
-            | Expression::ArrayExpression(_)
-            | Expression::FunctionExpression(_)
-            | Expression::ArrowFunctionExpression(_)
-            | Expression::ClassExpression(_) => true,
-            Expression::Identifier(id) => {
-                self.symbol(id).is_some_and(|symbol| !self.scoping.symbol_flags(symbol).intersects(SymbolFlags::Import))
-            }
-            _ => false,
-        }
-    }
-
-    fn intrinsic(&self, expression: &Expression<'_>) -> bool {
-        intrinsic(expression, |id| self.symbol(id).is_none())
     }
 
     fn this_class(&self) -> Option<(u32, bool)> {
@@ -1627,101 +936,10 @@ impl<'r> Declarations<'r> {
         }
         None
     }
-
-    fn chain(&self, span: Span) -> (usize, Option<&'r str>, bool, Option<&AstKind<'r>>) {
-        let (mut members, mut first) = (0, None);
-        let mut up = self.ancestors.iter().rev();
-        let mut current = span;
-        loop {
-            let (at, parent) = super::peel_wrappers(current, &mut up);
-            let member = match parent {
-                Some(AstKind::StaticMemberExpression(member)) if member.object.span() == at => {
-                    if members == 0 {
-                        first = Some(member.property.name.as_str());
-                    }
-                    member.span
-                }
-                Some(AstKind::ComputedMemberExpression(member)) if member.object.span() == at => {
-                    if members == 0 {
-                        first = member.static_property_name().and_then(oxc::str::JSStr::as_str);
-                    }
-                    member.span
-                }
-                Some(AstKind::CallExpression(call)) if call.callee.span() == at => return (members, first, true, parent),
-                Some(AstKind::NewExpression(call)) if call.callee.span() == at => return (members, first, true, parent),
-                parent => return (members, first, false, parent),
-            };
-            members += 1;
-            current = member;
-        }
-    }
-
-    fn harmless_value(&self, parent: Option<&AstKind<'r>>, span: Span, object: bool) -> bool {
-        match parent {
-            None => true,
-            Some(AstKind::UnaryExpression(unary)) => matches!(unary.operator, UnaryOperator::Typeof | UnaryOperator::LogicalNot),
-            Some(AstKind::BinaryExpression(binary)) => {
-                binary.operator.is_equality()
-                    || (matches!(binary.operator, BinaryOperator::Instanceof | BinaryOperator::In) && binary.right.span() == span)
-            }
-            Some(AstKind::LogicalExpression(logical)) => {
-                logical.operator == oxc::syntax::operator::LogicalOperator::And && logical.left.span() == span
-            }
-            Some(AstKind::IfStatement(_) | AstKind::ConditionalExpression(_) | AstKind::WhileStatement(_)) => true,
-            Some(AstKind::Class(class)) => class.heritage.as_ref().is_some_and(|heritage| heritage.expression.span() == span),
-            Some(AstKind::JSXOpeningElement(_) | AstKind::JSXClosingElement(_) | AstKind::JSXMemberExpression(_)) => true,
-            Some(AstKind::CallExpression(call)) => match unwrap_type_assertions(&call.callee) {
-                Expression::StaticMemberExpression(member) => {
-                    (ARRAY_READ_METHODS.contains(&member.property.name.as_str()) && (!object || self.fresh_array(&member.object)))
-                        || matches!(&member.object, Expression::Identifier(object) if self.symbol(object).is_some_and(|symbol| self.react_imports.contains(&symbol)))
-                }
-                Expression::Identifier(callee) => match self.symbol(callee) {
-                    None => true,
-                    Some(symbol) => self.react_imports.contains(&symbol),
-                },
-                _ => false,
-            },
-            _ => false,
-        }
-    }
-
-    fn redirects(&self, id: &IdentifierReference<'_>) -> bool {
-        let value = id.reference_id.get().is_some_and(|reference| self.scoping.get_reference(reference).is_value());
-        if !value {
-            return false;
-        }
-        let name = id.name.as_str();
-        let reached = match self.symbol(id) {
-            None => !matches!(name, "undefined" | "NaN" | "Infinity" | "arguments"),
-            Some(symbol) => self.react_imports.contains(&symbol),
-        };
-        if !reached {
-            return false;
-        }
-        let (members, first, called, parent) = self.chain(id.span);
-        let react = self.symbol(id).is_some() || matches!(name, "React" | "ReactDOM");
-        let let_go = match members {
-            _ if called => false,
-            0 => react || trusted_global(name),
-            1 if !react => GLOBAL_OBJECTS.contains(&name) && first.is_none_or(trusted_global),
-            _ if !react => GLOBAL_OBJECTS.contains(&name) && matches!(first, Some("React" | "ReactDOM")),
-            _ => first.is_none_or(|first| !react_value(first)),
-        };
-        let object = react || GLOBAL_OBJECTS.contains(&name) || TRUSTED_NAMESPACES.contains(&name);
-        let_go && !self.harmless_value(parent, id.span, object)
-    }
-
 }
 
 fn declares_itself(flags: SymbolFlags, kinds: SymbolFlags) -> bool {
     flags.intersects(kinds) && !flags.intersects(SymbolFlags::Variable)
-}
-
-enum Consumption {
-    Consumed,
-    Bound(SymbolId),
-    Argument(SymbolId, usize),
-    LetGo,
 }
 
 struct LiteralShape {
@@ -1749,30 +967,12 @@ impl LiteralShape {
     }
 }
 
-fn writer(object: &str, name: &str) -> bool {
-    match object {
-        "Object" => matches!(name, "assign" | "defineProperty" | "defineProperties" | "setPrototypeOf"),
-        "Reflect" => matches!(name, "set" | "defineProperty" | "deleteProperty" | "setPrototypeOf"),
-        _ => false,
-    }
-}
-
 fn array_calls(name: &str) -> &'static [usize] {
     if name == "toSorted" || ARRAY_CALLBACK_METHODS.iter().any(|(method, _)| *method == name) {
         &[0]
     } else {
         &[]
     }
-}
-
-fn built_in_name(name: &str) -> bool {
-    ARRAY_READ_METHODS.contains(&name)
-        || ARRAY_WRITE_METHODS.contains(&name)
-        || HOOK_KEYS.contains(&name)
-        || MATH_METHODS.contains(&name)
-        || CONSOLE_METHODS.contains(&name)
-        || TRUSTED_STATICS.contains(&name)
-        || matches!(name, "constructor" | "call" | "apply" | "bind")
 }
 
 fn top_level_callee(scoping: &Scoping, expression: &Expression<'_>) -> Option<SymbolId> {
@@ -1815,23 +1015,7 @@ fn intrinsic(expression: &Expression<'_>, unbound: impl Fn(&IdentifierReference<
     }
 }
 
-fn stored_name(name: &str) -> bool {
-    built_in_name(name) || trusted_global(name) || REACT_CHILDREN_METHODS.contains(&name)
-}
-
 const REACT_CHILDREN_METHODS: [&str; 5] = ["map", "forEach", "count", "only", "toArray"];
-
-fn trusted_name(name: &str) -> bool {
-    stored_name(name)
-        || !matches!(react_function(name), Callee::Unknown)
-        || writer("Object", name)
-        || writer("Reflect", name)
-        || matches!(name, "prototype" | "getPrototypeOf" | "Children" | "setState" | "forceUpdate")
-}
-
-fn react_value(name: &str) -> bool {
-    !matches!(react_function(name), Callee::Unknown) || matches!(name, "Component" | "PureComponent" | "version")
-}
 
 fn current_call<'e, 'a>(expression: Option<&'e Expression<'a>>) -> Option<&'e CallExpression<'a>> {
     match expression.map(unwrap_type_assertions) {
@@ -1859,29 +1043,6 @@ fn own_function(ancestors: &[AstKind<'_>]) -> Option<ScopeId> {
     })
 }
 
-pub(super) fn every_return(body: ComponentBody<'_, '_>, test: &dyn Fn(Option<&Expression<'_>>) -> bool) -> bool {
-    struct Returns<'t> {
-        test: &'t dyn Fn(Option<&Expression<'_>>) -> bool,
-        every: bool,
-    }
-    impl<'a> Visit<'a> for Returns<'_> {
-        fn visit_return_statement(&mut self, statement: &oxc::ast::ast::ReturnStatement<'a>) {
-            self.every = self.every && (self.test)(statement.argument.as_ref());
-        }
-        fn visit_expression(&mut self, _expression: &Expression<'a>) {}
-        fn visit_function(&mut self, _function: &Function<'a>, _flags: oxc::syntax::scope::ScopeFlags) {}
-        fn visit_class(&mut self, _class: &Class<'a>) {}
-    }
-    if let ComponentBody::Arrow(body) = body {
-        if let Some(value) = body.as_expression() {
-            return test(Some(value));
-        }
-    }
-    let mut returns = Returns { test, every: test(None) };
-    body.visit(&mut returns);
-    returns.every
-}
-
 fn function_scope(expression: &Expression<'_>) -> Option<ScopeId> {
     match expression {
         Expression::ArrowFunctionExpression(arrow) => arrow.scope_id.get(),
@@ -1895,29 +1056,8 @@ impl<'a> Visit<'a> for Declarations<'a> {
         self.ancestors.push(kind);
     }
 
-    fn leave_node(&mut self, kind: AstKind<'a>) {
+    fn leave_node(&mut self, _kind: AstKind<'a>) {
         self.ancestors.pop();
-        let (id, body) = match kind {
-            AstKind::Function(function) if !function.generator && !function.r#async => {
-                (function.id.as_ref(), function.body.as_deref().map(ComponentBody::Function))
-            }
-            AstKind::VariableDeclarator(declarator) => match (&declarator.id, declarator.init.as_ref().map(unwrap_type_assertions)) {
-                (BindingPattern::BindingIdentifier(id), Some(Expression::ArrowFunctionExpression(arrow))) if !arrow.r#async => {
-                    (Some(&**id), Some(ComponentBody::Arrow(&arrow.body)))
-                }
-                (BindingPattern::BindingIdentifier(id), Some(Expression::FunctionExpression(function)))
-                    if !function.generator && !function.r#async =>
-                {
-                    (Some(&**id), function.body.as_deref().map(ComponentBody::Function))
-                }
-                _ => return,
-            },
-            _ => return,
-        };
-        let (Some(symbol), Some(body)) = (id.and_then(|id| id.symbol_id.get()), body) else { return };
-        if !crate::identity::reassigned(self.scoping, symbol) && every_return(body, &|value| value.is_none_or(|value| self.primitive_by(value, false))) {
-            self.primitive_functions.insert(symbol);
-        }
     }
 
     fn visit_class(&mut self, class: &Class<'a>) {
@@ -2019,90 +1159,7 @@ impl<'a> Visit<'a> for Declarations<'a> {
         oxc::ast_visit::walk::walk_jsx_closing_element(self, closing);
     }
 
-    fn visit_binding_property(&mut self, property: &oxc::ast::ast::BindingProperty<'a>) {
-        let unread = matches!(&property.value, BindingPattern::BindingIdentifier(id) if id.symbol_id.get().is_some_and(|symbol| {
-            self.scoping.symbol_scope_id(symbol) != self.scoping.root_scope_id() && self.scoping.get_resolved_reference_ids(symbol).is_empty()
-        }));
-        if (property.computed && !unread) || crate::eval::property_name(&property.key).is_some_and(|key| matches!(key.as_ref(), "prototype" | "__proto__")) {
-            self.patch(property.span.start, "prototype-let-go");
-        }
-        oxc::ast_visit::walk::walk_binding_property(self, property);
-    }
-
-    fn visit_assignment_target_property_property(&mut self, property: &oxc::ast::ast::AssignmentTargetPropertyProperty<'a>) {
-        if property.computed || crate::eval::property_name(&property.name).is_some_and(|key| matches!(key.as_ref(), "prototype" | "__proto__")) {
-            self.patch(property.span.start, "prototype-let-go");
-        }
-        oxc::ast_visit::walk::walk_assignment_target_property_property(self, property);
-    }
-
-    fn visit_assignment_target_property_identifier(&mut self, property: &oxc::ast::ast::AssignmentTargetPropertyIdentifier<'a>) {
-        if matches!(property.binding.name.as_str(), "prototype" | "__proto__") {
-            self.patch(property.span.start, "prototype-let-go");
-        }
-        oxc::ast_visit::walk::walk_assignment_target_property_identifier(self, property);
-    }
-
-    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-        self.member(member.span, &member.object, Some(Cow::Borrowed(member.property.name.as_str())), false, None);
-        oxc::ast_visit::walk::walk_static_member_expression(self, member);
-    }
-
-    fn visit_computed_member_expression(&mut self, member: &oxc::ast::ast::ComputedMemberExpression<'a>) {
-        let (name, computed) = match &member.expression {
-            Expression::NumericLiteral(number) => match number.raw.as_ref().map(|raw| raw.as_str()) {
-                Some(raw) if raw.len() < 16 && raw.bytes().all(|byte| byte.is_ascii_digit()) && (raw == "0" || !raw.starts_with('0')) => {
-                    (Some(Cow::Borrowed(raw)), false)
-                }
-                _ => match js_number_key(number.value) {
-                    Some(name) => (Some(Cow::Owned(name)), false),
-                    None => (None, true),
-                },
-            },
-            _ => (member.static_property_name().and_then(oxc::str::JSStr::as_str).map(Cow::Borrowed), true),
-        };
-        self.member(member.span, &member.object, name, computed, Some(&member.expression));
-        oxc::ast_visit::walk::walk_computed_member_expression(self, member);
-    }
-
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        let callee = unwrap_type_assertions(&call.callee).as_member_expression();
-        if let Some(member) = callee.filter(|member| {
-            member.static_property_name().and_then(oxc::str::JSStr::as_str).is_some_and(|name| name.len() > 4 && name.starts_with("__") && name.ends_with("__"))
-        }) {
-            self.written_into(member.object(), true);
-        }
-        if callee.is_some_and(|member| member.static_property_name().is_some_and(|name| name == "getPrototypeOf") && !self.module_binding(member.object()))
-            && self.reshapes(call.span)
-        {
-            self.patch(call.span.start, "prototype-use");
-        }
-        if let Some((Expression::Identifier(object), Some(name))) = callee.map(|member| (member.object(), member.static_property_name().and_then(oxc::str::JSStr::as_str))) {
-            if self.symbol(object).is_none() && writer(&object.name, name) {
-                match call.arguments.first().map(|argument| argument.as_expression()) {
-                    Some(Some(target))
-                        if (object.name.as_str(), name) == ("Object", "assign")
-                            && call.arguments.iter().skip(1).all(|source| source.as_expression().is_some_and(|source| self.no_trusted_callable(source))) =>
-                    {
-                        for source in call.arguments.iter().skip(1).filter_map(|argument| argument.as_expression()) {
-                            if let Expression::ObjectExpression(literal) = unwrap_type_assertions(source) {
-                                for property in &literal.properties {
-                                    if let ObjectPropertyKind::ObjectProperty(property) = property {
-                                        match crate::eval::property_name(&property.key) {
-                                            Some(key) => self.store_key(call.span.start, target, key),
-                                            None => self.written_into(target, true),
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Some(Some(target)) => self.written_into(target, true),
-                    Some(None) => self.patch(call.span.start, "spread-target"),
-                    None => {}
-                }
-            }
-        }
         if matches!(call.callee, Expression::Super(_)) && call.arguments.len() > 1 {
             if let Some((class, _)) = self.this_class() {
                 if let Some(facts) = self.classes.get_mut(&class) {
@@ -2175,33 +1232,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         if id.name == "arguments" && symbol.is_none() {
             self.uses_arguments.extend(own_function(&self.ancestors));
         }
-        if !id.reference_id.get().is_some_and(|reference| self.scoping.get_reference(reference).is_value()) {
-            return;
-        }
-        if let Some(symbol) = symbol.filter(|symbol| self.scoping.symbol_flags(*symbol).is_const_variable() || self.plain_params.contains(symbol)) {
-            match self.consumption(id.span, 0) {
-                Consumption::Consumed => {}
-                Consumption::Bound(other) => self.const_flows.push((symbol, other)),
-                Consumption::Argument(function, position) => self.argument_flows.push((symbol, function, position)),
-                Consumption::LetGo => {
-                    self.escaping_consts.insert(symbol);
-                }
-            }
-        }
-        let runs_strings = matches!(id.name.as_str(), "eval" | "Function") && symbol.is_none();
-        if runs_strings {
-            if !self.only_inspected(id.span) {
-                self.patch(id.span.start, "string-code");
-            }
-        } else if self.redirects(id) {
-            if id.name == "Object" {
-                self.rewrites_object = true;
-            }
-            match self.import_receiver(id.span) {
-                Some(import) => self.outside_let_goes.push((id.span.start, import)),
-                None => self.patch(id.span.start, "trusted-let-go"),
-            }
-        }
     }
 
     fn visit_new_target(&mut self, _target: &oxc::ast::ast::NewTarget) {
@@ -2219,9 +1249,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                 self.functions.insert(symbol, scope);
             }
         }
-        if let Some(body) = &function.body {
-            self.literal_bindings.extend(self.accumulator(function.span, &function.params, ComponentBody::Function(body)));
-        }
         self.depth += 1;
         oxc::ast_visit::walk::walk_function(self, function, flags);
         self.depth -= 1;
@@ -2231,7 +1258,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
         if let Some(scope) = arrow.scope_id.get() {
             self.declare_params(scope, &arrow.params);
         }
-        self.literal_bindings.extend(self.accumulator(arrow.span, &arrow.params, ComponentBody::Arrow(&arrow.body)));
         self.depth += 1;
         oxc::ast_visit::walk::walk_arrow_function_expression(self, arrow);
         self.depth -= 1;
@@ -2247,22 +1273,6 @@ impl<'a> Visit<'a> for Declarations<'a> {
                         self.class_bindings.insert(symbol, class.span.start);
                     }
                     let constant = !crate::identity::reassigned(self.scoping, symbol);
-                    let literal = matches!(init, Expression::ObjectExpression(_) | Expression::ClassExpression(_))
-                        || function_scope(init).is_some()
-                        || self.fresh_array(init)
-                        || matches!(init, Expression::CallExpression(call) if self.react.calls(self.scoping, &call.callee, &["useRef", "createRef"]));
-                    if constant && literal {
-                        self.literal_bindings.insert(symbol);
-                    }
-                    if constant && self.primitive(init) {
-                        self.primitive_consts.insert(symbol);
-                    }
-                    if constant && self.numeric(init) && self.scoping.symbol_flags(symbol).contains(SymbolFlags::ConstVariable) {
-                        self.number_consts.insert(symbol);
-                    }
-                    if let Some(string) = super::static_string(init).filter(|_| constant) {
-                        self.string_consts.insert(symbol, string);
-                    }
                     if let Some(callee) = top_level_callee(self.scoping, init).filter(|_| constant) {
                         self.call_consts.insert(symbol, callee);
                     }
@@ -3328,7 +2338,8 @@ impl<'a> Walk<'_, '_, 'a> {
             let literal = call.arguments.get(1).is_none_or(|props| {
                 matches!(props.as_expression().map(unwrap_type_assertions), Some(Expression::ObjectExpression(object)) if plain_object(object))
             });
-            let callers = call.arguments.len() <= 2
+            let callers = self.renders_slot(call)
+                && call.arguments.len() <= 2
                 && call.arguments.get(1).is_none_or(|props| props.as_expression().is_some_and(|props| self.clone_props(props)));
             if !literal && !callers {
                 return Place::Handed;
@@ -3918,4 +2929,27 @@ fn bindings(pattern: &BindingPattern<'_>) -> Vec<SymbolId> {
     let mut bound = Vec::new();
     super::bound_symbols(pattern, &mut bound);
     bound
+}
+
+pub(super) fn every_return(body: super::ComponentBody<'_, '_>, test: &dyn Fn(Option<&Expression<'_>>) -> bool) -> bool {
+    struct Returns<'t> {
+        test: &'t dyn Fn(Option<&Expression<'_>>) -> bool,
+        every: bool,
+    }
+    impl<'a> Visit<'a> for Returns<'_> {
+        fn visit_return_statement(&mut self, statement: &oxc::ast::ast::ReturnStatement<'a>) {
+            self.every = self.every && (self.test)(statement.argument.as_ref());
+        }
+        fn visit_expression(&mut self, _expression: &Expression<'a>) {}
+        fn visit_function(&mut self, _function: &Function<'a>, _flags: oxc::syntax::scope::ScopeFlags) {}
+        fn visit_class(&mut self, _class: &Class<'a>) {}
+    }
+    if let super::ComponentBody::Arrow(body) = body {
+        if let Some(value) = body.as_expression() {
+            return test(Some(value));
+        }
+    }
+    let mut returns = Returns { test, every: test(None) };
+    body.visit(&mut returns);
+    returns.every
 }

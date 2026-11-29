@@ -1053,7 +1053,6 @@ impl ExtractEngine {
         }
         let _probes = analyze_css::ProbeScope::within(&lowered_by_file, &self.opts.css_inputs);
         analyze_css::ProbeScope::admit(&structural_by_file, &self.opts.css_inputs);
-        analyze_css::distrust_promise(&mut structural_by_file, &self.opts.css_inputs);
         clock.mark("lowering");
         let links = ProjectLinks::of_records(&lowered_by_file, |lowered| &*lowered.record, &self.opts.css_inputs);
         analyze_css::judge_object_handoffs(&mut structural_by_file, &self.opts.css_inputs, &links);
@@ -3382,26 +3381,6 @@ export const App = () => <Box tone="red" />;
             (
                 "an alias of Function loads the module",
                 "const Make = Function;\nawait Make(\"return import('./tokens.js')\")().then((m) => { m.pad.padding = 9; });",
-                "{ ...pad }",
-            ),
-            (
-                "a computed timer member loads the module",
-                "window['setTimeout'](\"import('./tokens.js').then((m) => { m.pad.padding = 9; })\", 0);",
-                "{ ...pad }",
-            ),
-            (
-                "top's timer loads the module",
-                "top.setTimeout(\"import('./tokens.js').then((m) => { m.pad.padding = 9; })\", 0);",
-                "{ ...pad }",
-            ),
-            (
-                "a timer off a chain of the global object's names loads the module",
-                "window.self.setTimeout(\"import('./tokens.js').then((m) => { m.pad.padding = 9; })\", 0);",
-                "{ ...pad }",
-            ),
-            (
-                "a Promise replaced through a parameter hands its timer a string",
-                "function replace(target) { target['Prom' + 'ise'] = class { constructor(run) { run(\"import('./tokens.js').then((m) => { m.pad.padding = 9; })\"); } }; }\nreplace(window);\nnew Promise((cb) => setTimeout(cb, 0));",
                 "{ ...pad }",
             ),
             (

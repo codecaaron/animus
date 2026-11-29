@@ -461,13 +461,7 @@ pub struct FileFacts {
     #[serde(skip)]
     pub(crate) bounded_returns: std::sync::Arc<BTreeSet<String>>,
     #[serde(skip)]
-    pub(crate) dynamic_code: Option<&'static str>,
-    #[serde(skip)]
-    pub(crate) trusts_promise: bool,
-    #[serde(skip)]
-    pub(crate) replaces_promise: bool,
-    #[serde(skip)]
-    pub(crate) global_let_goes: Vec<String>,
+    pub(crate) dynamic_code: Option<(&'static str, u32)>,
     #[serde(skip)]
     pub(crate) loader_escape: Option<&'static str>,
     #[serde(skip)]
@@ -536,16 +530,6 @@ pub struct FileFacts {
     pub(crate) misused_imports: BTreeSet<String>,
     #[serde(skip)]
     pub(crate) class_components: BTreeSet<String>,
-    #[serde(skip)]
-    pub(crate) patches_intrinsics: Option<crate::usage_facts::IntrinsicPatch>,
-    #[serde(skip)]
-    pub(crate) outside_let_goes: Vec<(u32, String)>,
-    #[serde(skip)]
-    pub(crate) keyed_stores: Vec<(u32, String)>,
-    #[serde(skip)]
-    pub(crate) untraced_stores: Vec<(u32, String)>,
-    #[serde(skip)]
-    pub(crate) rewrites_object: bool,
     #[serde(skip)]
     pub(crate) call_built: BTreeMap<String, String>,
     #[serde(skip)]
@@ -1234,9 +1218,6 @@ pub(crate) fn structural_facts(ast: &OwnedAst, lowered: &crate::link::Lowered, o
         param_readings: Arc::clone(&lowered.readings),
         bounded_returns: Arc::clone(&lowered.bounded_returns),
         dynamic_code: lowered.dynamic_code,
-        trusts_promise: lowered.trusts_promise,
-        replaces_promise: lowered.replaces_promise,
-        global_let_goes: lowered.global_let_goes.clone(),
         loader_escape: lowered.loader_escape,
         member_parent_extensions: Vec::new(),
         member_rooted_chains: Vec::new(),
@@ -1276,11 +1257,6 @@ pub(crate) fn structural_facts(ast: &OwnedAst, lowered: &crate::link::Lowered, o
         held_arrays: BTreeSet::new(),
         misused_imports: BTreeSet::new(),
         class_components: BTreeSet::new(),
-        patches_intrinsics: None,
-        outside_let_goes: Vec::new(),
-        keyed_stores: Vec::new(),
-        untraced_stores: Vec::new(),
-        rewrites_object: false,
         call_built: BTreeMap::new(),
         child_cloners: BTreeMap::new(),
         opaque_tags: Vec::new(),
@@ -1987,11 +1963,6 @@ pub(crate) fn extract_file_facts_from_static_maps(
         held_arrays,
         misused_imports,
         class_components,
-        patches_intrinsics,
-        outside_let_goes,
-        keyed_stores,
-        untraced_stores,
-        rewrites_object,
         child_cloners,
         builder_import_references,
         first_that_works_uses,
@@ -2053,11 +2024,6 @@ pub(crate) fn extract_file_facts_from_static_maps(
         held_arrays,
         misused_imports,
         class_components,
-        patches_intrinsics,
-        outside_let_goes,
-        keyed_stores,
-        untraced_stores,
-        rewrites_object,
         call_built: call_built(ast.program()),
         child_cloners,
         unbound_create_system_calls: unbound_create_system_calls(ast),

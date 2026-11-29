@@ -17,11 +17,17 @@ export interface SlotOpening {
 
 export type SlotKeeper = SlotOpening & { owner: string };
 
+export type OptionKeeper = SlotOpening & {
+  axis: string;
+  option: string | null;
+};
+
 export interface SlotProvenance {
   usage: SlotOpening[];
   owners: Record<string, SlotOpening[]>;
   props: Record<string, SlotKeeper[]>;
   components: Record<string, Record<string, SlotOpening[]>>;
+  options?: Record<string, OptionKeeper[]>;
 }
 
 export function slotReasons(

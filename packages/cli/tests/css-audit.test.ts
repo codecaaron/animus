@@ -528,7 +528,8 @@ test("a forward's callers are evidence, never a verdict", async () => {
     }
     const audit = (
       files: Record<string, Caller[]>,
-      declarations: Record<string, Record<string, string>>
+      declarations: Record<string, Record<string, string>>,
+      extra: ForwardExtra = {}
     ) =>
       forwardAudit(
         root,
@@ -545,7 +546,7 @@ test("a forward's callers are evidence, never a verdict", async () => {
             })),
           ])
         ),
-        { tag_declarations: declarations }
+        { tag_declarations: declarations, ...extra }
       );
     const wrap = { 'src/app.tsx': { Wrap: 'src/wrap.tsx::Wrap' } };
     const callers = (...values: string[]) =>
@@ -563,6 +564,32 @@ test("a forward's callers are evidence, never a verdict", async () => {
     const one = await audit({ 'src/app.tsx': callers('sm') }, wrap);
     expect(one.notPassedByMatchedCallers).toEqual(['size: lg']);
     expect(one.text).toContain('options no matched caller passes: size: lg');
+    const keptByUnmatchedTag = await audit(
+      { 'src/app.tsx': callers('sm') },
+      wrap,
+      {
+        slot_provenance: {
+          usage: [],
+          owners: {},
+          props: {},
+          components: {},
+          options: {
+            'src/ui.tsx::Chip': [
+              {
+                rule: 'unmatched-tag',
+                file: 'src/app.tsx',
+                line: 3,
+                detail: 'Unknown',
+                axis: 'size',
+                option: 'lg',
+              },
+            ],
+          },
+        },
+      }
+    );
+    expect(keptByUnmatchedTag.notPassedByMatchedCallers).toEqual([]);
+    expect(keptByUnmatchedTag.text).not.toContain('size: lg');
 
     const spread = (at: number) =>
       callers('sm', 'lg').map((caller) => ({ ...caller, spread: at }));
@@ -1440,61 +1467,6 @@ test('a derived or runtime-state site gets no site remedy, and the hold blocks e
       'would let it see which options that site reaches'
     );
     expect(computed.suggestion).not.toMatch(/prune/);
-
-    const held = await forwardAudit(
-      root,
-      site({}),
-      {},
-      {
-        slot_provenance: {
-          usage: [
-            {
-              rule: 'patches-intrinsics',
-              file: 'src/patch.ts',
-              line: 3,
-              detail: 'prototype-use',
-            },
-            {
-              rule: 'patches-intrinsics',
-              file: 'src/patch.ts',
-              line: 9,
-              detail: 'prop-key-store',
-            },
-            {
-              rule: 'patches-intrinsics',
-              file: 'src/dom.ts',
-              line: 4,
-              detail: 'prototype-use',
-            },
-          ],
-          owners: {},
-          props: {},
-          components: {},
-        },
-      }
-    );
-    expect(held.hold).toEqual({
-      patchSites: 3,
-      files: 2,
-      firstSites: ['src/patch.ts:3', 'src/patch.ts:9', 'src/dom.ts:4'],
-      sites: [
-        { site: 'src/patch.ts:3', rule: 'prototype-use' },
-        { site: 'src/patch.ts:9', rule: 'prop-key-store' },
-        { site: 'src/dom.ts:4', rule: 'prototype-use' },
-      ],
-      unseen: [],
-    });
-    expect(held.text).toContain(
-      [
-        'Variant and state pruning is off for this build: 3 sites in 2 files may patch a built-in every render reads through (patches-intrinsics), so every component keeps every option. The hold releases only when no site is left: each listed below must be resolved, and no site change below can prune an option until then. The analysis records the first such site of each kind in a file, so resolving one can uncover the next in the same file.',
-        '  prototype-use, 2 sites: a computed read (`x[key]`) the analysis cannot bound may read a prototype (`__proto__`, `constructor`) off the object, and what it reads may be written through or handed on',
-        '    src/patch.ts:3',
-        '    src/dom.ts:4',
-        "  prop-key-store, 1 site: a store, under a key a render reads (a prop's, a variant's or a state's name, `children`, `ref`), into an object that may be the prototype every props object inherits",
-        '    src/patch.ts:9',
-      ].join('\n')
-    );
-    expect(held.suggestion).toMatch(/^Blocked:/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -1532,7 +1504,24 @@ test('the audit holds pruning wherever the build does', async () => {
               file: 'src/app.tsx',
               detail: './opened',
             },
-            { rule: 'uncertain-identity', file: 'src/app.tsx', line: 1 },
+            {
+              rule: 'string-code',
+              file: 'src/evil.ts',
+              line: 2,
+              detail: 'reads Function',
+            },
+            {
+              rule: 'unmatched-spread',
+              file: 'src/app.tsx',
+              line: 3,
+              detail: 'U',
+            },
+            {
+              rule: 'unlisted-clone',
+              file: 'src/app.tsx',
+              line: 4,
+              detail: 'cloneElement(child, …)',
+            },
           ],
           owners: {},
           props: {},
@@ -1541,23 +1530,31 @@ test('the audit holds pruning wherever the build does', async () => {
       }
     );
     expect(held.hold).toMatchObject({
-      patchSites: 0,
-      sites: [],
       unseen: [
         { kind: 'unread-load', site: 'src/shell/Shell.tsx:102', detail: call },
         { kind: 'skipped-source', site: 'src/skipped.tsx', detail: null },
         { kind: 'incomplete-probe', site: 'src/app.tsx', detail: './opened' },
+        {
+          kind: 'string-code',
+          site: 'src/evil.ts:2',
+          detail: 'reads Function',
+        },
+        { kind: 'unmatched-spread', site: 'src/app.tsx:3', detail: 'U' },
       ],
     });
     expect(held.text).toContain(
       [
-        'Variant and state pruning is off for this build: 1 computed load that may load a file analysis does not read (unread-load), and 1 source analysis skips (skipped-source), and 1 import that opens a file analysis does not read (incomplete-probe), so every component keeps every option. The hold releases only when no site is left: each listed below must be resolved, and no site change below can prune an option until then.',
+        'Variant and state pruning is off for this build: 1 computed load that may load a file analysis does not read (unread-load), and 1 source analysis skips (skipped-source), and 1 import that opens a file analysis does not read (incomplete-probe), and 1 reference to eval or Function (string-code), and 1 spread onto an unmatched JSX tag (unmatched-spread), so every component keeps every option. The hold releases only when no site is left: each listed below must be resolved, and no site change below can prune an option until then.',
         '  unread-load, 1 site: a computed load that may load a file analysis does not read; to release it, analyse every file it may load, or narrow it to the files analysis reads; where the host lists no exact expansion of it, it may load any file',
         `    src/shell/Shell.tsx:102 ${call}`,
         '  skipped-source, 1 site: a source analysis skips; to release it, analyse it',
         '    src/skipped.tsx',
         '  incomplete-probe, 1 site: an import that opens a file analysis does not read; to release it, analyse the file it opens, or serve it as an asset',
         '    src/app.tsx ./opened',
+        '  string-code, 1 site: a reference to eval or Function, which can run code built from a string; to release it, remove the reference, or move the code that holds it out of analysed sources',
+        '    src/evil.ts:2 reads Function',
+        '  unmatched-spread, 1 site: a spread onto an unmatched JSX tag that can reach any component; to release it, name the rendered component statically or avoid spreading unknown props onto an unmatched tag',
+        '    src/app.tsx:3 U',
       ].join('\n')
     );
     expect(held.suggestion).toMatch(/^Blocked:/);
